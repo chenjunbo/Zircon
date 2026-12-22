@@ -42,8 +42,8 @@ namespace Server.WebAdmin
 
         public static MapGrid LoadGrid(string fileName)
         {
-            string path = MapGrid.PathFor(fileName ?? "");
-            if (!File.Exists(path)) return null;
+            string path = MapGrid.SourcePath(fileName ?? "");
+            if (path == null) return null;
             DateTime written = File.GetLastWriteTimeUtc(path);
             if (Cache.TryGetValue(path, out var hit) && hit.Written == written) return hit.Grid;
             MapGrid grid = MapGrid.Load(fileName);
@@ -60,7 +60,7 @@ namespace Server.WebAdmin
         }
 
         private static IResult MissingFile(MapInfo info) => GameThread.Error(StatusCodes.Status404NotFound, "map_file_missing",
-            $"Map file {info.FileName}.map was not found in the map folder ({Config.MapPath}).");
+            $"Neither {info.FileName}.map nor {info.FileName}.cmap was found in the map folder ({Config.MapPath}).");
 
         private static object RegionSummary(MapRegion r) => new { index = r.Index, label = DbEditor.Label(r), description = r.Description, type = r.RegionType.ToString(), size = r.Size };
 

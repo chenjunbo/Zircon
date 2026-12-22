@@ -61,7 +61,7 @@ namespace Server.Models
 
             if (grid == null)
             {
-                SEnvir.Log($"Map: {MapGrid.PathFor(Info.FileName)} not found.");
+                SEnvir.Log($"Map: {MapGrid.PathFor(Info.FileName)} (or {MapGrid.CollisionExtension}) not found.");
                 return;
             }
 

@@ -10,8 +10,11 @@ namespace Server
 {
     class Program
     {
-        static void Main(string[] args)
+        static int Main(string[] args)
         {
+            // ServerCore --extract-maps <folder with .map files> [<output folder>]: write the server-only collision files.
+            if (args.Length >= 2 && args[0] == "--extract-maps") return ExtractMaps(args[1], args.Length >= 3 ? args[2] : args[1]);
+
             // The compiled-in default is public; the web admin refuses master logins while it is still in use.
             AdminAuth.DefaultMasterPassword = Config.MasterPassword;
 
@@ -79,6 +82,19 @@ namespace Server
             WebAdminHost.Stop();
 
             ConfigReader.Save(typeof(Config).Assembly);
+            return 0;
+        }
+
+        private static int ExtractMaps(string source, string target)
+        {
+            source = PathUtil.Native(source); target = PathUtil.Native(target);
+            if (!System.IO.Directory.Exists(source)) { Console.Error.WriteLine($"Folder not found: {source}"); return 2; }
+            Console.WriteLine($"Extracting collision maps: {source} -> {target}");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var result = Server.Models.MapGrid.ExtractFolder(source, target, Console.WriteLine);
+            Console.WriteLine($"{result.Maps} maps, {result.SourceBytes / 1048576.0:0.0} MB -> {result.CollisionBytes / 1048576.0:0.00} MB in {watch.Elapsed.TotalSeconds:0.0}s; {result.Failed.Count} failed.");
+            Console.WriteLine("Point [System] MapPath at the output folder; the server then needs no client map files.");
+            return result.Failed.Count == 0 && result.Maps > 0 ? 0 : 1;
         }
 
         private static void ReadConsoleCommands()

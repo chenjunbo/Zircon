@@ -20,7 +20,8 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 338，其中 70 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 340，其中 72 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -239,7 +240,10 @@
 
 ### 1E. 资源占用优化（用户 2026-12-22 提出：地图太占资源）
 
-- [ ] **P1-22 服务端地图内存和启动优化**：先列出方案给用户选，用户同意后再实施。
+- [x] **P1-22 服务端地图内存和启动优化（方案① 已完成）**：先列出方案给用户选，用户同意后再实施。
+  - 完成说明（方案①）：新的碰撞层文件 `名称.cmap`：文件头 `ZCOL`、格式版本 1、宽高、来源 .map 的 SHA-256，后面每格 1 位。提取命令 `ServerCore --extract-maps <.map 所在目录> [<输出目录>]`（Docker 里也能用，见 `docs/DOCKER_zh.md`），每张图写完会读回逐格核对，先写临时文件再替换。读取都在 `MapGrid`（P1-18 新增）：地图目录里有 `.cmap` 就读它，没有就读 `.map`，两者都在而 `.map` 更新时读 `.map` 并写日志提醒重新提取。把 `[System] MapPath` 指向输出目录后，服务端不再需要客户端的地图文件。损坏的碰撞文件（文件头、版本、长度不对）会报错拒绝，不会读成错误的地图。
+  - 测试 T-MAP（新增 `Tests/MapCollisionChecks`）：官方 **全部 248 张地图**，把 P1-22 之前 `Map.Load` 的原始代码原样保留在测试里作为基准，和新的 `.map` 解析、`.cmap` 读取逐格比较：共 3.2 亿多格，全部一致；另外检查来源选择、过期判断、损坏文件拒绝，共 13 项。T-WEB Run C 改为**只用碰撞层文件**启动服务器（先用 `--extract-maps` 提取），机器人注册、进游戏、移动、传送到其他地图、地图查看等 72 项全部通过，日志里没有地图缺失。Docker 镜像里提取也实测通过。
+  - 实测对比（官方数据，`LazyLoadMaps=False` 全量加载 248 张图）：地图文件 **322.9 MB → 2.75 MB（小 118 倍）**；读取全部地图 302 ms → 20 ms；启动日志 Loading Time 2 秒 → 1 秒；**内存基本不变（1.52 GB → 1.50 GB）**，因为内存主要花在每个可走格的 `Cell` 对象上，方案①没动它。要省内存得做方案②或③，见「风险与待决事项」第 10 条，等你决定。
   - **【已决定 2026-12-22】先做方案①**：只给服务端提取"碰撞层"（宽高加上每格 1 位），服务端不再放美术资源。用户要求**好好测试会不会出问题**：对比新旧加载方式下每张图每一格的可走性完全一致，刷怪、寻路、传送、掉落选格行为不变，用官方 244 张图全量对比，并对比内存和启动时间。
   - 现状：服务端直接读取客户端那份完整的 `.map` 文件（`ServerLibrary/Models/Map.cs:58-90`），但只用每格 14 字节里的 1 个字节判断能不能走，图片层完全不读。可走格每格都创建一个 `Cell` 对象，不可走格为 null。`LazyLoadMaps=False` 时启动加载全部 244 张图：官方数据实测 123,683 个对象、内存约 1.5 GB；`LazyLoadMaps=True`（默认）时，地图第一次有人进入才加载，启动后约 6,930 个对象、内存约 171 MB。
   - 为什么服务端必须有地图：它是权威方。客户端的移动包只有方向和距离；移动校验、怪物寻路、刷怪和随机传送选格、掉落选格、范围技能、安全区和传送点都靠服务端查格子。
@@ -339,10 +343,12 @@
 3. **插件破坏性变更**（P3-5）。
 4. **Mac 验证**：我这边只能在 Windows 上测试，Mac 的实机验证需要你来配合。
 5. **IME**（P4-3）：中文输入法是跨平台客户端里最容易出问题的一项，计划尽早做一个原型来验证。
-6. **Linux 路径**：`Session` 默认路径是 `.\Database\`，`Config.MapPath` 是 `.\Map\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。（`Logs.txt` 和 `Chat Logs.txt` 的路径已在 P1-7 修复。）
+6. **【已处理，P1-20】Linux 路径**：`Session` 默认路径是 `.\Database\`，`Config.MapPath` 是 `.\Map\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。（`Logs.txt` 和 `Chat Logs.txt` 的路径已在 P1-7 修复。）
 7. **角色名不支持中文**：上游 `Globals.CharacterReg` 是 `^[A-Za-z0-9]{3,15}$`，中文名会建角色失败（P1-10 测试中发现）。面向中文玩家需要放开，但要同时考虑长度、易混字符、客户端显示等问题。在阶段 2 移植分支功能时处理（分支里怎么做的要先查清楚）。
 8. **【已决定 2026-12-22：允许】用户数据是否允许直接修改**（用户回复：用户数据允许直接修改，**包括玩家身上装备的属性也可以随意增删改**。待做任务 P1-25。以下为原记录）（2026-12-22 记录）：原来桌面版的用户数据表格（邮件、掉落进度、攻城统计、元宝充值、商城销售）可以直接修改；Web 版（P1-12）目前做成了**只读**，因为这些是玩家的历史记录，随手修改容易导致数据对不上。需要补发物品时，可以用「在线玩家 → 发放物品」（P1-10），以后也可以用 P1-14 的通用编辑器。**如果你需要在用户数据页直接修改，告诉我，再加上编辑功能。** 做 P1-14 时会再问一次。
 9. **数据库加密强度**（P1-13 发现）：服务器会把数据库密钥发给每个连接的客户端，而 Users.db 用的也是这把密钥。如果要真正保护玩家数据，Users.db 需要单独用一把只有服务器知道的密钥（需要改 MirDB 和协议），在阶段 2 评估。
+
+10. **【待你决定】服务端地图内存（P1-22 后续）**：方案①（碰撞层）已做完，省的是磁盘和读取时间，**内存没变**：全量加载 248 张图仍约 1.5 GB，默认的懒加载（`LazyLoadMaps=True`）启动约 171 MB。要继续省内存，可选：②可走格不再每格建 `Cell` 对象，改成位图，只在格子上有东西（玩家、怪、物品、区域）时才建（改动大，涉及移动、寻路、刷怪、范围技能的所有查格子代码，收益最大）；③懒加载的地图长时间没人就卸载（改动小，要处理地图上的怪和掉落物、定时事件）；④只在后台显示每张图的加载状态和内存（最小改动）。**要做哪几个？**
 
 ---
 
@@ -374,3 +380,4 @@
 | 2026-12-22 | P1-19 | System.db 分发：复制到客户端、推送到远程服务器；接收端拒绝弱/默认 SyncKey，定长比较 | T-WEB：通过 318 项（50 项 Run C，新增 10 项含端到端推送）；T-ENC：21；T-DISP：23；T-BUILD：0 错误；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（错误提示） |
 | 2026-12-22 | P1-20 | Docker 多阶段镜像、compose、入口脚本、部署文档；服务端路径改为跨平台写法（PathUtil.Native） | Docker Desktop 实测：官方数据启动、Web 后台、配置写回、机器人进游戏、SIGTERM 存档、重启后数据保留；Windows：T-WEB 318、T-ENC 21、T-DISP 23、T-BUILD 0 错误、T-ITEM 6735、T-LOOT 正常 |
 | 2026-12-22 | P1-18 | 地图查看：可走格子图 + 区域重画（不需要美术资源）；MapGrid 供游戏和后台共用 | T-WEB：338（70 项 Run C，新增 20 项逐格对照官方地图）；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Chrome 人工测试通过 |
+| 2026-12-22 | P1-22 ① | 服务端碰撞层文件 .cmap 和 `--extract-maps` 提取命令；服务端可不带客户端地图运行；内存优化（②③④）记入待你决定 | T-MAP：13 项（248 张官方图逐格一致）；T-WEB：340（72 项 Run C，改为只用碰撞层启动）；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Docker 内提取实测；全量加载对比：文件 323 MB→2.75 MB，启动 2 秒→1 秒，内存 1.52→1.50 GB |

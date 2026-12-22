@@ -882,7 +882,15 @@ else
     Console.WriteLine("Run C: official data, game bot online");
     int failuresBeforeC = failures, checksBeforeC = checks;
     GameBot.LoadClientDatabase(officialDb);
-    await using var server = await TestServer.StartOfficialAsync(serverCoreDir, officialDb, mapDir, $"MasterPassword={MasterPassword}\r\n");
+    // P1-22: the game server runs on collision files only (made by ServerCore --extract-maps), no client .map files.
+    string collisionDir = Path.Combine(Path.GetTempPath(), "ZirconCollision-" + Guid.NewGuid().ToString("N"));
+    var extract = Process.Start(new ProcessStartInfo("dotnet", $"\"{Path.Combine(serverCoreDir, "ServerCore.dll")}\" --extract-maps \"{mapDir.TrimEnd(Path.DirectorySeparatorChar)}\" \"{collisionDir}\"") { RedirectStandardOutput = true, UseShellExecute = false })!;
+    string extractOutput = await extract.StandardOutput.ReadToEndAsync();
+    await extract.WaitForExitAsync();
+    int mapFiles = Directory.GetFiles(mapDir, "*.map").Length;
+    Check(extract.ExitCode == 0 && Directory.GetFiles(collisionDir, "*.cmap").Length == mapFiles && Directory.GetFiles(collisionDir, "*.map").Length == 0,
+        $"ServerCore --extract-maps writes one collision file per map ({mapFiles}): {extractOutput.Trim().Split('\n').Reverse().Skip(1).FirstOrDefault()?.Trim()}");
+    await using var server = await TestServer.StartOfficialAsync(serverCoreDir, officialDb, collisionDir + Path.DirectorySeparatorChar, $"MasterPassword={MasterPassword}\r\n");
     try
     {
         Check(server.Started, "server starts on the official database with real maps");
@@ -895,6 +903,8 @@ else
         Console.WriteLine($"  FAIL unexpected exception: {ex}");
     }
     Check(await server.ExitAsync() && server.ExitCode == 0, "official-data server exits cleanly");
+    Check(!server.Output.Contains("not found."), "no map file was missing on the collision-only server");
+    try { Directory.Delete(collisionDir, true); } catch { }
     gameChecks = checks - checksBeforeC;
     if (failures > failuresBeforeC) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
 }

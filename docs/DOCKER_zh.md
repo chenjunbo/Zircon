@@ -9,7 +9,16 @@
 | 宿主机 | 容器内 | 内容 |
 |---|---|---|
 | `docker/data/` | `/zircon/data` | 要保留的所有数据：`Database/System.db`（自己放进去）、`Users.db`（首次启动自动创建）、`Server.ini`、`Backup/`、日志、`Translations/` |
-| `docker/Map/` | `/zircon/Map`（只读） | 服务端地图文件（`*.map`） |
+| `docker/Map/` | `/zircon/Map`（只读） | 服务端地图：碰撞层文件 `*.cmap`（推荐，见下）或客户端的 `*.map` |
+
+服务端只需要地图的碰撞层。从客户端的 Map 目录提取一次（约 323 MB 变成 3 MB）：
+
+```sh
+docker compose build   # 生成镜像 zircon-server:latest
+docker run --rm -v /客户端/Map:/src:ro -v "$PWD/Map":/zircon/Map zircon-server:latest --extract-maps /src /zircon/Map
+```
+
+不用 Docker 时：`dotnet ServerCore.dll --extract-maps <客户端 Map 目录> <输出目录>`，再把 `[System] MapPath` 指向输出目录。地图改过以后要重新提取（`.map` 比 `.cmap` 新时，服务端会读 `.map` 并在日志里提醒）。
 
 ## 启动
 
