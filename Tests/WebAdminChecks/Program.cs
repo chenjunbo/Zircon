@@ -1837,6 +1837,9 @@ async Task RunGameChecks(TestServer server)
                 await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ItemSummonedMonsterLifetime"] = "00:00:03" } });
                 var mapNames = (await ItemCall(HttpMethod.Get, "api/db/MapInfo?pageSize=30")).Body.GetProperty("items").EnumerateArray()
                     .Select(m => m.GetProperty("FileName").GetString()).Where(n => !string.IsNullOrEmpty(n)).ToList();
+                // Remember where the GM is, to move back afterwards (later checks need a map with monsters).
+                int homeMap = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GmCharacter).GetProperty("mapIndex").GetInt32();
+                string? homeFile = (await ItemCall(HttpMethod.Get, $"api/db/MapInfo/{homeMap}")).Body.GetProperty("row").GetProperty("FileName").GetString();
                 uint summoned = 0; string usedOn = "", lastUse = "";
                 foreach (string mapName in mapNames)
                 {
@@ -1870,6 +1873,7 @@ async Task RunGameChecks(TestServer server)
                     }
                 }
                 await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ItemSummonedMonsterLifetime"] = "00:00:00" } });
+                if (homeFile != null) { await Gm(gm, $"@MOVE {homeFile}"); await Task.Delay(1500); }
                 Check(summoned != 0 && despawned,
                     $"ItemSummonedMonsterLifetime 3s: the boss summoned by {whistle} on {usedOn} despawns (summoned {summoned != 0}, despawned {despawned}; item {whistleInfo}; last use: {lastUse})");
             }

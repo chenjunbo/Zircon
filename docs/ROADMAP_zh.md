@@ -443,3 +443,4 @@
 | 2026-12-23 | P2-4 调查 | 版本强制校验上游已有；System.db 下发已由 P1-23 取代；客户端文件的更新方式列入「待你决定」第 19 条 | 只改文档 |
 | 2026-12-23 | P2-10 第 2 批 | `RankingTopLimit`（排行榜只给玩家看前 N 名，搜索也受限，管理员不受限）、`UserBackupIntervalMinutes`（Users.db 备份间隔，默认 60 = 上游） | T-WEB：466（新增 3 项，152 项 Run C：玩家机器人限制前 1 名后只看到第 1 名）；T-BUILD 0 错误 |
 | 2026-12-23 | P2-10 第 3 批 | `ItemSummonedMonsterLifetime`：道具（口哨）召唤的 BOSS 到时消失；新增 `MonsterObject.LifeLimit` | T-WEB：468（新增 2 项，153 项 Run C：管理员机器人在 0_000 用 WhiteWhistle 召唤 BOSS，3 秒后 BOSS 被移除）；T-BUILD 0 错误 |
+| 2026-12-23 | P2-10 第 3 批（测试修正） | 上一次提交时召唤测试把管理员机器人留在没有怪物的 0_000，后面的 `@找怪物`/`@清理怪物` 两项失败；改成测试完把机器人移回原来的地图 | T-WEB：468 全部通过（153 项 Run C） |
