@@ -2,7 +2,9 @@ using System;
 using System.Net;
 using System.Reflection;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -37,7 +39,14 @@ namespace Server.WebAdmin
             builder.Logging.SetMinimumLevel(LogLevel.Warning);
             builder.WebHost.ConfigureKestrel(options => options.Listen(address, Config.WebAdminPort));
 
+            builder.Services
+                .AddAuthentication(AdminTokenHandler.SchemeName)
+                .AddScheme<AuthenticationSchemeOptions, AdminTokenHandler>(AdminTokenHandler.SchemeName, null);
+            builder.Services.AddAuthorization();
+
             var app = builder.Build();
+            app.UseAuthentication();
+            app.UseAuthorization();
             MapEndpoints(app);
 
             app.StartAsync().GetAwaiter().GetResult();
@@ -59,7 +68,10 @@ namespace Server.WebAdmin
 
         private static void MapEndpoints(WebApplication app)
         {
+            // Anonymous: liveness only, no game data beyond the player count.
             app.MapGet("/api/health", GetHealth);
+
+            AdminAuth.Map(app);
         }
 
         private static async Task<IResult> GetHealth()

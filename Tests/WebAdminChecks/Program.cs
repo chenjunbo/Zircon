@@ -1,12 +1,14 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using ZirconTestSupport;
 
 // Black-box checks for the web admin hosted by ServerCore.
-// Starts the BUILT ServerCore (build it first) in a disposable folder with a seeded test database,
+// Starts the BUILT ServerCore (build it first) in disposable folders with seeded test databases,
 // talks to it over HTTP, then shuts it down through the console "exit" command.
 // Usage: dotnet run --project Tests/WebAdminChecks [-- <ServerCore output folder>]
 
@@ -26,138 +28,193 @@ if (!File.Exists(Path.Combine(serverCoreDir, "ServerCore.dll")))
     return 2;
 }
 
-string work = Path.Combine(Path.GetTempPath(), "ZirconWebAdminChecks-" + Guid.NewGuid().ToString("N"));
-CopyDirectory(serverCoreDir, work);
-TestDatabaseSeeder.Seed(work);
+const string MasterPassword = "Test-Master-Password-42";
+var admin = new TestAccount("admin@test.local", "AdminPass1", Admin: true);
+var admin2 = new TestAccount("admin2@test.local", "AdminPass2", Admin: true);
+var player = new TestAccount("player@test.local", "PlayerPass1", Admin: false);
+var banned = new TestAccount("banned@test.local", "BannedPass1", Admin: true, BannedUntil: DateTime.Now.AddDays(1));
+var inactive = new TestAccount("inactive@test.local", "Inactive1", Admin: true, Activated: false);
 
-int gamePort = FreePort(), webPort = FreePort(), userCountPort = FreePort();
-File.WriteAllText(Path.Combine(work, "Server.ini"),
-    $"[Network]\r\nPort={gamePort}\r\nUserCountPort={userCountPort}\r\n[WebAdmin]\r\nEnableWebAdmin=True\r\nWebAdminBindAddress=127.0.0.1\r\nWebAdminPort={webPort}\r\n");
-Console.WriteLine($"Work folder: {work} (game {gamePort}, web {webPort})");
+var keptFolders = new List<string>();
 
-var output = new StringBuilder();
-var webReady = new TaskCompletionSource();
-var process = new Process
+// ---------- Run A: full feature set ----------
+Console.WriteLine("Run A: health, auth flow, shutdown");
+await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPassword={MasterPassword}\r\n", "", admin, admin2, player, banned, inactive))
 {
-    StartInfo = new ProcessStartInfo("dotnet", $"\"{Path.Combine(work, "ServerCore.dll")}\"")
+    try
     {
-        WorkingDirectory = work,
-        RedirectStandardInput = true,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        UseShellExecute = false,
-    }
-};
-void OnLine(string? line)
-{
-    if (line == null) return;
-    lock (output) output.AppendLine(line);
-    if (line.Contains("Web admin started")) webReady.TrySetResult();
-}
-process.OutputDataReceived += (_, e) => OnLine(e.Data);
-process.ErrorDataReceived += (_, e) => OnLine(e.Data);
-process.Start();
-process.BeginOutputReadLine();
-process.BeginErrorReadLine();
+        Check(server.Started, "server starts and reports the web admin address");
+        if (!server.Started) throw new TimeoutException("server did not start");
+        var http = server.Http;
 
-try
-{
-    var started = await Task.WhenAny(webReady.Task, Task.Delay(TimeSpan.FromSeconds(60)), process.WaitForExitAsync());
-    Check(started == webReady.Task, "server starts and reports the web admin address");
-    if (started != webReady.Task) throw new TimeoutException("server did not start");
-
-    using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{webPort}/"), Timeout = TimeSpan.FromSeconds(10) };
-
-    // T-WEB-1: health
-    var health = await http.GetAsync("api/health");
-    Check(health.StatusCode == HttpStatusCode.OK, $"GET /api/health returns 200 (got {(int)health.StatusCode})");
-    using (var json = JsonDocument.Parse(await health.Content.ReadAsStringAsync()))
-    {
-        var root = json.RootElement;
-        Check(root.GetProperty("status").GetString() == "ok", "health status is ok");
-        Check(root.GetProperty("environment").GetString() == "running", "environment reported as running");
-        Check(root.GetProperty("players").ValueKind == JsonValueKind.Number && root.GetProperty("players").GetInt32() == 0, "player count read through the game loop (0)");
-    }
-
-    // T-WEB-2: unknown routes are 404, not served by something else.
-    var missing = await http.GetAsync("api/does-not-exist");
-    Check(missing.StatusCode == HttpStatusCode.NotFound, "unknown API route returns 404");
-
-    // T-WEB-3: concurrent requests all succeed (each one round-trips through the game loop).
-    var many = await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => http.GetAsync("api/health")));
-    Check(many.All(r => r.StatusCode == HttpStatusCode.OK), "50 concurrent health requests succeed");
-
-    // T-WEB-4: default bind is loopback only (config written above), so the LAN address must refuse.
-    var lan = Dns.GetHostAddresses(Dns.GetHostName()).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a));
-    if (lan != null)
-    {
-        bool refused;
-        try
+        // Health
+        var health = await http.GetAsync("api/health");
+        Check(health.StatusCode == HttpStatusCode.OK, $"GET /api/health returns 200 without login (got {(int)health.StatusCode})");
+        using (var json = JsonDocument.Parse(await health.Content.ReadAsStringAsync()))
         {
-            using var probe = new TcpClient();
-            await probe.ConnectAsync(lan, webPort).WaitAsync(TimeSpan.FromSeconds(3));
-            refused = false;
+            var root = json.RootElement;
+            Check(root.GetProperty("status").GetString() == "ok", "health status is ok");
+            Check(root.GetProperty("environment").GetString() == "running", "environment reported as running");
+            Check(root.GetProperty("players").ValueKind == JsonValueKind.Number && root.GetProperty("players").GetInt32() == 0, "player count read through the game loop (0)");
         }
-        catch { refused = true; }
-        Check(refused, $"web admin not reachable on LAN address {lan} when bound to 127.0.0.1");
+
+        Check((await http.GetAsync("api/does-not-exist")).StatusCode == HttpStatusCode.NotFound, "unknown API route returns 404");
+
+        var many = await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => http.GetAsync("api/health")));
+        Check(many.All(r => r.StatusCode == HttpStatusCode.OK), "50 concurrent health requests succeed");
+
+        var lan = Dns.GetHostAddresses(Dns.GetHostName()).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a));
+        if (lan != null)
+        {
+            bool refused;
+            try
+            {
+                using var probe = new TcpClient();
+                await probe.ConnectAsync(lan, server.WebPort).WaitAsync(TimeSpan.FromSeconds(3));
+                refused = false;
+            }
+            catch { refused = true; }
+            Check(refused, $"web admin not reachable on LAN address {lan} when bound to 127.0.0.1");
+        }
+
+        // Protected endpoints without a valid token
+        Check((await http.GetAsync("api/auth/me")).StatusCode == HttpStatusCode.Unauthorized, "/api/auth/me without token returns 401");
+        Check((await Get(http, "api/auth/me", "not-a-real-token")).StatusCode == HttpStatusCode.Unauthorized, "/api/auth/me with a forged token returns 401");
+
+        // Rejected logins all look the same
+        var unknown = await Login(http, "nobody@test.local", "Whatever1");
+        var wrong = await Login(http, admin.Email, "WrongPass1");
+        Check(unknown.Status == HttpStatusCode.Unauthorized && wrong.Status == HttpStatusCode.Unauthorized, "unknown account and wrong password both return 401");
+        Check(unknown.Error == "invalid_credentials" && unknown.Error == wrong.Error, "unknown account and wrong password give the same error (no account enumeration)");
+        Check((await Login(http, player.Email, player.Password)).Status == HttpStatusCode.Unauthorized, "correct password on a non-admin account is refused");
+        Check((await Login(http, banned.Email, banned.Password)).Status == HttpStatusCode.Unauthorized, "banned admin account is refused");
+        Check((await Login(http, inactive.Email, inactive.Password)).Status == HttpStatusCode.Unauthorized, "unactivated admin account is refused");
+
+        // Successful login, session lifecycle
+        var ok = await Login(http, admin.Email.ToUpperInvariant(), admin.Password);
+        Check(ok.Status == HttpStatusCode.OK && !string.IsNullOrEmpty(ok.Token), "admin account logs in (e-mail is case-insensitive)");
+        Check(ok.Role == "Admin" && ok.Account == admin.Email, $"login reports role Admin and the stored e-mail (got {ok.Role}, {ok.Account})");
+
+        var me = await Get(http, "api/auth/me", ok.Token);
+        Check(me.StatusCode == HttpStatusCode.OK, "/api/auth/me with the token returns 200");
+
+        var refreshed = await Send(http, HttpMethod.Post, "api/auth/refresh", ok.Token);
+        string newToken = (await ReadJson(refreshed)).GetProperty("token").GetString()!;
+        Check(refreshed.StatusCode == HttpStatusCode.OK && newToken != ok.Token, "refresh issues a new token");
+        Check((await Get(http, "api/auth/me", newToken)).StatusCode == HttpStatusCode.OK, "refreshed token works");
+        Check((await Get(http, "api/auth/me", ok.Token)).StatusCode == HttpStatusCode.Unauthorized, "old token is revoked after refresh");
+
+        Check((await Send(http, HttpMethod.Post, "api/auth/logout", newToken)).StatusCode == HttpStatusCode.NoContent, "logout returns 204");
+        Check((await Get(http, "api/auth/me", newToken)).StatusCode == HttpStatusCode.Unauthorized, "token is revoked after logout");
+
+        // Lockout: per (IP, login name)
+        for (int i = 0; i < 5; i++) await Login(http, admin2.Email, "WrongPass1");
+        var lockedOut = await Login(http, admin2.Email, admin2.Password);
+        Check(lockedOut.Status == (HttpStatusCode)429, $"after 5 failures even the correct password is refused with 429 (got {(int)lockedOut.Status})");
+        Check(lockedOut.RetryAfter is > 0, "lockout response carries Retry-After");
+        Check((await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, "a lockout on one login name does not block another");
+
+        // Master password
+        Check((await Master(http, "wrong-master-password")).Status == HttpStatusCode.Unauthorized, "wrong master password returns 401");
+        var master = await Master(http, MasterPassword);
+        Check(master.Status == HttpStatusCode.OK && master.Role == "Master", "configured master password logs in with role Master");
+        var masterMe = await Get(http, "api/auth/me", master.Token);
+        Check(masterMe.StatusCode == HttpStatusCode.OK && (await ReadJson(masterMe)).GetProperty("role").GetString() == "Master", "master session is accepted on protected routes");
+
+        // Graceful shutdown
+        string usersDb = Path.Combine(server.Folder, "Database", "Users.db");
+        DateTime beforeExit = DateTime.UtcNow;
+        await Task.Delay(50);
+        var exitedCleanly = await server.ExitAsync();
+        Check(exitedCleanly, "console 'exit' stops the server");
+        Check(server.ExitCode == 0, $"exit code 0 (got {server.ExitCode})");
+        Check(File.Exists(usersDb) && File.GetLastWriteTimeUtc(usersDb) > beforeExit, "Users.db written during shutdown (newer than the exit command)");
+        string ini = File.ReadAllText(Path.Combine(server.Folder, "Server.ini"));
+        // The test wrote only some keys; MapPath proves the server itself rewrote the file on shutdown.
+        Check(ini.Contains("MapPath=") && ini.Contains("[WebAdmin]") && ini.Contains($"WebAdminPort={server.WebPort}"), "Server.ini rewritten on shutdown, including the [WebAdmin] section");
+
+        bool reachable;
+        try { await http.GetAsync("api/health").WaitAsync(TimeSpan.FromSeconds(3)); reachable = true; }
+        catch { reachable = false; }
+        Check(!reachable, "web admin is closed after shutdown");
     }
-
-    // T-SRV graceful shutdown: "exit" saves and the process exits cleanly.
-    process.StandardInput.WriteLine("exit");
-    var exited = await Task.WhenAny(process.WaitForExitAsync(), Task.Delay(TimeSpan.FromSeconds(60)));
-    Check(exited != null && process.HasExited, "console 'exit' stops the server");
-    Check(process.HasExited && process.ExitCode == 0, $"exit code 0 (got {(process.HasExited ? process.ExitCode : -1)})");
-    Check(File.Exists(Path.Combine(work, "Database", "Users.db")), "Users.db saved on shutdown");
-    string ini = File.ReadAllText(Path.Combine(work, "Server.ini"));
-    // The test wrote only [Network] and [WebAdmin]; MapPath proves the server itself rewrote the file on shutdown.
-    Check(ini.Contains("MapPath=") && ini.Contains("[WebAdmin]") && ini.Contains($"WebAdminPort={webPort}"), "Server.ini rewritten on shutdown, including the [WebAdmin] section");
-
-    var after = await Task.WhenAny(http.GetAsync("api/health"), Task.Delay(3000)).ContinueWith(t => t.Result is Task<HttpResponseMessage> r && r.Status == TaskStatus.RanToCompletion);
-    Check(!after, "web admin is closed after shutdown");
+    catch (Exception ex)
+    {
+        failures++;
+        Console.WriteLine($"  FAIL unexpected: {ex.GetType().Name}: {ex.Message}");
+    }
+    if (failures > 0) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
 }
-catch (Exception ex)
+
+// ---------- Run B: default master password, short token lifetime ----------
+Console.WriteLine("Run B: default master password refused, token expiry");
+int failuresBefore = failures;
+await using (var server = await TestServer.StartAsync(serverCoreDir, "", "WebAdminTokenLifetime=00:00:03\r\n", admin))
 {
-    failures++;
-    Console.WriteLine($"  FAIL unexpected: {ex.GetType().Name}: {ex.Message}");
-}
-finally
-{
-    if (!process.HasExited) process.Kill(entireProcessTree: true);
+    try
+    {
+        Check(server.Started, "server starts with the built-in master password");
+        if (!server.Started) throw new TimeoutException("server did not start");
+        var http = server.Http;
+
+        var refused = await Master(http, "anything-at-all");
+        Check(refused.Status == HttpStatusCode.Forbidden && refused.Error == "master_disabled", $"master login is disabled while MasterPassword is the built-in default (got {(int)refused.Status} {refused.Error})");
+
+        var ok = await Login(http, admin.Email, admin.Password);
+        Check(ok.Status == HttpStatusCode.OK, "account login still works");
+        Check((await Get(http, "api/auth/me", ok.Token)).StatusCode == HttpStatusCode.OK, "token valid right after login");
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        Check((await Get(http, "api/auth/me", ok.Token)).StatusCode == HttpStatusCode.Unauthorized, "token expires after WebAdminTokenLifetime (3 s)");
+
+        Check(await server.ExitAsync() && server.ExitCode == 0, "second server exits cleanly");
+    }
+    catch (Exception ex)
+    {
+        failures++;
+        Console.WriteLine($"  FAIL unexpected: {ex.GetType().Name}: {ex.Message}");
+    }
+    if (failures > failuresBefore) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
 }
 
 if (failures > 0)
 {
-    Console.WriteLine("---- server output ----");
-    lock (output) Console.WriteLine(output.ToString());
-    Console.WriteLine($"{failures} of {checks} web admin checks failed. Work folder kept: {work}");
+    Console.WriteLine($"{failures} of {checks} web admin checks failed. Work folders kept: {string.Join(", ", keptFolders)}");
     return 1;
 }
 
 Console.WriteLine($"Passed {checks} web admin checks.");
-try { Directory.Delete(work, true); } catch { }
 return 0;
 
-static int FreePort()
+// ---------- helpers ----------
+static async Task<(HttpStatusCode Status, string? Token, string? Role, string? Account, string? Error, int? RetryAfter)> Login(HttpClient http, string email, string password)
+    => await AuthCall(http, "api/auth/login", new { email, password });
+
+static async Task<(HttpStatusCode Status, string? Token, string? Role, string? Account, string? Error, int? RetryAfter)> Master(HttpClient http, string password)
+    => await AuthCall(http, "api/auth/master", new { password });
+
+static async Task<(HttpStatusCode Status, string? Token, string? Role, string? Account, string? Error, int? RetryAfter)> AuthCall(HttpClient http, string path, object body)
 {
-    var listener = new TcpListener(IPAddress.Loopback, 0);
-    listener.Start();
-    int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-    listener.Stop();
-    return port;
+    var response = await http.PostAsJsonAsync(path, body);
+    JsonElement json = await ReadJson(response);
+    string? Str(string name) => json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    int? retry = response.Headers.RetryAfter?.Delta is TimeSpan d ? (int)d.TotalSeconds : null;
+    return (response.StatusCode, Str("token"), Str("role"), Str("account"), Str("error"), retry);
 }
 
-static void CopyDirectory(string source, string destination)
+static async Task<JsonElement> ReadJson(HttpResponseMessage response)
 {
-    Directory.CreateDirectory(destination);
-    foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
-    {
-        string relative = Path.GetRelativePath(source, file);
-        // Never carry over data or config from the build folder.
-        if (relative.StartsWith("Database", StringComparison.OrdinalIgnoreCase) || relative.StartsWith("Backup", StringComparison.OrdinalIgnoreCase) || relative.Equals("Server.ini", StringComparison.OrdinalIgnoreCase)) continue;
-        string target = Path.Combine(destination, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Copy(file, target);
-    }
+    string text = await response.Content.ReadAsStringAsync();
+    if (string.IsNullOrWhiteSpace(text)) return default;
+    try { return JsonDocument.Parse(text).RootElement.Clone(); } catch { return default; }
+}
+
+static Task<HttpResponseMessage> Get(HttpClient http, string path, string token) => Send(http, HttpMethod.Get, path, token);
+
+static Task<HttpResponseMessage> Send(HttpClient http, HttpMethod method, string path, string token)
+{
+    var request = new HttpRequestMessage(method, path);
+    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    return http.SendAsync(request);
 }
 
 static string FindDefaultServerCoreDir()
@@ -167,4 +224,117 @@ static string FindDefaultServerCoreDir()
     if (dir?.Parent == null) throw new DirectoryNotFoundException("Repository root not found; pass the ServerCore folder as an argument.");
     // ServerCore.csproj writes Debug output to ..\..\Debug\ServerCore relative to the project, i.e. <repo>\..\Debug\ServerCore.
     return Path.Combine(dir.Parent.FullName, "Debug", "ServerCore");
+}
+
+/// <summary>A ServerCore process in its own disposable folder with free ports.</summary>
+sealed class TestServer : IAsyncDisposable
+{
+    public string Folder { get; private init; } = "";
+    public int WebPort { get; private init; }
+    public bool Started { get; private set; }
+    public int ExitCode => _process.HasExited ? _process.ExitCode : -1;
+    public bool KeepFolder { get; set; }
+    public HttpClient Http { get; private init; } = null!;
+
+    private Process _process = null!;
+    private readonly StringBuilder _output = new();
+
+    public static async Task<TestServer> StartAsync(string serverCoreDir, string systemSection, string webAdminSection, params TestAccount[] accounts)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ZirconWebAdminChecks-" + Guid.NewGuid().ToString("N"));
+        CopyDirectory(serverCoreDir, folder);
+        TestDatabaseSeeder.Seed(folder, accounts);
+
+        int gamePort = FreePort(), webPort = FreePort(), userCountPort = FreePort();
+        // Each section appears once: ConfigReader replaces a section wholesale when its header repeats.
+        File.WriteAllText(Path.Combine(folder, "Server.ini"),
+            $"[Network]\r\nPort={gamePort}\r\nUserCountPort={userCountPort}\r\n" +
+            $"[System]\r\n{systemSection}" +
+            $"[WebAdmin]\r\nEnableWebAdmin=True\r\nWebAdminBindAddress=127.0.0.1\r\nWebAdminPort={webPort}\r\n{webAdminSection}");
+
+        var server = new TestServer
+        {
+            Folder = folder,
+            WebPort = webPort,
+            Http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{webPort}/"), Timeout = TimeSpan.FromSeconds(15) },
+        };
+        Console.WriteLine($"  work folder: {folder} (game {gamePort}, web {webPort})");
+
+        var ready = new TaskCompletionSource();
+        server._process = new Process
+        {
+            StartInfo = new ProcessStartInfo("dotnet", $"\"{Path.Combine(folder, "ServerCore.dll")}\"")
+            {
+                WorkingDirectory = folder,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            }
+        };
+        void OnLine(string? line)
+        {
+            if (line == null) return;
+            lock (server._output) server._output.AppendLine(line);
+            if (line.Contains("Web admin started")) ready.TrySetResult();
+        }
+        server._process.OutputDataReceived += (_, e) => OnLine(e.Data);
+        server._process.ErrorDataReceived += (_, e) => OnLine(e.Data);
+        server._process.Start();
+        server._process.BeginOutputReadLine();
+        server._process.BeginErrorReadLine();
+
+        var first = await Task.WhenAny(ready.Task, Task.Delay(TimeSpan.FromSeconds(60)), server._process.WaitForExitAsync());
+        server.Started = first == ready.Task;
+        return server;
+    }
+
+    public async Task<bool> ExitAsync()
+    {
+        if (_process.HasExited) return true;
+        _process.StandardInput.WriteLine("exit");
+        await Task.WhenAny(_process.WaitForExitAsync(), Task.Delay(TimeSpan.FromSeconds(60)));
+        return _process.HasExited;
+    }
+
+    public void DumpOutput()
+    {
+        Console.WriteLine("  ---- server output ----");
+        lock (_output) Console.WriteLine(_output.ToString());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_process.HasExited)
+        {
+            _process.Kill(entireProcessTree: true);
+            await _process.WaitForExitAsync();
+        }
+        Http.Dispose();
+        if (!KeepFolder)
+            try { Directory.Delete(Folder, true); } catch { }
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(source, file);
+            // Never carry over data or config from the build folder.
+            if (relative.StartsWith("Database", StringComparison.OrdinalIgnoreCase) || relative.StartsWith("Backup", StringComparison.OrdinalIgnoreCase) || relative.Equals("Server.ini", StringComparison.OrdinalIgnoreCase)) continue;
+            string target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+    }
 }

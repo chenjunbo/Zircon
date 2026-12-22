@@ -11,6 +11,9 @@ namespace Server
     {
         static void Main(string[] args)
         {
+            // The compiled-in default is public; the web admin refuses master logins while it is still in use.
+            AdminAuth.DefaultMasterPassword = Config.MasterPassword;
+
             var assembly = Assembly.GetAssembly(typeof(Config));
             ConfigReader.Load(assembly);
             Config.LoadVersion();

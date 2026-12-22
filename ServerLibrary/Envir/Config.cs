@@ -161,6 +161,13 @@ namespace Server.Envir
         /// <summary>Address the admin site listens on. Loopback by default; set 0.0.0.0 (e.g. in Docker) to expose it.</summary>
         public static string WebAdminBindAddress { get; set; } = "127.0.0.1";
         public static ushort WebAdminPort { get; set; } = 7080;
+        /// <summary>How long an admin login token stays valid. Refresh issues a new one.</summary>
+        public static TimeSpan WebAdminTokenLifetime { get; set; } = TimeSpan.FromHours(1);
+        /// <summary>Allow logging in with [System] MasterPassword (bootstrap before any account has Admin). Refused while it is the built-in default.</summary>
+        public static bool WebAdminAllowMasterPassword { get; set; } = true;
+        /// <summary>Failed logins per (IP, login name) before that pair is locked out.</summary>
+        public static int WebAdminMaxFailedLogins { get; set; } = 5;
+        public static TimeSpan WebAdminLockoutTime { get; set; } = TimeSpan.FromMinutes(15);
 
         public static void LoadVersion()
         {

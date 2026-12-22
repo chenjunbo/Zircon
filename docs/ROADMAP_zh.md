@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed 14 dispatcher checks`（检查数只增不减） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 13）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 40，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -80,8 +80,14 @@
   - 顺带修了上游 ServerCore 的两个缺陷：(1) Ctrl+C 时没有设置 `e.Cancel = true`，进程会被直接杀掉、**来不及存档**；(2) 输入被重定向或关闭时（Docker、服务模式），`Console.ReadLine()` 一直返回 null，主循环空转占满 CPU。现在改为后台线程读命令；新增 `exit`、`quit`、`stop` 命令用于正常关服。
   - `Tools/SeedTestDatabase` 的生成逻辑拆到了 `Seed.cs`，供测试共用。
   - 验收：T-WEB 共 13 项全部通过，包括：health 返回 200 且在线人数是经过游戏主线程读到的；未知路由返回 404；50 个并发请求都成功；绑定 127.0.0.1 时局域网地址访问不到；`exit` 正常关服，退出码 0；Users.db 已保存；Server.ini 在关服时重写并带上 [WebAdmin] 分区；关服后 Web 端口已关闭。T-SRV（官方库加地图）人工验证通过。**Ctrl+C 存档没有做自动化测试**（Windows 上不好用程序发 Ctrl+C），代码改动只有一行 `e.Cancel = true`。
-- [ ] **P1-3 认证**：JWT 登录，参考分支的 `Server/WebApi/Auth/JwtHelper.cs` 和 `AuthEndpoints.cs`。管理员身份来自上游的 `AccountInfo.Identity`；首次启动的初始化管理员流程参考分支的 `init-admin`。
-  - 验收：未登录访问受保护接口返回 401；身份等级不足返回 403；token 过期后可以刷新
+- [x] **P1-3 认证**（方案已和你确认）：后台有两种登录方式。
+  - **账号登录** `POST /api/auth/login {email, password}`：只允许 `AccountInfo.Admin = true`、已激活、未被封禁的账号；密码用游戏原有的 PBKDF2 校验（`SEnvir.PasswordMatch`，由 private 改成了 public）。
+  - **主密码登录** `POST /api/auth/master {password}`：使用 `[System] MasterPassword`，用于还没有管理员账号时的首次部署。**如果主密码仍是源码里的默认值，或者少于 8 位，就拒绝登录（返回 403 master_disabled）**，因为上游源码是公开的，默认值谁都知道。默认值在读取 Server.ini 之前就记录下来，比较时不依赖写死的字符串。
+  - **令牌**：服务端会话（`ServerCore/WebAdmin/AdminSessions.cs`），是 256 位随机值，只保存在内存里。**没有采用分支的 JWT 方案**，原因是：登出和刷新能让旧令牌立刻失效，被取消管理员或被封禁的账号会在下一次请求时被踢出，也不需要管理签名密钥；代价是服务器重启后需要重新登录。另有 `POST /api/auth/refresh`、`POST /api/auth/logout`、`GET /api/auth/me`。
+  - **防暴力破解**：按"IP + 登录名"计算失败次数，达到 `WebAdminMaxFailedLogins`（默认 5 次）后，锁定 `WebAdminLockoutTime`（默认 15 分钟），锁定期间连正确密码也会被拒绝，返回 429 和 Retry-After。账号不存在、密码错、不是管理员，返回的错误完全一样，而且都会做一次哈希计算，防止通过响应内容或耗时猜出哪些账号存在。登录成功和失败都写入日志（带 IP，不记录密码）。
+  - 新增配置项（`[WebAdmin]`）：`WebAdminTokenLifetime=01:00:00`、`WebAdminAllowMasterPassword=True`、`WebAdminMaxFailedLogins=5`、`WebAdminLockoutTime=00:15:00`。
+  - `Tools/SeedTestDatabase/Seed.cs` 现在可以创建测试账号（管理员、普通玩家、封禁、未激活）。
+  - 验收：T-WEB 从 13 项增加到 40 项，全部通过，覆盖以上所有规则，另外包括令牌 3 秒过期（第二次启动服务器时验证），以及关服时 Users.db 确实重新写入（比较修改时间）。**还没有测试"账号在登录期间被取消管理员"的情况**，因为目前还没有修改账号的接口，留到 P1-8 补上。
 - [ ] **P1-4 前端框架**：`ServerCore/wwwroot/`，静态 HTML + JS，参考分支 `wwwroot` 的布局（`api.js`、`auth.js`、主题），中英文双语。
   - 验收：浏览器打开能看到登录页，登录后进入仪表盘
 - [ ] **P1-5 新增测试项目 `Tests/WebAdminChecks`**：用 `WebApplicationFactory` 或者真实启动 ServerCore 加临时数据库，对 API 做黑盒测试，并加入回归基线（T-WEB）。
@@ -224,3 +230,4 @@
 | 2026-12-22 | P0-5 | 在 LOMCN 找到官方数据（需要登录）；下载官方 Database 20251014 并解压，Client.7z 正在下载；分支库挪到 `ZirconTestData\fork-db-2022\` | InspectDatabase：兼容；T-SRV（官方库、无地图）：启动成功 |
 | 2026-12-22 | P0-5 | 下载并解压 Client.7z（含地图）；安装 7-Zip；写好测试用的 Server.ini | 校验通过；T-SRV（官方库加地图）：地图相关错误从约 1900 行降到 0；全量加载地图无报错 |
 | 2026-12-22 | P1-2 | ServerCore 托管 Kestrel Web 后台，提供 `/api/health`；新增 `[WebAdmin]` 配置；修复 Ctrl+C 不存档和输入关闭时空转两个问题；新增 `exit` 命令；新增 `Tests/WebAdminChecks`（T-WEB） | T-WEB：通过 13 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；T-SRV（官方库加地图）：health 返回 running，局域网地址不可达，exit 后退出码 0 |
+| 2026-12-22 | P1-3 | 后台登录认证：账号和主密码两种登录方式、服务端会话令牌、失败锁定、主密码为默认值时禁止登录；测试库生成器支持创建账号 | T-WEB：通过 40 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |

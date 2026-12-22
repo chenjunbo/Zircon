@@ -4074,7 +4074,7 @@ namespace Server.Envir
 
             return totalHash;
         }
-        private static bool PasswordMatch(string password, byte[] totalHash)
+        public static bool PasswordMatch(string password, byte[] totalHash)
         {
             if (totalHash == null || totalHash.Length != SaltSize + hashSize) return false;
 
