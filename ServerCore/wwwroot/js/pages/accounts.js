@@ -57,6 +57,7 @@
       if (a.online) span.appendChild(el('span', 'badge ok', t('acc.online')));
       if (a.admin) span.appendChild(el('span', 'badge accent', t('acc.admin')));
       if (a.observer) span.appendChild(el('span', 'badge', t('acc.observer')));
+      if (a.gmLevel) span.appendChild(el('span', 'badge', t('acc.gm.' + a.gmLevel)));
       if (a.banned) span.appendChild(el('span', 'badge bad', t('acc.banned')));
       if (a.chatBanned) span.appendChild(el('span', 'badge warn', t('acc.chatBanned')));
       if (!a.activated) span.appendChild(el('span', 'badge warn', t('acc.inactive')));
@@ -245,9 +246,16 @@
         boxes[f] = cb;
         flags.appendChild(lab);
       }
+      // decision 13: game master level for admin commands in the game
+      const gmLab = el('label', 'check', t('acc.gmLevel') + ' ');
+      const gm = el('select', 'select');
+      for (let i = 0; i <= 4; i++) { const o = el('option', null, t('acc.gm.' + i)); o.value = String(i); gm.appendChild(o); }
+      gm.value = String(a.gmLevel || 0);
+      gmLab.appendChild(gm);
+      flags.appendChild(gmLab);
       const saveFlags = button(t('acc.save'));
       saveFlags.addEventListener('click', () => act('flags', {
-        admin: boxes.admin.checked, observer: boxes.observer.checked, activated: boxes.activated.checked,
+        admin: boxes.admin.checked, observer: boxes.observer.checked, activated: boxes.activated.checked, gmLevel: Number(gm.value),
       }, t('acc.flagsOk')));
       flags.appendChild(saveFlags);
       actions.appendChild(flags);

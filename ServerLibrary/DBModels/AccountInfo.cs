@@ -552,6 +552,22 @@ namespace Server.DBModels
 
         public bool TempAdmin;
 
+        /// <summary>Decision 13: the account's game master level (which admin commands it may use in game).</summary>
+        public Server.Envir.Commands.GMLevel GMLevel
+        {
+            get { return _GMLevel; }
+            set
+            {
+                if (_GMLevel == value) return;
+
+                var oldValue = _GMLevel;
+                _GMLevel = value;
+
+                OnChanged(oldValue, value, "GMLevel");
+            }
+        }
+        private Server.Envir.Commands.GMLevel _GMLevel;
+
         [Association("Currencies")]
         public DBBindingList<UserCurrency> Currencies { get; set; }
 

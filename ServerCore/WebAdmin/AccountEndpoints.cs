@@ -23,7 +23,7 @@ namespace Server.WebAdmin
 
         public record BanRequest(int? Minutes, string Reason);
         public record ChatBanRequest(int Minutes);
-        public record FlagsRequest(bool? Admin, bool? Observer, bool? Activated);
+        public record FlagsRequest(bool? Admin, bool? Observer, bool? Activated, int? GmLevel = null);
         public record PasswordRequest(string Password);
 
         public static void Map(IEndpointRouteBuilder app)
@@ -59,6 +59,7 @@ namespace Server.WebAdmin
             index = a.Index,
             email = a.EMailAddress,
             admin = a.Admin,
+            gmLevel = (int)a.GMLevel,
             observer = a.Observer,
             activated = a.Activated,
             banned = IsBanned(a),
@@ -192,14 +193,17 @@ namespace Server.WebAdmin
         {
             AccountInfo a = Find(index);
             if (a == null) return GameThread.NotFound("Account");
-            if (body == null || (body.Admin == null && body.Observer == null && body.Activated == null))
+            if (body == null || (body.Admin == null && body.Observer == null && body.Activated == null && body.GmLevel == null))
                 return GameThread.Invalid("Nothing to change.");
+            if (body.GmLevel is < 0 or > (int)Server.Envir.Commands.GMLevel.SuperAdmin)
+                return GameThread.Invalid("gmLevel must be 0 (none) to 4 (super admin).");
             if (IsSelf(a, context) && (body.Admin == false || body.Activated == false))
                 return GameThread.Error(StatusCodes.Status409Conflict, "self", "You cannot remove your own admin rights or deactivate your own account.");
 
             var changes = new System.Collections.Generic.List<string>();
             if (body.Admin is bool admin && admin != a.Admin) { a.Admin = admin; changes.Add($"Admin={admin}"); }
             if (body.Observer is bool observer && observer != a.Observer) { a.Observer = observer; changes.Add($"Observer={observer}"); }
+            if (body.GmLevel is int gm && (Server.Envir.Commands.GMLevel)gm != a.GMLevel) { a.GMLevel = (Server.Envir.Commands.GMLevel)gm; changes.Add($"GMLevel={a.GMLevel}"); } // decision 13
             if (body.Activated is bool activated && activated != a.Activated)
             {
                 a.Activated = activated;

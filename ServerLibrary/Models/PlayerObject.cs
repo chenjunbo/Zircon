@@ -1050,6 +1050,9 @@ namespace Server.Models
             Connection.ReceiveChatWithObservers(con => con.Language.Welcome, MessageType.Announcement);
             foreach (string line in WelcomeMessages.Lines) // P2-10
                 Connection.ReceiveChat(line, MessageType.Announcement);
+            var gmLevel = Server.Envir.Commands.CommandLevels.Of(Character.Account); // decision 13 (fork: 你正在以 [...] 身份登录)
+            if (gmLevel > Server.Envir.Commands.GMLevel.None)
+                Connection.ReceiveChat($"你正在以 [{Server.Envir.Commands.CommandLevels.Name(gmLevel)}] 身份登录，@命令列表 查看可用命令", MessageType.System);
 
             SendGuildInfo();
 

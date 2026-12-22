@@ -221,11 +221,14 @@ namespace Server.Envir.Commands.Command.Admin
             var names = new List<string>();
             var player_ = new PlayerCommandHandler();
             var admin = new AdminCommandHandler();
-            foreach (var (allowed, commands) in new[] { (player_.IsAllowedByPlayer(player), player_.Commands), (admin.IsAllowedByPlayer(player), admin.Commands) })
+            foreach (var handler in new Handler.IValidatingCommandHandler[] { player_, admin })
             {
-                if (!allowed) continue;
-                foreach (ICommand command in commands)
+                if (!handler.IsAllowedByPlayer(player)) continue;
+                foreach (ICommand command in handler == player_ ? player_.Commands : admin.Commands)
+                {
+                    if (!handler.MayUse(player, command.VALUE)) continue; // decision 13: only what this GM level may use
                     names.Add(aliases.TryGetValue(command.VALUE, out string other) ? $"{command.VALUE}({other})" : command.VALUE);
+                }
             }
             Say.List(player, "可用命令", names.OrderBy(n => n, StringComparer.Ordinal));
         }

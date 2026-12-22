@@ -2098,6 +2098,27 @@ async Task RunGameChecks(TestServer server)
             string reply = (await plain.WaitAsync<S.Chat>(null, TimeSpan.FromSeconds(5))).Text;
             Check(reply.Contains("does not exist"), $"a player who is not an admin cannot use the admin commands ({reply})");
 
+            // Decision 13: GM levels on the account, set in the web admin, apply at once.
+            async Task<string> Say(string text)
+            {
+                plain.Drain<S.Chat>();
+                plain.Send(new C.Chat { Text = text, LinkedItemIndexes = new List<int>() });
+                await Task.Delay(700);
+                return string.Join(" | ", plain.Drain<S.Chat>().Select(c => c.Text));
+            }
+            var setGm = await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/flags", new { gmLevel = 1 });
+            Check(setGm.Status == HttpStatusCode.OK && setGm.Body.GetProperty("gmLevel").GetInt32() == 1, "the web admin sets an account's GM level (监督者)");
+            Check((await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/flags", new { gmLevel = 5 })).Status == HttpStatusCode.BadRequest, "an unknown GM level is rejected");
+            string stats = await Say("@在线统计"), make = await Say("@MAKE Gold 1"), clear = await Say("@清理怪物"), list = await Say("@命令列表");
+            Check(!stats.Contains("does not exist") && !stats.Contains("需要") && stats.Length > 0, $"监督者 may use @在线统计 ({stats})");
+            Check(make.Contains("需要管理员级别") && clear.Contains("需要运营者级别"), $"监督者 may not use @MAKE or @清理怪物 ({make} / {clear})");
+            Check(list.Contains("在线统计") && !list.Contains("MAKE"), $"@命令列表 shows only the commands of the GM level ({list.Length} chars)");
+            await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/flags", new { gmLevel = 2 });
+            clear = await Say("@清理怪物");
+            Check(!clear.Contains("需要") && !clear.Contains("does not exist"), $"运营者 may use @清理怪物 ({clear})");
+            await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/flags", new { gmLevel = 0 });
+            Check((await Say("@在线统计")).Contains("does not exist"), "back to 普通玩家: no admin commands");
+
             // P2-10 RankingTopLimit: players see only the top N.
             async Task<S.Rankings> Ranks()
             {

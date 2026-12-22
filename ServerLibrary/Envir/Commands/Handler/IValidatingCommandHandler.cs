@@ -6,5 +6,7 @@ namespace Server.Envir.Commands.Handler
     {
         bool IsAllowedByPlayer(PlayerObject player);
         bool CommandExists(string command);
+        /// <summary>Decision 13: whether this player may run this command.</summary>
+        bool MayUse(PlayerObject player, string command);
     }
 }

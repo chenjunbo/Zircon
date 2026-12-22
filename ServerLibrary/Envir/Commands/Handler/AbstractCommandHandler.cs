@@ -29,6 +29,9 @@ namespace Server.Envir.Commands.Handler
             return false;
         }
 
+        /// <summary>Decision 13: whether this player may run this command (admin commands check the GM level).</summary>
+        public virtual bool MayUse(PlayerObject player, string command) => IsAllowedByPlayer(player);
+
         public virtual bool CommandExists(string command)
         {
             return Commands.Exists(userCommand => userCommand.VALUE.Equals(command.ToUpper()));
