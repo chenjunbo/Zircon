@@ -497,6 +497,8 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
               && conquest.GetProperty("items")[0].GetProperty("class").GetString() == "Warrior"
               && (await ReadJson(await Get(http, "api/userdata/conquest?q=Twin", token))).GetProperty("items")[0].GetProperty("class").GetString() == "Assassin",
             "conquest stats link to the character");
+        var npcValues = await Get(http, "api/userdata/npcvalues", token);
+        Check(npcValues.StatusCode == HttpStatusCode.OK && (await ReadJson(npcValues)).GetProperty("columns").GetArrayLength() == 3, "NPC script values are listed (read-only)");
         var byCount = await ReadJson(await Get(http, "api/userdata/sales?sort=account&desc=false", token));
         var names = byCount.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("account").GetProperty("name").GetString()).ToList();
         Check(names.SequenceEqual(names.OrderBy(n => n)) && byCount.GetProperty("sort").GetString() == "account", "sorting by a column works");
@@ -613,6 +615,15 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var ring = await ReadJson(await DbSend(HttpMethod.Post, "api/db/ItemInfo", new { values = new Dictionary<string, object> { ["ItemName"] = "Web Ring", ["ItemType"] = "Ring" } }));
         int ringIdx = ring.GetProperty("row").GetProperty("index").GetInt32();
         Check(ringIdx > potionIdx && ring.GetProperty("row").GetProperty("ItemType").GetString() == "Ring", "a new row is appended with its values");
+        // P1-15: every system table is reachable from one of the content pages (items, monsters, maps, ...).
+        string dbJs = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "pages", "db.js"));
+        string groupsBlock = dbJs[dbJs.IndexOf("const GROUPS")..dbJs.IndexOf("window.DbGroups")];
+        var grouped = System.Text.RegularExpressions.Regex.Matches(groupsBlock, "'(\\w+)'").Select(m => m.Groups[1].Value).ToHashSet();
+        var ungrouped = dbTypes.GetProperty("types").EnumerateArray().Select(t => t.GetProperty("name").GetString()!).Where(n => !grouped.Contains(n)).ToList();
+        Check(ungrouped.Count == 0, "every editable table belongs to a content page" + (ungrouped.Count > 0 ? " (missing: " + string.Join(", ", ungrouped) + ")" : ""));
+        var unknownGrouped = grouped.Where(n => !dbTypes.GetRawText().Contains("\"" + n + "\"")).ToList();
+        Check(unknownGrouped.Count == 0, "content pages name only existing tables" + (unknownGrouped.Count > 0 ? " (unknown: " + string.Join(", ", unknownGrouped) + ")" : ""));
+
         var badRef = await DbSend(HttpMethod.Post, "api/db/DropInfo", new { values = new Dictionary<string, object> { ["Monster"] = 999999 } });
         Check(badRef.StatusCode == HttpStatusCode.BadRequest, "a reference to a missing row is rejected");
         var drop = await ReadJson(await DbSend(HttpMethod.Post, "api/db/DropInfo", new { values = new Dictionary<string, object> { ["Monster"] = monsterIdx, ["Item"] = ringIdx, ["Chance"] = 10 } }));

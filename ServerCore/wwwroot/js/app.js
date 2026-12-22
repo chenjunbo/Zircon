@@ -20,12 +20,12 @@
     ] },
     { group: 'nav.content', pages: [
       { id: 'db', label: 'nav.db' },
-      { id: 'items', label: 'nav.items', task: 'P1-15' },
-      { id: 'monsters', label: 'nav.monsters', task: 'P1-15' },
-      { id: 'maps', label: 'nav.maps', task: 'P1-15' },
-      { id: 'npcs', label: 'nav.npcs', task: 'P1-15' },
-      { id: 'magics', label: 'nav.magics', task: 'P1-15' },
-      { id: 'economy', label: 'nav.economy', task: 'P1-15' },
+      { id: 'items', label: 'nav.items' },
+      { id: 'monsters', label: 'nav.monsters' },
+      { id: 'maps', label: 'nav.maps' },
+      { id: 'npcs', label: 'nav.npcs' },
+      { id: 'magics', label: 'nav.magics' },
+      { id: 'economy', label: 'nav.economy' },
     ] },
     { group: 'nav.system', pages: [
       { id: 'config', label: 'nav.config' },

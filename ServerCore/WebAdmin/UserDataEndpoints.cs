@@ -82,6 +82,15 @@ namespace Server.WebAdmin
                     ["item"] = s.Item?.ItemName, ["count"] = s.Count, ["price"] = s.Price, ["huntGold"] = s.HuntGold }; },
                 DefaultSort = "date",
             },
+            // NPC script variables (was NPCListView): values NPC scripts store and read back.
+            ["npcvalues"] = new Kind
+            {
+                Columns = new[] { new Column("category", "text"), new Column("typeValue", "text"), new Column("intValue1", "number") },
+                Source = () => SEnvir.GameNPCList.Binding,
+                Row = o => { var n = (GameNPCList)o; return new() { ["index"] = n.Index, ["category"] = n.Category, ["typeValue"] = n.TypeValue, ["intValue1"] = n.IntValue1 }; },
+                DefaultSort = "category",
+                DefaultDescending = false,
+            },
         };
 
         public static void Map(IEndpointRouteBuilder app)

@@ -2,7 +2,7 @@
 (function () {
   const { el, button, number, dateTime } = Ui;
   const t = (k, v) => I18n.t(k, v);
-  const KINDS = ['mail', 'drops', 'conquest', 'payments', 'sales'];
+  const KINDS = ['mail', 'drops', 'conquest', 'payments', 'sales', 'npcvalues'];
   const DETAIL = { mail: true, payments: true };
 
   Ui.page('userdata', function (root) {

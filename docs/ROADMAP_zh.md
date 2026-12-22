@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 287，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 290，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -200,13 +200,16 @@
   - 修复：只接收 HttpContext、返回 Task 的 lambda 会被 ASP.NET 当成 RequestDelegate，返回值被丢掉（保存接口返回空的 200），已改成显式 Delegate。
   - 要复刻 `SMain.InsertRowAfterFocusedObject` 和 `ShiftUserDatabaseReferencesAfterInsert` 的插入语义（插入行之后，要修正用户数据里的引用）。
   - 验收：增删改之后 `Session.Save`，重启加载，数据一致；插入行之后用户引用正确（单独写一项测试）
-- [ ] **P1-15 用通用编辑器批量接入下面这些视图**（每接一组勾一次）：
-  - [ ] 物品类：`ItemInfoView`、`ItemInfoStatView`、`SetInfoView`、`WeaponCraftStatInfoView`
-  - [ ] 怪物类：`MonsterInfoView`、`MonsterInfoStatView`、`DropInfoView`、`RespawnInfoView`
-  - [ ] 地图类：`MapInfoView`、`MapRegionView`、`SafeZoneInfoView`、`MovementInfoView`、`InstanceInfoView`、`DungeonInfoView`
-  - [ ] NPC 和任务：`NPCInfoView`、`NPCPageView`、`NPCListView`、`QuestInfoView`、`StoreInfoView`
-  - [ ] 角色成长：`BaseStatView`、`MagicInfoView`、`DisciplineInfoView`、`FameInfoView`、`MilestoneInfoView`
-  - [ ] 经济和玩法：`CurrencyInfoView`、`BundleInfoView`、`LootBoxInfoView`、`CraftingInfoView`、`FishingInfoView`、`CompanionInfoView`、`CastleInfoView`、`EventInfoView`、`HelpInfoView`
+- [x] **P1-15 用通用编辑器批量接入下面这些视图**（每接一组勾一次）：
+  - 完成说明：「游戏数据」下面的物品、怪物、地图、NPC 与任务、技能与成长、经济与玩法六个菜单都复用 P1-14 的编辑器，每个菜单只列本组的表（分组写在 `js/pages/db.js` 的 GROUPS 里，路由 `#/items/<表>/<行>` 等）；指向组外表的链接跳到「全部数据表」。自动测试会检查**每张可编辑的表都至少属于一个菜单**（测试当场发现漏了 WorldEventTrigger，已补上）。
+  - WinForms 视图里的「保存」「插入行」由编辑器提供；「导入/导出 JSON」在 P1-16 做。MapInfoView 里矿区（Mining）的区域下拉只列当前地图的区域，Web 版暂时列出全部区域，由服务端校验引用存在。
+  - `NPCListView` 显示的是 NPC 脚本变量（`GameNPCList`，存在 Users.db），放到「用户数据 → NPC 脚本变量」，和其他用户数据一样**只读**（见风险 #8）。
+  - [x] 物品类：`ItemInfoView`、`ItemInfoStatView`、`SetInfoView`、`WeaponCraftStatInfoView`
+  - [x] 怪物类：`MonsterInfoView`、`MonsterInfoStatView`、`DropInfoView`、`RespawnInfoView`
+  - [x] 地图类：`MapInfoView`、`MapRegionView`、`SafeZoneInfoView`、`MovementInfoView`、`InstanceInfoView`、`DungeonInfoView`
+  - [x] NPC 和任务：`NPCInfoView`、`NPCPageView`、`NPCListView`、`QuestInfoView`、`StoreInfoView`
+  - [x] 角色成长：`BaseStatView`、`MagicInfoView`、`DisciplineInfoView`、`FameInfoView`、`MilestoneInfoView`
+  - [x] 经济和玩法：`CurrencyInfoView`、`BundleInfoView`、`LootBoxInfoView`、`CraftingInfoView`、`FishingInfoView`、`CompanionInfoView`、`CastleInfoView`、`EventInfoView`、`HelpInfoView`
 - [ ] **P1-16 JSON 导入导出**：把 `Server/Helpers/JsonExporter.cs` 和 `JsonImporter.cs` 迁到 ServerLibrary，Web 上提供下载和上传。
   - 验收：导出后再导入，前后数据一致（往返测试）
 - [ ] **P1-17 诊断**：把 `Server/Diagnostics/OrphanDiagnostic.cs`（孤儿数据检查）和 `DiagnosticView` 迁成 API + 页面
@@ -344,3 +347,4 @@
 | 2026-12-22 | P1-12 | 用户数据：邮件、掉落进度、攻城统计、元宝充值、商城销售的只读列表和详情；账号页支持用地址直接打开详情；种子工具生成这些记录 | T-WEB：通过 231 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-13 | 数据库加密：开启、关闭、换密钥（停服、备份、全部重写、校验、失败恢复）；修复原来的窗口漏加密 System.db、错误密钥读出乱码、文件锁泄漏、MirDB 路径拼接、启动失败导致进程崩溃；新增 T-ENC；按用户要求记录用户数据只读的待决事项 | T-ENC：通过 21 项；T-WEB：通过 248 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-14 | 通用游戏数据编辑器：独立 System 会话、字段元数据、搜索排序筛选、修改/新增/批量/删除/插入（同步改玩家数据引用）/保存/放弃，删除引用检查和下属数据确认；前端通用表格页；记录新需求 P1-23（客户端数据更新推送）、P1-24（免重启生效） | T-WEB：通过 287 项（新增 39 项编辑器检查，48 项 Run C）；T-ENC：通过 21 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过（编辑、报错提示、运行中删除被拒、保存后重启仍在、下属数据跳转） |
+| 2026-12-22 | P1-15 | 六个游戏数据菜单接入通用编辑器（按组列表）；NPC 脚本变量加到用户数据（只读）；新增检查：所有表都有菜单 | T-WEB：通过 290 项（48 项 Run C）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（物品、怪物页，NPC 脚本变量页） |

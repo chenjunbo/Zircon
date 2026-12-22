@@ -578,6 +578,10 @@
       'error.editor_unsaved': '游戏数据编辑器里有未保存的修改，请先保存或放弃。',
       'error.referenced': '这一行还被其他数据使用，不能删除。',
       'error.has_children': '这一行带有下属数据。',
+      'ud.npcvalues': 'NPC 脚本变量',
+      'ud.c.category': '分类',
+      'ud.c.typeValue': '键',
+      'ud.c.intValue1': '数值',
     },
     en: {
       'app.title': 'Zircon Admin',
@@ -999,6 +1003,10 @@
       'error.editor_unsaved': 'The game data editor has unsaved changes; save or discard them first.',
       'error.referenced': 'This row is still used by other data.',
       'error.has_children': 'This row has child rows.',
+      'ud.npcvalues': 'NPC script values',
+      'ud.c.category': 'Category',
+      'ud.c.typeValue': 'Key',
+      'ud.c.intValue1': 'Value',
     },
   };
 

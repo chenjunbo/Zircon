@@ -6,13 +6,35 @@
   const t = (k, v) => I18n.t(k, v);
   const DEFAULT_COLUMNS = 10;
 
-  function parseHash() {
-    const m = location.hash.match(/^#\/db(?:\/(\w+))?(?:\/(\d+))?(?:\?(.*))?$/) || [];
+  // Content pages: each nav entry edits its own group of tables (the old DevExpress views); 'db' edits them all.
+  const GROUPS = {
+    items: ['ItemInfo', 'ItemInfoStat', 'SetInfo', 'SetInfoStat', 'WeaponCraftStatInfo'],
+    monsters: ['MonsterInfo', 'MonsterInfoStat', 'DropInfo', 'RespawnInfo'],
+    maps: ['MapInfo', 'MapInfoStat', 'MapRegion', 'SafeZoneInfo', 'MovementInfo', 'MineInfo', 'GuardInfo',
+      'InstanceInfo', 'InstanceInfoStat', 'InstanceMapInfo', 'DungeonInfo', 'DungeonMapInfo'],
+    npcs: ['NPCInfo', 'NPCPage', 'NPCAction', 'NPCButton', 'NPCCheck', 'NPCGood', 'NPCRequirement', 'NPCType', 'NPCValue',
+      'QuestInfo', 'QuestRequirement', 'QuestReward', 'QuestTask', 'QuestTaskMonsterDetails', 'StoreInfo'],
+    magics: ['BaseStat', 'MagicInfo', 'DisciplineInfo', 'FameInfo', 'FameInfoStat', 'FameInfoReward', 'MilestoneInfo', 'MilestoneInfoTask'],
+    economy: ['CurrencyInfo', 'CurrencyInfoImage', 'BundleInfo', 'BundleItemInfo', 'LootBoxInfo', 'LootBoxItemInfo',
+      'CraftingLevelInfo', 'CraftingRecipeInfo', 'CraftingIngredientInfo', 'FishingInfo', 'FishingDropInfo',
+      'CompanionInfo', 'CompanionLevelInfo', 'CompanionSkillInfo', 'CompanionSpeech',
+      'CastleInfo', 'CastleFlagInfo', 'CastleGateInfo', 'CastleGuardInfo',
+      'MonsterEventInfo', 'MonsterEventTrigger', 'MonsterEventAction', 'MonsterEventInfoTriggerStat',
+      'PlayerEventInfo', 'PlayerEventTrigger', 'PlayerEventAction', 'PlayerEventInfoTriggerStat',
+      'WorldEventInfo', 'WorldEventTrigger', 'WorldEventAction', 'WorldEventInfoTriggerStat', 'BaseEventAction',
+      'HelpInfo', 'HelpPageInfo', 'HelpItemInfo'],
+  };
+  window.DbGroups = GROUPS;
+
+  function parseHash(pageId) {
+    const m = location.hash.match(/^#\/\w+(?:\/(\w+))?(?:\/(\d+))?(?:\?(.*))?$/) || [];
     const params = new URLSearchParams(m[3] || '');
     return { type: m[1] || null, index: m[2] ? Number(m[2]) : null, where: params.get('where') };
   }
+  let currentPage = 'db';
   function hashFor(type, index, where) {
-    return '#/db/' + type + (index != null ? '/' + index : '') + (where ? '?where=' + encodeURIComponent(where) : '');
+    const page = currentPage !== 'db' && GROUPS[currentPage].includes(type) ? currentPage : 'db';
+    return '#/' + page + '/' + type + (index != null ? '/' + index : '') + (where ? '?where=' + encodeURIComponent(where) : '');
   }
 
   function display(f, v) {
@@ -23,9 +45,11 @@
     return String(v);
   }
 
-  Ui.page('db', function (root) {
-    const route = parseHash();
-    root.appendChild(el('h1', null, t('db.title')));
+  function render(pageId, root) {
+    currentPage = pageId;
+    const group = GROUPS[pageId] || null;
+    const route = parseHash(pageId);
+    root.appendChild(el('h1', null, group ? t('nav.' + pageId) : t('db.title')));
 
     const banner = el('div', 'notice notice-info db-banner');
     const bannerText = el('span');
@@ -87,12 +111,13 @@
       const r = await Api.get('api/db');
       paintStatus(r.status);
       picker.textContent = '';
-      for (const ty of r.types) {
+      const types = group ? group.map(name => r.types.find(x => x.name === name)).filter(Boolean) : r.types;
+      for (const ty of types) {
         const o = el('option', null, ty.name + ' (' + number(ty.count) + ')');
         o.value = ty.name;
         picker.appendChild(o);
       }
-      if (!type || !r.types.some(x => x.name === type)) type = (r.types.find(x => x.name === 'ItemInfo') || r.types[0]).name;
+      if (!type || !types.some(x => x.name === type)) type = (group ? types[0] : (types.find(x => x.name === 'ItemInfo') || types[0])).name;
       picker.value = type;
     }
 
@@ -391,5 +416,8 @@
       } catch (err) { say(Api.errorText(err), 'error'); }
     })();
     loadStatus();
-  });
+  }
+
+  Ui.page('db', root => render('db', root));
+  for (const id of Object.keys(GROUPS)) Ui.page(id, root => render(id, root));
 })();
