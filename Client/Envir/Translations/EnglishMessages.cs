@@ -506,6 +506,15 @@ namespace Client.Envir.Translations
         public override string ExitDialogExitButtonLabel { get; set; } = "Exit Game";
 
         public override string FilterDialogTitle { get; set; } = "Filter Drop";
+        public override string PickupFilterTitle { get; set; } = "Pickup Filter";
+        public override string PickupFilterOpenButton { get; set; } = "Pickup...";
+        public override string PickupFilterAuto { get; set; } = "Auto pickup (the server picks up wanted items around you)";
+        public override string PickupFilterAutoOff { get; set; } = "Auto pickup is not enabled on this server.";
+        public override string PickupFilterRarities { get; set; } = "Do not pick up these qualities:";
+        public override string PickupFilterTypes { get; set; } = "Do not pick up these types:";
+        public override string PickupFilterItems { get; set; } = "Do not pick up these items (names, comma separated):";
+        public override string PickupFilterHint { get; set; } = "Gold and quest items are always picked up; clicking one item picks it up anyway.";
+        public override string PickupFilterUnknown { get; set; } = "Unknown item names (ignored): {0}";
         public override string FilterDialogFilterLabel { get; set; } = "Item #{0}";
         public override string FilterDialogSaveButtonLabel { get; set; } = "Save Settings";
 

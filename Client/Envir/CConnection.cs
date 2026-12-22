@@ -161,6 +161,10 @@ namespace Client.Envir
         {
             CEnvir.ClientDataPart(p);
         }
+        public void Process(S.ZPickupFilter p)
+        {
+            GameScene.Game?.PickupFilterBox?.Update(p);
+        }
         public void Process(S.ZWeaponRefineLimit p)
         {
             CEnvir.WeaponRefineCap = p.Cap;

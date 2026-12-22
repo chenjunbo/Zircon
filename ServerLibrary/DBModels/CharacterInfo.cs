@@ -865,6 +865,60 @@ namespace Server.DBModels
         }
         private string _FiltersItemType = "";
 
+        // Decision 18 ①: the character's own pickup filter (see Library.PickupFilter). Comma lists; empty: pick up everything (upstream).
+        public string PickupSkipTypes
+        {
+            get { return _PickupSkipTypes; }
+            set
+            {
+                if (_PickupSkipTypes == value) return;
+                var oldValue = _PickupSkipTypes;
+                _PickupSkipTypes = value;
+                OnChanged(oldValue, value, "PickupSkipTypes");
+            }
+        }
+        private string _PickupSkipTypes = "";
+
+        public string PickupSkipRarities
+        {
+            get { return _PickupSkipRarities; }
+            set
+            {
+                if (_PickupSkipRarities == value) return;
+                var oldValue = _PickupSkipRarities;
+                _PickupSkipRarities = value;
+                OnChanged(oldValue, value, "PickupSkipRarities");
+            }
+        }
+        private string _PickupSkipRarities = "";
+
+        public string PickupSkipItems
+        {
+            get { return _PickupSkipItems; }
+            set
+            {
+                if (_PickupSkipItems == value) return;
+                var oldValue = _PickupSkipItems;
+                _PickupSkipItems = value;
+                OnChanged(oldValue, value, "PickupSkipItems");
+            }
+        }
+        private string _PickupSkipItems = "";
+
+        /// <summary>Pick up wanted items around the character by itself (only while [Rules] AllowAutoPickup is on).</summary>
+        public bool AutoPickup
+        {
+            get { return _AutoPickup; }
+            set
+            {
+                if (_AutoPickup == value) return;
+                var oldValue = _AutoPickup;
+                _AutoPickup = value;
+                OnChanged(oldValue, value, "AutoPickup");
+            }
+        }
+        private bool _AutoPickup;
+
         public Dictionary<RequiredClass, int> CurrentRank = new();
         public Dictionary<RequiredClass, int> RankChange = new();
 

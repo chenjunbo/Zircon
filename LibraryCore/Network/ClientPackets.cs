@@ -904,6 +904,14 @@ namespace Library.Network.ClientPackets
 
     // P1-23. Named to sort after every older packet: packet IDs come from the sorted names (Library.Network.Packet),
     // so older packets keep their IDs and an older client still gets through the handshake to the version check.
+    /// <summary>Decision 18 ①: the player's pickup filter (see <see cref="Library.PickupFilter"/>); the server answers with S.ZPickupFilter.</summary>
+    public sealed class ZPickupFilterSet : Packet
+    {
+        public bool AutoPickup { get; set; }
+        public List<ItemType> SkipTypes { get; set; }
+        public List<Rarity> SkipRarities { get; set; }
+        public List<int> SkipItems { get; set; }
+    }
     /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
     public sealed class ZClientDataRequest : Packet
     {

@@ -503,6 +503,15 @@ namespace Client.Envir.Translations
         public abstract string ExitDialogExitButtonLabel { get; set; }
 
         public abstract string FilterDialogTitle { get; set; }
+        public abstract string PickupFilterTitle { get; set; }
+        public abstract string PickupFilterOpenButton { get; set; }
+        public abstract string PickupFilterAuto { get; set; }
+        public abstract string PickupFilterAutoOff { get; set; }
+        public abstract string PickupFilterRarities { get; set; }
+        public abstract string PickupFilterTypes { get; set; }
+        public abstract string PickupFilterItems { get; set; }
+        public abstract string PickupFilterHint { get; set; }
+        public abstract string PickupFilterUnknown { get; set; }
         public abstract string FilterDialogFilterLabel { get; set; }
         public abstract string FilterDialogSaveButtonLabel { get; set; }
 

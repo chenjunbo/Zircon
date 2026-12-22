@@ -505,6 +505,15 @@ namespace Client.Envir.Translations
         public override string ExitDialogExitButtonLabel { get; set; } = "退出游戏";
 
         public override string FilterDialogTitle { get; set; } = "过滤掉落";
+        public override string PickupFilterTitle { get; set; } = "拾取设置";
+        public override string PickupFilterOpenButton { get; set; } = "拾取设置";
+        public override string PickupFilterAuto { get; set; } = "自动拾取（服务器帮你捡周围想要的物品）";
+        public override string PickupFilterAutoOff { get; set; } = "这个服务器没有开放自动拾取。";
+        public override string PickupFilterRarities { get; set; } = "不捡这些品质：";
+        public override string PickupFilterTypes { get; set; } = "不捡这些类型：";
+        public override string PickupFilterItems { get; set; } = "不捡这些物品（名字，用逗号分隔）：";
+        public override string PickupFilterHint { get; set; } = "金币和任务物品总是会捡；点地上的某个物品照样能捡起来。";
+        public override string PickupFilterUnknown { get; set; } = "找不到这些物品（已忽略）：{0}";
         public override string FilterDialogFilterLabel { get; set; } = "物品 #{0}";
         public override string FilterDialogSaveButtonLabel { get; set; } = "保存设置";
 

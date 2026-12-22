@@ -173,6 +173,9 @@ namespace Server.Envir
         /// <see cref="WeaponRefineCapRarityStep"/> less (fork: 20 / 17 / 14). 0: no cap (upstream).</summary>
         public static int WeaponRefineCap { get; set; } = 0;
         public static int WeaponRefineCapRarityStep { get; set; } = 3;
+        /// <summary>Decision 18 ①: players may turn on auto pickup (the server picks up the items their pickup filter wants,
+        /// one every half second within pickup range). Off: upstream (pickup key only).</summary>
+        public static bool AllowAutoPickup { get; set; } = false;
         /// <summary>P2-10 (fork 挖出的黑铁矿最小/最大纯度): purity range of ore from mining. Both 0: the item's own random purity.</summary>
         public static int MineOrePurityMin { get; set; } = 0;
         public static int MineOrePurityMax { get; set; } = 0;

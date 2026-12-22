@@ -1372,6 +1372,72 @@ async Task RunGameChecks(TestServer server)
     Check((await Post($"api/players/{idx}/give", new { item = "No Such Item 123", count = 1 })).Status == HttpStatusCode.NotFound, "unknown item returns 404");
     Check((await Post($"api/players/{idx}/give", new { item = "Gold", count = 0 })).Status == HttpStatusCode.BadRequest, "count 0 is rejected");
 
+    // Decision 18 ①: the pickup filter is kept on the server and applied there.
+    {
+        var first = await bot.WaitAsync<S.ZPickupFilter>(null, TimeSpan.FromSeconds(5));
+        Check(!first.AutoPickup && !first.AutoPickupAllowed && first.SkipTypes.Count == 0 && first.SkipRarities.Count == 0 && first.SkipItems.Count == 0,
+              "entering the game sends the pickup filter: empty, auto pickup off and not allowed (upstream)");
+        // A droppable item: give candidates until one lands on the ground.
+        var candidates = (await ReadJson(await Get(http, "api/lookup/items?q=e", token))).EnumerateArray()
+            .Where(i => !i.GetProperty("currency").GetBoolean() && i.GetProperty("stack").GetInt32() >= 10).Take(8).ToList();
+        int dropIndex = 0; string dropName = ""; ItemType dropType = ItemType.Nothing;
+        async Task<S.ObjectItem?> DropOne()
+        {
+            bot.Drain<S.ItemSort>();
+            bot.Send(new C.ItemSort { Grid = GridType.Inventory });
+            var bag = (await bot.WaitAsync<S.ItemSort>(null, TimeSpan.FromSeconds(5))).Items;
+            var it = bag.FirstOrDefault(i => i.InfoIndex == dropIndex);
+            if (it == null) return null;
+            bot.Drain<S.ObjectItem>();
+            bot.Send(new C.ItemDrop { Link = new CellLinkInfo { GridType = GridType.Inventory, Slot = it.Slot, Count = it.Count } });
+            try { return await bot.WaitAsync<S.ObjectItem>(o => o.Item.InfoIndex == dropIndex, TimeSpan.FromSeconds(3)); } catch (TimeoutException) { return null; }
+        }
+        async Task<bool> PickedWithin(TimeSpan wait)
+        {
+            try { await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == dropIndex), wait); return true; } catch (TimeoutException) { return false; }
+        }
+        S.ObjectItem? onGround = null;
+        foreach (var c in candidates)
+        {
+            dropIndex = c.GetProperty("index").GetInt32(); dropName = c.GetProperty("name").GetString()!;
+            bot.Drain<S.ItemsGained>();
+            if ((await Post($"api/players/{idx}/give", new { item = dropName, count = 2 })).Status != HttpStatusCode.OK) continue;
+            await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == dropIndex), TimeSpan.FromSeconds(5));
+            onGround = await DropOne();
+            if (onGround != null) break;
+        }
+        Check(onGround != null, $"a test item is dropped on the ground ({dropName})");
+        if (onGround != null)
+        {
+            var typeField = (await ItemCall(HttpMethod.Get, $"api/db/ItemInfo/{dropIndex}")).Body.GetProperty("row").GetProperty("ItemType");
+            dropType = typeField.ValueKind == JsonValueKind.Number ? (ItemType)typeField.GetInt32() : Enum.Parse<ItemType>(typeField.GetString()!);
+            bot.Send(new C.ZPickupFilterSet { SkipTypes = new List<ItemType> { dropType }, SkipRarities = new List<Rarity> { Rarity.Elite }, SkipItems = new List<int> { dropIndex, 987654 } });
+            var saved = await bot.WaitAsync<S.ZPickupFilter>(null, TimeSpan.FromSeconds(5));
+            Check(saved.SkipTypes.SequenceEqual(new[] { dropType }) && saved.SkipRarities.SequenceEqual(new[] { Rarity.Elite }) && saved.SkipItems.SequenceEqual(new[] { dropIndex }),
+                  "the server saves the pickup filter and answers with what it kept (an unknown item is dropped)");
+            bot.Drain<S.ItemsGained>();
+            bot.Send(new C.PickUp());
+            Check(!await PickedWithin(TimeSpan.FromSeconds(1.5)), "the pickup key leaves a filtered item on the ground");
+            bot.Send(new C.PickUp { ObjectID = onGround.ObjectID });
+            Check(await PickedWithin(TimeSpan.FromSeconds(3)), "clicking that one item picks it up anyway");
+
+            // Auto pickup: only while the server allows it, and still filtered.
+            onGround = await DropOne();
+            bot.Send(new C.ZPickupFilterSet { AutoPickup = true, SkipTypes = new List<ItemType> { dropType }, SkipRarities = new(), SkipItems = new() });
+            var autoOff = await bot.WaitAsync<S.ZPickupFilter>(null, TimeSpan.FromSeconds(5));
+            Check(onGround != null && autoOff.AutoPickup && !autoOff.AutoPickupAllowed && !await PickedWithin(TimeSpan.FromSeconds(1.5)), "auto pickup does nothing while the server does not allow it");
+            var allow = await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoPickup"] = true } });
+            var allowed = await bot.WaitAsync<S.ZPickupFilter>(f => f.AutoPickupAllowed, TimeSpan.FromSeconds(5));
+            Check(allow.Status == HttpStatusCode.OK && allowed.AutoPickup, "allowing auto pickup tells the players in the game at once");
+            Check(!await PickedWithin(TimeSpan.FromSeconds(1.5)), "auto pickup skips a filtered item type");
+            bot.Send(new C.ZPickupFilterSet { AutoPickup = true, SkipTypes = new(), SkipRarities = new(), SkipItems = new() });
+            Check(await PickedWithin(TimeSpan.FromSeconds(3)), "with the filter cleared, auto pickup picks the item up by itself");
+            bot.Send(new C.ZPickupFilterSet { AutoPickup = false, SkipTypes = new(), SkipRarities = new(), SkipItems = new() });
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoPickup"] = false } });
+            await bot.WaitAsync<S.ZPickupFilter>(f => !f.AutoPickupAllowed && !f.AutoPickup, TimeSpan.FromSeconds(5));
+        }
+    }
+
     // Teleport: another map, bad coordinates, then back to town.
     var maps = await ReadJson(await Get(http, "api/lookup/maps?q=", token));
     Check(maps.GetArrayLength() > 1, "map lookup lists maps");

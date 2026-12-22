@@ -244,6 +244,7 @@ namespace Client.Scenes
         public InventoryDialog InventoryBox;
         public CharacterDialog CharacterBox;
         public FilterDropDialog FilterDropBox;
+        public PickupFilterDialog PickupFilterBox;
         public ExitDialog ExitBox;
         public ChatTextBox ChatTextBox;
         public BeltDialog BeltBox;
@@ -615,6 +616,12 @@ namespace Client.Scenes
             };
 
             FilterDropBox = new FilterDropDialog
+            {
+                Parent = this,
+                Visible = false,
+            };
+
+            PickupFilterBox = new PickupFilterDialog
             {
                 Parent = this,
                 Visible = false,

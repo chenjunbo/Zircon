@@ -453,6 +453,7 @@
       'cfg.WeaponRefineChancePerLevel': '武器每升一级，基础几率降低多少（%）',
       'cfg.WeaponRefineCap': '武器最高等级（按品质）：极品武器最高到这一级，每低一档品质再低若干级（分支是 20 / 17 / 14）；0 = 不限制（所有武器都能到最高级）',
       'cfg.WeaponRefineCapRarityStep': '品质每低一档，武器最高等级降低几级',
+      'cfg.AllowAutoPickup': '允许玩家开启自动拾取（服务器按玩家的拾取过滤，每半秒捡一个拾取范围内的物品；关 = 只能按键拾取）',
       'cfg.MineOrePurityMin': '挖矿得到的矿石最低纯度（两个都为 0 时用物品自己的随机纯度）',
       'cfg.MineOrePurityMax': '挖矿得到的矿石最高纯度',
       'cfg.SpecialRepairDelay': '特修间隔',

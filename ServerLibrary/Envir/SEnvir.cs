@@ -4110,6 +4110,7 @@ namespace Server.Envir
                 PlayerObject player = new PlayerObject(character, con);
                 player.StartGame();
                 con.Enqueue(WeaponRefineLimitPacket()); // decision 15
+                con.Enqueue(player.PickupFilterPacket()); // decision 18
                 return;
             }
 
@@ -4335,6 +4336,14 @@ namespace Server.Envir
             foreach (SConnection con in Connections)
                 if (con.Stage == GameStage.Game || con.Stage == GameStage.Observer)
                     con.Enqueue(WeaponRefineLimitPacket());
+        }
+
+        /// <summary>Decision 18 ①: tells every player whether auto pickup is allowed now.</summary>
+        public static void BroadcastPickupFilters()
+        {
+            foreach (SConnection con in Connections)
+                if (con.Stage == GameStage.Game && con.Player != null)
+                    con.Enqueue(con.Player.PickupFilterPacket());
         }
 
         private static DateTime NextIdleMapCheck;

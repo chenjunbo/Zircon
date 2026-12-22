@@ -1551,6 +1551,15 @@ namespace Library.Network.ServerPackets
         public int Cap { get; set; }
         public int RarityStep { get; set; }
     }
+    /// <summary>Decision 18 ①: the character's pickup filter as the server keeps it; sent on entering the game, after a change and when the server's auto pickup switch changes.</summary>
+    public sealed class ZPickupFilter : Packet
+    {
+        public bool AutoPickup { get; set; }
+        public bool AutoPickupAllowed { get; set; }
+        public List<ItemType> SkipTypes { get; set; }
+        public List<Rarity> SkipRarities { get; set; }
+        public List<int> SkipItems { get; set; }
+    }
     /// <summary>Server → online clients: the game data was saved with a new version.</summary>
     public sealed class ZClientDataAvailable : Packet
     {

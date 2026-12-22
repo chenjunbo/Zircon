@@ -239,6 +239,7 @@ namespace Server.Models
             FiltersClass = Character.FiltersClass ?? "";
             FiltersItemType = Character.FiltersItemType ?? "";
             FiltersRarity = Character.FiltersRarity ?? "";
+            LoadPickupFilter();
 
             AddDefaultCurrencies();
 
@@ -321,6 +322,8 @@ namespace Server.Models
             }
 
             ProcessCrafting();
+
+            ProcessAutoPickup();
 
             ProcessRegen();
 
@@ -8608,6 +8611,69 @@ namespace Server.Models
             AutoPotions.Add(aLink);
             AutoPotions.Sort((x1, x2) => x1.Slot.CompareTo(x2.Slot));
         }
+        #region Pickup filter (decision 18 ①)
+
+        private HashSet<ItemType> PickupSkipTypes = new();
+        private HashSet<Rarity> PickupSkipRarities = new();
+        private HashSet<int> PickupSkipItems = new();
+        private DateTime NextAutoPickup;
+
+        private void LoadPickupFilter()
+        {
+            PickupSkipTypes = PickupFilter.ParseTypes(Character.PickupSkipTypes).ToHashSet();
+            PickupSkipRarities = PickupFilter.ParseRarities(Character.PickupSkipRarities).ToHashSet();
+            PickupSkipItems = PickupFilter.ParseItems(Character.PickupSkipItems).ToHashSet();
+        }
+
+        public S.ZPickupFilter PickupFilterPacket() => new()
+        {
+            AutoPickup = Character.AutoPickup,
+            AutoPickupAllowed = Config.AllowAutoPickup,
+            SkipTypes = PickupSkipTypes.OrderBy(t => t).ToList(),
+            SkipRarities = PickupSkipRarities.OrderBy(r => r).ToList(),
+            SkipItems = PickupSkipItems.OrderBy(i => i).ToList(),
+        };
+
+        public void SetPickupFilter(C.ZPickupFilterSet p)
+        {
+            var types = (p.SkipTypes ?? new()).Where(t => Enum.IsDefined(t)).Distinct().OrderBy(t => t).ToList();
+            var rarities = (p.SkipRarities ?? new()).Where(r => Enum.IsDefined(r)).Distinct().OrderBy(r => r).ToList();
+            var items = (p.SkipItems ?? new()).Distinct().Where(i => SEnvir.ItemInfoList.Binding.Any(x => x.Index == i)).OrderBy(i => i).Take(PickupFilter.MaxItems).ToList();
+
+            Character.PickupSkipTypes = PickupFilter.Join(types);
+            Character.PickupSkipRarities = PickupFilter.Join(rarities);
+            Character.PickupSkipItems = PickupFilter.Join(items);
+            Character.AutoPickup = p.AutoPickup;
+            LoadPickupFilter();
+
+            Enqueue(PickupFilterPacket());
+            Connection.ReceiveChat(!p.AutoPickup ? "拾取过滤已保存。" : Config.AllowAutoPickup ? "拾取过滤已保存，自动拾取已开启。" : "拾取过滤已保存；服务器没有开放自动拾取。", MessageType.System);
+        }
+
+        /// <summary>Whether the pickup filter lets this item be picked up around the player. Currencies and quest items always are.</summary>
+        public bool WantsPickup(UserItem item)
+        {
+            if (item?.Info == null) return false;
+            if (SEnvir.IsCurrencyItem(item.Info) || (item.Flags & UserItemFlags.QuestItem) == UserItemFlags.QuestItem) return true;
+            if (PickupSkipTypes.Count == 0 && PickupSkipRarities.Count == 0 && PickupSkipItems.Count == 0) return true;
+
+            ItemInfo info = item.Info;
+            // A part counts as the item it makes (as the companion filter does).
+            if (info.ItemEffect == ItemEffect.ItemPart && item.Stats[Stat.ItemIndex] > 0)
+                info = SEnvir.ItemInfoList.Binding.FirstOrDefault(x => x.Index == item.Stats[Stat.ItemIndex]) ?? info;
+
+            return !PickupSkipTypes.Contains(info.ItemType) && !PickupSkipRarities.Contains(info.Rarity) && !PickupSkipItems.Contains(info.Index);
+        }
+
+        private void ProcessAutoPickup()
+        {
+            if (!Config.AllowAutoPickup || !Character.AutoPickup || Dead || SEnvir.Now < NextAutoPickup) return;
+            NextAutoPickup = SEnvir.Now.AddMilliseconds(500);
+            PickUp();
+        }
+
+        #endregion
+
         public void PickUp(uint objectID = 0)
         {
             if (Dead) return;
@@ -8636,6 +8702,8 @@ namespace Server.Models
 
                             ItemObject item = (ItemObject)cellObject;
                             if (objectID != 0 && item.ObjectID != objectID) continue;
+                            // Decision 18 ①: picking up around the player follows the pickup filter; one clicked item is picked up anyway.
+                            if (objectID == 0 && !WantsPickup(item.Item)) continue;
 
                             if (item.PickUpItem(this)) return;
                         }

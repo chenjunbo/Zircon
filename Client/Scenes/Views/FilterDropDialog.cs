@@ -48,7 +48,18 @@ namespace Client.Scenes.Views
                 ButtonType = ButtonType.SmallButton,
                 Size = new Size(80, SmallButtonHeight)
             };
-            filterButton.Location = new Point(100, Size.Height - 30);
+            filterButton.Location = new Point(40, Size.Height - 30);
+
+            // Decision 18 ①: the pickup filter has its own window.
+            DXButton pickupButton = new DXButton
+            {
+                Parent = this,
+                Label = { Text = CEnvir.Language.PickupFilterOpenButton, },
+                ButtonType = ButtonType.SmallButton,
+                Size = new Size(80, SmallButtonHeight)
+            };
+            pickupButton.Location = new Point(146, Size.Height - 30);
+            pickupButton.MouseClick += (o, e) => GameScene.Game.PickupFilterBox.Visible = !GameScene.Game.PickupFilterBox.Visible;
             filterButton.MouseClick += (o, e) =>
             {
                 List<string> dropItems = new List<string>();
