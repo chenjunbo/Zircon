@@ -467,6 +467,16 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(forkOk.StatusCode == HttpStatusCode.OK && (await ReadJson(forkOk)).GetProperty("restart").ValueKind == JsonValueKind.Null, "the fork's settings apply without a restart");
         await PutConfig(token, new Dictionary<string, object> { ["MineOrePurityMin"] = 0, ["MineOrePurityMax"] = 0, ["WeaponResetCoolDown"] = "14.00:00:00" });
 
+        // Weapon refine settings (P2-7): defaults are upstream's hard-coded values.
+        Check(CfgField(cfg, "WeaponRefineMaxChanceBase").GetProperty("value").GetInt32() == 90 && CfgField(cfg, "WeaponRefineChanceBase").GetProperty("value").GetInt32() == 60
+              && CfgField(cfg, "WeaponRefineChancePerLevel").GetProperty("value").GetInt32() == 5 && CfgField(cfg, "WeaponResetKeepStats").GetProperty("value").GetBoolean()
+              && CfgField(cfg, "WeaponResetWait").GetProperty("value").GetString() == "1.00:00:00",
+            "weapon refine settings default to upstream's values (90 / 60 / 5 per level, keep a fifth, reset takes 1 day)");
+        Check(await Rejected(new Dictionary<string, object> { ["WeaponRefineChancePerLevel"] = -1 }, "WeaponRefineChancePerLevel"), "a negative refine chance setting is rejected");
+        var refineOk = await PutConfig(token, new Dictionary<string, object> { ["WeaponRefineChancePerLevel"] = 4, ["WeaponResetKeepStats"] = false, ["WeaponResetWait"] = "1.00:00:00" });
+        Check(refineOk.StatusCode == HttpStatusCode.OK && (await ReadJson(refineOk)).GetProperty("restart").ValueKind == JsonValueKind.Null, "weapon refine settings apply without a restart");
+        await PutConfig(token, new Dictionary<string, object> { ["WeaponRefineChancePerLevel"] = 5, ["WeaponResetKeepStats"] = true });
+
         // Webhook notifications (P2-9), to a receiver on this machine
         {
             await using var hook = await HookReceiver.StartAsync();

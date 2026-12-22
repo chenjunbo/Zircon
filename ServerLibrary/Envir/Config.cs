@@ -142,6 +142,15 @@ namespace Server.Envir
         public static bool ItemSortByDatabaseOrder { get; set; } = false;
         /// <summary>P2-10 (fork 武器重置冷却分钟): how long a weapon must wait before it can be reset again.</summary>
         public static TimeSpan WeaponResetCoolDown { get; set; } = TimeSpan.FromDays(14);
+        /// <summary>P2-7 (fork 武器重置等待分钟): how long a weapon reset at the NPC takes before it can be collected.</summary>
+        public static TimeSpan WeaponResetWait { get; set; } = Globals.RefineTimes[RefineQuality.Precise];
+        /// <summary>P2-7 (fork 武器重置保留五分之一属性): a reset keeps a fifth of the refined stats.</summary>
+        public static bool WeaponResetKeepStats { get; set; } = true;
+        /// <summary>P2-7 (fork 武器精炼最大几率基数 / 武器精炼几率基数): weapon refine chances, in percent:
+        /// maximum = MaxChanceBase - weapon level; base = ChanceBase - weapon level × ChancePerLevel.</summary>
+        public static int WeaponRefineMaxChanceBase { get; set; } = 90;
+        public static int WeaponRefineChanceBase { get; set; } = 60;
+        public static int WeaponRefineChancePerLevel { get; set; } = 5;
         /// <summary>P2-10 (fork 挖出的黑铁矿最小/最大纯度): purity range of ore from mining. Both 0: the item's own random purity.</summary>
         public static int MineOrePurityMin { get; set; } = 0;
         public static int MineOrePurityMax { get; set; } = 0;

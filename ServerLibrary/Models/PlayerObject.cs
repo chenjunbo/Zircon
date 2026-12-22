@@ -12447,8 +12447,8 @@ namespace Server.Models
              * Base Chance = 60% -Weapon Level  * 5%
              */
 
-            int maxChance = 90 - weapon.Level + special;
-            int chance = 60 - weapon.Level * 5;
+            int maxChance = Config.WeaponRefineMaxChanceBase - weapon.Level + special; // P2-7
+            int chance = Config.WeaponRefineChanceBase - weapon.Level * Config.WeaponRefineChancePerLevel;
 
             switch (p.RefineQuality)
             {
@@ -12680,10 +12680,10 @@ namespace Server.Models
                             int amount = stat.Amount / 5;
 
                             stat.Delete();
-                            weapon.AddStat(stat.Stat, amount, StatSource.Enhancement);
+                            if (Config.WeaponResetKeepStats) weapon.AddStat(stat.Stat, amount, StatSource.Enhancement); // P2-7
                         }
 
-                        for (int i = weapon.AddedStats.Count - 1; i >= 0; i--)
+                        for (int i = weapon.AddedStats.Count - 1; i >= 0 && Config.WeaponResetKeepStats; i--)
                         {
                             UserItemStat stat = weapon.AddedStats[i];
                             if (stat.StatSource != StatSource.Enhancement) continue;
@@ -12754,7 +12754,7 @@ namespace Server.Models
             info.MaxChance = 100;
             info.Quality = RefineQuality.Precise;
             info.Type = RefineType.Reset;
-            info.RetrieveTime = SEnvir.Now + Globals.RefineTimes[RefineQuality.Precise];
+            info.RetrieveTime = SEnvir.Now + Config.WeaponResetWait; // P2-7
 
             SendShapeUpdate();
             RefreshStats();
