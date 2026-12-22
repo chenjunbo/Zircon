@@ -35,16 +35,26 @@
 - [x] **P0-3** 准备测试数据。网上查过了：上游 Suprcode/Zircon **不公开**数据库和地图，LOMCN 社区一般从各私服作者那里获取；皓石分支的数据（服务端约 800MB，客户端约 3GB）放在百度网盘和 QQ 群里，见分支的 README。
   - 自动化测试**不依赖真实数据**：新增 `Tools/SeedTestDatabase`，生成服务器能接受的最小 `Database/System.db`，内容是金币物品，加上 Gold、GameGold、HuntGold 三种货币（`SEnvir.LoadDatabase` 硬性要求库里有 Gold 货币）。
   - 用法：`dotnet run --project Tools/SeedTestDatabase -- <服务器目录>`。如果目录里已有 System.db，会拒绝覆盖。
-  - 人工联调（客户端登录、进地图）仍然需要真实的地图和 System.db。等你拿到数据后放在 `D:\code\ZirconTestData\`（不进 git）。
+  - **官方数据来源（LOMCN 置顶帖 [Zircon Source Files and Setup Guide](https://www.lomcn.net/forum/threads/zircon-source-files-and-setup-guide.102240/)）**：
+    - 数据库：MEGA 网盘上的 `Zircon Database 20251014.zip`（1.1 MB，解压后 `Database/System.db` 5.8 MB），已解压到 `D:\code\ZirconTestData\official-db-20251014\`
+    - 客户端数据（含地图）：`https://mirfiles.com/resources/mir3/zircon/Client.7z`（1.64 GB，2019 年版），下载到 `D:\code\ZirconTestData\downloads\`；之后用 Launcher 从 `https://mirfiles.com/resources/mir3/zircon/patch/` 补丁到最新
+    - 用法：同一份 System.db 要同时放到服务端 `Database/` 和客户端 `Data/`；服务端的 `MapPath` 指向客户端的 `Map\`
+    - 帖子要求改的配置：关闭账号激活（RequireActivation=False）、允许开始游戏、幻影船区域填 "Phantom Ship Ent - Teleport Area"、熔岩巢穴区域填 "Lava Area Lv 1 - Entrance"
+  - 所有测试数据都在 `D:\code\ZirconTestData\`（不进 git）；你提供的 2022 年分支库挪到了 `fork-db-2022\`，留作阶段 2 的参考。
   - 验收：把 ServerCore 复制到临时目录，生成测试库后启动，日志出现 `Network Started. Listen: 127.0.0.1:7000`。已通过。
 
-- [ ] **P0-4 让真实数据能在上游运行**。你提供的 `System.db`、`Users.db`（2022-06-29）经 `Tools/InspectDatabase` 检查，是**皓石或其他中文分支格式的库**，证据是玩家库里有分支独有的 `AutoFightConfig`（挂机配置），账号上有 `ShengWang`（声望）字段。
+- [-] **P0-4 让分支的库能在上游运行**（**优先级下调**：联调改用官方库，见 P0-5。只有将来要把分支服务器的老玩家迁过来时才需要做。MirDB 类型转换的 bug 仍然要修，已移到 P0-6）。你提供的 `System.db`、`Users.db`（2022-06-29）经 `Tools/InspectDatabase` 检查，是**皓石或其他中文分支格式的库**，证据是玩家库里有分支独有的 `AutoFightConfig`（挂机配置），账号上有 `ShengWang`（声望）字段。
   - 能读：内容数据全部加载成功，包括地图 354、物品 1453、怪物 461、NPC 203、技能 162、掉落 13136、刷怪点 1831、任务 59；账号 2、角色 3、物品 8。
   - 需要补数据（否则服务器起不来）：库里**没有 `CurrencyInfo`**，而上游要求必须有 Gold 货币。分支的货币是放在账号字段（`AccountInfo.Gold/GameGold/HuntGold`）上的，上游改成了 `CurrencyInfo` 加 `UserCurrency`。
   - 会丢失的数据：旧事件系统 `EventInfo`、`EventTarget`、`EventAction`（上游已经换成新的事件体系）；`AutoFightConfig`（P2-1 移植挂机时再定格式）；账号上的货币和声望；角色上的 `CanXuanfengZhan`、`CanXuanlonghuansha`、`ShengWang`。
   - **上游 MirDB 有个 bug**：字段类型变宽时（`MapInfo.Weather` 从 Byte 变成枚举 Int32，`GameGoldPayment.GameGoldAmount` 从 Int32 变成 Int64），`DBObject.Load` 会把值转换成**文件里的类型**再赋值，赋值失败的异常被吞掉，结果值被静默重置为默认值。也就是说所有地图的天气都会丢失。
   - 待做：(a) 修复 `DBObject.Load` 的类型转换（改为转换成属性的类型，枚举用 `Enum.ToObject`），并补测试；(b) 写一个转换工具 `Tools/ConvertForkDatabase`：建 Gold、GameGold、HuntGold 三种货币，把账号上的货币迁到 `UserCurrency`，转换结果输出到新目录，**不改原文件**；(c) 用转换后的库启动 ServerCore（T-SRV）。
   - 验收：InspectDatabase 只剩"已知会丢失"的项目；ServerCore 能用转换后的库启动；转换前后内容数据的条数一致。
+
+- [~] **P0-5 官方数据联调环境**：官方 System.db 经 InspectDatabase 检查为**兼容**：无字段类型冲突；只缺上游较新的字段，取默认值；12 张新表为空，包括制作、地下城、里程碑、帮助。加载结果：地图 244、物品 1080、怪物 309、NPC 125、技能 190、掉落 10382、刷怪点 1471、任务 34、货币 5。
+  - 已验证：ServerCore 用官方库启动成功（T-SRV）。缺地图文件时会出现"守卫生成失败"和"传送点起点无效"的日志，属于预期现象。
+  - 待做：Client.7z 下载完 → 解压 → 配置 MapPath → 重新跑 T-SRV，确认地图相关的错误消失 → 客户端登录、进游戏（人工联调）。
+- [ ] **P0-6 修复 MirDB 字段类型变宽时静默丢值的问题**（见 P0-4 的分析），补测试，并在提交说明里写明它是上游 bug。
 
 ---
 
@@ -202,3 +212,4 @@
 | 2026-12-22 | P1-1 | 新增 `MainThreadDispatcher` 并接入 `SEnvir.EnvirLoop`（改动 3 行）；新增 `Tests/DispatcherChecks` | T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；**T-SRV 未执行**：缺测试数据（P0-3） |
 | 2026-12-22 | P0-3 | 在网上查找数据来源（上游不公开数据）；新增 `Tools/SeedTestDatabase` 生成最小测试库 | 空库启动会因为找不到 Gold 货币而崩溃（已确认）；生成测试库后 T-SRV 通过，日志出现 `Network Started. Listen: 127.0.0.1:7000` |
 | 2026-12-22 | P0-4（分析） | 新增 `Tools/InspectDatabase`：只读，逐类型逐字段对比文件头和当前代码，并在副本上做一次完整加载。检查了你提供的 System.db 和 Users.db | 能加载；缺 Gold 货币，服务器无法启动；发现 MirDB 在字段类型变宽时会静默丢值；判定为中文分支格式的库 |
+| 2026-12-22 | P0-5 | 在 LOMCN 找到官方数据（需要登录）；下载官方 Database 20251014 并解压，Client.7z 正在下载；分支库挪到 `ZirconTestData\fork-db-2022\` | InspectDatabase：兼容；T-SRV（官方库、无地图）：启动成功 |
