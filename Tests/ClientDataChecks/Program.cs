@@ -1,0 +1,132 @@
+// T-CDATA (P1-23): the trimmed client data package. Built from the official System.db, then loaded the way the client
+// loads Data/System.db, and compared with the source row by row. Also checks the client code still does not use what
+// the package leaves out (when the client changes, raise ClientDataPackage.Profile and change the rules). Usage:
+//   dotnet run --project Tests/ClientDataChecks [-- <System.db>]
+// Default: %ZIRCON_TEST_DATA%\official-db-20251014\Database\System.db (D:\code\ZirconTestData when unset).
+using System.Collections;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Library.SystemModels;
+using MirDB;
+using Server.Envir;
+
+string testData = Environment.GetEnvironmentVariable("ZIRCON_TEST_DATA") ?? @"D:\code\ZirconTestData";
+string source = args.Length > 0 ? args[0] : Path.Combine(testData, "official-db-20251014", "Database", "System.db");
+if (!File.Exists(source)) { Console.WriteLine($"SKIPPED: no System.db at {source}"); return 0; }
+string repo = AppContext.BaseDirectory;
+while (!File.Exists(Path.Combine(repo, "Zircon Server.sln"))) repo = Path.GetDirectoryName(repo)!;
+
+int failures = 0, checks = 0;
+void Check(bool ok, string name) { checks++; Console.WriteLine((ok ? "  ok   " : "  FAIL ") + name); if (!ok) failures++; }
+
+string work = Path.Combine(Path.GetTempPath(), "ZirconClientData-" + Guid.NewGuid().ToString("N"));
+try
+{
+    string outDir = Path.Combine(work, "package");
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    var manifest = ClientDataPackage.Build(source, outDir);
+    sw.Stop();
+    string pkg = Path.Combine(outDir, "System.db");
+
+    Session Open(string file, SessionMode mode)
+    {
+        string dir = Path.Combine(work, "open-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        File.Copy(file, Path.Combine(dir, "System.db"));
+        var s = new Session(mode, dir + Path.DirectorySeparatorChar, Path.Combine(dir, "bk") + Path.DirectorySeparatorChar) { BackUp = false };
+        s.Initialize(typeof(ItemInfo).Assembly);
+        return s;
+    }
+    var src = Open(source, SessionMode.System);
+    var cli = Open(pkg, SessionMode.Users); // as Client/Envir/CEnvir.LoadDatabase does
+
+    Check(File.Exists(source) && new FileInfo(source).Length == manifest.SourceSize, "the source System.db is left as it was");
+    Check(manifest.Format == "zircon-client-data" && manifest.FormatVersion == 1 && manifest.Profile == ClientDataPackage.Profile, "manifest names format, version and profile");
+    Check(cli.SystemDatabaseVersion == src.SystemDatabaseVersion && manifest.DataVersion == src.SystemDatabaseVersion,
+        $"the package keeps the server's data version ({manifest.DataVersion}), so the client's version check matches");
+    Check(manifest.Size == new FileInfo(pkg).Length && manifest.Sha256 == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(pkg))).ToLowerInvariant(),
+        "manifest size and SHA-256 match the file");
+    Check(manifest.Size < manifest.SourceSize, $"the package is smaller: {manifest.SourceSize / 1024.0:F0} KB → {manifest.Size / 1024.0:F0} KB (built in {sw.ElapsedMilliseconds} ms)");
+
+    IList Rows(Session s, Type t) { object c = s.GetCollection(t); return (IList)c.GetType().GetField("Binding").GetValue(c); }
+    var types = typeof(ItemInfo).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(DBObject)) && !t.IsAbstract && t.Namespace == typeof(ItemInfo).Namespace).OrderBy(t => t.Name).ToList();
+    Check(manifest.Tables.Select(t => t.Name).SequenceEqual(types.Select(t => t.Name)), $"manifest lists every table with rows and a hash ({types.Count})");
+
+    var removed = types.Where(t => ClientDataPackage.RemovedTables.Contains(t.Name)).ToList();
+    Check(removed.Count == ClientDataPackage.RemovedTables.Length, "every removed table name exists");
+    Check(removed.All(t => Rows(cli, t).Count == 0), $"removed tables are empty ({string.Join(", ", removed.Select(t => $"{t.Name} {Rows(src, t).Count}"))})");
+
+    // Every other row: same index and the same value in every stored field, except the blanked ones.
+    int compared = 0; var diffs = new List<string>();
+    foreach (Type t in types.Except(removed))
+    {
+        if (t == typeof(DropInfo)) continue; // cut to one row per item, checked below
+        var props = t.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite && p.SetMethod?.IsPublic == true
+            && p.GetCustomAttribute<IgnorePropertyAttribute>() == null && p.GetCustomAttribute<MigrationPropertyAttribute>() == null && p.Name != nameof(DBObject.IsTemporary)).ToList();
+        ClientDataPackage.BlankedFields.TryGetValue(t.Name, out var blank);
+        var a = Rows(src, t).Cast<DBObject>().ToList(); var b = Rows(cli, t).Cast<DBObject>().ToDictionary(o => o.Index);
+        if (a.Count != b.Count) { diffs.Add($"{t.Name} rows {a.Count} vs {b.Count}"); continue; }
+        foreach (DBObject x in a)
+        {
+            if (!b.TryGetValue(x.Index, out DBObject y)) { diffs.Add($"{t.Name} #{x.Index} missing"); continue; }
+            foreach (PropertyInfo p in props)
+            {
+                object va = p.GetValue(x), vb = p.GetValue(y);
+                if (blank != null && blank.Contains(p.Name))
+                {
+                    if (!Equals(vb, p.PropertyType.IsValueType ? Activator.CreateInstance(p.PropertyType) : null)) diffs.Add($"{t.Name} #{x.Index}.{p.Name} not blanked");
+                    continue;
+                }
+                bool same = va is DBObject ra ? (vb as DBObject)?.Index == ra.Index && !removed.Contains(p.PropertyType)
+                    : va == null && vb is DBObject ? false
+                    : va is IEnumerable ea && va is not string ? (vb is IEnumerable eb && ea.Cast<object>().SequenceEqual(eb.Cast<object>()))
+                    : va is string || vb is string ? (va as string ?? "") == (vb as string ?? "") // MirDB writes null text as ""
+                    : Equals(va, vb);
+                if (va is DBObject && removed.Contains(p.PropertyType)) same = vb == null;
+                if (!same && va is not IList) diffs.Add($"{t.Name} #{x.Index}.{p.Name}: {va} vs {vb}");
+            }
+            compared++;
+        }
+    }
+    Check(diffs.Count == 0, $"all kept rows are identical apart from the blanked fields ({compared} rows){(diffs.Count > 0 ? ": " + string.Join("; ", diffs.Take(5)) : "")}");
+
+    // What the client shows from the trimmed tables is unchanged.
+    var srcItems = Rows(src, typeof(ItemInfo)).Cast<ItemInfo>().ToDictionary(i => i.Index);
+    var cliItems = Rows(cli, typeof(ItemInfo)).Cast<ItemInfo>().ToList();
+    Check(cliItems.All(i => (i.Drops.Count > 0) == (srcItems[i.Index].Drops.Count > 0)) && cliItems.All(i => i.Drops.Count <= 1),
+        $"fortune checker: the same {cliItems.Count(i => i.Drops.Count > 0)} items drop, with one drop row each and no chances or monsters");
+    Check(Rows(cli, typeof(DropInfo)).Cast<DropInfo>().All(d => d.Chance == 0 && d.Monster == null && d.Amount == 0), "drop rows carry no chance, amount or monster");
+    var srcMaps = Rows(src, typeof(MapInfo)).Cast<MapInfo>().ToDictionary(m => m.Index);
+    string Monsters(MapInfo m) => string.Join(",", m.Regions.SelectMany(r => r.Respawns).Where(r => r.Monster != null).Select(r => r.Monster.Index).Distinct().OrderBy(i => i));
+    Check(Rows(cli, typeof(MapInfo)).Cast<MapInfo>().All(m => Monsters(m) == Monsters(srcMaps[m.Index])), "big map: every map lists the same monsters");
+    Check(Rows(cli, typeof(RespawnInfo)).Cast<RespawnInfo>().All(r => r.Count == 0 && r.Delay == 0), "spawn rows carry no counts or timings");
+    Check(cliItems.All(i => i.Stats.Values.OrderBy(k => k.Key).SequenceEqual(srcItems[i.Index].Stats.Values.OrderBy(k => k.Key))), "item stats (from item stat rows) are the same on the client");
+
+    // The client code must not use what the package leaves out.
+    string Code(string dir, string exclude = null) => string.Join("\n", Directory.GetFiles(Path.Combine(repo, dir), "*.cs", SearchOption.AllDirectories)
+        .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && (exclude == null || !f.Contains(exclude)))
+        .Select(File.ReadAllText));
+    string client = Code("Client"), shared = Code("LibraryCore", Path.Combine("LibraryCore", "SystemModels"));
+    var used = removed.Where(t => Regex.IsMatch(client, $@"\b{t.Name}\b") || Regex.IsMatch(shared, $@"\b{t.Name}\b")).Select(t => t.Name).ToList();
+    Check(used.Count == 0, "client and shared code never name a removed table" + (used.Count > 0 ? ": " + string.Join(", ", used) : ""));
+    // Lists of removed rows in kept tables: the client must not read them. Names other tables also use are allowed
+    // where the client's use is of the other table (checked by hand when the profile was made).
+    var otherUses = new Dictionary<string, string>
+    {
+        ["Guards"] = "CastleInfo.Guards (castle repair costs)", ["Drops"] = "ItemInfo.Drops (fortune checker)",
+        ["Flags"] = "item and user flags; no castle.Flags in the client", ["Mining"] = "MirAction.Mining",
+        ["Requirements"] = "QuestInfo.Requirements (quest list)", ["Values"] = "Stats.Values and dictionaries",
+    };
+    var lists = types.Except(removed).SelectMany(t => t.GetProperties().Where(p => p.PropertyType.IsGenericType && removed.Contains(p.PropertyType.GetGenericArguments()[0]))
+        .Select(p => $"{t.Name}.{p.Name}")).ToList();
+    var listUses = lists.Where(l => !otherUses.ContainsKey(l.Split('.')[1]) && Regex.IsMatch(client, $@"\.{l.Split('.')[1]}\b")).ToList();
+    Check(listUses.Count == 0, $"the client never reads lists of removed rows ({lists.Count}: {string.Join(", ", lists)})" + (listUses.Count > 0 ? " — used: " + string.Join(", ", listUses) : ""));
+    var dropUses = Regex.Matches(client, @"\.Drops\b[^\n]*").Select(m => m.Value).ToList();
+    Check(dropUses.All(u => u.StartsWith(".Drops.Count")), "the client only counts drop rows (" + string.Join(" | ", dropUses) + ")");
+}
+finally
+{
+    try { Directory.Delete(work, true); } catch { }
+}
+Console.WriteLine(failures == 0 ? $"Passed {checks} client data checks." : $"FAILED {failures} of {checks} client data checks.");
+return failures == 0 ? 0 : 1;

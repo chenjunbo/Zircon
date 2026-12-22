@@ -39,6 +39,14 @@ namespace Server.WebAdmin
                         && t != typeof(SystemDatabaseInfo)) // version stamp, maintained by Session.Save
             .ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Runs work while no editor call (and so no save of System.db) is running, without loading the session.</summary>
+        public static T Locked<T>(Func<T> work)
+        {
+            Gate.Wait();
+            try { return work(); }
+            finally { Gate.Release(); }
+        }
+
         /// <summary>Runs work with the editor session loaded, one caller at a time.</summary>
         public static T Run<T>(Func<Session, T> work)
         {

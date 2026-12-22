@@ -724,6 +724,31 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             "hot apply: a new drop row pointing at a new monster is added but reported (its monster is not in the game yet)");
         Check((await DbSend(HttpMethod.Post, "api/db/save")).StatusCode == HttpStatusCode.Conflict, "saving with nothing pending returns 409");
 
+        // P1-23: the trimmed client data package, downloadable without signing in, rebuilt when System.db changes.
+        var cdManifest1 = await http.GetAsync("client-data/manifest.json");
+        var cd1 = await ReadJson(cdManifest1);
+        string savedVersion = save1Body.GetProperty("version").GetString()!;
+        Check(cdManifest1.StatusCode == HttpStatusCode.OK && cd1.GetProperty("dataVersion").GetString() == savedVersion && cd1.GetProperty("profile").GetInt32() >= 1,
+            $"client data manifest is public and has the saved data version ({savedVersion})");
+        var cdFile = await http.GetAsync("client-data/System.db");
+        byte[] cdBytes = await cdFile.Content.ReadAsByteArrayAsync();
+        string cdHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cdBytes)).ToLowerInvariant();
+        Check(cdFile.StatusCode == HttpStatusCode.OK && cdHash == cd1.GetProperty("sha256").GetString() && cdBytes.Length == cd1.GetProperty("size").GetInt64(),
+            $"client data file matches the manifest ({cdBytes.Length} bytes)");
+        var cdAgain = new HttpRequestMessage(HttpMethod.Get, "client-data/System.db");
+        cdAgain.Headers.TryAddWithoutValidation("If-None-Match", $"\"{cdHash}\"");
+        Check((await http.SendAsync(cdAgain)).StatusCode == HttpStatusCode.NotModified, "an unchanged client data file answers 304 to its ETag");
+        Check((await http.GetAsync("api/clientdata")).StatusCode == HttpStatusCode.Unauthorized, "client data status for admins requires login");
+        var cdBuild = await Send(http, HttpMethod.Post, "api/clientdata/build", token);
+        Check(cdBuild.StatusCode == HttpStatusCode.OK && (await ReadJson(cdBuild)).GetProperty("manifest").GetProperty("sha256").GetString() == cdHash,
+            "rebuilding the package from the same System.db gives the same file");
+        await DbSend(HttpMethod.Put, $"api/db/ItemInfo/{potionIdx}", new { values = new Dictionary<string, object> { ["Price"] = 78 } });
+        string version2 = (await ReadJson(await DbSend(HttpMethod.Post, "api/db/save"))).GetProperty("version").GetString()!;
+        var cd2 = await ReadJson(await http.GetAsync("client-data/manifest.json"));
+        Check(cd2.GetProperty("dataVersion").GetString() == version2 && version2 != savedVersion && cd2.GetProperty("sha256").GetString() != cdHash
+              && cd2.GetProperty("tables").EnumerateArray().Count(t => t.GetProperty("sha256").GetString() != cd1.GetProperty("tables").EnumerateArray().First(o => o.GetProperty("name").GetString() == t.GetProperty("name").GetString()).GetProperty("sha256").GetString()) is >= 1 and <= 2,
+            $"after a save the package follows the new data version ({version2}); only the changed tables get new hashes");
+
         // P1-19 setup: turn on the legacy web server (receives System.db pushes) for the next world start.
         int syncPort = TestServer.FreePort(), buyPort = TestServer.FreePort(), ipnPort = TestServer.FreePort();
         string syncPrefix = $"http://localhost:{syncPort}/Command/";
