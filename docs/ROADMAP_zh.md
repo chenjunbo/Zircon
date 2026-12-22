@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 340，其中 72 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 368，其中 89 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
@@ -236,7 +236,10 @@
   - 依赖：P1-14 编辑器保存后会得到新的 SystemDatabaseVersion，可作为版本号。
 - [ ] **P1-24 部分游戏数据免重启生效（热更新）**（用户 2026-12-22 提出）：目前编辑器保存后要重启游戏世界才生效。想法：给字段分级，纯数值字段（物品价格、掉落几率、怪物经验等）保存时在游戏线程里同步写到运行中的对象，立即生效；启动时预先构建的数据（刷怪点、地图区域、NPC 和商店、技能等）需要重建相关对象，单独评估；增删行和插入后的整体编号后移仍然需要重启。客户端显示依赖本地 System.db，要和 P1-23 一起设计。
   - **【已决定 2026-12-22】**：目标是**尽量所有内容都不需要重启**。做法：修改后重新加载对应的资源（例如重建刷怪点、NPC、商店、地图区域等运行时对象），前提是不会造成数据中断（在线玩家、背包物品、进行中的任务等不能丢或错乱）；确实不能安全热加载的，明确标出来仍需重启。
-- [ ] **P1-25 用户数据可编辑**（用户 2026-12-22 决定）：用户数据页（邮件、掉落进度、攻城统计、充值、商城销售、NPC 脚本变量）和玩家物品都允许直接修改，**包括玩家身上装备的属性（UserItemStat）随意增删改**。在游戏线程里改运行中的对象；在线玩家的物品改动要同步通知客户端（或要求下线后改），写日志。
+- [x] **P1-25 用户数据可编辑**（用户 2026-12-22 决定）：用户数据页（邮件、掉落进度、攻城统计、充值、商城销售、NPC 脚本变量）和玩家物品都允许直接修改，**包括玩家身上装备的属性（UserItemStat）随意增删改**。在游戏线程里改运行中的对象；在线玩家的物品改动要同步通知客户端（或要求下线后改），写日志。
+  - 完成说明（记录）：`UserDataEndpoints` 新增 `GET /api/userdata/{类型}/{编号}/fields`、`PUT`、`DELETE`。可改字段按类型列出：邮件（发件人、标题、正文、已读）、掉落进度（进度、次数）、攻城统计（城堡、行会、等级、各项数值）、元宝充值（元宝数、金额、币种、手续费、状态、错误标记）、商城销售（数量、价格、狩猎币）、NPC 脚本变量（三个字段）。先整批校验（类型、不能为负、未知字段），有错就什么都不改；每次改动写日志（旧值 → 新值）。删除邮件会连带删除附件物品，在线玩家的客户端会收到删除通知；在线账号的邮件不允许修改（客户端的邮件列表无法更新）。改记录只改记录本身，不会补发或扣除元宝、物品（页面上有提示）。页面：用户数据页每一行都能点开，下方有修改表单和「删除这条记录」（页面内二次确认）。
+  - 完成说明（物品和附加属性）：新增 `ServerCore/WebAdmin/ItemEndpoints.cs`：`GET/PUT /api/items/{物品}`（数量、当前/最大耐久、等级、经验、标记、颜色、过期时间），`POST /api/items/{物品}/stats`、`PUT/DELETE /api/items/{物品}/stats/{属性}`（UserItemStat 增删改，增加时和游戏的 @AddStat 一样合并同类同来源的属性），`GET /api/items/meta`。**主人在线时**：改动用游戏自己的包立即同步到客户端（数量 ItemChanged、耐久 ItemDurability、等级/经验/标记 ItemExperience、属性 ItemStatsRefreshed），在身上和背包里的物品还会重新计算角色属性和负重、刷新外观；游戏没有通知客户端的字段（最大耐久、颜色、过期时间），以及在线玩家的宠物物品、邮件附件，返回 409 `owner_online`，要等玩家下线再改。页面：角色详情里点物品名称打开物品编辑器。
+  - 测试：T-WEB 新增 28 项。Run A（种子库）：各类记录修改、错误值整批拒绝、类型错误拒绝、404、删除邮件连带附件（随后的孤儿扫描仍然干净）、删除攻城记录。Run C（官方数据 + 在线机器人）：改数量/等级/标记，机器人收到对应的包；在线时改最大耐久被拒；错误数量和标记整批拒绝；属性增、改（换属性种类和数值）、删，机器人收到 ItemStatsRefreshed；给机器人一把剑并让它用客户端的移动包穿上，给武器加 MaxAC 50，机器人收到角色属性更新（MaxAC 53），删掉后回落；下线后可以改最大耐久、颜色、过期时间，当前耐久超过最大耐久被拒。Chrome 人工测试：物品编辑器加属性、改等级和绑定后表格同步刷新；用户数据页修改并删除掉落进度。
 
 ### 1E. 资源占用优化（用户 2026-12-22 提出：地图太占资源）
 
@@ -381,3 +384,4 @@
 | 2026-12-22 | P1-20 | Docker 多阶段镜像、compose、入口脚本、部署文档；服务端路径改为跨平台写法（PathUtil.Native） | Docker Desktop 实测：官方数据启动、Web 后台、配置写回、机器人进游戏、SIGTERM 存档、重启后数据保留；Windows：T-WEB 318、T-ENC 21、T-DISP 23、T-BUILD 0 错误、T-ITEM 6735、T-LOOT 正常 |
 | 2026-12-22 | P1-18 | 地图查看：可走格子图 + 区域重画（不需要美术资源）；MapGrid 供游戏和后台共用 | T-WEB：338（70 项 Run C，新增 20 项逐格对照官方地图）；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-22 ① | 服务端碰撞层文件 .cmap 和 `--extract-maps` 提取命令；服务端可不带客户端地图运行；内存优化（②③④）记入待你决定 | T-MAP：13 项（248 张官方图逐格一致）；T-WEB：340（72 项 Run C，改为只用碰撞层启动）；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Docker 内提取实测；全量加载对比：文件 323 MB→2.75 MB，启动 2 秒→1 秒，内存 1.52→1.50 GB |
+| 2026-12-22 | P1-25 | 用户数据记录可改可删；物品编辑器（字段 + 附加属性增删改），在线玩家实时同步到客户端并重算属性，无法同步的字段要求下线 | T-WEB：368（89 项 Run C，新增 28 项含机器人收包和穿装备后角色属性变化）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Chrome 人工测试通过 |

@@ -1,4 +1,5 @@
-// Player records (read-only): mail, drop progress, conquest stats, game gold payments, store sales.
+// Player records: mail, drop progress, conquest stats, game gold payments, store sales, NPC script values.
+// Click a row for its details and to edit or delete it (P1-25).
 (function () {
   const { el, button, number, dateTime } = Ui;
   const t = (k, v) => I18n.t(k, v);
@@ -73,7 +74,7 @@
         for (const row of r.items) {
           const tr = el('tr');
           for (const c of r.columns) tr.appendChild(cell(c, row[c.key]));
-          if (DETAIL[kind]) {
+          {
             tr.tabIndex = 0; tr.classList.add('clickable');
             const open = () => showDetail(row.index);
             tr.addEventListener('click', e => { if (e.target.closest('a')) return; open(); });
@@ -83,7 +84,7 @@
         }
         if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('ud.none')); td.colSpan = r.columns.length; tr.appendChild(td); tbody.appendChild(tr); }
         table.append(thead, tbody);
-        summary.textContent = t('ud.total', { n: r.matched, m: r.total }) + (DETAIL[kind] ? ' · ' + t('ud.clickHint') : '');
+        summary.textContent = t('ud.total', { n: r.matched, m: r.total }) + ' · ' + t('ud.clickHint');
         const pages = Math.max(1, Math.ceil(r.matched / r.pageSize));
         pageInfo.textContent = t('acc.page', { p: r.page, n: pages });
         prev.disabled = r.page <= 1; next.disabled = r.page >= pages;
@@ -92,13 +93,15 @@
 
     function kv(dl, k, v) { dl.append(el('dt', null, t(k)), el('dd', null, v === null || v === undefined || v === '' ? '–' : String(v))); }
 
-    async function showDetail(index) {
+    async function showDetail(index, message, isError) {
       try {
-        const d = await Api.get('api/userdata/' + kind + '/' + index);
+        const d = DETAIL[kind] ? await Api.get('api/userdata/' + kind + '/' + index) : { index };
+        const f = await Api.get('api/userdata/' + kind + '/' + index + '/fields');
         detail.textContent = '';
         detail.hidden = false;
         const dl = el('dl', 'kv');
-        if (kind === 'mail') {
+        if (!DETAIL[kind]) detail.appendChild(el('h2', null, t('ud.' + kind) + ' #' + index));
+        else if (kind === 'mail') {
           detail.appendChild(el('h2', null, d.subject || '–'));
           kv(dl, 'ud.c.date', dateTime(d.date)); kv(dl, 'ud.c.account', d.account && d.account.name); kv(dl, 'ud.c.sender', d.sender);
           kv(dl, 'ud.c.opened', d.opened ? t('ud.yes') : t('ud.no'));
@@ -117,8 +120,65 @@
           detail.appendChild(el('h3', null, t('ud.raw')));
           detail.appendChild(el('pre', 'mail-body', d.raw || ''));
         }
+        editForm(index, f.fields, message, isError);
         detail.scrollIntoView({ block: 'nearest' });
       } catch (err) { detail.hidden = false; detail.textContent = Api.errorText(err); }
+    }
+
+    // Edit / delete (P1-25). Changing a record only changes the record: it does not move gold or items.
+    function editForm(index, fields, message, isError) {
+      detail.appendChild(el('h3', null, t('ud.edit')));
+      detail.appendChild(el('p', 'muted', t('ud.editHint')));
+      const form = el('div', 'db-form');
+      const inputs = [];
+      for (const fd of fields) {
+        const cell = el('div', 'db-field' + (fd.type === 'bool' ? ' db-bool' : ''));
+        const id = 'ud-f-' + fd.key;
+        const lab = el('label', null, t('ud.c.' + fd.key) === 'ud.c.' + fd.key ? t('ud.' + fd.key) : t('ud.c.' + fd.key)); lab.htmlFor = id;
+        let node;
+        if (fd.type === 'bool') { node = el('input'); node.type = 'checkbox'; node.checked = !!fd.value; }
+        else if (fd.key === 'message') { node = el('textarea'); node.rows = 4; node.value = fd.value || ''; }
+        else { node = el('input'); if (fd.type !== 'text') { node.type = 'number'; node.min = 0; node.step = fd.type === 'decimal' ? 'any' : 1; } node.value = fd.value ?? ''; }
+        node.id = id;
+        cell.append(lab, node); form.appendChild(cell);
+        inputs.push({ fd, node });
+      }
+      detail.appendChild(form);
+      const bar = el('div', 'toolbar');
+      const btnSave = button(t('ud.save'), 'btn btn-primary');
+      const btnDelete = button(t('ud.delete'), 'btn btn-danger');
+      const confirmBox = el('span', 'db-confirm');
+      bar.append(btnSave, btnDelete, confirmBox);
+      detail.appendChild(bar);
+      const result = el('p', 'action-result' + (isError ? ' error' : ''), message || '');
+      detail.appendChild(result);
+
+      btnSave.addEventListener('click', async () => {
+        const values = {};
+        for (const { fd, node } of inputs) {
+          const v = fd.type === 'bool' ? node.checked : fd.type === 'text' ? node.value : (node.value === '' ? null : Number(node.value));
+          if (v !== fd.value && !(fd.type === 'text' && (fd.value ?? '') === v)) values[fd.key] = v;
+        }
+        if (!Object.keys(values).length) { result.className = 'action-result'; result.textContent = t('ie.nothing'); return; }
+        try { await Api.put('api/userdata/' + kind + '/' + index, values); await load(); showDetail(index, t('ud.saved')); }
+        catch (err) {
+          const fe = err.body && err.body.fields;
+          result.className = 'action-result error';
+          result.textContent = Api.errorText(err) + (fe ? ' ' + Object.entries(fe).map(([k, v]) => k + ': ' + v).join('；') : err.code === 'owner_online' ? ' ' + err.body.message : '');
+        }
+      });
+      // Inline confirmation (no browser dialogs).
+      btnDelete.addEventListener('click', () => {
+        confirmBox.textContent = '';
+        const yes = button(t('ud.deleteConfirm' + (kind === 'mail' ? 'Mail' : '')), 'btn btn-danger');
+        const no = button(t('ud.cancel'), 'btn');
+        no.addEventListener('click', () => { confirmBox.textContent = ''; });
+        yes.addEventListener('click', async () => {
+          try { await Api.del('api/userdata/' + kind + '/' + index); detail.hidden = true; await load(); summary.textContent = t('ud.deleted', { index }) + ' · ' + summary.textContent; }
+          catch (err) { result.className = 'action-result error'; result.textContent = Api.errorText(err); }
+        });
+        confirmBox.append(yes, ' ', no);
+      });
     }
 
     let timer = null;

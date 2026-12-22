@@ -55,6 +55,7 @@ namespace Server.WebAdmin
 
         private static object Item(UserItem i, string slot) => new
         {
+            index = i.Index,
             slot,
             name = i.Info?.ItemName ?? "?",
             type = i.Info?.ItemType.ToString(),

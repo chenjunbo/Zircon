@@ -506,6 +506,46 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var udPaged = await ReadJson(await Get(http, "api/userdata/drops?pageSize=1&page=2", token));
         Check(udPaged.GetProperty("items").GetArrayLength() == 1 && udPaged.GetProperty("page").GetInt32() == 2, "paging works");
 
+        // P1-25: records are editable and deletable.
+        async Task<HttpResponseMessage> UdSend(HttpMethod method, string path, object? body = null)
+        {
+            var request = new HttpRequestMessage(method, path);
+            if (body != null) request.Content = JsonContent.Create(body);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return await http.SendAsync(request);
+        }
+        var dropRow = (await ReadJson(await Get(http, "api/userdata/drops?q=" + Uri.EscapeDataString(player.Email), token))).GetProperty("items")[0];
+        int dropIdx = dropRow.GetProperty("index").GetInt32();
+        var dropFields = await ReadJson(await Get(http, $"api/userdata/drops/{dropIdx}/fields", token));
+        Check(dropFields.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("key").GetString()).SequenceEqual(new[] { "progress", "dropCount" }), "drops: editable fields are listed");
+        var dropPut = await UdSend(HttpMethod.Put, $"api/userdata/drops/{dropIdx}", new { progress = 0.75m, dropCount = 9 });
+        var dropAfter = (await ReadJson(await Get(http, "api/userdata/drops?q=" + Uri.EscapeDataString(player.Email), token))).GetProperty("items")[0];
+        Check(dropPut.StatusCode == HttpStatusCode.OK && dropAfter.GetProperty("dropCount").GetInt64() == 9 && dropAfter.GetProperty("progress").GetDecimal() == 0.75m, "drops: progress and count edited");
+        var dropBad = await UdSend(HttpMethod.Put, $"api/userdata/drops/{dropIdx}", new { dropCount = -1, nonsense = 1 });
+        var dropBadBody = await ReadJson(dropBad);
+        Check(dropBad.StatusCode == HttpStatusCode.BadRequest && dropBadBody.GetProperty("fields").TryGetProperty("dropCount", out _) && dropBadBody.GetProperty("fields").TryGetProperty("nonsense", out _)
+              && (await ReadJson(await Get(http, "api/userdata/drops?q=" + Uri.EscapeDataString(player.Email), token))).GetProperty("items")[0].GetProperty("dropCount").GetInt64() == 9,
+            "bad values (negative, unknown field) are refused and change nothing");
+        Check((await UdSend(HttpMethod.Put, $"api/userdata/drops/{dropIdx}", new { dropCount = "many" })).StatusCode == HttpStatusCode.BadRequest, "a value of the wrong type is refused");
+        var mailPut = await UdSend(HttpMethod.Put, $"api/userdata/mail/{mailIndex}", new { subject = "Edited subject", message = "Edited body", opened = true });
+        var mailEdited = await ReadJson(await Get(http, $"api/userdata/mail/{mailIndex}", token));
+        Check(mailPut.StatusCode == HttpStatusCode.OK && mailEdited.GetProperty("subject").GetString() == "Edited subject" && mailEdited.GetProperty("message").GetString() == "Edited body"
+              && mailEdited.GetProperty("opened").GetBoolean(), "mail (offline account): subject, body and opened edited");
+        var conqRow = (await ReadJson(await Get(http, "api/userdata/conquest?q=Hero", token))).GetProperty("items")[0];
+        Check((await UdSend(HttpMethod.Put, $"api/userdata/conquest/{conqRow.GetProperty("index").GetInt32()}", new { pvpKills = 12, guild = "Edited Guild" })).StatusCode == HttpStatusCode.OK
+              && (await ReadJson(await Get(http, "api/userdata/conquest?q=Hero", token))).GetProperty("items")[0].GetProperty("pvpKills").GetInt32() == 12, "conquest stats edited");
+        var payRow = pay.GetProperty("items")[0];
+        Check((await UdSend(HttpMethod.Put, $"api/userdata/payments/{payRow.GetProperty("index").GetInt32()}", new { status = "Refunded", error = true })).StatusCode == HttpStatusCode.OK
+              && (await ReadJson(await Get(http, $"api/userdata/payments/{payRow.GetProperty("index").GetInt32()}", token))).GetProperty("status").GetString() == "Refunded", "payment record edited");
+        Check((await UdSend(HttpMethod.Put, "api/userdata/drops/999999", new { dropCount = 1 })).StatusCode == HttpStatusCode.NotFound, "editing a missing record is 404");
+        // Deleting mail removes its attached items too (the orphan scan below must stay clean).
+        Check((await UdSend(HttpMethod.Delete, $"api/userdata/mail/{mailIndex}")).StatusCode == HttpStatusCode.NoContent
+              && (await Get(http, $"api/userdata/mail/{mailIndex}", token)).StatusCode == HttpStatusCode.NotFound
+              && (await ReadJson(await Get(http, "api/userdata/mail", token))).GetProperty("total").GetInt32() == 1, "mail deleted with its attachments");
+        Check((await UdSend(HttpMethod.Delete, $"api/userdata/conquest/{conqRow.GetProperty("index").GetInt32()}")).StatusCode == HttpStatusCode.NoContent
+              && (await ReadJson(await Get(http, "api/userdata/conquest", token))).GetProperty("total").GetInt32() == 1, "conquest record deleted");
+        Check((await UdSend(HttpMethod.Delete, "api/userdata/conquest/999999")).StatusCode == HttpStatusCode.NotFound, "deleting a missing record is 404");
+
         // Database encryption (P1-13)
         async Task<HttpResponseMessage> PostEnc(object body) => await PostJson(http, "api/encryption", token, body);
         async Task<bool> WaitState(string state, int seconds) =>
@@ -1100,11 +1140,99 @@ async Task RunGameChecks(TestServer server)
         "packet statistics count the bot's traffic both ways");
     await PostJson(http, "api/diagnostics/packets/monitor", token, new { enabled = false });
 
+    // P1-25: edit items of an online player; the client is told with the game's own packets.
+    async Task<(HttpStatusCode Status, JsonElement Body)> ItemCall(HttpMethod method, string path, object? body = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (body != null) request.Content = JsonContent.Create(body);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await http.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+    }
+    var detailsNow = await ReadJson(await Get(http, $"api/characters/{idx}", token));
+    var bagItems = detailsNow.GetProperty("inventory").EnumerateArray().ToList();
+    var stackItem = bagItems.FirstOrDefault(i => i.GetProperty("count").GetInt64() == 3);
+    Check(stackItem.ValueKind == JsonValueKind.Object, "character page lists item indexes (the given stack)");
+    int itemIdx = stackItem.ValueKind == JsonValueKind.Object ? stackItem.GetProperty("index").GetInt32() : -1;
+    var itemNow = await ItemCall(HttpMethod.Get, $"api/items/{itemIdx}");
+    Check(itemNow.Status == HttpStatusCode.OK && itemNow.Body.GetProperty("online").GetBoolean() && itemNow.Body.GetProperty("liveGrid").GetString() == "Inventory",
+        "item details: owner online, shown in the bag");
+    var meta = await ItemCall(HttpMethod.Get, "api/items/meta");
+    Check(meta.Body.GetProperty("stats").EnumerateArray().Any(x => x.GetString() == "MaxDC") && meta.Body.GetProperty("flags").EnumerateArray().Any(x => x.GetString() == "Bound"), "item meta lists stats and flags");
+
+    bot.Drain<S.ItemChanged>();
+    var setCount = await ItemCall(HttpMethod.Put, $"api/items/{itemIdx}", new { count = 5 });
+    var countPacket = await bot.WaitAsync<S.ItemChanged>(p => p.Link.GridType == GridType.Inventory, TimeSpan.FromSeconds(5));
+    Check(setCount.Status == HttpStatusCode.OK && setCount.Body.GetProperty("count").GetInt64() == 5 && countPacket.Success && countPacket.Link.Count == 5, "online: count changed and the client told (ItemChanged)");
+    var setLevel = await ItemCall(HttpMethod.Put, $"api/items/{itemIdx}", new { level = 2, flags = new[] { "Bound" } });
+    var expPacket = await bot.WaitAsync<S.ItemExperience>(null, TimeSpan.FromSeconds(5));
+    Check(setLevel.Status == HttpStatusCode.OK && expPacket.Level == 2 && (expPacket.Flags & UserItemFlags.Bound) == UserItemFlags.Bound, "online: level and flags changed and the client told (ItemExperience)");
+    var maxDur = await ItemCall(HttpMethod.Put, $"api/items/{itemIdx}", new { maxDurability = 5000 });
+    Check(maxDur.Status == HttpStatusCode.Conflict && maxDur.Body.GetProperty("error").GetString() == "owner_online", "online: max durability (no client packet) is refused with 409 owner_online");
+    var badCount = await ItemCall(HttpMethod.Put, $"api/items/{itemIdx}", new { count = 0, flags = new[] { "Nope" } });
+    Check(badCount.Status == HttpStatusCode.BadRequest && badCount.Body.GetProperty("fields").TryGetProperty("count", out _) && badCount.Body.GetProperty("fields").TryGetProperty("flags", out _)
+          && (await ItemCall(HttpMethod.Get, $"api/items/{itemIdx}")).Body.GetProperty("count").GetInt64() == 5, "bad count or flag is refused and changes nothing");
+
+    var addStat = await ItemCall(HttpMethod.Post, $"api/items/{itemIdx}/stats", new { stat = "MaxDC", amount = 7 });
+    var statPacket = await bot.WaitAsync<S.ItemStatsRefreshed>(p => p.GridType == GridType.Inventory, TimeSpan.FromSeconds(5));
+    int statIdx = addStat.Status == HttpStatusCode.OK ? addStat.Body.GetProperty("stats").EnumerateArray().First(x => x.GetProperty("stat").GetString() == "MaxDC").GetProperty("index").GetInt32() : -1;
+    Check(addStat.Status == HttpStatusCode.OK && statPacket.NewStats[Stat.MaxDC] == 7, "online: stat added and the client told (ItemStatsRefreshed)");
+    var changeStat = await ItemCall(HttpMethod.Put, $"api/items/{itemIdx}/stats/{statIdx}", new { amount = 9, stat = "MaxMC" });
+    statPacket = await bot.WaitAsync<S.ItemStatsRefreshed>(p => p.GridType == GridType.Inventory, TimeSpan.FromSeconds(5));
+    Check(changeStat.Status == HttpStatusCode.OK && statPacket.NewStats[Stat.MaxMC] == 9 && statPacket.NewStats[Stat.MaxDC] == 0, "online: stat changed (kind and amount)");
+    var delStat = await ItemCall(HttpMethod.Delete, $"api/items/{itemIdx}/stats/{statIdx}");
+    statPacket = await bot.WaitAsync<S.ItemStatsRefreshed>(p => p.GridType == GridType.Inventory, TimeSpan.FromSeconds(5));
+    Check(delStat.Status == HttpStatusCode.OK && delStat.Body.GetProperty("stats").GetArrayLength() == 0 && statPacket.NewStats[Stat.MaxMC] == 0, "online: stat removed");
+    Check((await ItemCall(HttpMethod.Post, $"api/items/{itemIdx}/stats", new { stat = "NoSuchStat", amount = 1 })).Status == HttpStatusCode.BadRequest
+          && (await ItemCall(HttpMethod.Post, $"api/items/{itemIdx}/stats", new { stat = "MaxDC", amount = 0 })).Status == HttpStatusCode.BadRequest, "unknown stat or zero amount is refused");
+    Check((await ItemCall(HttpMethod.Get, "api/items/99999999")).Status == HttpStatusCode.NotFound && (await ItemCall(HttpMethod.Delete, $"api/items/{itemIdx}/stats/99999999")).Status == HttpStatusCode.NotFound, "missing item or stat is 404");
+
+    // An equipped item: the character's stats are recalculated and sent (StatsUpdate). Give a starter weapon and let the
+    // bot put it on with the client's own move packet.
+    // Try short-named weapons (the basic ones) until one can be worn at level 1.
+    var weapons = (await ReadJson(await Get(http, "api/lookup/items?q=Sword", token))).EnumerateArray().Where(i => i.GetProperty("type").GetString() == "Weapon").Take(6).ToList();
+    foreach (var weapon in weapons)
+    {
+        int weaponInfo = weapon.GetProperty("index").GetInt32();
+        if ((await Post($"api/players/{idx}/give", new { item = weaponInfo.ToString(), count = 1 })).Status != HttpStatusCode.OK) continue;
+        await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == weaponInfo), TimeSpan.FromSeconds(5));
+        // ItemsGained carries no slot (the client places items the same way the server did): read it from the character page.
+        var inBag = (await ReadJson(await Get(http, $"api/characters/{idx}", token))).GetProperty("inventory").EnumerateArray()
+            .First(i => i.GetProperty("name").GetString() == weapon.GetProperty("name").GetString());
+        bot.Send(new C.ItemMove { FromGrid = GridType.Inventory, FromSlot = int.Parse(inBag.GetProperty("slot").GetString()!) - 1, ToGrid = GridType.Equipment, ToSlot = (int)EquipmentSlot.Weapon });
+        var equipped = await bot.WaitAsync<S.ItemMove>(m => m.ToGrid == GridType.Equipment, TimeSpan.FromSeconds(5));
+        if (equipped.Success) break;
+    }
+    var worn = (await ReadJson(await Get(http, $"api/characters/{idx}", token))).GetProperty("equipment").EnumerateArray().FirstOrDefault();
+    Check(worn.ValueKind == JsonValueKind.Object, "the bot wears a weapon (given, then equipped by the client)");
+    if (worn.ValueKind == JsonValueKind.Object)
+    {
+        int wornIdx = worn.GetProperty("index").GetInt32();
+        bot.Drain<S.StatsUpdate>();
+        var wornStat = await ItemCall(HttpMethod.Post, $"api/items/{wornIdx}/stats", new { stat = "MaxAC", amount = 50 });
+        var wornPacket = await bot.WaitAsync<S.ItemStatsRefreshed>(p => p.GridType == GridType.Equipment, TimeSpan.FromSeconds(5));
+        var statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
+        Check(wornStat.Status == HttpStatusCode.OK && wornPacket.NewStats[Stat.MaxAC] >= 50 && statsUpdate.Stats[Stat.MaxAC] >= 50,
+            $"online, equipped: stat added, item and character stats sent (character MaxAC {statsUpdate.Stats[Stat.MaxAC]})");
+        int wornStatIdx = wornStat.Body.GetProperty("stats").EnumerateArray().First(x => x.GetProperty("stat").GetString() == "MaxAC" && x.GetProperty("source").GetString() == "Added").GetProperty("index").GetInt32();
+        int acWith = statsUpdate.Stats[Stat.MaxAC];
+        bot.Drain<S.StatsUpdate>();
+        await ItemCall(HttpMethod.Delete, $"api/items/{wornIdx}/stats/{wornStatIdx}");
+        statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
+        Check(statsUpdate.Stats[Stat.MaxAC] == acWith - 50, "online, equipped: removing the stat lowers the character stats again");
+    }
+
     // Chat ban while online, then kick.
     Check((await Post($"api/accounts/{accountIdx}/chat-ban", new { minutes = 5 })).Status == HttpStatusCode.OK, "chat ban an online account");
     Check((await Post($"api/characters/{idx}/kick", new { })).Status == HttpStatusCode.NoContent, "kick returns 204");
     Check(await bot.WaitClosedAsync(TimeSpan.FromSeconds(10)) && bot.DisconnectReason == DisconnectReason.Kicked, $"client is disconnected with reason Kicked (got {bot.DisconnectReason})");
     Check(await WaitUntil(async () => (await ReadJson(await Get(http, "api/players", token))).GetProperty("count").GetInt32() == 0, TimeSpan.FromSeconds(15)), "online list empties after the kick");
+    // P1-25: offline, every field can be changed.
+    var offline = await ItemCall(HttpMethod.Put, $"api/items/{itemIdx}", new { maxDurability = 5000, currentDurability = 4000, colour = "#123456", expireTime = "1.02:03:04" });
+    Check(offline.Status == HttpStatusCode.OK && !offline.Body.GetProperty("online").GetBoolean() && offline.Body.GetProperty("maxDurability").GetInt32() == 5000
+          && offline.Body.GetProperty("colour").GetString() == "#123456" && offline.Body.GetProperty("expireTime").GetString() == "1.02:03:04", "offline: max durability, colour and expiry edited");
+    Check((await ItemCall(HttpMethod.Put, $"api/items/{itemIdx}", new { currentDurability = 6000 })).Status == HttpStatusCode.BadRequest, "durability above the max is refused");
 
     // Ban while online: disconnected as Banned, and the next login is refused.
     await using (var bot2 = await GameBot.ConnectAsync(server.GamePort))

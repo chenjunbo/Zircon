@@ -69,7 +69,7 @@
           tr.append(el('td', 'strong', c.name), el('td', null, cls(c.class)), el('td', 'num', number(c.level)),
             el('td', null, c.account || '–'), el('td', null, c.map || '–'), el('td', null, dateTime(c.lastLogin)));
           const st = el('td'); st.appendChild(status(c)); tr.appendChild(st);
-          const open = () => { selected = c.index; for (const x of tbody.children) x.classList.remove('selected'); tr.classList.add('selected'); history.replaceState(null, '', '#/characters/' + c.index); loadDetail(); };
+          const open = () => { selected = c.index; itemPanel.hidden = true; for (const x of tbody.children) x.classList.remove('selected'); tr.classList.add('selected'); history.replaceState(null, '', '#/characters/' + c.index); loadDetail(); };
           tr.addEventListener('click', open);
           tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
           tbody.appendChild(tr);
@@ -92,6 +92,10 @@
       return dl;
     }
 
+    // Item editor panel (P1-25): kept across detail reloads so an open editor stays open.
+    const itemPanel = el('section', 'panel ie-panel');
+    itemPanel.hidden = true;
+
     function itemTable(items, slotLabel) {
       const tw = el('div', 'table-wrap');
       const tb = el('table', 'grid compact');
@@ -103,7 +107,11 @@
       for (const i of items) {
         const tr = el('tr');
         const slot = slotLabel === 'chr.slotEquip' ? (t('slot.' + i.slot) === 'slot.' + i.slot ? i.slot : t('slot.' + i.slot)) : i.slot;
-        tr.append(el('td', 'muted', slot), el('td', 'strong', i.name), el('td', 'num', number(i.count)), el('td', 'num', number(i.level)),
+        const nameCell = el('td', 'strong');
+        const edit = el('a', null, i.name); edit.href = '#'; edit.title = t('ie.edit');
+        edit.addEventListener('click', e => { e.preventDefault(); itemPanel.scrollIntoView({ block: 'nearest' }); ItemEditor.open(itemPanel, i.index, () => loadDetail()); });
+        nameCell.appendChild(edit);
+        tr.append(el('td', 'muted', slot), nameCell, el('td', 'num', number(i.count)), el('td', 'num', number(i.level)),
           el('td', 'mono', i.durability || '–'));
         const f = el('td'); const b = el('span', 'badges');
         if (i.bound) b.appendChild(el('span', 'badge', t('chr.bound')));
@@ -154,6 +162,9 @@
       detail.appendChild(itemTable(d.inventory, 'chr.slot'));
       detail.appendChild(el('h3', null, t('chr.storage')));
       detail.appendChild(itemTable(d.storage, 'chr.slot'));
+
+      detail.appendChild(el('p', 'muted', t('ie.hint')));
+      detail.appendChild(itemPanel);
 
       detail.appendChild(el('h3', null, t('chr.magics')));
       const mags = el('p', 'badges');

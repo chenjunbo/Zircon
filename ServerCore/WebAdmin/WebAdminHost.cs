@@ -107,6 +107,7 @@ namespace Server.WebAdmin
             DiagnosticsEndpoints.Map(app);
             SyncEndpoints.Map(app);
             MapViewEndpoints.Map(app);
+            ItemEndpoints.Map(app);
         }
 
         private static async Task<IResult> GetHealth()
