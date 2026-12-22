@@ -182,3 +182,5 @@ button, input, select { font: inherit; }
 .action-box h3 { width: 100%; margin: 0 0 4px; }
 .action-box .filter { flex: 1 1 160px; min-width: 0; }
 .small { font-size: 12px; margin: 0; width: 100%; }
+.filter.short { flex: 0 0 90px; min-width: 0; }
+.filter.grow { flex: 1 1 320px; }

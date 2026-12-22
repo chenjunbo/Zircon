@@ -7,11 +7,41 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using ZirconTestSupport;
+using S = Library.Network.ServerPackets;
 
 // Black-box checks for the web admin hosted by ServerCore.
 // Starts the BUILT ServerCore (build it first) in disposable folders with seeded test databases,
 // talks to it over HTTP, then shuts it down through the console "exit" command.
 // Usage: dotnet run --project Tests/WebAdminChecks [-- <ServerCore output folder>]
+
+// Manual-test helper: keep a bot player online on a running server until Enter or Ctrl+C.
+//   dotnet run --project Tests/WebAdminChecks -- --bot <game port> <System.db path> <email> <password> <character>
+if (args.Length >= 6 && args[0] == "--bot")
+{
+    GameBot.LoadClientDatabase(args[2]);
+    await using var bot = await GameBot.ConnectAsync(int.Parse(args[1]));
+    var reg = await bot.RegisterAsync(args[3], args[4]);
+    Console.WriteLine($"register: {reg}");
+    var login = await bot.LoginAsync(args[3], args[4]);
+    Console.WriteLine($"login: {login.Result}");
+    if (login.Result != LoginResult.Success) return 1;
+    var existing = login.Characters?.FirstOrDefault(c => c.CharacterName == args[5]);
+    int characterIndex;
+    if (existing != null) characterIndex = existing.CharacterIndex;
+    else
+    {
+        var made = await bot.CreateCharacterAsync(args[5], MirClass.Warrior);
+        Console.WriteLine($"new character: {made.Result}");
+        if (made.Result != NewCharacterResult.Success) return 1;
+        characterIndex = made.Character.CharacterIndex;
+    }
+    var started = await bot.StartGameAsync(characterIndex);
+    Console.WriteLine($"start game: {started.Result} (character {characterIndex}); online until Enter or disconnect");
+    var input = Task.Run(Console.ReadLine);
+    while (!bot.Closed && !input.IsCompleted) await Task.Delay(500);
+    Console.WriteLine($"bot finished (closed: {bot.Closed}, reason: {bot.DisconnectReason})");
+    return 0;
+}
 
 int failures = 0, checks = 0;
 void Check(bool condition, string name)
@@ -30,6 +60,7 @@ if (!File.Exists(Path.Combine(serverCoreDir, "ServerCore.dll")))
 }
 
 const string MasterPassword = "Test-Master-Password-42";
+const string GameEmail = "bot@test.local", GamePassword = "BotPass1", GameCharacter = "WebBot";
 var admin = new TestAccount("admin@test.local", "AdminPass1", Admin: true);
 var admin2 = new TestAccount("admin2@test.local", "AdminPass2", Admin: true, Characters: new[] { new TestCharacter("Twin", MirClass.Assassin, 7) });
 var player = new TestAccount("player@test.local", "PlayerPass1", Admin: false, Characters: new[]
@@ -420,13 +451,171 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, "", "WebAdm
     if (failures > failuresBefore) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
 }
 
+// ---------- Run C: real game data + a protocol-level bot, for actions on online players ----------
+// Needs the official System.db and the client's Map folder (see docs/ROADMAP_zh.md, P0-3). Skipped when absent;
+// set ZIRCON_TEST_DATA to the folder holding official-db-20251014/ and client-2019/.
+string testData = Environment.GetEnvironmentVariable("ZIRCON_TEST_DATA") ?? @"D:\code\ZirconTestData";
+string officialDb = Path.Combine(testData, "official-db-20251014", "Database", "System.db");
+string mapDir = Path.Combine(testData, "client-2019", "Map") + Path.DirectorySeparatorChar;
+int gameChecks = 0;
+if (!File.Exists(officialDb) || !Directory.Exists(mapDir))
+{
+    Console.WriteLine($"Run C: SKIPPED (no official data under {testData})");
+}
+else
+{
+    Console.WriteLine("Run C: official data, game bot online");
+    int failuresBeforeC = failures, checksBeforeC = checks;
+    GameBot.LoadClientDatabase(officialDb);
+    await using var server = await TestServer.StartOfficialAsync(serverCoreDir, officialDb, mapDir, $"MasterPassword={MasterPassword}\r\n");
+    try
+    {
+        Check(server.Started, "server starts on the official database with real maps");
+        await RunGameChecks(server);
+    }
+    catch (Exception ex)
+    {
+        failures++;
+        Console.WriteLine($"  FAIL unexpected exception: {ex}");
+    }
+    Check(await server.ExitAsync() && server.ExitCode == 0, "official-data server exits cleanly");
+    gameChecks = checks - checksBeforeC;
+    if (failures > failuresBeforeC) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
+}
+
+async Task RunGameChecks(TestServer server)
+{
+    var http = server.Http;
+    string token = (await Master(http, MasterPassword)).Token!;
+
+    await using var bot = await GameBot.ConnectAsync(server.GamePort);
+    Check(await bot.RegisterAsync(GameEmail, GamePassword) == NewAccountResult.Success, "bot registers an account (local IP: activated at once)");
+    var login = await bot.LoginAsync(GameEmail, GamePassword);
+    Check(login.Result == LoginResult.Success, $"bot logs in (got {login.Result})");
+    if (login.Result != LoginResult.Success) return;
+    var created = await bot.CreateCharacterAsync(GameCharacter, MirClass.Warrior);
+    Check(created.Result == NewCharacterResult.Success, $"bot creates a character (got {created.Result})");
+    if (created.Result != NewCharacterResult.Success) return;
+    var start = await bot.StartGameAsync(created.Character.CharacterIndex);
+    Check(start.Result == StartGameResult.Success, $"bot enters the game (got {start.Result} {start.Message})");
+    if (start.Result != StartGameResult.Success) return;
+    Check((await ReadJson(await http.GetAsync("api/health"))).GetProperty("players").GetInt32() == 1, "health reports 1 player online");
+
+    // ---- Online players (P1-10) ----
+    async Task<(HttpStatusCode Status, JsonElement Body)> Post(string path, object body)
+    {
+        var r = await PostJson(http, path, token, body);
+        return (r.StatusCode, r.StatusCode == HttpStatusCode.NoContent ? default : await ReadJson(r));
+    }
+    async Task<JsonElement> Me() => (await ReadJson(await Get(http, "api/players", token))).GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GameCharacter);
+
+    var players = await ReadJson(await Get(http, "api/players", token));
+    Check(players.GetProperty("count").GetInt32() == 1 && players.GetProperty("stages").GetProperty("Game").GetInt32() == 1, "online list: 1 player, 1 connection in the Game stage");
+    var me = await Me();
+    int idx = me.GetProperty("index").GetInt32();
+    int accountIdx = me.GetProperty("accountIndex").GetInt32();
+    string startMap = me.GetProperty("mapFile").GetString()!;
+    Check(me.GetProperty("account").GetString() == GameEmail && me.GetProperty("ip").GetString() == "127.0.0.1" && !string.IsNullOrEmpty(startMap), $"online row: account, IP and map ({me.GetProperty("map").GetString()})");
+
+    // Message and announcement reach the client as chat packets.
+    Check((await Post($"api/players/{idx}/message", new { text = "hello from the web" })).Status == HttpStatusCode.NoContent, "private message accepted");
+    var whisper = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("hello from the web"));
+    Check(whisper.Type == MessageType.GMWhisperIn && whisper.Text.StartsWith("[GM]"), "client receives the GM whisper");
+    var ann = await Post("api/players/announce", new { text = "server restarts soon" });
+    Check(ann.Status == HttpStatusCode.OK && ann.Body.GetProperty("sent").GetInt32() == 1, "announcement sent to 1 connection");
+    Check((await bot.WaitAsync<S.Chat>(c => c.Text == "server restarts soon")).Type == MessageType.Announcement, "client receives the announcement");
+    Check((await Post($"api/players/{idx}/message", new { text = new string('x', 201) })).Status == HttpStatusCode.BadRequest && (await Post("api/players/announce", new { text = "  " })).Status == HttpStatusCode.BadRequest, "empty or over-long text is rejected");
+    Check((await Post("api/players/999999/message", new { text = "x" })).Status == HttpStatusCode.NotFound, "message to an offline character returns 404");
+
+    // Give items: an ordinary stackable item into the bag, and gold into the wallet.
+    var lookups = await ReadJson(await Get(http, "api/lookup/items?q=a", token));
+    var stackable = lookups.EnumerateArray().FirstOrDefault(i => !i.GetProperty("currency").GetBoolean() && i.GetProperty("stack").GetInt32() >= 10);
+    Check(stackable.ValueKind == JsonValueKind.Object, "item lookup finds a stackable item");
+    if (stackable.ValueKind == JsonValueKind.Object)
+    {
+        string itemName = stackable.GetProperty("name").GetString()!;
+        var give = await Post($"api/players/{idx}/give", new { item = itemName, count = 3 });
+        Check(give.Status == HttpStatusCode.OK && give.Body.GetProperty("given").GetInt64() == 3, $"give 3x {itemName}");
+        int itemIndex = stackable.GetProperty("index").GetInt32();
+        // New characters also receive starter items, so wait for the packet carrying this item.
+        var gained = await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == itemIndex));
+        Check(gained.Items.Where(i => i.InfoIndex == itemIndex).Sum(i => i.Count) == 3, "client receives ItemsGained for 3 items");
+        var bag = await ReadJson(await Get(http, $"api/characters/{idx}", token));
+        Check(bag.GetProperty("inventory").EnumerateArray().Any(i => i.GetProperty("name").GetString() == itemName && i.GetProperty("count").GetInt64() == 3), "character page shows the given items in the bag");
+    }
+    var goldBefore = (await ReadJson(await Get(http, $"api/accounts/{accountIdx}", token))).GetProperty("gold").GetInt64();
+    var giveGold = await Post($"api/players/{idx}/give", new { item = "Gold", count = 1234 });
+    Check(giveGold.Status == HttpStatusCode.OK && giveGold.Body.GetProperty("currency").GetBoolean(), "giving Gold goes to the wallet");
+    await bot.WaitAsync<S.CurrencyChanged>(c => c.Amount == goldBefore + 1234);
+    Check((await ReadJson(await Get(http, $"api/accounts/{accountIdx}", token))).GetProperty("gold").GetInt64() == goldBefore + 1234, "account gold increased by 1234 and the client was told");
+    Check((await Post($"api/players/{idx}/give", new { item = "No Such Item 123", count = 1 })).Status == HttpStatusCode.NotFound, "unknown item returns 404");
+    Check((await Post($"api/players/{idx}/give", new { item = "Gold", count = 0 })).Status == HttpStatusCode.BadRequest, "count 0 is rejected");
+
+    // Teleport: another map, bad coordinates, then back to town.
+    var maps = await ReadJson(await Get(http, "api/lookup/maps?q=", token));
+    Check(maps.GetArrayLength() > 1, "map lookup lists maps");
+    bot.Drain<S.MapChanged>();
+    JsonElement? moved = null;
+    foreach (var m in maps.EnumerateArray().Where(m => !string.Equals(m.GetProperty("fileName").GetString(), startMap, StringComparison.OrdinalIgnoreCase)))
+    {
+        var tp = await Post($"api/players/{idx}/teleport", new { map = m.GetProperty("fileName").GetString() });
+        if (tp.Status == HttpStatusCode.OK) { moved = tp.Body; break; }
+    }
+    Check(moved != null && !string.Equals(moved.Value.GetProperty("mapFile").GetString(), startMap, StringComparison.OrdinalIgnoreCase), $"teleport to another map ({moved?.GetProperty("mapFile").GetString()})");
+    Check((await bot.WaitAsync<S.MapChanged>()).MapIndex > 0, "client receives MapChanged");
+    Check((await Post($"api/players/{idx}/teleport", new { map = startMap, x = 99999, y = 5 })).Status == HttpStatusCode.BadRequest, "coordinates outside the map are rejected");
+    Check((await Post($"api/players/{idx}/teleport", new { map = "nope-map" })).Status == HttpStatusCode.NotFound, "unknown map returns 404");
+    var byIndex = maps.EnumerateArray().First();
+    var tpIndex = await Post($"api/players/{idx}/teleport", new { map = "#" + byIndex.GetProperty("index").GetInt32() });
+    Check(tpIndex.Status == HttpStatusCode.OK || tpIndex.Status == HttpStatusCode.Conflict, $"map can be chosen by #index (got {(int)tpIndex.Status})");
+    var town = await Post($"api/players/{idx}/teleport", new { town = true });
+    Check(town.Status == HttpStatusCode.OK, $"teleport to town (got {(int)town.Status})");
+
+    // Level change while online goes through LevelUp and reaches the client.
+    var lv = await Post($"api/characters/{idx}/level", new { level = 22 });
+    Check(lv.Status == HttpStatusCode.OK && (await bot.WaitAsync<S.LevelChanged>(l => l.Level == 22)).Level == 22, "online level change: client receives LevelChanged 22");
+    Check((await Me()).GetProperty("level").GetInt32() == 22, "online list shows the new level");
+    Check((await Post($"api/characters/{idx}/delete", new { })).Status == HttpStatusCode.Conflict, "cannot delete an online character");
+
+    // Chat ban while online, then kick.
+    Check((await Post($"api/accounts/{accountIdx}/chat-ban", new { minutes = 5 })).Status == HttpStatusCode.OK, "chat ban an online account");
+    Check((await Post($"api/characters/{idx}/kick", new { })).Status == HttpStatusCode.NoContent, "kick returns 204");
+    Check(await bot.WaitClosedAsync(TimeSpan.FromSeconds(10)) && bot.DisconnectReason == DisconnectReason.Kicked, $"client is disconnected with reason Kicked (got {bot.DisconnectReason})");
+    Check(await WaitUntil(async () => (await ReadJson(await Get(http, "api/players", token))).GetProperty("count").GetInt32() == 0, TimeSpan.FromSeconds(15)), "online list empties after the kick");
+
+    // Ban while online: disconnected as Banned, and the next login is refused.
+    await using (var bot2 = await GameBot.ConnectAsync(server.GamePort))
+    {
+        Check((await bot2.LoginAsync(GameEmail, GamePassword)).Result == LoginResult.Success, "bot logs in again after the kick");
+        Check((await bot2.StartGameAsync(idx)).Result == StartGameResult.Success, "bot re-enters the game");
+        var ban = await Post($"api/accounts/{accountIdx}/ban", new { minutes = 30, reason = "bot test" });
+        Check(ban.Status == HttpStatusCode.OK, "ban the online account");
+        Check(await bot2.WaitClosedAsync(TimeSpan.FromSeconds(10)) && bot2.DisconnectReason == DisconnectReason.Banned, $"client is disconnected with reason Banned (got {bot2.DisconnectReason})");
+    }
+    await using (var bot3 = await GameBot.ConnectAsync(server.GamePort))
+    {
+        var refused = await bot3.LoginAsync(GameEmail, GamePassword);
+        Check(refused.Result == LoginResult.Banned && refused.Message == "bot test", $"login while banned is refused with the reason (got {refused.Result} '{refused.Message}')");
+        Check((await Post($"api/accounts/{accountIdx}/unban", new { })).Status == HttpStatusCode.OK, "unban");
+        Check((await bot3.LoginAsync(GameEmail, GamePassword)).Result == LoginResult.Success, "login works again after unban");
+        Check((await bot3.StartGameAsync(idx)).Result == StartGameResult.Success, "bot re-enters the game after unban");
+        // Password reset while online: the session ends and only the new password works.
+        Check((await Post($"api/accounts/{accountIdx}/password", new { password = "BotPass2" })).Status == HttpStatusCode.NoContent, "reset the online account's password");
+        Check(await bot3.WaitClosedAsync(TimeSpan.FromSeconds(10)) && bot3.DisconnectReason == DisconnectReason.AnotherUserPassword, $"client is disconnected after the password reset (got {bot3.DisconnectReason})");
+    }
+    await using (var bot4 = await GameBot.ConnectAsync(server.GamePort))
+    {
+        Check((await bot4.LoginAsync(GameEmail, GamePassword)).Result != LoginResult.Success && (await bot4.LoginAsync(GameEmail, "BotPass2")).Result == LoginResult.Success, "game login: old password refused, new one accepted");
+    }
+}
+
 if (failures > 0)
 {
     Console.WriteLine($"{failures} of {checks} web admin checks failed. Work folders kept: {string.Join(", ", keptFolders)}");
     return 1;
 }
 
-Console.WriteLine($"Passed {checks} web admin checks.");
+Console.WriteLine($"Passed {checks} web admin checks{(gameChecks > 0 ? $" ({gameChecks} with the game bot on official data)" : "; game-bot checks skipped")}.");
 return 0;
 
 // ---------- helpers ----------
@@ -489,115 +678,3 @@ static string FindDefaultServerCoreDir()
 }
 
 /// <summary>A ServerCore process in its own disposable folder with free ports.</summary>
-sealed class TestServer : IAsyncDisposable
-{
-    public string Folder { get; private init; } = "";
-    public int WebPort { get; private init; }
-    public bool Started { get; private set; }
-    public int ExitCode => _process.HasExited ? _process.ExitCode : -1;
-    public bool KeepFolder { get; set; }
-    public bool HasExited => _process.HasExited;
-    public HttpClient Http { get; private init; } = null!;
-
-    private Process _process = null!;
-    private readonly StringBuilder _output = new();
-
-    public static async Task<TestServer> StartAsync(string serverCoreDir, string systemSection, string webAdminSection, params TestAccount[] accounts)
-    {
-        string folder = Path.Combine(Path.GetTempPath(), "ZirconWebAdminChecks-" + Guid.NewGuid().ToString("N"));
-        CopyDirectory(serverCoreDir, folder);
-        TestDatabaseSeeder.Seed(folder, accounts);
-
-        int gamePort = FreePort(), webPort = FreePort(), userCountPort = FreePort();
-        // Each section appears once: ConfigReader replaces a section wholesale when its header repeats.
-        File.WriteAllText(Path.Combine(folder, "Server.ini"),
-            $"[Network]\r\nPort={gamePort}\r\nUserCountPort={userCountPort}\r\n" +
-            $"[System]\r\n{systemSection}" +
-            $"[WebAdmin]\r\nEnableWebAdmin=True\r\nWebAdminBindAddress=127.0.0.1\r\nWebAdminPort={webPort}\r\n{webAdminSection}");
-
-        var server = new TestServer
-        {
-            Folder = folder,
-            WebPort = webPort,
-            Http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{webPort}/"), Timeout = TimeSpan.FromSeconds(15) },
-        };
-        Console.WriteLine($"  work folder: {folder} (game {gamePort}, web {webPort})");
-
-        var ready = new TaskCompletionSource();
-        server._process = new Process
-        {
-            StartInfo = new ProcessStartInfo("dotnet", $"\"{Path.Combine(folder, "ServerCore.dll")}\"")
-            {
-                WorkingDirectory = folder,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            }
-        };
-        void OnLine(string? line)
-        {
-            if (line == null) return;
-            lock (server._output) server._output.AppendLine(line);
-            if (line.Contains("Web admin started")) ready.TrySetResult();
-        }
-        server._process.OutputDataReceived += (_, e) => OnLine(e.Data);
-        server._process.ErrorDataReceived += (_, e) => OnLine(e.Data);
-        server._process.Start();
-        server._process.BeginOutputReadLine();
-        server._process.BeginErrorReadLine();
-
-        var first = await Task.WhenAny(ready.Task, Task.Delay(TimeSpan.FromSeconds(60)), server._process.WaitForExitAsync());
-        server.Started = first == ready.Task;
-        return server;
-    }
-
-    public async Task<bool> ExitAsync()
-    {
-        if (_process.HasExited) return true;
-        _process.StandardInput.WriteLine("exit");
-        await Task.WhenAny(_process.WaitForExitAsync(), Task.Delay(TimeSpan.FromSeconds(60)));
-        return _process.HasExited;
-    }
-
-    public void DumpOutput()
-    {
-        Console.WriteLine("  ---- server output ----");
-        lock (_output) Console.WriteLine(_output.ToString());
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (!_process.HasExited)
-        {
-            _process.Kill(entireProcessTree: true);
-            await _process.WaitForExitAsync();
-        }
-        Http.Dispose();
-        if (!KeepFolder)
-            try { Directory.Delete(Folder, true); } catch { }
-    }
-
-    private static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
-    private static void CopyDirectory(string source, string destination)
-    {
-        Directory.CreateDirectory(destination);
-        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
-        {
-            string relative = Path.GetRelativePath(source, file);
-            // Never carry over data or config from the build folder.
-            if (relative.StartsWith("Database", StringComparison.OrdinalIgnoreCase) || relative.StartsWith("Backup", StringComparison.OrdinalIgnoreCase) || relative.Equals("Server.ini", StringComparison.OrdinalIgnoreCase)) continue;
-            string target = Path.Combine(destination, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
-        }
-    }
-}

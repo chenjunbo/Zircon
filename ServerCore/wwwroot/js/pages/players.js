@@ -1,0 +1,203 @@
+// Online players: list, announcement, and per-player message / teleport / give item / level / chat ban / kick.
+(function () {
+  const { el, button, number, duration } = Ui;
+  const t = (k, v) => I18n.t(k, v);
+  function cls(c) { const k = 'class.' + c; const v = t(k); return v === k ? c : v; }
+
+  // <datalist> fed by a lookup endpoint while typing.
+  function lookupInput(path, placeholder, label, format) {
+    const input = el('input', 'filter');
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', placeholder);
+    const list = el('datalist');
+    list.id = 'dl-' + Math.random().toString(36).slice(2);
+    input.setAttribute('list', list.id);
+    let timer = null;
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        try {
+          const rows = await Api.get(path + '?q=' + encodeURIComponent(input.value.trim()));
+          list.textContent = '';
+          for (const r of rows) { const o = el('option'); o.value = label(r); o.label = format(r); list.appendChild(o); }
+        } catch { /* lookups are best effort */ }
+      }, 250);
+    });
+    return { input, list };
+  }
+
+  Ui.page('players', function (root, ctx) {
+    root.appendChild(el('h1', null, t('nav.players')));
+
+    // announcement
+    const annPanel = el('section', 'panel');
+    annPanel.appendChild(el('h2', null, t('ply.announce')));
+    const annBar = el('div', 'toolbar');
+    const annText = el('input', 'filter grow');
+    annText.maxLength = 200;
+    annText.placeholder = t('ply.announceText');
+    annText.setAttribute('aria-label', t('ply.announceText'));
+    const annBtn = button(t('ply.send'), 'btn btn-primary');
+    annBar.append(annText, annBtn);
+    const annResult = el('p', 'action-result');
+    annPanel.append(annBar, annResult);
+    root.appendChild(annPanel);
+    annBtn.addEventListener('click', async () => {
+      if (!annText.value.trim()) return;
+      try {
+        const r = await Api.post('api/players/announce', { text: annText.value.trim() });
+        annResult.classList.remove('error');
+        annResult.textContent = t('ply.announced', { n: r.sent });
+        annText.value = '';
+      } catch (err) { annResult.classList.add('error'); annResult.textContent = Api.errorText(err); }
+    });
+
+    // list
+    const listPanel = el('section', 'panel');
+    const summary = el('p', 'log-info');
+    const wrap = el('div', 'table-wrap');
+    const table = el('table', 'grid');
+    const hr = el('tr');
+    for (const [h, num] of [['acc.cName'], ['acc.cClass'], ['acc.level', 1], ['chr.account'], ['acc.cMap'], ['chr.location'], ['acc.lastIP'], ['ply.online'], ['acc.status']])
+      hr.appendChild(el('th', num ? 'num' : null, t(h)));
+    const thead = el('thead'); thead.appendChild(hr);
+    const tbody = el('tbody');
+    table.append(thead, tbody);
+    wrap.appendChild(table);
+    listPanel.append(summary, wrap);
+    root.appendChild(listPanel);
+
+    const detail = el('section', 'panel detail');
+    detail.hidden = true;
+    root.appendChild(detail);
+
+    let selected = null, rows = [];
+
+    async function load() {
+      try {
+        const r = await Api.get('api/players');
+        rows = r.items;
+        tbody.textContent = '';
+        for (const p of r.items) {
+          const tr = el('tr');
+          tr.tabIndex = 0;
+          tr.classList.toggle('selected', selected === p.index);
+          const name = el('td', 'strong');
+          const a = el('a', null, p.name); a.href = '#/characters/' + p.index;
+          name.appendChild(a);
+          tr.append(name, el('td', null, cls(p.class)), el('td', 'num', number(p.level)), el('td', null, p.account),
+            el('td', null, p.map || '–'), el('td', 'mono', p.x + ', ' + p.y), el('td', 'mono', p.ip || '–'), el('td', null, duration(p.since)));
+          const st = el('td'); const b = el('span', 'badges');
+          if (p.dead) b.appendChild(el('span', 'badge bad', t('ply.dead')));
+          if (p.gameMaster) b.appendChild(el('span', 'badge accent', 'GM'));
+          if (p.observers) b.appendChild(el('span', 'badge', t('ply.watchers', { n: p.observers })));
+          st.appendChild(b); tr.appendChild(st);
+          tr.addEventListener('click', e => { if (e.target.tagName === 'A') return; selected = p.index; load(); });
+          tr.addEventListener('keydown', e => { if (e.key === 'Enter') { selected = p.index; load(); } });
+          tbody.appendChild(tr);
+        }
+        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('ply.none')); td.colSpan = 9; tr.appendChild(td); tbody.appendChild(tr); }
+        const stages = Object.entries(r.stages || {}).map(([k, v]) => t('stage.' + k) + ' ' + v).join(' · ');
+        summary.textContent = t('ply.total', { n: r.count, c: r.connections }) + (stages ? ' (' + stages + ')' : '');
+        renderDetail();
+      } catch (err) {
+        summary.textContent = Api.errorText(err);
+        tbody.textContent = '';
+        detail.hidden = true;
+      }
+    }
+
+    let builtFor = null;
+    let info = null;
+
+    function renderDetail() {
+      const p = rows.find(x => x.index === selected);
+      if (!p) { detail.hidden = true; builtFor = null; return; }
+      detail.hidden = false;
+      if (builtFor === p.index) { info.textContent = p.map + ' (' + p.mapFile + ') · ' + p.x + ', ' + p.y + ' · Lv ' + p.level; return; }
+      builtFor = p.index;
+      detail.textContent = '';
+      detail.appendChild(el('h2', null, p.name));
+      info = el('p', 'muted', '');
+      info.textContent = p.map + ' (' + p.mapFile + ') · ' + p.x + ', ' + p.y + ' · Lv ' + p.level;
+      detail.appendChild(info);
+
+      const result = el('p', 'action-result');
+      const actions = el('div', 'actions');
+      async function act(path, payload, okText) {
+        try {
+          const r = await Api.post(path, payload);
+          result.classList.remove('error');
+          result.textContent = typeof okText === 'function' ? okText(r) : okText;
+          load();
+        } catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
+      }
+      function box(title) { const b = el('div', 'action-box'); b.appendChild(el('h3', null, t(title))); actions.appendChild(b); return b; }
+
+      // message
+      const mBox = box('ply.message');
+      const mText = el('input', 'filter'); mText.maxLength = 200; mText.placeholder = t('ply.messageText'); mText.setAttribute('aria-label', t('ply.messageText'));
+      const mBtn = button(t('ply.send'));
+      mBtn.addEventListener('click', async () => {
+        if (!mText.value.trim()) return;
+        await act('api/players/' + p.index + '/message', { text: mText.value.trim() }, t('ply.messaged'));
+        if (!result.classList.contains('error')) mText.value = '';
+      });
+      mBox.append(mText, mBtn);
+
+      // teleport
+      const tBox = box('ply.teleport');
+      const map = lookupInput('api/lookup/maps', t('ply.map'), r => r.fileName, r => r.description + ' (' + r.fileName + ')');
+      const x = el('input', 'filter short'); x.type = 'number'; x.placeholder = 'X'; x.setAttribute('aria-label', 'X');
+      const y = el('input', 'filter short'); y.type = 'number'; y.placeholder = 'Y'; y.setAttribute('aria-label', 'Y');
+      const tBtn = button(t('ply.go'));
+      tBtn.addEventListener('click', () => {
+        if (!map.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMap'); return; }
+        const body = { map: map.input.value.trim() };
+        if (x.value !== '' && y.value !== '') { body.x = Number(x.value); body.y = Number(y.value); }
+        act('api/players/' + p.index + '/teleport', body, r => t('ply.moved', { map: r.map, x: r.x, y: r.y }));
+      });
+      const town = button(t('ply.town'));
+      town.addEventListener('click', () => act('api/players/' + p.index + '/teleport', { town: true }, r => t('ply.moved', { map: r.map, x: r.x, y: r.y })));
+      tBox.append(map.input, map.list, x, y, tBtn, town);
+      tBox.appendChild(el('p', 'muted small', t('ply.teleportHint')));
+
+      // give
+      const gBox = box('ply.give');
+      const item = lookupInput('api/lookup/items', t('ply.item'), r => r.name, r => r.name + ' · ' + r.type + (r.currency ? ' · ' + t('ply.currency') : ''));
+      const count = el('input', 'filter short'); count.type = 'number'; count.min = '1'; count.value = '1'; count.setAttribute('aria-label', t('chr.count'));
+      const gmLabel = el('label', 'check');
+      const gm = el('input'); gm.type = 'checkbox'; gm.checked = true;
+      gmLabel.append(gm, document.createTextNode(' ' + t('ply.markGm')));
+      const gBtn = button(t('ply.giveBtn'));
+      gBtn.addEventListener('click', () => {
+        if (!item.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needItem'); return; }
+        act('api/players/' + p.index + '/give', { item: item.input.value.trim(), count: Number(count.value), markGm: gm.checked },
+          r => r.given < r.requested ? t('ply.givenPartial', { n: r.given, m: r.requested, item: r.item }) : t('ply.given', { n: r.given, item: r.item }));
+      });
+      gBox.append(item.input, item.list, count, gBtn, gmLabel);
+
+      // level
+      const lBox = box('chr.setLevel');
+      const lv = el('input', 'filter short'); lv.type = 'number'; lv.min = '1'; lv.value = String(p.level); lv.setAttribute('aria-label', t('acc.level'));
+      const lBtn = button(t('acc.apply'));
+      lBtn.addEventListener('click', () => act('api/characters/' + p.index + '/level', { level: Number(lv.value) }, t('chr.levelOk')));
+      lBox.append(lv, lBtn);
+
+      // chat ban + kick
+      const kBox = box('ply.discipline');
+      const cdur = el('select', 'select'); cdur.setAttribute('aria-label', t('acc.duration'));
+      for (const [m, k] of [[10, 'dur.10m'], [60, 'dur.1h'], [1440, 'dur.1d'], [0, 'dur.lift']]) { const o = el('option', null, t(k)); o.value = String(m); cdur.appendChild(o); }
+      const cBtn = button(t('acc.chatBan'));
+      cBtn.addEventListener('click', () => act('api/accounts/' + p.accountIndex + '/chat-ban', { minutes: Number(cdur.value) }, t('acc.chatBanOk')));
+      const kick = button(t('acc.kickBtn'), 'btn btn-danger');
+      kick.addEventListener('click', () => act('api/characters/' + p.index + '/kick', {}, t('acc.kickOk')));
+      kBox.append(cdur, cBtn, kick);
+
+      detail.append(actions, result);
+    }
+
+    load();
+    ctx.every(load, 5000);
+  });
+})();

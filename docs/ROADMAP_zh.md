@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 138，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 186，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -59,6 +59,7 @@
     - `LazyLoadMaps=False` 只在测试时用，用来验证全部地图都能加载。上游默认是懒加载，启动时只加载 5 张主城地图。
     - 帖子里的 `RequireActivation` 在上游已经没有了：从本机 IP 注册的账号会自动激活（`SEnvir.IsServerMachineIPAddress`），本地测试不用配置。
   - 已验证：配置地图后重跑 T-SRV，"守卫生成失败"和"传送点起点无效"都从约 1900 行降到 0；全量加载地图没有任何报错。
+  - **已自动化（P1-10）**：`Tests/WebAdminChecks` 的 Run C 用官方库加地图启动服务器，再用协议级测试机器人 `GameBot` 完成注册 → 登录 → 建角色 → 进入游戏（比奇城），说明服务端的登录流程完全可用。剩下的只是真实客户端（图形界面）这一侧。
   - 待做（人工联调）：运行 Launcher 把 2019 年的客户端数据补丁到最新 → 客户端 `Data/System.db` 换成官方库 → 本地注册、登录、进游戏。幻影船区域、熔岩巢穴区域的 Index 配置等用 Web 后台（P1-11）时再填。
 - [ ] **P0-6 修复 MirDB 字段类型变宽时静默丢值的问题**（见 P0-4 的分析），补测试，并在提交说明里写明它是上游 bug。
 
@@ -105,17 +106,25 @@
 | **P1-7** 系统日志和聊天日志（实时，SSE 或轮询） | `SystemLogView`、`ChatLogView` | `LogBuffer.cs`、`LogEndpoints.cs`、`js/pages/logs.js` | [x] |
 | **P1-8** 账号管理：查询、封禁、改身份、重置密码 | `AccountView` | `GameThread.cs`、`AccountEndpoints.cs`、`js/pages/accounts.js` | [x] |
 | **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`js/pages/characters.js` | [x] |
-| **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`players.html` | [ ] |
+| **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`js/pages/players.js`、`Tests/WebAdminChecks/GameBot.cs` | [x] |
 | **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`ConfigService.cs`、`settings.html` | [ ] |
 | **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | — | [ ] |
 | **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+
+> **P1-10 说明**
+> - 接口：`GET /api/players`（在线列表：角色、账号、职业、等级、地图和文件名、坐标、IP、是否死亡、GM、观看人数、在线时长，以及各阶段的连接数），`POST /api/players/{角色编号}/teleport`（`map` 可以填文件名、地图名或 `#编号`，可以带 x、y；**先按文件名匹配**，因为比奇城的文件名就是 `0`；坐标越界返回 400，墙格返回 409 blocked；不填坐标就随机选一个可走的格子；`town:true` 回城，**死亡时就回城复活**），`…/give`（和 @make 一样：货币直接进钱包，其他物品按堆叠数量放进背包，背包满了就部分发放，并返回实际发了多少；默认带 GM 标记），`…/message`（以 GMWhisperIn 类型发送，前面加 `[GM]`），`POST /api/players/announce`（全服公告，发给游戏中和观看中的连接），`GET /api/lookup/maps|items`（表单的自动补全）。踢下线、改等级复用 `/api/characters`，禁言复用 `/api/accounts`。文本去掉控制字符，最长 200 个字符。每次操作都写日志。
+> - **测试机器人 `Tests/WebAdminChecks/GameBot.cs`**：直接用 LibraryCore 的包和 TCP 实现了一个最小客户端（握手、ping、注册、登录、建角色、进入游戏，以及按条件等待某个包）。客户端解析部分包时要查 `Globals.*List`，所以机器人启动前会从 System.db 的临时副本加载这些列表（`GameBot.LoadClientDatabase`），做法和真客户端一样。另外有一个**人工测试辅助模式**：`dotnet run --project Tests/WebAdminChecks -- --bot <游戏端口> <System.db> <email> <密码> <角色名>`，可以让一个机器人一直在线。
+> - **Run C**（找不到官方数据就自动跳过；路径可以用环境变量 `ZIRCON_TEST_DATA` 指定）共 48 项：注册、登录、建角色、进入游戏、在线列表、私信和公告**客户端确实收到 Chat 包**、发物品（客户端收到 ItemsGained，角色页面里能看到）、发金币（收到 CurrencyChanged，账号金币增加）、各种参数校验、传送到其他地图（收到 MapChanged）、按 #编号选地图、回城、**在线改等级**（收到 LevelChanged）、在线角色不能删除、在线禁言、**踢下线**（断开原因是 Kicked，在线列表清空）、**在线封号**（断开原因是 Banned，之后登录被拒并显示封号原因，解封后能登录）、**在线重置密码**（断开原因是 AnotherUserPassword，旧密码被拒、新密码可用）。P1-8 和 P1-9 里留着"需要客户端"的在线场景，到这里全部补上了。
+> - **Chrome 人工测试**（官方数据，机器人在线）：列表显示 UiWarrior 在比奇城；传送到 D004（Banya Valley South）；发放 500 金币；改等级到 30；发私信；机器人站着不动被怪打死后，状态显示"死亡"；死亡时点回城原来只报错，**改成回城复活**后用脚本复现验证：在 D004 约 25 秒后死亡 → 回城 → 回到比奇城，dead=false；踢下线后列表清空；控制台没有错误。
+> - 发现的问题：**上游的角色名规则只允许英文字母和数字**（`Globals.CharacterReg`），中文名建不了角色。已记入风险第 7 条。
+
 
 > **P1-9 说明**
 > - 接口：`GET /api/characters?q=&filter=(active|online|deleted)&page=`（可以按角色名或账号邮箱搜索，按等级排序；返回 `maxLevel`，即经验表的长度），`GET /api/characters/{index}`（基本信息、坐标、HP/MP、行会、伴侣；**装备**用部位名显示，**背包**按格子排列，**账号仓库**不含零件仓库；还有技能列表），`POST …/level`（1–maxLevel；在线时走 `PlayerObject.Level` 加 `LevelUp()`，和 @level 命令一样，会立即重新计算属性并通知客户端；离线时直接改；经验都清零；已删除的角色不能改），`…/delete`（软删除，角色在线时不能删），`…/restore`（和建角色的规则一致：账号下未删除的角色不能超过 `MaxCharacterCount`=4，名字不能和其他未删除角色重复），`…/kick`。每次操作都写日志。
 > - 前端 `js/pages/characters.js`：列表、详情（装备、背包、仓库三张表，绑定和附加属性用标记显示）、改等级、两次点击确认删除、恢复。支持 `#/characters/编号` 直接打开某个角色，账号详情里的角色名就链接到这里。
 > - `Tools/SeedTestDatabase`：`TestAccount` 新增 `Characters`（每个角色自带装备的 Test Sword 和背包里 5 个 Gold，账号仓库里有 42 个 Test Potion）；命令行新增 `--player <email> <pw>` 和 `--character <email> <名字> <职业> <等级> [deleted]`。
 > - 验收：T-WEB 新增 18 项，共 138 项：列表和筛选、按名字或邮箱搜索、装备部位、背包和仓库物品数量、404、等级范围、离线改等级、已删除角色不能改等级、软删除和重复删除、恢复、名字被占用时拒绝恢复（name_taken）、恢复未删除的角色返回 409、踢离线角色返回 409；**持久化**：停止 → 启动后等级和恢复状态还在。**Chrome 人工测试**（种子库，中文角色名）：从账号详情点角色名跳转到角色页面，装备、背包、仓库显示正确；改等级 35→40；两次点击删除，列表显示"已删除"；恢复；切换英文后各列正常；控制台没有错误；日志有 3 条记录。
-> - 还没测：在线角色改等级（需要客户端，P0-5）。
+> - ~~还没测：在线角色改等级~~ → 已在 P1-10 的 Run C 中用测试机器人覆盖。
 
 
 > **P1-8 说明**
@@ -125,7 +134,7 @@
 > - 前端 `js/pages/accounts.js`：搜索栏、分页表格（带状态标记）、详情（基本信息和角色表）、操作区（封号/解封、禁言、身份、重置密码、踢下线）。重置密码需要在 5 秒内点两次确认。
 > - 顺带修复：`Tools/SeedTestDatabase` 的注册时间原来用本地时间写入，和游戏不一致（游戏用 UTC），已改成 UTC。这是浏览器测试时发现"注册时间比封号到期还晚 13 小时"才查出来的。
 > - 验收：T-WEB 新增 33 项，共 120 项：列表、搜索、筛选、分页、详情不泄露敏感字段、404、封号参数校验、不能封自己、封号/解封、禁言、授予管理员后能登录后台、取消后会话立刻失效、不能取消自己的管理员身份、密码规则、重置后旧会话失效且新旧密码表现正确、踢离线账号返回 409、操作写入日志且不含密码。**持久化验证**（P1-6 时留下的）：修改账号 → 停止游戏世界 → 再启动 → 管理员身份的撤销、观察者标记、禁言、新密码都还在。**Chrome 人工测试**（种子库）：列表、详情、未填原因时有提示、封号后列表显示"封号中"、解封、两次点击确认重置密码、curl 验证旧密码返回 401 新密码返回 200、服务器日志有 3 条操作记录；控制台没有错误。
-> - 还没测：在线玩家被封号或踢下线时客户端的表现。需要客户端登录（P0-5），等联调时一起测。
+> - ~~还没测：在线玩家被封号或踢下线~~ → 已在 P1-10 的 Run C 中用测试机器人覆盖（断开原因分别是 Banned、Kicked、AnotherUserPassword）。
 
 
 > **P1-7 说明**
@@ -134,7 +143,7 @@
 > - **顺带修复上游的 3 个问题**：①控制台模式（ServerCore）下 `SEnvir.Log` 只输出到控制台，**从来不写 Logs.txt**，现在会写了；②`".\\Logs.txt"` 在 Linux 上会变成文件名的一部分，已改为 `Logs.txt` 和 `Chat Logs.txt`；③日志线程每 10 秒写一次，停服时最后几秒的日志会丢，现在环境停止时会补写一次（加了锁，防止和日志线程同时写）。另外，控制台模式下不再往没人读的 `DisplayChatLogs` 里写。
 > - 前端：`js/ui.js` 存放公共函数和页面注册表；每个页面一个文件，放在 `js/pages/`；页面切换时，外壳会统一清理该页的定时器（`ctx.every`）。日志页面有系统日志和聊天日志两个页签，支持筛选、暂停/继续、清空显示（只清空本页，不影响服务器上的日志）、自动滚动到最新；每个页签最多保留 2000 行；被覆盖丢失的行数会提示用户去看日志文件。
 > - 验收：T-DISP 新增 9 项 LogBuffer 检查（空读取、读取最新、按 limit 截取、增量读取、追上后返回空、覆盖后统计丢失条数、limit 上限、8 线程共 4 万次并发写入的序号唯一）。T-WEB 新增 10 项（需要登录、包含启动和后台操作的日志、带序号和时区、追上后为空、新日志在下次轮询出现、limit、聊天接口、错误参数返回 400、控制台模式写 Logs.txt 并包含关服前最后几行、没有 `.\` 开头的文件名），共 87 项。**用官方数据在 Chrome 中人工测试**：日志页面显示启动日志，时间为本地时间；用 curl 制造一次登录失败，2 秒内出现在页面上；筛选 "Web Admin" 后显示 3/7 行；切换到聊天页签显示 0 行（没有玩家在线）；仪表盘在代码拆分后仍然正常；浏览器控制台没有错误；关服后 Logs.txt 最后一行是 "Network Stopped."。
-> - 还没测：聊天日志里出现真实聊天内容。需要客户端登录游戏才能测（P0-5 剩余部分），等客户端联调时一起测。
+> - 还没测：聊天日志里出现真实聊天内容。机器人目前还不会发聊天（可以给 GameBot 加一个 C.Chat），以后补上。
 
 
 > **P1-6 说明**
@@ -174,6 +183,7 @@
   - 现状：服务端直接读取客户端那份完整的 `.map` 文件（`ServerLibrary/Models/Map.cs:58-90`），但只用每格 14 字节里的 1 个字节判断能不能走，图片层完全不读。可走格每格都创建一个 `Cell` 对象，不可走格为 null。`LazyLoadMaps=False` 时启动加载全部 244 张图：官方数据实测 123,683 个对象、内存约 1.5 GB；`LazyLoadMaps=True`（默认）时，地图第一次有人进入才加载，启动后约 6,930 个对象、内存约 171 MB。
   - 为什么服务端必须有地图：它是权威方。客户端的移动包只有方向和距离；移动校验、怪物寻路、刷怪和随机传送选格、掉落选格、范围技能、安全区和传送点都靠服务端查格子。
   - 待评估的方向：①只给服务端提取"碰撞层"（宽高加上每格 1 位），文件约缩到原来的 1/112，服务端也不用再放美术资源；②稀疏的 Cell，或者用位图加"有对象或区域时才创建 Cell"；③空闲地图卸载，长时间没人的懒加载地图释放掉；④默认保持 `LazyLoadMaps=True`，并在后台显示每张地图的加载状态和占用。
+  - **相关问题：客户端带的是完整的 System.db**（用户 2026-12-22 提出）：客户端靠它把包里的编号还原成物品、怪物等数据，而且版本必须和服务端一致（握手时比对 `SystemDatabaseVersion`）。但服务端专用的数据（掉落表、爆率、刷怪等）也一起发给了玩家。可以考虑在发布时生成一份"客户端精简版 System.db"，去掉这些表或字段，防止泄露，也减小更新包。客户端的 Users.db 只存本机的界面设置（窗口、快捷键、聊天页签），和服务端的 Users.db 无关。
   - 验收（待定）：给出官方数据下各方案前后的内存和启动时间对比；碰撞结果与原实现逐格一致（自动比对全部 244 张图）。
 
 ### 1D. 部署与替换
@@ -265,6 +275,7 @@
 4. **Mac 验证**：我这边只能在 Windows 上测试，Mac 的实机验证需要你来配合。
 5. **IME**（P4-3）：中文输入法是跨平台客户端里最容易出问题的一项，计划尽早做一个原型来验证。
 6. **Linux 路径**：`Session` 默认路径是 `.\Database\`，`Config.MapPath` 是 `.\Map\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。（`Logs.txt` 和 `Chat Logs.txt` 的路径已在 P1-7 修复。）
+7. **角色名不支持中文**：上游 `Globals.CharacterReg` 是 `^[A-Za-z0-9]{3,15}$`，中文名会建角色失败（P1-10 测试中发现）。面向中文玩家需要放开，但要同时考虑长度、易混字符、客户端显示等问题。在阶段 2 移植分支功能时处理（分支里怎么做的要先查清楚）。
 
 ---
 
@@ -285,3 +296,4 @@
 | 2026-12-22 | P1-7 | 系统日志和聊天日志：LogBuffer 环形缓冲区、轮询接口、日志页面；前端拆成 ui.js 加 pages/；修复控制台模式不写 Logs.txt、Linux 日志路径、停服时丢日志 | T-WEB：通过 87 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；用官方数据在 Chrome 中人工测试通过 |
 | 2026-12-22 | P1-8 | 账号管理：查询、筛选、详情、封号/禁言、身份、重置密码、踢下线；新增 GameThread 帮助类；修复种子工具的时区问题；新增 P1-22 地图资源优化待办 | T-WEB：通过 120 项（包含持久化验证）；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-9 | 角色管理：搜索、装备/背包/仓库/技能、改等级、软删除和恢复（检查名字和数量上限）、踢下线；种子工具支持创建角色 | T-WEB：通过 138 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
+| 2026-12-22 | P1-10 | 在线玩家：列表、传送（死亡时回城复活）、发物品和货币、私信、全服公告、地图和物品自动补全；协议级测试机器人 GameBot 和 Run C（官方数据）；`--bot` 人工测试模式；修复地图文件名是数字时的匹配错误；记录中文角色名问题和客户端 System.db 问题 | T-WEB：通过 186 项（Run C 48 项）；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试和回城复活脚本验证通过 |

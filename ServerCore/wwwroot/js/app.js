@@ -12,7 +12,7 @@
   const NAV = [
     { group: 'nav.overview', pages: [{ id: 'dashboard', label: 'nav.dashboard' }] },
     { group: 'nav.operations', pages: [
-      { id: 'players', label: 'nav.players', task: 'P1-10' },
+      { id: 'players', label: 'nav.players' },
       { id: 'accounts', label: 'nav.accounts' },
       { id: 'characters', label: 'nav.characters' },
       { id: 'logs', label: 'nav.logs' },
