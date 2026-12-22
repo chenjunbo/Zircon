@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 457，其中 148 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 460，其中 151 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 24）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
@@ -303,7 +303,7 @@
 | **P2-2** | 拾取过滤 | `SConnection.cs`（PktFilterItem、PickUpA/C/S）；客户端 `BigPatchDialog.cs` | 只有组队拾取筛选（GroupLoot），没有个人拾取过滤 | [ ] |
 | **P2-3** | 背包 / 仓库整理 | `SortBagItem`、`SortStorageItem`；客户端 `InventoryDialog.cs`、`StorageDialog.cs` | **上游已有 `C.ItemSort`**（背包、仓库、零件仓库）。核对结果：上游先合并没满的堆叠（分支不合并），再按 类型 → 名称 → 数量 排；分支按 类型 → 数据库顺序（一般是从低级到高级）→ 强化等级 → 附加属性数 → 耐久 排，零件按要合成的物品归在一起。已加配置 `ItemSortByDatabaseOrder`（默认关 = 上游排法；开 = 分支排法，堆叠照样合并），配置页可改、立即生效。默认用哪个见「待你决定」第 14 条。测试：T-WEB 新增 2 项（Run C：管理员机器人造出名称顺序和数据库顺序相反的两种药水，两种排法各整理一次，检查顺序和堆叠合并） | [x] |
 | **P2-4** | 客户端文件校验 / 自动更新 | `CheckClientHash`、`CheckClientDb`、`UpgradeClient`；服务端 `SConnection.cs`；客户端 `CEnvir.cs`、`LoginScene.cs`；启动器 `CConnection.cs`、`CEnvir.cs` | 上游 Launcher 通过 HTTP 补丁清单更新（`PatchManager` 负责生成）。**先决定保留哪种机制**，倾向于保留上游的 HTTP 方式，只补一个"服务端强制校验客户端版本"的功能 | [ ] |
-| **P2-5** | 赏金 / 元宝 | `HuntGoldChanged`、`GameGoldChanged`；`SEnvir.cs`、`MapObject.cs`、`PlayerObject.cs` | **上游已有** `CurrencyType.HuntGold` / `GameGold` 多货币系统。只需核对分支特有的获取规则（例如打怪掉赏金） | [ ] |
+| **P2-5** | 赏金 / 元宝 | `HuntGoldChanged`、`GameGoldChanged`；`SEnvir.cs`、`MapObject.cs`、`PlayerObject.cs` | **上游已有** `CurrencyType.HuntGold` / `GameGold` 多货币系统。只需核对分支特有的获取规则（例如打怪掉赏金）。**核对结果：获取规则和上游完全一样**（每分钟攒 1 点可用赏金、上限 15，打怪时取走 1 点；在攻城地图上每分钟直接加 1 赏金；充值时推荐人得十分之一赏金），不用改。分支多的只有 3 个 GM 命令，已补上：`@REMOVEGAMEGOLD`（`@撤销充值`，扣回元宝和推荐人的分成）、`@REFUNDGAMEGOLD`（`@退还元宝`）、`@REFUNDHUNTGOLD`（`@退还赏金`），数量必须大于 0（分支不检查）。测试：T-WEB 新增 3 项（Run C：管理员机器人执行这几个命令，检查收到的货币变化） | [x] |
 | **P2-6** | 账号扩展 / 简易登录 | `AccountExpand`、`LoginSimple`；`SConnection.cs` | 弄清楚含义之后再定 | [ ] |
 | **P2-7** | 武器基础精炼 | `WeaponRefineBase`；`SEnvir.cs`、客户端 `CConnection.cs` | 上游有精炼体系；核对差异 | [ ] |
 | **P2-8** | 中文 GM 命令 | 分支 `PlayerObject.cs` 里约 124 个 `case "..."`；对照 `GM命令使用指南.md` | 上游的 `Envir/Commands/Command/Admin` 有 38 个英文命令。给已有命令加中文别名，缺的补上新命令。**第 1 步已做**：别名表 `Commands/CommandAliases.cs`（分支的 `@MAP`、`@GM`、`@FORCEWAR`、`@FORCEENDWAR`、`@GCCOLLECT` 和 40 多个中文名）；11 个新命令（`@在线统计`、`@在线角色`、`@找怪物`、`@角色信息`、`@禁止登录`、`@清理怪物`、`@保存数据库`、`@仅限管理员登录`、`@转生等级`、`@恢复误删`、`@命令列表`），都只给管理员。说明见 `docs/GM_COMMANDS_zh.md`。测试：T-WEB 新增 21 项（Run C：用角色名 + 主密码登录的游戏内管理员机器人逐个执行命令，检查回复和效果；普通玩家用不了管理员命令）。剩下的等「待你决定」第 13 条 | [~] |
@@ -427,3 +427,4 @@
 | 2026-12-23 | P2-8 第 1 步 | GM 命令别名（分支英文名 + 中文名）和 11 个分支管理员命令；权限分级等列入「待你决定」第 13 条；新增 docs/GM_COMMANDS_zh.md | T-WEB：450（新增 21 项，145 项 Run C）；T-CDATA 24；T-MIRDB 10；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P2-10 第 1 批 | 分支配置项：ConnectionLimit、PetChaseRange、MinCommonPotionDropPrice、WeaponResetCoolDown、MineOrePurityMin/Max（默认等于上游行为，配置页可改，立即生效）；其余配置项逐项列出所依赖的任务 | T-WEB：455（新增 5 项，146 项 Run C）；T-CDATA 24；T-MIRDB 10；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P2-3 | 背包/仓库整理：核对上游和分支的排法；新增配置 `ItemSortByDatabaseOrder`（默认上游排法，开了用分支排法，都合并堆叠）；默认用哪种列入「待你决定」第 14 条 | T-WEB：457（新增 2 项，148 项 Run C）；其余测试和 P2-10 同一轮代码之后未改动的部分照旧（T-BUILD 0 错误） |
+| 2026-12-23 | P2-5 | 赏金/元宝：核对获取规则，和上游一样不用改；补上分支的 3 个 GM 命令 `@REMOVEGAMEGOLD`/`@REFUNDGAMEGOLD`/`@REFUNDHUNTGOLD`（中文名 `@撤销充值`/`@退还元宝`/`@退还赏金`） | T-WEB：460（新增 3 项，151 项 Run C）；T-BUILD 0 错误 |

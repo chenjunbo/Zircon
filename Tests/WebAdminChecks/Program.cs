@@ -1769,6 +1769,24 @@ async Task RunGameChecks(TestServer server)
         string help = await Gm(gm, "@命令列表");
         Check(help.Contains("在线统计") && help.Contains("MOVE(") && help.Contains("地图") && help.Contains("LEVEL("), "@命令列表 lists the commands with their other names");
 
+        // P2-5: the fork's refund commands (upstream already has give/take).
+        async Task<List<S.CurrencyChanged>> Currency(string text)
+        {
+            gm.Drain<S.CurrencyChanged>();
+            await Gm(gm, text);
+            return gm.Drain<S.CurrencyChanged>().ToList();
+        }
+        var refund1 = await Currency($"@退还元宝 {GmCharacter} 50");
+        var removed20 = await Currency($"@撤销充值 {GmCharacter} 20");
+        Check(refund1.Count == 1 && removed20.Count == 1 && removed20[0].CurrencyIndex == refund1[0].CurrencyIndex && removed20[0].Amount == refund1[0].Amount - 20,
+            $"@退还元宝 50 then @撤销充值 20 change the game gold ({(refund1.Count > 0 ? refund1[0].Amount : -1)} -> {(removed20.Count > 0 ? removed20[0].Amount : -1)})");
+        var hunt1 = await Currency($"@退还赏金 {GmCharacter} 7");
+        var hunt2 = await Currency($"@REFUNDHUNTGOLD {GmCharacter} 7");
+        Check(hunt1.Count == 1 && hunt2.Count == 1 && hunt1[0].CurrencyIndex != refund1.FirstOrDefault()?.CurrencyIndex && hunt2[0].Amount == hunt1[0].Amount + 7,
+            "@退还赏金 / @REFUNDHUNTGOLD add hunt gold");
+        string zeroRefund = await Gm(gm, $"@退还元宝 {GmCharacter} 0");
+        Check(zeroRefund.Contains("Invalid Parameters"), $"a refund of 0 is refused ({zeroRefund})");
+
         // P2-3: bag sort order. Two stackable potions whose name order is the reverse of their database order.
         var allItems = new List<JsonElement>();
         for (int page = 1; ; page++)

@@ -47,6 +47,9 @@
 | `@观察者`、`@无敌` | `@OBSERVER`、`@SUPERMAN` |
 | `@占领城堡` | `@TAKECASTLE` |
 | `@给元宝`、`@扣元宝` | `@GIVEGAMEGOLD`、`@TAKEGAMEGOLD` |
+| `@撤销充值 角色 数量` | `@REMOVEGAMEGOLD`（P2-5 新增：扣回元宝，同时扣回推荐人得到的十分之一赏金） |
+| `@退还元宝 角色 数量` | `@REFUNDGAMEGOLD`（P2-5 新增：退还元宝，推荐人不分成） |
+| `@退还赏金 角色 数量` | `@REFUNDHUNTGOLD`（P2-5 新增：退还赏金） |
 | `@给坐骑`、`@创建行会`、`@清除PK值`、`@去掉称号` | `@GIVEHORSE`、`@CREATEGUILD`、`@REMOVEPKPOINTS`、`@REMOVECAPTION` |
 | `@伙伴等级`、`@伙伴状态` | `@SETCOMPANIONLEVEL`、`@SETCOMPANIONSTAT` |
 | 玩家：`@离开行会`、`@允许交易`、`@允许召唤`、`@允许入会`、`@组队召唤`、`@掷骰子`、`@屏蔽私聊`、`@清空快捷栏` | `@LEAVEGUILD`、`@ALLOWTRADE`、`@ALLOWRECALL`、`@ALLOWGUILD`、`@RECALLGROUP`、`@ROLL`、`@BLOCKWHISPER`、`@CLEARBELT` |
