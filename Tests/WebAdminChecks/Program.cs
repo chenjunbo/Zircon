@@ -467,6 +467,12 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(forkOk.StatusCode == HttpStatusCode.OK && (await ReadJson(forkOk)).GetProperty("restart").ValueKind == JsonValueKind.Null, "the fork's settings apply without a restart");
         await PutConfig(token, new Dictionary<string, object> { ["MineOrePurityMin"] = 0, ["MineOrePurityMax"] = 0, ["WeaponResetCoolDown"] = "14.00:00:00" });
 
+        // Ranking limit and user backup interval (P2-10).
+        Check(CfgField(cfg, "RankingTopLimit").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "UserBackupIntervalMinutes").GetProperty("value").GetInt32() == 60,
+            "ranking limit off and Users.db backups every 60 minutes by default (upstream)");
+        Check(await Rejected(new Dictionary<string, object> { ["UserBackupIntervalMinutes"] = 0 }, "UserBackupIntervalMinutes") && await Rejected(new Dictionary<string, object> { ["RankingTopLimit"] = -1 }, "RankingTopLimit"),
+            "a backup interval of 0 and a negative ranking limit are rejected");
+
         // Weapon refine settings (P2-7): defaults are upstream's hard-coded values.
         Check(CfgField(cfg, "WeaponRefineMaxChanceBase").GetProperty("value").GetInt32() == 90 && CfgField(cfg, "WeaponRefineChanceBase").GetProperty("value").GetInt32() == 60
               && CfgField(cfg, "WeaponRefineChancePerLevel").GetProperty("value").GetInt32() == 5 && CfgField(cfg, "WeaponResetKeepStats").GetProperty("value").GetBoolean()
@@ -1901,6 +1907,20 @@ async Task RunGameChecks(TestServer server)
             plain.Send(new C.Chat { Text = "@在线统计", LinkedItemIndexes = new List<int>() });
             string reply = (await plain.WaitAsync<S.Chat>(null, TimeSpan.FromSeconds(5))).Text;
             Check(reply.Contains("does not exist"), $"a player who is not an admin cannot use the admin commands ({reply})");
+
+            // P2-10 RankingTopLimit: players see only the top N.
+            async Task<S.Rankings> Ranks()
+            {
+                plain.Drain<S.Rankings>();
+                plain.Send(new C.RankRequest { Class = RequiredClass.All, OnlineOnly = false, StartIndex = 0 });
+                return await plain.WaitAsync<S.Rankings>(null, TimeSpan.FromSeconds(5));
+            }
+            var allRanks = await Ranks();
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["RankingTopLimit"] = 1 } });
+            var topRanks = await Ranks();
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["RankingTopLimit"] = 0 } });
+            Check(allRanks.Total >= 2 && topRanks.Total == 1 && topRanks.Ranks.Count == 1 && topRanks.Ranks[0].Rank == 1,
+                $"RankingTopLimit 1: a player sees only the first place (all {allRanks.Total}, limited {topRanks.Total})");
         }
         else Check(false, $"the player enters the game for the permission check ({pl.Result})");
     }

@@ -471,7 +471,7 @@ namespace Server.Envir
 
             Session = new Session(SessionMode.Users)
             {
-                BackUpDelay = 60,
+                BackUpDelay = Math.Max(1, Config.UserBackupIntervalMinutes), // P2-10
             };
 
             Session.Initialize(
@@ -1873,6 +1873,7 @@ namespace Server.Envir
 
             Saving = true;
             LastSaveTime = Now;
+            if (Session.BackUpDelay != 0) Session.BackUpDelay = Math.Max(1, Config.UserBackupIntervalMinutes); // 0 = shutting down: keep every final backup
             Session.Save(false);
 
             WebServer.Save();
@@ -4269,6 +4270,8 @@ namespace Server.Envir
                 }
 
                 if (p.OnlineOnly && info.Player == null) continue;
+
+                if (!isGM && Config.RankingTopLimit > 0 && rank > Config.RankingTopLimit) continue; // P2-10: only the top N are shown
 
                 if (total++ < p.StartIndex || result.Ranks.Count > 20) continue;
 

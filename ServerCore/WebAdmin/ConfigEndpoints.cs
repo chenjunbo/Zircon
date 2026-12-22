@@ -49,7 +49,7 @@ namespace Server.WebAdmin
         private static readonly HashSet<string> AtLeastOne = new(StringComparer.Ordinal)
         {
             nameof(Config.MaxLevel), nameof(Config.MaxViewRange), nameof(Config.MaxPacket), nameof(Config.DayCycleCount),
-            nameof(Config.WebAdminMaxFailedLogins), nameof(Config.FishPointsRequired), nameof(Config.MailPort),
+            nameof(Config.WebAdminMaxFailedLogins), nameof(Config.FishPointsRequired), nameof(Config.MailPort), nameof(Config.UserBackupIntervalMinutes),
         };
 
         /// <summary>Durations that must be positive.</summary>
@@ -246,7 +246,7 @@ namespace Server.WebAdmin
                 errors[nameof(Config.FishPointFailureRewardMin)] = "must not be above FishPointFailureRewardMax";
             if ((int)After(nameof(Config.MineOrePurityMin)) > (int)After(nameof(Config.MineOrePurityMax)) && (int)After(nameof(Config.MineOrePurityMax)) > 0)
                 errors[nameof(Config.MineOrePurityMin)] = "must not be above MineOrePurityMax";
-            foreach (string name in new[] { nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
+            foreach (string name in new[] { nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
                 if ((int)After(name) < 0) errors[name] = "must not be negative (0 turns it off)";
 
             var current = (AdminSession)context.Items[AdminTokenHandler.TokenItem];

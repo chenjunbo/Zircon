@@ -883,6 +883,9 @@ namespace Server.Envir
                 if (currentRank > 0)
                     info.CurrentRank[RequiredClass.All] = currentRank;
 
+                if (!isGM && Config.RankingTopLimit > 0 && currentRank > Config.RankingTopLimit)
+                    currentRank = 0; // P2-10: outside the top N, a search finds nothing
+
                 info.RankChange.TryGetValue(RequiredClass.All, out int positionChange);
 
                 if (currentRank > 0)
