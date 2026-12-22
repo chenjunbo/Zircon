@@ -104,6 +104,7 @@ namespace Server.WebAdmin
             UserDataEndpoints.Map(app);
             EncryptionEndpoints.Map(app);
             DbEditorEndpoints.Map(app);
+            DiagnosticsEndpoints.Map(app);
         }
 
         private static async Task<IResult> GetHealth()

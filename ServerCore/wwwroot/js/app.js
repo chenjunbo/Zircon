@@ -29,7 +29,7 @@
     ] },
     { group: 'nav.system', pages: [
       { id: 'config', label: 'nav.config' },
-      { id: 'diagnostics', label: 'nav.diagnostics', task: 'P1-17' },
+      { id: 'diagnostics', label: 'nav.diagnostics' },
     ] },
   ];
 

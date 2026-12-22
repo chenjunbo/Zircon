@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using ZirconTestSupport;
 using S = Library.Network.ServerPackets;
+using C = Library.Network.ClientPackets;
 
 // Black-box checks for the web admin hosted by ServerCore.
 // Starts the BUILT ServerCore (build it first) in disposable folders with seeded test databases,
@@ -567,6 +568,22 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var encLines = encLog.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").Where(l => l.Contains("Database encryption")).ToList();
         Check(encLines.Count >= 3 && !encLines.Any(l => l.Contains(keyLine.Substring("EncryptionKey=".Length))), "encryption changes are logged without the key");
 
+        // Diagnostics (P1-17)
+        Check((await http.GetAsync("api/diagnostics/packets")).StatusCode == HttpStatusCode.Unauthorized, "/api/diagnostics requires login");
+        var monOn = await ReadJson(await PostJson(http, "api/diagnostics/packets/monitor", token, new { enabled = true }));
+        Check(monOn.GetProperty("monitor").GetBoolean(), "packet monitoring can be switched on");
+        var pkReset = await ReadJson(await Send(http, HttpMethod.Post, "api/diagnostics/packets/reset", token));
+        Check(pkReset.GetProperty("items").GetArrayLength() == 0, "reset clears the packet statistics");
+        var monOff = await ReadJson(await PostJson(http, "api/diagnostics/packets/monitor", token, new { enabled = false }));
+        Check(!monOff.GetProperty("monitor").GetBoolean(), "packet monitoring can be switched off");
+        var scan = await ReadJson(await Send(http, HttpMethod.Post, "api/diagnostics/orphans/scan", token));
+        Check(scan.GetProperty("totalRows").GetInt32() > 0 && scan.GetProperty("cleanable").GetInt32() == 0
+              && scan.GetProperty("items").EnumerateArray().Any(i => i.GetProperty("type").GetString() == "CharacterInfo")
+              && scan.GetProperty("log").GetString()!.Contains("orphan scan"), "orphan scan covers the user tables and finds nothing on clean data");
+        Check((await PostJson(http, "api/diagnostics/orphans/clean", token, new { confirm = false })).StatusCode == HttpStatusCode.BadRequest, "orphan clean needs confirm=true");
+        var clean = await ReadJson(await PostJson(http, "api/diagnostics/orphans/clean", token, new { confirm = true }));
+        Check(clean.GetProperty("clean").GetBoolean() && clean.GetProperty("marked").GetInt32() == 0, "orphan clean on clean data marks nothing");
+
         // Game data editor (P1-14)
         async Task<HttpResponseMessage> DbSend(HttpMethod method, string path, object? body = null)
         {
@@ -857,6 +874,8 @@ async Task RunGameChecks(TestServer server)
     Check(start.Result == StartGameResult.Success, $"bot enters the game (got {start.Result} {start.Message})");
     if (start.Result != StartGameResult.Success) return;
     Check((await ReadJson(await http.GetAsync("api/health"))).GetProperty("players").GetInt32() == 1, "health reports 1 player online");
+    var monitorOn = await PostJson(http, "api/diagnostics/packets/monitor", token, new { enabled = true });
+    Check(monitorOn.StatusCode == HttpStatusCode.OK, $"packet monitoring switched on with a player online (got {(int)monitorOn.StatusCode})");
 
     // ---- Online players (P1-10) ----
     async Task<(HttpStatusCode Status, JsonElement Body)> Post(string path, object body)
@@ -933,6 +952,14 @@ async Task RunGameChecks(TestServer server)
     Check(lv.Status == HttpStatusCode.OK && (await bot.WaitAsync<S.LevelChanged>(l => l.Level == 22)).Level == 22, "online level change: client receives LevelChanged 22");
     Check((await Me()).GetProperty("level").GetInt32() == 22, "online list shows the new level");
     Check((await Post($"api/characters/{idx}/delete", new { })).Status == HttpStatusCode.Conflict, "cannot delete an online character");
+
+    bot.Send(new C.Chat { Text = "diagnostics check" });
+    await Task.Delay(500);
+    var pk = await ReadJson(await Get(http, "api/diagnostics/packets", token));
+    Check(pk.GetProperty("items").EnumerateArray().Any(i => i.GetProperty("name").GetString()!.StartsWith("ClientPackets.") && i.GetProperty("count").GetInt32() > 0)
+          && pk.GetProperty("items").EnumerateArray().Any(i => i.GetProperty("name").GetString()!.StartsWith("ServerPackets.") && i.GetProperty("totalSize").GetInt64() > 0),
+        "packet statistics count the bot's traffic both ways");
+    await PostJson(http, "api/diagnostics/packets/monitor", token, new { enabled = false });
 
     // Chat ban while online, then kick.
     Check((await Post($"api/accounts/{accountIdx}/chat-ban", new { minutes = 5 })).Status == HttpStatusCode.OK, "chat ban an online account");
