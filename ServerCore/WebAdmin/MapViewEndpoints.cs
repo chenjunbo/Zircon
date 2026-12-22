@@ -31,6 +31,8 @@ namespace Server.WebAdmin
             var g = app.MapGroup("/api/mapview").RequireAuthorization();
             g.MapGet("/{map:int}", (int map) => Run(s => Grid(s, map)));
             g.MapGet("/region/{region:int}", (int region) => Run(s => GetRegion(s, region)));
+            // What is on the map in the running game (P1-24: shows hot-applied spawns). Read on the game thread; no loading.
+            g.MapGet("/{map:int}/live", (int map) => GameThread.Run(() => Live(map)));
             g.MapPut("/region/{region:int}", (int region, RegionCellsRequest body, HttpContext c) => Run(s => PutRegion(s, region, body, c)));
         }
 
@@ -63,6 +65,25 @@ namespace Server.WebAdmin
             $"Neither {info.FileName}.map nor {info.FileName}.cmap was found in the map folder ({Config.MapPath}).");
 
         private static object RegionSummary(MapRegion r) => new { index = r.Index, label = DbEditor.Label(r), description = r.Description, type = r.RegionType.ToString(), size = r.Size };
+
+        private static IResult Live(int mapIndex)
+        {
+            MapInfo info = SEnvir.MapInfoList?.Binding.FirstOrDefault(m => m.Index == mapIndex);
+            if (info == null) return GameThread.NotFound("Map");
+            Server.Models.Map map = SEnvir.LoadedMap(info);
+            if (map == null) return Results.Ok(new { loaded = false });
+            return Results.Ok(new
+            {
+                loaded = true,
+                monsters = map.Objects.OfType<Server.Models.MonsterObject>().Where(m => !m.Dead).Select(m => new
+                {
+                    name = m.MonsterInfo?.MonsterName, x = m.CurrentLocation.X, y = m.CurrentLocation.Y,
+                    spawn = m.SpawnInfo?.Info.Index, region = m.SpawnInfo?.Info.Region?.Index,
+                }).ToList(),
+                npcs = map.NPCs.Select(n => new { name = n.NPCInfo?.NPCName, x = n.CurrentLocation.X, y = n.CurrentLocation.Y }).ToList(),
+                players = map.Players.Select(p => new { name = p.Name, x = p.CurrentLocation.X, y = p.CurrentLocation.Y }).ToList(),
+            });
+        }
 
         private static IResult Grid(Session s, int mapIndex)
         {

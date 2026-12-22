@@ -4,9 +4,11 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Reflection;
+using Library;
 using Library.SystemModels;
 using MirDB;
 using Server.Envir;
+using Server.Models;
 
 namespace Server.WebAdmin
 {
@@ -26,7 +28,7 @@ namespace Server.WebAdmin
         /// <summary>Tables the world turns into runtime objects when a map is set up.</summary>
         private static readonly HashSet<Type> StartupTypes = new()
         {
-            typeof(MapRegion), typeof(SafeZoneInfo), typeof(GuardInfo), typeof(CastleInfo), typeof(CastleFlagInfo),
+            typeof(SafeZoneInfo), typeof(GuardInfo), typeof(CastleInfo), typeof(CastleFlagInfo),
             typeof(CastleGateInfo), typeof(CastleGuardInfo), typeof(MineInfo),
         };
 
@@ -38,7 +40,7 @@ namespace Server.WebAdmin
         private static readonly HashSet<Type> LiveInsertTypes = new()
         {
             typeof(ItemInfoStat), typeof(MonsterInfoStat), typeof(DropInfo), typeof(MapInfoStat), typeof(SetInfoStat),
-            typeof(InstanceInfoStat), typeof(FameInfoStat),
+            typeof(InstanceInfoStat), typeof(FameInfoStat), typeof(RespawnInfo),
         };
 
         public sealed record Pending(string Type, string Reason, int Count, List<string> Examples);
@@ -51,6 +53,8 @@ namespace Server.WebAdmin
             public int Fields { get; set; }
             public int Inserted { get; set; }
             public int PlayersRefreshed { get; set; }
+            public int Regions { get; set; }
+            public int SpawnsAdded { get; set; }
             public List<Applied> Applied { get; } = new();
             public List<Pending> Restart { get; } = new();
             public List<string> Errors { get; } = new();
@@ -67,6 +71,8 @@ namespace Server.WebAdmin
             Dictionary<int, DBObject> LiveRows(Type t) =>
                 liveIndex.TryGetValue(t, out var d) ? d : liveIndex[t] = DbEditor.Objects(live, t).ToDictionary(o => o.Index);
             var touched = new HashSet<DBObject>();
+            var regionCells = new List<(MapRegion Source, MapRegion Target)>();
+            var insertedRows = new List<DBObject>();
 
             // New rows first (references between them are set in the field pass below). The live collection hands out
             // ++Index, so a row appended in the editor gets the same index here when nothing newer exists in the game.
@@ -82,6 +88,7 @@ namespace Server.WebAdmin
                     DBObject created = DbEditor.Create(live, type);
                     if (created.Index != ob.Index) { report.Errors.Add($"{type.Name}: new row got #{created.Index}, expected #{ob.Index}"); created.Delete(); continue; }
                     running[created.Index] = created;
+                    insertedRows.Add(created);
                     report.Inserted++;
                 }
             }
@@ -111,8 +118,11 @@ namespace Server.WebAdmin
                     {
                         object want = f.Property.GetValue(source), have = f.Property.GetValue(target);
                         if (Same(f, want, have)) continue;
-                        if (StartupTypes.Contains(type) || f.Kind == "other" || (f.Kind == "ref" && f.RefType == typeof(MapRegion))
-                            || (type == typeof(MapInfo) && f.Name == nameof(MapInfo.FileName)))
+                        bool respawnMove = type == typeof(RespawnInfo) && f.Name == nameof(RespawnInfo.Region)
+                            && (SameMap(want as MapRegion, have as MapRegion) || (have == null && insertedRows.Contains(target))); // moved on its map, or a new spawn
+                        if (StartupTypes.Contains(type) || f.Kind == "other" || (f.Kind == "ref" && f.RefType == typeof(MapRegion) && !respawnMove)
+                            || (type == typeof(MapInfo) && f.Name == nameof(MapInfo.FileName))
+                            || (type == typeof(MapRegion) && (f.Name == nameof(MapRegion.Map) || f.Name == nameof(MapRegion.RegionType))))
                         { restart = true; continue; }
                         if (f.Kind == "ref" && want is DBObject w)
                         {
@@ -121,7 +131,11 @@ namespace Server.WebAdmin
                         }
                         changes.Add((f, want));
                     }
-                    if (type == typeof(MapRegion) && !SameRegion((MapRegion)source, (MapRegion)target)) restart = true;
+                    if (type == typeof(MapRegion) && !SameRegion((MapRegion)source, (MapRegion)target))
+                    {
+                        if (RegionCellsLive((MapRegion)target, live)) regionCells.Add(((MapRegion)source, (MapRegion)target));
+                        else NeedsRestart("region_in_use", source);
+                    }
                     if (restart) NeedsRestart(StartupTypes.Contains(type) ? "startup_type" : "startup_field", source);
                     if (refersNew) NeedsRestart("refers_new_row", source);
                     if (changes.Count == 0) continue;
@@ -146,6 +160,26 @@ namespace Server.WebAdmin
 
                 if (rows > 0) { report.Applied.Add(new Applied(type.Name, rows, count)); report.Rows += rows; report.Fields += count; }
                 foreach (var (reason, list) in restartRows) report.Restart.Add(new Pending(type.Name, reason, list.Count, list.Take(5).ToList()));
+            }
+
+            // Region cells: copy them and rebuild the cell list the game picks spawn and arrival points from.
+            foreach (var (source, target) in regionCells)
+            {
+                target.BitRegion = source.BitRegion == null ? null : new BitArray(source.BitRegion);
+                target.PointRegion = source.PointRegion?.ToArray();
+                if (target.PointList != null) EnsurePoints(target, rebuild: true);
+                report.Regions++;
+            }
+
+            // Spawns: a new spawn row on a loaded map starts spawning; a spawn moved to another region of the same map
+            // uses the new region at its next spawn. Maps that are not loaded yet read the rows when they load.
+            foreach (RespawnInfo ob in touched.Concat(insertedRows).OfType<RespawnInfo>().Distinct())
+                EnsurePoints(ob.Region, rebuild: false);
+            foreach (RespawnInfo info in insertedRows.OfType<RespawnInfo>())
+            {
+                if (info.Monster == null || info.Region?.Map == null || SEnvir.LoadedMap(info.Region.Map) == null) continue;
+                SEnvir.Spawns.Add(new SpawnInfo(info, null, 0));
+                report.SpawnsAdded++;
             }
 
             // Rebuild what the game derives from the changed rows, and from the rows they belong to (a stat row's item).
@@ -186,6 +220,40 @@ namespace Server.WebAdmin
             if (a is Color ca && b is Color cb) return ca.ToArgb() == cb.ToArgb();
             if (a is IEnumerable ea && b is IEnumerable eb && a is not string) return ea.Cast<object>().SequenceEqual(eb.Cast<object>());
             return Equals(a, b);
+        }
+
+        private static bool SameMap(MapRegion a, MapRegion b) => a?.Map != null && b?.Map != null && a.Map.Index == b.Map.Index;
+
+        /// <summary>Builds a region's cell list from its cells when its map is loaded.</summary>
+        private static void EnsurePoints(MapRegion region, bool rebuild)
+        {
+            if (region == null || (!rebuild && region.PointList != null)) return;
+            Map map = SEnvir.LoadedMap(region.Map);
+            if (map == null) return;
+            region.CreatePoints(map.Width);
+            region.EdgePointList = null; // rebuilt on demand by roaming monsters
+        }
+
+        /// <summary>
+        /// A region's cells can change in the running game when only spawns and teleport arrivals use it: they pick a
+        /// cell from the region's list each time. Safe zones, teleport sources, NPCs, quest areas, area regions, castles
+        /// and other users mark the map's cells once when the map is set up.
+        /// </summary>
+        private static bool RegionCellsLive(MapRegion region, Session live)
+        {
+            if (region.RegionType == RegionType.Area) return false;
+            if (region.SourceMovements.Count > 0 || region.NPCs.Count > 0 || region.SafeZones.Count > 0 || region.BindSafeZones.Count > 0 || region.QuestTasks.Count > 0) return false;
+            if (region.Index == Config.MysteryShipRegionIndex || region.Index == Config.LairRegionIndex) return false;
+            foreach (Type type in DbEditor.Types.Values)
+            {
+                if (type == typeof(RespawnInfo) || type == typeof(MovementInfo)) continue; // spawn region; arrival region (source movements checked above)
+                var refs = DbEditor.Fields(type).Where(f => f.Kind == "ref" && f.RefType == typeof(MapRegion)).ToList();
+                if (refs.Count == 0) continue;
+                foreach (DBObject ob in DbEditor.Objects(live, type))
+                    foreach (var f in refs)
+                        if (f.Property.GetValue(ob) == region) return false;
+            }
+            return true;
         }
 
         private static bool SameRegion(MapRegion a, MapRegion b)

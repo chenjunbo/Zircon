@@ -56,6 +56,7 @@ namespace Server.WebAdmin
             @class = p.Class.ToString(),
             level = p.Level,
             map = p.CurrentMap?.Info.Description,
+            mapIndex = p.CurrentMap?.Info.Index,
             mapFile = p.CurrentMap?.Info.FileName,
             x = p.CurrentLocation.X,
             y = p.CurrentLocation.Y,

@@ -1259,16 +1259,87 @@ async Task RunGameChecks(TestServer server)
         statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
         Check(statsUpdate.Stats[Stat.MaxAC] == acBase, "hot apply: the stat back at zero restores the player's stats");
 
-        // A changed region is not applied while running (the world builds region cells when a map is set up): reported.
+        // P1-24 step 2: regions and spawns. A region's text applies at once.
         var region = (await ItemCall(HttpMethod.Get, "api/db/MapRegion?pageSize=1")).Body.GetProperty("items")[0];
         int regionIdx = region.GetProperty("index").GetInt32();
         string regionDesc = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{regionIdx}")).Body.GetProperty("row").GetProperty("Description").GetString() ?? "";
         await ItemCall(HttpMethod.Put, $"api/db/MapRegion/{regionIdx}", new { values = new Dictionary<string, object> { ["Description"] = "Hot Region" } });
         var hotRegion = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
-        Check(hotRegion.GetProperty("fields").GetInt32() == 0 && hotRegion.GetProperty("restart").EnumerateArray().Any(r => r.GetProperty("type").GetString() == "MapRegion" && r.GetProperty("reason").GetString() == "startup_type"),
-            "hot apply: region changes are not applied while running and are listed as needing a restart");
+        Check(hotRegion.GetProperty("fields").GetInt32() == 1 && hotRegion.GetProperty("restart").GetArrayLength() == 0, "hot apply: a region's description is applied while running");
         await ItemCall(HttpMethod.Put, $"api/db/MapRegion/{regionIdx}", new { values = new Dictionary<string, object> { ["Description"] = regionDesc } });
         await ItemCall(HttpMethod.Post, "api/db/save");
+
+        // Regions on the bot's map (loaded): one used only by spawns (or by nothing), and one a safe zone or NPC uses.
+        int botMap = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("mapIndex").GetInt32();
+        var mapRegions = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion?pageSize=500&where=Map:{botMap}")).Body.GetProperty("items").EnumerateArray().Select(r => r.GetProperty("index").GetInt32()).ToList();
+        int freeRegion = -1, usedRegion = -1;
+        string[] setupUsers = { "SourceMovements", "NPCs", "SafeZones", "BindSafeZones", "QuestTasks" };
+        foreach (int r in mapRegions.Take(80))
+        {
+            var d = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{r}")).Body;
+            if (d.GetProperty("row").GetProperty("RegionType").GetString() == "Area") continue;
+            bool used = d.GetProperty("children").EnumerateArray().Any(c => setupUsers.Contains(c.GetProperty("name").GetString()) && c.GetProperty("count").GetInt32() > 0);
+            if (used && usedRegion < 0) usedRegion = r;
+            if (!used && freeRegion < 0 && (await ItemCall(HttpMethod.Get, $"api/mapview/region/{r}")).Status == HttpStatusCode.OK) freeRegion = r;
+            if (usedRegion >= 0 && freeRegion >= 0) break;
+        }
+        Check(freeRegion >= 0 && usedRegion >= 0, $"the bot's map has a spawn-only region (#{freeRegion}) and one a safe zone / NPC / teleport uses (#{usedRegion})");
+        if (freeRegion >= 0 && usedRegion >= 0)
+        {
+            // Redraw the free region as a small square of walkable cells near the bot, then add a spawn there.
+            var grid = (await ItemCall(HttpMethod.Get, $"api/mapview/{botMap}")).Body;
+            int gw = grid.GetProperty("width").GetInt32(), gh = grid.GetProperty("height").GetInt32();
+            byte[] walk = Convert.FromBase64String(grid.GetProperty("walkable").GetString()!);
+            var botRow = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0];
+            int bx = botRow.GetProperty("x").GetInt32(), by = botRow.GetProperty("y").GetInt32();
+            byte[] cells = new byte[(gw * gh + 7) / 8];
+            var chosen = new HashSet<(int, int)>();
+            for (int y = Math.Max(0, by - 6); y < Math.Min(gh, by + 7); y++)
+                for (int x = Math.Max(0, bx - 6); x < Math.Min(gw, bx + 7); x++)
+                {
+                    int bit = y * gw + x;
+                    if ((walk[bit >> 3] & (1 << (bit & 7))) == 0) continue;
+                    cells[bit >> 3] |= (byte)(1 << (bit & 7));
+                    chosen.Add((x, y));
+                }
+            var put = await ItemCall(HttpMethod.Put, $"api/mapview/region/{freeRegion}", new { cells = Convert.ToBase64String(cells) });
+            var monsterRow = (await ItemCall(HttpMethod.Get, "api/db/MonsterInfo?pageSize=50&q=Hen")).Body.GetProperty("items").EnumerateArray().FirstOrDefault();
+            int monsterInfoIdx = monsterRow.ValueKind == JsonValueKind.Object ? monsterRow.GetProperty("index").GetInt32()
+                : (await ItemCall(HttpMethod.Get, "api/db/MonsterInfo?pageSize=1")).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
+            var spawnRow = await ItemCall(HttpMethod.Post, "api/db/RespawnInfo", new { values = new Dictionary<string, object> { ["Monster"] = monsterInfoIdx, ["Region"] = freeRegion, ["Count"] = 4, ["Delay"] = 0 } });
+            var hotSpawn = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+            Check(put.Status == HttpStatusCode.OK && spawnRow.Status == HttpStatusCode.OK && hotSpawn.GetProperty("regions").GetInt32() == 1 && hotSpawn.GetProperty("spawnsAdded").GetInt32() == 1
+                  && hotSpawn.GetProperty("inserted").GetInt32() == 1 && hotSpawn.GetProperty("errors").GetArrayLength() == 0,
+                $"hot apply: redrawn spawn-only region and a new spawn row are applied to the loaded map ({chosen.Count} cells)");
+            int spawnIdx = spawnRow.Body.GetProperty("row").GetProperty("index").GetInt32();
+            List<JsonElement> spawned = new();
+            await WaitUntil(async () =>
+            {
+                var live = (await ItemCall(HttpMethod.Get, $"api/mapview/{botMap}/live")).Body;
+                spawned = live.GetProperty("monsters").EnumerateArray().Where(m => m.TryGetProperty("spawn", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.GetInt32() == spawnIdx).ToList();
+                return spawned.Count >= 4;
+            }, TimeSpan.FromSeconds(20));
+            Check(spawned.Count == 4,
+                $"hot apply: the new spawn fills its count on the running map without a restart ({spawned.Count} monsters)");
+            Check(spawned.Count > 0 && spawned.All(m => chosen.Contains((m.GetProperty("x").GetInt32(), m.GetProperty("y").GetInt32()))),
+                "hot apply: spawned monsters stand inside the redrawn region");
+
+            // A region a safe zone / NPC / teleport uses is not redrawn live: listed as needing a restart.
+            var usedCells = (await ItemCall(HttpMethod.Get, $"api/mapview/region/{usedRegion}")).Body.GetProperty("cells").GetString()!;
+            byte[] usedBytes = Convert.FromBase64String(usedCells);
+            int firstSet = Enumerable.Range(0, usedBytes.Length * 8).First(b => (usedBytes[b >> 3] & (1 << (b & 7))) != 0);
+            usedBytes[firstSet >> 3] &= (byte)~(1 << (firstSet & 7));
+            await ItemCall(HttpMethod.Put, $"api/mapview/region/{usedRegion}", new { cells = Convert.ToBase64String(usedBytes) });
+            var hotUsed = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+            Check(hotUsed.GetProperty("regions").GetInt32() == 0 && hotUsed.GetProperty("restart").EnumerateArray().Any(r => r.GetProperty("type").GetString() == "MapRegion" && r.GetProperty("reason").GetString() == "region_in_use"),
+                "hot apply: a region marked into the map's cells (safe zone, NPC, teleport source) is listed as needing a restart");
+            usedBytes[firstSet >> 3] |= (byte)(1 << (firstSet & 7));
+            await ItemCall(HttpMethod.Put, $"api/mapview/region/{usedRegion}", new { cells = Convert.ToBase64String(usedBytes) });
+            await ItemCall(HttpMethod.Post, "api/db/save");
+            // Turn the test spawn off again (deleting needs a stopped world).
+            await ItemCall(HttpMethod.Put, $"api/db/RespawnInfo/{spawnIdx}", new { values = new Dictionary<string, object> { ["Count"] = 0 } });
+            await ItemCall(HttpMethod.Post, "api/db/save");
+        }
     }
 
     // Chat ban while online, then kick.

@@ -4315,6 +4315,9 @@ namespace Server.Envir
             Log($"Map loaded: {scope}");
         }
 
+        /// <summary>The map if it is loaded (no loading); used by the web admin's hot apply (P1-24).</summary>
+        public static Map LoadedMap(MapInfo info) => info != null && Maps.TryGetValue(info, out Map map) ? map : null;
+
         public static Map GetMap(MapInfo info, InstanceInfo instance = null, byte instanceSequence = 0)
         {
             if (info == null) return null;
