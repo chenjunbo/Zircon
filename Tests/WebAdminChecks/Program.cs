@@ -399,7 +399,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             .SelectMany(sec => sec.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("name").GetString() == name);
         int sectionCount = cfg.GetProperty("sections").GetArrayLength();
         int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
-        Check(sectionCount == 11 && fieldCount >= 120, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        Check(sectionCount == 12 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
         Check(CfgField(cfg, "WebAdminPort").GetProperty("value").GetInt32() == server.WebPort && CfgField(cfg, "WebAdminPort").GetProperty("restart").GetString() == "process",
             "settings show current values and which need a process restart");
         var mpField = CfgField(cfg, "MasterPassword");
@@ -454,6 +454,69 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var proc = await ReadJson(await PutConfig(token, new Dictionary<string, object> { ["WebAdminBindAddress"] = "0.0.0.0" }));
         Check(proc.GetProperty("restart").GetString() == "process", "changing the web admin address reports that a process restart is needed");
         await PutConfig(token, new Dictionary<string, object> { ["WebAdminBindAddress"] = "127.0.0.1", ["AllowNewAccount"] = true });
+
+        // Webhook notifications (P2-9), to a receiver on this machine
+        {
+            await using var hook = await HookReceiver.StartAsync();
+            Check(CfgField(cfg, "WebHookEnabled").GetProperty("value").GetBoolean() == false, "webhook notifications are off by default");
+            Check(await Rejected(new Dictionary<string, object> { ["WebHookInterval"] = "00:00:05" }, "WebHookInterval"), "a webhook interval under 10 seconds is rejected");
+            var hookOn = await PutConfig(token, new Dictionary<string, object>
+                { ["WebHookEnabled"] = true, ["WebHookUrl"] = hook.Url, ["WebHookInterval"] = "00:00:10", ["WebHookLowThreshold"] = 1 });
+            Check(hookOn.StatusCode == HttpStatusCode.OK && (await ReadJson(hookOn)).GetProperty("restart").ValueKind == JsonValueKind.Null, "webhook settings apply without a restart");
+            var urlField = CfgField(await ReadJson(await Get(http, "api/config", token)), "WebHookUrl");
+            Check(urlField.GetProperty("secret").GetBoolean() && urlField.GetProperty("value").ValueKind == JsonValueKind.Null && urlField.GetProperty("set").GetBoolean(),
+                "the webhook URL is treated as a secret (it can hold a token): reported as set, never returned");
+
+            await Login(http, "nobody@test.local", "Whatever1");
+            await Login(http, admin.Email, "WrongPass1");
+            await Login(http, player.Email, player.Password); // reset earlier in this run: now a wrong password
+            await Login(http, banned.Email, banned.Password);
+            await Login(http, inactive.Email, inactive.Password);
+            await Login(http, admin.Email, admin.Password);
+            await Master(http, "wrong-master-password");
+            await Master(http, MasterPassword);
+            Check(await WaitUntil(() => Task.FromResult(hook.Events.Count(e => e.Type.StartsWith("admin_login")) >= 8), TimeSpan.FromSeconds(10)), $"every admin login attempt is posted ({hook.Events.Count} events)");
+            string Reason(string email) => hook.Events.FirstOrDefault(e => e.Type == "admin_login_fail" && e.Json.GetProperty("email").GetString() == email)?.Json.GetProperty("failReason").GetString() ?? "(none)";
+            Check(Reason("nobody@test.local") == "account_not_found" && Reason(player.Email) == "password_error" && Reason(banned.Email) == "account_banned"
+                  && Reason(inactive.Email) == "insufficient_permission" && Reason("<master>") == "password_error"
+                  && hook.Events.Any(e => e.Type == "admin_login_fail" && e.Json.GetProperty("email").GetString() == admin.Email && e.Json.GetProperty("failReason").GetString() == "password_error"),
+                $"failed logins carry the fork's reasons (unknown {Reason("nobody@test.local")}, old password {Reason(player.Email)}, banned {Reason(banned.Email)}, inactive {Reason(inactive.Email)})");
+            Check(hook.Events.Any(e => e.Type == "admin_login_success" && e.Json.GetProperty("email").GetString() == admin.Email && e.Json.GetProperty("ip").GetString() == "127.0.0.1")
+                  && hook.Events.Any(e => e.Type == "admin_login_success" && e.Json.GetProperty("email").GetString() == "<master>"),
+                "successful logins are posted with the login name and IP (master shown as <master>)");
+            Check(hook.Events.All(e => e.ContentType.StartsWith("application/json") && e.Json.TryGetProperty("timestamp", out _))
+                  && !hook.Events.Any(e => e.Body.Contains(admin.Password) || e.Body.Contains("WrongPass1") || e.Body.Contains(MasterPassword) || e.Body.Contains("wrong-master-password") || e.Body.Contains(player.Password)),
+                "events are JSON with a timestamp and never contain a password");
+            Check((await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK && (await Login(http, "nobody@test.local", "Whatever1")).Error == "invalid_credentials",
+                "login answers are unchanged (the reason goes only to the webhook)");
+
+            // 0 players online, low threshold 1: one crossing, then only the periodic count.
+            Check(await WaitUntil(() => Task.FromResult(hook.Events.Count(e => e.Type == "online_count_periodic") >= 2), TimeSpan.FromSeconds(35)),
+                "the online count is posted every interval (a shorter interval applies at once)");
+            var periodic = hook.Events.Where(e => e.Type == "online_count_periodic").ToList();
+            var low = hook.Events.Where(e => e.Type == "online_threshold_low").ToList();
+            Check(periodic.All(e => e.Json.GetProperty("onlineCount").GetInt32() == 0) && (periodic[1].At - periodic[0].At).TotalSeconds is > 7 and < 16,
+                $"periodic events carry the online count, about 10 s apart ({(periodic[1].At - periodic[0].At).TotalSeconds:0.0} s)");
+            Check(low.Count == 1 && low[0].Json.GetProperty("currentCount").GetInt32() == 0 && low[0].Json.GetProperty("threshold").GetInt32() == 1 && low[0].Json.GetProperty("direction").GetString() == "down",
+                $"falling below the low threshold is posted once, not on every sample ({low.Count})");
+            Check(!hook.Events.Any(e => e.Type == "online_threshold_high"), "no high-threshold event while it is 0 (off)");
+
+            hook.Status = 500;
+            int sentBefore = (await ReadJson(await Get(http, "api/dashboard", token))).GetProperty("game").GetProperty("webHook").GetProperty("sent").GetInt32();
+            await Login(http, admin.Email, admin.Password);
+            Check(await WaitUntil(async () => (await ReadJson(await Get(http, "api/dashboard", token))).GetProperty("game").GetProperty("webHook").GetProperty("failed").GetInt32() >= 1, TimeSpan.FromSeconds(10)),
+                "a receiver error is counted as failed on the dashboard");
+            Check(sentBefore >= 10 && (await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, $"a failing receiver does not affect logins ({sentBefore} sent before)");
+            hook.Status = 200;
+
+            await PutConfig(token, new Dictionary<string, object> { ["WebHookEnabled"] = false });
+            int before = hook.Events.Count;
+            await Login(http, admin.Email, admin.Password);
+            await Login(http, "nobody@test.local", "Whatever1");
+            await Task.Delay(1500);
+            Check(hook.Events.Count == before, "with the switch off nothing is sent");
+            await PutConfig(token, new Dictionary<string, object> { ["WebHookUrl"] = "", ["WebHookInterval"] = "00:05:00", ["WebHookLowThreshold"] = 0 });
+        }
 
         // master password: other master sessions end; master cannot lock itself out
         string mt = (await Master(http, MasterPassword)).Token!;

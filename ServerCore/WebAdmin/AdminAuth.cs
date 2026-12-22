@@ -140,11 +140,16 @@ namespace Server.WebAdmin
 
             // Read what we need on the game thread; hash off it.
             (bool usable, byte[] hash, string canonicalEmail) account;
+            WebHook.LoginFailure? failure = null;
             try
             {
                 account = await MainThreadDispatcher.InvokeAsync(() =>
                 {
                     AccountInfo info = FindAccount(email);
+                    failure = info == null ? WebHook.LoginFailure.AccountNotFound
+                        : info.Banned && info.BanExpiry > SEnvir.Now ? WebHook.LoginFailure.AccountBanned
+                        : !info.Admin || !info.Activated ? WebHook.LoginFailure.InsufficientPermission
+                        : (WebHook.LoginFailure?)null;
                     return (IsUsableAdmin(info), info?.Password, info?.EMailAddress);
                 });
             }
@@ -160,12 +165,18 @@ namespace Server.WebAdmin
             {
                 Throttle.RecordFailure(ip, email, Config.WebAdminMaxFailedLogins, Config.WebAdminLockoutTime);
                 SEnvir.Log($"[Web Admin] Failed login: {email}, IP: {ip}");
+                // The reason goes only to the operator's own webhook; the caller still gets one uniform answer.
+                // A wrong password is reported as such before permission or ban, like the fork does.
+                WebHook.AdminLoginFail(email, ip, failure == WebHook.LoginFailure.AccountNotFound ? failure.Value
+                    : !passwordOk ? WebHook.LoginFailure.PasswordError
+                    : failure ?? WebHook.LoginFailure.PasswordError);
                 return InvalidCredentials();
             }
 
             Throttle.RecordSuccess(ip, email);
             AdminSession session = Sessions.Create(AdminRole.Admin, account.canonicalEmail, ip, Config.WebAdminTokenLifetime);
             SEnvir.Log($"[Web Admin] Login: {account.canonicalEmail}, IP: {ip}");
+            WebHook.AdminLoginSuccess(account.canonicalEmail, ip);
             return Results.Ok(SessionResult(session));
         }
 
@@ -193,12 +204,14 @@ namespace Server.WebAdmin
             {
                 Throttle.RecordFailure(ip, login, Config.WebAdminMaxFailedLogins, Config.WebAdminLockoutTime);
                 SEnvir.Log($"[Web Admin] Failed master login, IP: {ip}");
+                WebHook.AdminLoginFail(login, ip, WebHook.LoginFailure.PasswordError);
                 return InvalidCredentials();
             }
 
             Throttle.RecordSuccess(ip, login);
             AdminSession session = Sessions.Create(AdminRole.Master, null, ip, Config.WebAdminTokenLifetime);
             SEnvir.Log($"[Web Admin] Master login, IP: {ip}");
+            WebHook.AdminLoginSuccess(login, ip);
             return Results.Ok(SessionResult(session));
         }
 

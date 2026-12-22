@@ -1436,6 +1436,7 @@ namespace Server.Envir
 
             int count = 0, loopCount = 0;
             DateTime nextCount = Now.AddSeconds(1), UserCountTime = Now.AddMinutes(5), EventTimerTime = Now.AddMinutes(1), saveTime;
+            WebHook.Reset(Now);
             long previousTotalSent = 0, previousTotalReceived = 0;
             int lastindex = 0;
             long conDelay = 0;
@@ -1558,6 +1559,8 @@ namespace Server.Envir
 
                         previousTotalReceived = TotalBytesReceived;
                         previousTotalSent = TotalBytesSent;
+
+                        WebHook.Tick(Now, Players.Count);
 
                         if (Now >= UserCountTime)
                         {

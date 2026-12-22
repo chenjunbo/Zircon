@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 394，其中 105 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 410，其中 105 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 24）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
@@ -302,7 +302,7 @@
 | **P2-6** | 账号扩展 / 简易登录 | `AccountExpand`、`LoginSimple`；`SConnection.cs` | 弄清楚含义之后再定 | [ ] |
 | **P2-7** | 武器基础精炼 | `WeaponRefineBase`；`SEnvir.cs`、客户端 `CConnection.cs` | 上游有精炼体系；核对差异 | [ ] |
 | **P2-8** | 中文 GM 命令 | 分支 `PlayerObject.cs` 里约 124 个 `case "..."`；对照 `GM命令使用指南.md` | 上游的 `Envir/Commands/Command/Admin` 有 38 个英文命令。给已有命令加中文别名，缺的补上新命令 | [ ] |
-| **P2-9** | Webhook 通知 | 分支 `Server/WebHook/*`（登录结果、在线人数定时上报、阈值告警）；参考 `Webhook通知使用指南.md` | 无 | [ ] |
+| **P2-9** | Webhook 通知 | 分支 `Server/WebHook/*`（登录结果、在线人数定时上报、阈值告警）；参考 `Webhook通知使用指南.md` | **已移植**：`ServerLibrary/Envir/WebHook.cs`、`[WebHook]` 配置（后台可改，立即生效）、登录事件在 `AdminAuth.cs`；事件和字段与分支一致，间隔改为时长 `WebHookInterval`（最少 10 秒），地址按密码类配置处理。说明见 `docs/WEBHOOK_zh.md`。T-WEB 新增 16 项（本机接收端） | [x] |
 | **P2-10** | 分支服务端的中文配置项（武器重置、黑铁矿纯度、技能最高等级等，见分支 `Program.cs`） | 分支 `Server/Envir/Config.cs` | 逐项对照，上游没有的才移植 | [ ] |
 
 每项的验收：
@@ -413,3 +413,4 @@
 | 2026-12-23 | P1-23 第 2 步 | System.db 按表拆分/增量包（内容哈希校验）、游戏连接 3 个新包、HTTP 增量接口、保存后通知在线客户端、客户端登录前自动更新和游戏中后台更新 | T-CDATA：23；T-WEB：394（105 项 Run C，新增 7 项：机器人整包和增量更新、保存通知、HTTP 增量、409）；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；真实客户端界面待用户实测 |
 | 2026-12-23 | P1-23 修正 | 3 个客户端数据包改名为 Z 开头、移到 Client/ServerPackets，排在所有老包之后，老包编号不变；路线图写明包编号按名字排序 | T-CDATA：24（新增包编号检查）；T-WEB：394；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P0-6 | 修复上游 MirDB bug：字段类型变化后读库按属性的新类型转换（原来按文件里的旧类型转换，除基本变宽外都静默变成 0）；更正 P0-4 分析 | T-MIRDB：10（新增；旧代码 3 项失败）；T-CDATA 24；T-WEB 394；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
+| 2026-12-23 | P2-9 | 移植 Webhook 通知：定时在线人数、高/低阈值穿越（只发一次）、后台登录成功/失败（含失败原因，只发给 webhook）；默认关闭；后台配置立即生效；5 秒超时不重试；仪表盘接口显示发送/失败次数；新增 docs/WEBHOOK_zh.md | T-WEB：410（新增 16 项，本机接收端；105 项 Run C）；T-CDATA 24；T-MIRDB 10；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |

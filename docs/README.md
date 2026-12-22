@@ -18,5 +18,6 @@ Read [AGENTS](../AGENTS.md) first, then one router → one detailed section → 
 | Graphics / assets | [RENDERING_AND_ASSETS](RENDERING_AND_ASSETS.md) |
 | Content tools | [CONTENT_AND_EDITORS](CONTENT_AND_EDITORS.md) |
 | Editor plugins | [PLUGINS](PLUGINS.md) |
+| Webhook notifications (P2-9) | [WEBHOOK_zh](WEBHOOK_zh.md) |
 
 Current rendering ownership and historical-proposal status: [RENDERING_AND_ASSETS](RENDERING_AND_ASSETS.md#migration-context-and-checks).

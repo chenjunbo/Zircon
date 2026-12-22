@@ -174,6 +174,18 @@ namespace Server.Envir
         public static int WebAdminMaxFailedLogins { get; set; } = 5;
         public static TimeSpan WebAdminLockoutTime { get; set; } = TimeSpan.FromMinutes(15);
 
+        [ConfigSection("WebHook")]
+        /// <summary>P2-9: master switch for event notifications (HTTP POST, JSON) to WebHookUrl. Off: nothing is ever sent.</summary>
+        public static bool WebHookEnabled { get; set; } = false;
+        /// <summary>Where notifications are posted (http:// or https://). May hold a secret token, so it is shown as a secret.</summary>
+        public static string WebHookUrl { get; set; } = "";
+        /// <summary>How often the online count is sent (and the thresholds sampled). The first one goes out one interval after start.</summary>
+        public static TimeSpan WebHookInterval { get; set; } = TimeSpan.FromMinutes(5);
+        /// <summary>Send once when the online count rises above this. 0: off.</summary>
+        public static int WebHookHighThreshold { get; set; } = 0;
+        /// <summary>Send once when the online count falls below this. 0: off.</summary>
+        public static int WebHookLowThreshold { get; set; } = 0;
+
         public static void LoadVersion()
         {
             try

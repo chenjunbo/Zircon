@@ -24,7 +24,7 @@ namespace Server.WebAdmin
 
         /// <summary>Never sent to the browser; a new value may be written.</summary>
         public static readonly HashSet<string> Secrets = new(StringComparer.Ordinal)
-            { nameof(Config.MasterPassword), nameof(Config.SyncKey), nameof(Config.MailPassword), nameof(Config.EncryptionKey) };
+            { nameof(Config.MasterPassword), nameof(Config.SyncKey), nameof(Config.MailPassword), nameof(Config.EncryptionKey), nameof(Config.WebHookUrl) };
 
         /// <summary>Database encryption is changed through its own flow (P1-13), never as a plain setting.</summary>
         public static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal)
@@ -59,6 +59,7 @@ namespace Server.WebAdmin
             [nameof(Config.PingDelay)] = TimeSpan.FromMilliseconds(100),
             [nameof(Config.DBSaveDelay)] = TimeSpan.FromSeconds(30),
             [nameof(Config.WebAdminTokenLifetime)] = TimeSpan.FromMinutes(1),
+            [nameof(Config.WebHookInterval)] = TimeSpan.FromSeconds(10),
         };
 
         private const int MinMasterPasswordLength = 8;

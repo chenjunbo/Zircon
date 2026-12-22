@@ -58,6 +58,7 @@ namespace Server.WebAdmin
                         bytesSent = SEnvir.TotalBytesSent,
                         downloadBytesPerSecond = SEnvir.DownloadSpeed,
                         uploadBytesPerSecond = SEnvir.UploadSpeed,
+                        webHook = new { enabled = Config.WebHookEnabled, sent = WebHook.Sent, failed = WebHook.Failed },
                         emailsSent = EmailService.EMailsSent,
                     });
 
