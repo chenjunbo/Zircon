@@ -565,6 +565,129 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var encLines = encLog.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").Where(l => l.Contains("Database encryption")).ToList();
         Check(encLines.Count >= 3 && !encLines.Any(l => l.Contains(keyLine.Substring("EncryptionKey=".Length))), "encryption changes are logged without the key");
 
+        // Game data editor (P1-14)
+        async Task<HttpResponseMessage> DbSend(HttpMethod method, string path, object? body = null)
+        {
+            var request = new HttpRequestMessage(method, path);
+            if (body != null) request.Content = JsonContent.Create(body);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return await http.SendAsync(request);
+        }
+        async Task<JsonElement> DbRows(string type, string query = "") => await ReadJson(await Get(http, $"api/db/{type}?pageSize=500{query}", token));
+        int RowIndex(JsonElement list, string label) => list.GetProperty("items").EnumerateArray().First(r => r.GetProperty("label").GetString() == label).GetProperty("index").GetInt32();
+
+        Check((await http.GetAsync("api/db")).StatusCode == HttpStatusCode.Unauthorized, "/api/db requires login");
+        var dbTypes = await ReadJson(await Get(http, "api/db", token));
+        var itemType = dbTypes.GetProperty("types").EnumerateArray().FirstOrDefault(t => t.GetProperty("name").GetString() == "ItemInfo");
+        Check(itemType.ValueKind == JsonValueKind.Object && itemType.GetProperty("count").GetInt32() >= 3 && !dbTypes.GetRawText().Contains("\"AccountInfo\""),
+            "editor lists system tables (ItemInfo) and no user tables");
+        var itemSchema = await ReadJson(await Get(http, "api/db/ItemInfo/schema", token));
+        var itemTypeField = itemSchema.GetProperty("fields").EnumerateArray().First(f => f.GetProperty("name").GetString() == "ItemType");
+        Check(itemTypeField.GetProperty("kind").GetString() == "enum" && itemTypeField.GetProperty("values").EnumerateArray().Any(v => v.GetString() == "Weapon")
+              && itemSchema.GetProperty("fields").EnumerateArray().Any(f => f.GetProperty("name").GetString() == "ItemName" && f.GetProperty("kind").GetString() == "string"),
+            "schema gives field kinds and enum values");
+        Check((await Get(http, "api/db/AccountInfo", token)).StatusCode == HttpStatusCode.NotFound, "user tables are not editable here (404)");
+        var items0 = await DbRows("ItemInfo");
+        int potionIdx = RowIndex(items0, "Test Potion"), swordIdx = RowIndex(items0, "Test Sword");
+        Check((await ReadJson(await Get(http, "api/db/ItemInfo?q=potion", token))).GetProperty("matched").GetInt32() == 1, "search finds a row by name");
+
+        async Task<bool> DbRejected(string path, object values, string field)
+        {
+            var r = await DbSend(HttpMethod.Put, path, new { values });
+            return r.StatusCode == HttpStatusCode.BadRequest && (await ReadJson(r)).GetProperty("fields").TryGetProperty(field, out _);
+        }
+        Check(await DbRejected($"api/db/ItemInfo/{potionIdx}", new Dictionary<string, object> { ["ItemType"] = "Spaceship" }, "ItemType"), "an unknown enum value is rejected");
+        Check(await DbRejected($"api/db/ItemInfo/{potionIdx}", new Dictionary<string, object> { ["Price"] = "cheap" }, "Price"), "text in a number field is rejected");
+        Check(await DbRejected($"api/db/ItemInfo/{potionIdx}", new Dictionary<string, object> { ["StackSize"] = 99999999999L }, "StackSize"), "an out-of-range number is rejected");
+        Check(await DbRejected($"api/db/ItemInfo/{potionIdx}", new Dictionary<string, object> { ["Nope"] = 1 }, "Nope"), "an unknown field is rejected");
+        Check(await DbRejected($"api/db/ItemInfo/{potionIdx}", new Dictionary<string, object> { ["ItemName"] = "Half", ["Price"] = "x" }, "Price")
+              && (await DbRows("ItemInfo", "&q=Half")).GetProperty("matched").GetInt32() == 0, "one bad value applies nothing");
+
+        var edit = await DbSend(HttpMethod.Put, $"api/db/ItemInfo/{potionIdx}", new { values = new Dictionary<string, object> { ["ItemName"] = "Test Elixir", ["Price"] = 77 } });
+        var editBody = await ReadJson(edit);
+        Check(edit.StatusCode == HttpStatusCode.OK && editBody.GetProperty("row").GetProperty("Price").GetInt32() == 77 && editBody.GetProperty("status").GetProperty("dirty").GetBoolean(),
+            "an edit is applied in the editor and marked unsaved");
+        Check((await ReadJson(await Get(http, "api/lookup/items?q=Elixir", token))).GetArrayLength() == 0, "the running game still has the old data before saving and restarting");
+        var monster = await ReadJson(await DbSend(HttpMethod.Post, "api/db/MonsterInfo", new { values = new Dictionary<string, object> { ["MonsterName"] = "Web Slime" } }));
+        int monsterIdx = monster.GetProperty("row").GetProperty("index").GetInt32();
+        var ring = await ReadJson(await DbSend(HttpMethod.Post, "api/db/ItemInfo", new { values = new Dictionary<string, object> { ["ItemName"] = "Web Ring", ["ItemType"] = "Ring" } }));
+        int ringIdx = ring.GetProperty("row").GetProperty("index").GetInt32();
+        Check(ringIdx > potionIdx && ring.GetProperty("row").GetProperty("ItemType").GetString() == "Ring", "a new row is appended with its values");
+        var badRef = await DbSend(HttpMethod.Post, "api/db/DropInfo", new { values = new Dictionary<string, object> { ["Monster"] = 999999 } });
+        Check(badRef.StatusCode == HttpStatusCode.BadRequest, "a reference to a missing row is rejected");
+        var drop = await ReadJson(await DbSend(HttpMethod.Post, "api/db/DropInfo", new { values = new Dictionary<string, object> { ["Monster"] = monsterIdx, ["Item"] = ringIdx, ["Chance"] = 10 } }));
+        Check(drop.GetProperty("row").GetProperty("Item").GetProperty("label").GetString() == "Web Ring", "reference fields come back with the target's label");
+        var dropsOfSlime = await DbRows("DropInfo", $"&where=Monster:{monsterIdx}");
+        Check(dropsOfSlime.GetProperty("matched").GetInt32() == 1, "rows can be filtered by a reference (child rows)");
+        var monsterDetail = await ReadJson(await Get(http, $"api/db/MonsterInfo/{monsterIdx}", token));
+        Check(monsterDetail.GetProperty("children").EnumerateArray().Any(c => c.GetProperty("type").GetString() == "DropInfo" && c.GetProperty("count").GetInt32() == 1),
+            "a row's details list its child collections");
+        var lookupRing = await ReadJson(await Get(http, "api/db/ItemInfo/lookup?q=ring", token));
+        Check(lookupRing.EnumerateArray().Any(r => r.GetProperty("index").GetInt32() == ringIdx), "lookup finds rows for reference pickers");
+
+        var badBatch = await DbSend(HttpMethod.Post, "api/db/ItemInfo/batch", new { rows = new object[] {
+            new { index = (int?)null, values = new Dictionary<string, object> { ["ItemName"] = "Batch Gem 2" } },
+            new { index = (int?)ringIdx, values = new Dictionary<string, object> { ["Price"] = "x" } } } });
+        Check(badBatch.StatusCode == HttpStatusCode.BadRequest && (await DbRows("ItemInfo", "&q=Batch Gem 2")).GetProperty("matched").GetInt32() == 0, "a batch with one bad row applies nothing");
+        var batch = await ReadJson(await DbSend(HttpMethod.Post, "api/db/ItemInfo/batch", new { rows = new object[] {
+            new { index = (int?)null, values = new Dictionary<string, object> { ["ItemName"] = "Batch Gem" } },
+            new { index = (int?)ringIdx, values = new Dictionary<string, object> { ["Price"] = 5 } } } }));
+        Check(batch.GetProperty("created").GetInt32() == 1 && batch.GetProperty("updated").GetInt32() == 1, "a batch updates and creates rows");
+        int gemIdx = RowIndex(await DbRows("ItemInfo"), "Batch Gem");
+
+        var delRunning = await DbSend(HttpMethod.Delete, $"api/db/ItemInfo/{gemIdx}");
+        Check(delRunning.StatusCode == HttpStatusCode.Conflict && (await ReadJson(delRunning)).GetProperty("error").GetString() == "not_stopped", "deleting while the world runs is refused");
+        var encDirty = await PostEnc(new { enabled = true });
+        Check(encDirty.StatusCode == HttpStatusCode.Conflict && (await ReadJson(encDirty)).GetProperty("error").GetString() == "editor_unsaved", "encryption waits for unsaved editor changes");
+        var save1 = await DbSend(HttpMethod.Post, "api/db/save");
+        Check(save1.StatusCode == HttpStatusCode.OK && !(await ReadJson(save1)).GetProperty("status").GetProperty("dirty").GetBoolean(), "save writes System.db");
+        Check((await DbSend(HttpMethod.Post, "api/db/save")).StatusCode == HttpStatusCode.Conflict, "saving with nothing pending returns 409");
+
+        await Send(http, HttpMethod.Post, "api/server/stop", token);
+        Check(await WaitState("stopped", 30), "world stopped for deletes and inserts");
+        var delUsed = await DbSend(HttpMethod.Delete, $"api/db/ItemInfo/{potionIdx}");
+        var delUsedBody = await ReadJson(delUsed);
+        Check(delUsed.StatusCode == HttpStatusCode.Conflict && delUsedBody.GetProperty("references").TryGetProperty("UserItem", out _), "a row player items use cannot be deleted (409 referenced, UserItem)");
+        var delRing = await DbSend(HttpMethod.Delete, $"api/db/ItemInfo/{ringIdx}");
+        Check(delRing.StatusCode == HttpStatusCode.Conflict && (await ReadJson(delRing)).GetProperty("children").GetProperty("DropInfo").GetInt32() == 1,
+            "deleting a row that owns child rows asks for confirmation (409 has_children: DropInfo ×1)");
+        var delMonster = await DbSend(HttpMethod.Delete, $"api/db/MonsterInfo/{monsterIdx}");
+        Check(delMonster.StatusCode == HttpStatusCode.Conflict, "the monster with a drop row also asks first");
+        var delRingYes = await DbSend(HttpMethod.Delete, $"api/db/ItemInfo/{ringIdx}?cascade=true");
+        Check(delRingYes.StatusCode == HttpStatusCode.OK && (await DbRows("DropInfo", $"&where=Monster:{monsterIdx}")).GetProperty("matched").GetInt32() == 0,
+            "with cascade=true the row and its child rows are deleted");
+        Check((await DbSend(HttpMethod.Delete, $"api/db/ItemInfo/{gemIdx}")).StatusCode == HttpStatusCode.OK && (await Get(http, $"api/db/ItemInfo/{gemIdx}", token)).StatusCode == HttpStatusCode.NotFound,
+            "an unused row is deleted");
+        var insDirty = await DbSend(HttpMethod.Post, "api/db/ItemInfo", new { values = new Dictionary<string, object> { ["ItemName"] = "Inserted Axe" }, after = swordIdx });
+        Check(insDirty.StatusCode == HttpStatusCode.Conflict && (await ReadJson(insDirty)).GetProperty("error").GetString() == "editor_unsaved", "insert waits until pending changes are saved");
+        await DbSend(HttpMethod.Post, "api/db/save");
+        var ins = await DbSend(HttpMethod.Post, "api/db/ItemInfo", new { values = new Dictionary<string, object> { ["ItemName"] = "Inserted Axe", ["ItemType"] = "Weapon" }, after = swordIdx });
+        var insBody = await ReadJson(ins);
+        Check(ins.StatusCode == HttpStatusCode.OK && insBody.GetProperty("row").GetProperty("index").GetInt32() == swordIdx + 1 && !insBody.GetProperty("status").GetProperty("dirty").GetBoolean(),
+            "insert after a row takes the next index and is saved at once");
+        var items1 = await DbRows("ItemInfo");
+        Check(RowIndex(items1, "Test Elixir") == potionIdx + 1 && RowIndex(items1, "Test Sword") == swordIdx, "later rows are renumbered, earlier ones keep their index");
+
+        await Send(http, HttpMethod.Post, "api/server/start", token);
+        Check(await WaitState("running", 60), "world starts on the edited game data");
+        var liveElixir = await ReadJson(await Get(http, "api/lookup/items?q=Elixir", token));
+        Check(liveElixir.GetArrayLength() == 1 && liveElixir[0].GetProperty("index").GetInt32() == potionIdx + 1, "the game now uses the saved data (renamed row at its new index)");
+        var heroRow = (await ReadJson(await Get(http, "api/characters?q=Hero", token))).GetProperty("items")[0];
+        var heroItems = await ReadJson(await Get(http, $"api/characters/{heroRow.GetProperty("index").GetInt32()}", token));
+        Check(heroItems.GetProperty("storage").EnumerateArray().Any(i => i.GetProperty("name").GetString() == "Test Elixir")
+              && heroItems.GetProperty("equipment").EnumerateArray().Any(i => i.GetProperty("name").GetString() == "Test Sword"),
+            "player items still point at the right rows after the insert (storage: Test Elixir, weapon: Test Sword)");
+        var mailAfter = await ReadJson(await Get(http, "api/userdata/sales?q=" + Uri.EscapeDataString(player.Email), token));
+        Check(mailAfter.GetProperty("items")[0].GetProperty("item").GetString() == "Test Elixir", "other user records (store sales) were renumbered too");
+
+        await DbSend(HttpMethod.Put, $"api/db/ItemInfo/{swordIdx}", new { values = new Dictionary<string, object> { ["ItemName"] = "Scratch" } });
+        var discard = await ReadJson(await DbSend(HttpMethod.Post, "api/db/discard"));
+        Check(!discard.GetProperty("dirty").GetBoolean() && RowIndex(await DbRows("ItemInfo"), "Test Sword") == swordIdx, "discard drops unsaved edits");
+        var dbLog = await ReadJson(await Get(http, "api/logs/system?limit=400", token));
+        var dbLines = dbLog.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").ToList();
+        Check(dbLines.Any(l => l.Contains("[Web Admin] Edit ItemInfo")) && dbLines.Any(l => l.Contains("[Web Admin] Insert ItemInfo")) && dbLines.Any(l => l.Contains("Game data saved")),
+            "editor actions are logged");
+
         // Graceful shutdown
         string usersDb = Path.Combine(server.Folder, "Database", "Users.db");
         DateTime beforeExit = DateTime.UtcNow;

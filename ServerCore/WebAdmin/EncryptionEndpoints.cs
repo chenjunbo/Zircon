@@ -65,6 +65,10 @@ namespace Server.WebAdmin
             if (Config.EncryptionEnabled == body.Enabled && (!body.Enabled || newKey.AsSpan().SequenceEqual(SEnvir.CryptoKey)))
                 return GameThread.Error(StatusCodes.Status409Conflict, "no_change", "The database already uses this setting.");
 
+            // The game data editor keeps its own copy of System.db; it must be reloaded after the files are rewritten.
+            if (!DbEditor.TryRelease())
+                return GameThread.Error(StatusCodes.Status409Conflict, "editor_unsaved", "The game data editor has unsaved changes; save or discard them first.");
+
             if (!await Busy.WaitAsync(0))
                 return GameThread.Error(StatusCodes.Status409Conflict, "busy_state", "An encryption change is already running.");
             try

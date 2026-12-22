@@ -1,0 +1,287 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using MirDB;
+using Server.Envir;
+
+namespace Server.WebAdmin
+{
+    /// <summary>
+    /// Generic game content editor API over <see cref="DbEditor"/>: types, schema, rows (search, sort, filter by reference,
+    /// paging), edit, create, insert after, delete, batch, save / discard. Edits stay in the editor until saved;
+    /// saved changes reach the game when the world is next started.
+    /// </summary>
+    public static class DbEditorEndpoints
+    {
+        public record ValuesRequest(Dictionary<string, JsonElement> Values);
+        public record CreateRequest(Dictionary<string, JsonElement> Values, int? After);
+        public record BatchRow(int? Index, Dictionary<string, JsonElement> Values);
+        public record BatchRequest(List<BatchRow> Rows);
+
+        public const int MaxBatchRows = 500;
+
+        public static void Map(IEndpointRouteBuilder app)
+        {
+            var g = app.MapGroup("/api/db").RequireAuthorization();
+            g.MapGet("", () => Run(Types));
+            g.MapGet("/status", () => Results.Ok(Status()));
+            // (Delegate): a lambda taking only HttpContext and returning a Task would bind as a RequestDelegate and drop its result.
+            g.MapPost("/save", (Delegate)((HttpContext c) => Run(s => Save(s, c))));
+            g.MapPost("/discard", (HttpContext c) => { DbEditor.Discard(); SEnvir.Log($"[Web Admin] Editor changes discarded; by {GameThread.Who(c)}"); return Results.Ok(Status()); });
+            g.MapGet("/{type}/schema", (string type) => WithType(type, (s, t) => Schema(t)));
+            g.MapGet("/{type}/lookup", (string type, string q) => WithType(type, (s, t) => Lookup(s, t, q)));
+            g.MapGet("/{type}", (string type, string q, string sort, bool? desc, string where, int? page, int? pageSize) =>
+                WithType(type, (s, t) => List(s, t, q, sort, desc, where, page, pageSize)));
+            g.MapGet("/{type}/{index:int}", (string type, int index) => WithType(type, (s, t) => Get(s, t, index)));
+            g.MapPut("/{type}/{index:int}", (string type, int index, ValuesRequest body, HttpContext c) => WithType(type, (s, t) => Update(s, t, index, body, c)));
+            g.MapPost("/{type}", (string type, CreateRequest body, HttpContext c) => WithType(type, (s, t) => Create(s, t, body, c)));
+            g.MapPost("/{type}/batch", (string type, BatchRequest body, HttpContext c) => WithType(type, (s, t) => Batch(s, t, body, c)));
+            g.MapDelete("/{type}/{index:int}", (string type, int index, bool? cascade, HttpContext c) => WithType(type, (s, t) => Delete(s, t, index, cascade == true, c)));
+        }
+
+        private static Task<IResult> Run(Func<Session, IResult> work) => Task.Run(() => DbEditor.Run(work));
+
+        private static Task<IResult> WithType(string name, Func<Session, Type, IResult> work)
+        {
+            if (!DbEditor.Types.TryGetValue(name ?? "", out Type type)) return Task.FromResult(GameThread.NotFound("Table"));
+            return Run(s => work(s, type));
+        }
+
+        public static object Status() => new
+        {
+            loaded = DbEditor.Loaded, dirty = DbEditor.Dirty, loadedAt = DbEditor.LoadedUtc, savedAt = DbEditor.SavedUtc,
+            worldStopped = ServerControl.State == EnvironmentState.Stopped,
+        };
+
+        private static IResult Types(Session s) => Results.Ok(new
+        {
+            status = Status(),
+            types = DbEditor.Types.Values.OrderBy(t => t.Name).Select(t => new { name = t.Name, count = s.GetCollection(t).Count }).ToList(),
+        });
+
+        private static object FieldInfo(DbEditor.Field f) => new
+        {
+            name = f.Name, kind = f.Kind, refType = f.RefType?.Name, readOnly = f.ReadOnly,
+            values = f.Property.PropertyType.IsEnum ? Enum.GetNames(f.Property.PropertyType) : null,
+        };
+
+        private static IResult Schema(Type t) => Results.Ok(new
+        {
+            name = t.Name,
+            fields = DbEditor.Fields(t).Select(FieldInfo).ToList(),
+            children = DbEditor.Children(t).Select(c => new { name = c.Name, type = c.Type.Name, via = c.Via }).ToList(),
+        });
+
+        private static Dictionary<string, object> Row(DBObject ob, List<DbEditor.Field> fields)
+        {
+            var values = new Dictionary<string, object>(fields.Count + 2) { ["index"] = ob.Index, ["label"] = DbEditor.Label(ob) };
+            foreach (var f in fields) values[f.Name] = DbEditor.ToJson(f, f.Property.GetValue(ob));
+            return values;
+        }
+
+        private static IResult Lookup(Session s, Type t, string q)
+        {
+            string needle = q?.Trim();
+            var rows = DbEditor.Objects(s, t).Select(o => new { index = o.Index, label = DbEditor.Label(o) });
+            if (!string.IsNullOrEmpty(needle))
+                rows = rows.Where(r => r.label.Contains(needle, StringComparison.OrdinalIgnoreCase) || r.index.ToString() == needle);
+            return Results.Ok(rows.Take(50).ToList());
+        }
+
+        private static IComparable SortKey(object v) => v switch
+        {
+            null => null,
+            bool b => b ? 1 : 0,
+            IComparable c => c,
+            _ => v.GetType().GetProperty("label")?.GetValue(v) as string ?? v.ToString(),
+        };
+
+        private static IResult List(Session s, Type t, string q, string sort, bool? desc, string where, int? page, int? pageSize)
+        {
+            var fields = DbEditor.Fields(t);
+            IEnumerable<DBObject> objects = DbEditor.Objects(s, t);
+
+            // where=Field:index keeps rows whose reference field points at that row (child rows of a parent).
+            if (!string.IsNullOrEmpty(where))
+            {
+                string[] parts = where.Split(':');
+                var f = fields.FirstOrDefault(x => x.Kind == "ref" && string.Equals(x.Name, parts[0], StringComparison.OrdinalIgnoreCase));
+                if (f == null || parts.Length != 2 || !int.TryParse(parts[1], out int refIndex)) return GameThread.Invalid("where must be <reference field>:<index>.");
+                objects = objects.Where(o => f.Property.GetValue(o) is DBObject r && r.Index == refIndex);
+            }
+
+            var rows = objects.Select(o => Row(o, fields)).ToList();
+            int total = DbEditor.Objects(s, t).Count();
+
+            string needle = q?.Trim();
+            if (!string.IsNullOrEmpty(needle))
+                rows = rows.Where(r => r.Values.Any(v => v switch
+                {
+                    string str => str.Contains(needle, StringComparison.OrdinalIgnoreCase),
+                    int i => i.ToString() == needle,
+                    null => false,
+                    _ => (v.GetType().GetProperty("label")?.GetValue(v) as string)?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true,
+                })).ToList();
+
+            string key = sort != null && (sort == "index" || sort == "label" || fields.Any(f => f.Name == sort)) ? sort : "index";
+            bool descending = desc ?? false;
+            var comparer = Comparer<IComparable>.Create((a, b) => a == null ? (b == null ? 0 : -1) : b == null ? 1 : a.GetType() == b.GetType() ? a.CompareTo(b) : string.CompareOrdinal(a.ToString(), b.ToString()));
+            rows = (descending ? rows.OrderByDescending(r => SortKey(r[key]), comparer) : rows.OrderBy(r => SortKey(r[key]), comparer))
+                .ThenBy(r => (int)r["index"]).ToList();
+
+            int size = Math.Clamp(pageSize ?? 100, 1, 500);
+            int pages = Math.Max(1, (rows.Count + size - 1) / size);
+            int pageNo = Math.Clamp(page ?? 1, 1, pages);
+            return Results.Ok(new { total, matched = rows.Count, page = pageNo, pageSize = size, sort = key, desc = descending, items = rows.Skip((pageNo - 1) * size).Take(size).ToList() });
+        }
+
+        private static IResult Get(Session s, Type t, int index)
+        {
+            DBObject ob = DbEditor.Find(s, t, index);
+            if (ob == null) return GameThread.NotFound($"{t.Name} #{index}");
+            var children = DbEditor.Children(t).Select(c => new { name = c.Name, type = c.Type.Name, via = c.Via, count = ((System.Collections.ICollection)t.GetProperty(c.Name).GetValue(ob))?.Count ?? 0 }).ToList();
+            return Results.Ok(new { row = Row(ob, DbEditor.Fields(t)), children });
+        }
+
+        /// <summary>Validates every value first; returns the errors, or null after applying them all.</summary>
+        private static Dictionary<string, string> Apply(Session s, Type t, DBObject ob, Dictionary<string, JsonElement> values, bool applyNow)
+        {
+            var fields = DbEditor.Fields(t).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
+            var errors = new Dictionary<string, string>();
+            var parsed = new List<(DbEditor.Field, object)>();
+            foreach (var pair in values ?? new Dictionary<string, JsonElement>())
+            {
+                if (!fields.TryGetValue(pair.Key, out var f)) { errors[pair.Key] = "is not a field"; continue; }
+                string error = DbEditor.Parse(s, f, pair.Value, out object value);
+                if (error != null) errors[f.Name] = error;
+                else parsed.Add((f, value));
+            }
+            if (errors.Count > 0) return errors;
+            if (applyNow)
+                foreach (var (f, value) in parsed) f.Property.SetValue(ob, value);
+            return null;
+        }
+
+        private static IResult Invalid(Dictionary<string, string> errors) =>
+            Results.Json(new { error = "invalid", message = string.Join("; ", errors.Select(e => $"{e.Key} {e.Value}")), fields = errors }, statusCode: StatusCodes.Status400BadRequest);
+
+        private static IResult Update(Session s, Type t, int index, ValuesRequest body, HttpContext c)
+        {
+            if (body?.Values == null || body.Values.Count == 0) return GameThread.Invalid("No values given.");
+            DBObject ob = DbEditor.Find(s, t, index);
+            if (ob == null) return GameThread.NotFound($"{t.Name} #{index}");
+            var errors = Apply(s, t, ob, body.Values, applyNow: false);
+            if (errors != null) return Invalid(errors);
+            Apply(s, t, ob, body.Values, applyNow: true);
+            DbEditor.MarkDirty();
+            SEnvir.Log($"[Web Admin] Edit {t.Name} #{index} ({DbEditor.Label(ob)}): {string.Join(", ", body.Values.Keys)}; by {GameThread.Who(c)}");
+            return Results.Ok(new { row = Row(ob, DbEditor.Fields(t)), status = Status() });
+        }
+
+        private static IResult Create(Session s, Type t, CreateRequest body, HttpContext c)
+        {
+            // Validate against a throw-away parse first so a bad value creates nothing.
+            var probe = Apply(s, t, null, body?.Values, applyNow: false);
+            if (probe != null) return Invalid(probe);
+
+            DBObject ob;
+            if (body?.After is int after)
+            {
+                // Renumbers later rows and the user records pointing at them: world stopped, nothing else pending, saved at once.
+                if (ServerControl.State != EnvironmentState.Stopped)
+                    return GameThread.Error(StatusCodes.Status409Conflict, "not_stopped", "Stop the game world first: inserting renumbers rows that player data refers to.");
+                if (DbEditor.Dirty)
+                    return GameThread.Error(StatusCodes.Status409Conflict, "editor_unsaved", "Save or discard the pending changes first; an insert is saved at once.");
+                if (DbEditor.Find(s, t, after) == null) return GameThread.NotFound($"{t.Name} #{after}");
+
+                bool shifts = DbEditor.Objects(s, t).Any(o => o.Index > after);
+                bool started = ServerControl.RunWhileStopped(() =>
+                {
+                    ob = DbEditor.InsertAfter(s, t, after);
+                    Apply(s, t, ob, body.Values, applyNow: true);
+                    if (shifts) DbEditor.ShiftUserReferences(t, after);
+                    DbEditor.Save(s);
+                });
+                if (!started) return GameThread.Error(StatusCodes.Status409Conflict, "not_stopped", "The game world started; try again after stopping it.");
+                ob = DbEditor.Find(s, t, after + 1);
+                SEnvir.Log($"[Web Admin] Insert {t.Name} #{ob.Index} after #{after} (later rows renumbered, saved); by {GameThread.Who(c)}");
+            }
+            else
+            {
+                ob = DbEditor.Create(s, t);
+                Apply(s, t, ob, body?.Values, applyNow: true);
+                DbEditor.MarkDirty();
+                SEnvir.Log($"[Web Admin] Create {t.Name} #{ob.Index} ({DbEditor.Label(ob)}); by {GameThread.Who(c)}");
+            }
+            return Results.Ok(new { row = Row(ob, DbEditor.Fields(t)), status = Status() });
+        }
+
+        private static IResult Batch(Session s, Type t, BatchRequest body, HttpContext c)
+        {
+            if (body?.Rows == null || body.Rows.Count == 0) return GameThread.Invalid("No rows given.");
+            if (body.Rows.Count > MaxBatchRows) return GameThread.Invalid($"At most {MaxBatchRows} rows per batch.");
+
+            // All rows are checked before any is applied.
+            var errors = new Dictionary<string, string>();
+            for (int i = 0; i < body.Rows.Count; i++)
+            {
+                BatchRow r = body.Rows[i];
+                DBObject target = r.Index is int idx ? DbEditor.Find(s, t, idx) : null;
+                if (r.Index != null && target == null) { errors[$"row {i + 1}"] = $"#{r.Index} does not exist"; continue; }
+                var e = Apply(s, t, target, r.Values, applyNow: false);
+                if (e != null) foreach (var pair in e) errors[$"row {i + 1} {pair.Key}"] = pair.Value;
+            }
+            if (errors.Count > 0) return Invalid(errors);
+
+            int created = 0, updated = 0;
+            foreach (BatchRow r in body.Rows)
+            {
+                DBObject target = r.Index is int idx ? DbEditor.Find(s, t, idx) : null;
+                if (target == null) { target = DbEditor.Create(s, t); created++; } else updated++;
+                Apply(s, t, target, r.Values, applyNow: true);
+            }
+            DbEditor.MarkDirty();
+            SEnvir.Log($"[Web Admin] Batch {t.Name}: {updated} updated, {created} created; by {GameThread.Who(c)}");
+            return Results.Ok(new { updated, created, status = Status() });
+        }
+
+        private static IResult Delete(Session s, Type t, int index, bool cascade, HttpContext c)
+        {
+            if (ServerControl.State != EnvironmentState.Stopped)
+                return GameThread.Error(StatusCodes.Status409Conflict, "not_stopped", "Stop the game world first: deleting is checked against player data.");
+            DBObject ob = DbEditor.Find(s, t, index);
+            if (ob == null) return GameThread.NotFound($"{t.Name} #{index}");
+
+            var refs = DbEditor.References(s, ob);
+            if (refs.Count > 0)
+                return Results.Json(new { error = "referenced", message = "Still used by " + string.Join(", ", refs.Select(r => $"{r.Key} ×{r.Value}")) + ".", references = refs },
+                    statusCode: StatusCodes.Status409Conflict);
+
+            // MirDB deletes aggregate children (e.g. an item's drop rows) with their parent: say so and ask for confirmation.
+            var children = DbEditor.AggregateChildren(ob);
+            if (children.Count > 0 && !cascade)
+                return Results.Json(new { error = "has_children", message = "Deleting also deletes " + string.Join(", ", children.Select(r => $"{r.Key} ×{r.Value}")) + ". Repeat with cascade=true to confirm.", children },
+                    statusCode: StatusCodes.Status409Conflict);
+
+            string label = DbEditor.Label(ob);
+            ob.Delete();
+            DbEditor.MarkDirty();
+            string also = children.Count > 0 ? " with " + string.Join(", ", children.Select(r => $"{r.Key} ×{r.Value}")) : "";
+            SEnvir.Log($"[Web Admin] Delete {t.Name} #{index} ({label}){also}; by {GameThread.Who(c)}");
+            return Results.Ok(new { status = Status(), deleted = children });
+        }
+
+        private static IResult Save(Session s, HttpContext c)
+        {
+            if (!DbEditor.Dirty) return GameThread.Error(StatusCodes.Status409Conflict, "no_change", "There are no unsaved changes.");
+            DbEditor.Save(s);
+            SEnvir.Log($"[Web Admin] Game data saved to System.db (version {s.SystemDatabaseVersion}); takes effect when the world is next started; by {GameThread.Who(c)}");
+            return Results.Ok(new { status = Status(), version = s.SystemDatabaseVersion });
+        }
+    }
+}

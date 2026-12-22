@@ -1,0 +1,395 @@
+// Generic game data editor (replaces the DevExpress *InfoView grids): pick a table, search / sort / page its rows,
+// edit a row in a form, add, insert after, delete. Edits stay in the editor until "Save to System.db"; saved data is
+// used when the game world is next started. Route: #/db/<Type>[/<index>][?where=Field:index]
+(function () {
+  const { el, button, number } = Ui;
+  const t = (k, v) => I18n.t(k, v);
+  const DEFAULT_COLUMNS = 10;
+
+  function parseHash() {
+    const m = location.hash.match(/^#\/db(?:\/(\w+))?(?:\/(\d+))?(?:\?(.*))?$/) || [];
+    const params = new URLSearchParams(m[3] || '');
+    return { type: m[1] || null, index: m[2] ? Number(m[2]) : null, where: params.get('where') };
+  }
+  function hashFor(type, index, where) {
+    return '#/db/' + type + (index != null ? '/' + index : '') + (where ? '?where=' + encodeURIComponent(where) : '');
+  }
+
+  function display(f, v) {
+    if (v === null || v === undefined || v === '') return '–';
+    if (f.kind === 'ref') return v.label + ' #' + v.index;
+    if (f.kind === 'bool') return v ? t('ud.yes') : t('ud.no');
+    if (f.kind === 'int' || f.kind === 'decimal' || f.kind === 'float') return number(v);
+    return String(v);
+  }
+
+  Ui.page('db', function (root) {
+    const route = parseHash();
+    root.appendChild(el('h1', null, t('db.title')));
+
+    const banner = el('div', 'notice notice-info db-banner');
+    const bannerText = el('span');
+    const btnSave = button(t('db.save'), 'btn btn-primary btn-small');
+    const btnDiscard = button(t('db.discard'), 'btn btn-small');
+    banner.append(bannerText, btnSave, btnDiscard);
+    const message = el('div', 'notice');
+    message.hidden = true;
+    root.append(banner, message);
+
+    const bar = el('div', 'toolbar');
+    const picker = el('select', 'filter');
+    picker.setAttribute('aria-label', t('db.table'));
+    const q = el('input', 'filter');
+    q.type = 'search'; q.placeholder = t('db.search'); q.setAttribute('aria-label', t('db.search'));
+    const btnNew = button(t('db.new'), 'btn');
+    const allCols = el('label', 'muted db-check');
+    const allColsBox = el('input'); allColsBox.type = 'checkbox';
+    allCols.append(allColsBox, document.createTextNode(' ' + t('db.allColumns')));
+    bar.append(picker, q, btnNew, allCols);
+    root.appendChild(bar);
+
+    const whereNote = el('p', 'log-info');
+    whereNote.hidden = true;
+    const panel = el('section', 'panel');
+    const summary = el('p', 'log-info');
+    const wrap = el('div', 'table-wrap');
+    const table = el('table', 'grid compact');
+    wrap.appendChild(table);
+    const pager = el('div', 'toolbar pager');
+    const prev = button('‹'), next = button('›');
+    prev.setAttribute('aria-label', t('ud.prev')); next.setAttribute('aria-label', t('ud.next'));
+    const pageInfo = el('span', 'muted');
+    pager.append(prev, pageInfo, next);
+    panel.append(whereNote, summary, wrap, pager);
+    const editor = el('section', 'panel detail');
+    editor.hidden = true;
+    root.append(panel, editor);
+
+    let type = route.type, where = route.where, schema = null, page = 1, sort = null, desc = false, selected = route.index;
+
+    function say(text, kind) {
+      message.hidden = !text;
+      message.className = 'notice ' + (kind === 'error' ? 'notice-error' : 'notice-info');
+      message.textContent = text || '';
+    }
+
+    function paintStatus(s) {
+      if (!s) return;
+      btnSave.hidden = btnDiscard.hidden = !s.dirty;
+      if (s.dirty) bannerText.textContent = t('db.unsaved');
+      else if (s.savedAt) bannerText.textContent = t('db.saved', { time: Ui.dateTime(s.savedAt) });
+      else bannerText.textContent = t('db.intro');
+      banner.classList.toggle('notice-error', !!s.dirty);
+    }
+    async function loadStatus() { try { paintStatus(await Api.get('api/db/status')); } catch { /* shown elsewhere */ } }
+
+    async function loadTypes() {
+      const r = await Api.get('api/db');
+      paintStatus(r.status);
+      picker.textContent = '';
+      for (const ty of r.types) {
+        const o = el('option', null, ty.name + ' (' + number(ty.count) + ')');
+        o.value = ty.name;
+        picker.appendChild(o);
+      }
+      if (!type || !r.types.some(x => x.name === type)) type = (r.types.find(x => x.name === 'ItemInfo') || r.types[0]).name;
+      picker.value = type;
+    }
+
+    function visibleFields() {
+      const fields = schema.fields;
+      return allColsBox.checked ? fields : fields.slice(0, DEFAULT_COLUMNS);
+    }
+
+    async function loadRows() {
+      const params = new URLSearchParams({ q: q.value.trim(), page: String(page), pageSize: '50' });
+      if (sort) { params.set('sort', sort); params.set('desc', String(desc)); }
+      if (where) params.set('where', where);
+      try {
+        const r = await Api.get('api/db/' + type + '?' + params);
+        const fields = visibleFields();
+        const cols = [{ name: 'index', kind: 'int' }, { name: 'label', kind: 'string' }].concat(fields);
+        table.textContent = '';
+        const hr = el('tr');
+        for (const c of cols) {
+          const num = c.kind === 'int' || c.kind === 'decimal' || c.kind === 'float';
+          const th = el('th', num ? 'num' : null);
+          const name = c.name === 'index' ? '#' : c.name === 'label' ? t('db.label') : c.name;
+          const b = button(name + (r.sort === c.name ? (r.desc ? ' ↓' : ' ↑') : ''), 'th-sort');
+          b.addEventListener('click', () => { desc = r.sort === c.name ? !r.desc : false; sort = c.name; loadRows(); });
+          th.setAttribute('aria-sort', r.sort === c.name ? (r.desc ? 'descending' : 'ascending') : 'none');
+          th.appendChild(b); hr.appendChild(th);
+        }
+        const thead = el('thead'); thead.appendChild(hr);
+        const tbody = el('tbody');
+        for (const row of r.items) {
+          const tr = el('tr');
+          tr.tabIndex = 0;
+          if (row.index === selected) tr.classList.add('selected');
+          tr.appendChild(el('td', 'num', String(row.index)));
+          tr.appendChild(el('td', null, row.label));
+          for (const f of fields) {
+            const num = f.kind === 'int' || f.kind === 'decimal' || f.kind === 'float';
+            tr.appendChild(el('td', num ? 'num' : null, display(f, row[f.name])));
+          }
+          const open = () => { selected = row.index; history.replaceState(null, '', hashFor(type, row.index, where)); tbody.querySelectorAll('tr').forEach(x => x.classList.toggle('selected', x === tr)); openRow(row.index); };
+          tr.addEventListener('click', open);
+          tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
+          tbody.appendChild(tr);
+        }
+        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('ud.none')); td.colSpan = cols.length; tr.appendChild(td); tbody.appendChild(tr); }
+        table.append(thead, tbody);
+        summary.textContent = t('ud.total', { n: number(r.matched), m: number(r.total) }) + ' · ' + t('db.clickHint')
+          + (schema.fields.length > DEFAULT_COLUMNS && !allColsBox.checked ? ' · ' + t('db.moreColumns', { n: schema.fields.length - DEFAULT_COLUMNS }) : '');
+        const pages = Math.max(1, Math.ceil(r.matched / r.pageSize));
+        pageInfo.textContent = t('acc.page', { p: r.page, n: pages });
+        prev.disabled = r.page <= 1; next.disabled = r.page >= pages;
+      } catch (err) { summary.textContent = Api.errorText(err); table.textContent = ''; }
+    }
+
+    async function selectType(name, keepWhere) {
+      type = name;
+      if (!keepWhere) where = null;
+      page = 1; sort = null; desc = false;
+      editor.hidden = true;
+      say(null);
+      schema = await Api.get('api/db/' + type + '/schema');
+      whereNote.hidden = !where;
+      if (where) {
+        whereNote.textContent = '';
+        const [field, idx] = where.split(':');
+        const back = schema.fields.find(f => f.name === field);
+        whereNote.appendChild(document.createTextNode(t('db.where', { field, index: idx }) + ' '));
+        const clear = el('a', null, t('db.clearWhere'));
+        clear.href = hashFor(type);
+        whereNote.appendChild(clear);
+        if (back && back.refType) {
+          whereNote.appendChild(document.createTextNode(' · '));
+          const up = el('a', null, t('db.backTo', { type: back.refType, index: idx }));
+          up.href = hashFor(back.refType, Number(idx));
+          whereNote.appendChild(up);
+        }
+      }
+      await loadRows();
+    }
+
+    // ---------- row editor ----------
+
+    function input(f, value) {
+      let node;
+      if (f.readOnly) { node = el('input'); node.value = display(f, value); node.disabled = true; return node; }
+      switch (f.kind) {
+        case 'bool': node = el('input'); node.type = 'checkbox'; node.checked = !!value; break;
+        case 'enum':
+          node = el('select');
+          for (const v of f.values) { const o = el('option', null, v); o.value = v; node.appendChild(o); }
+          node.value = value; break;
+        case 'int': case 'decimal': case 'float':
+          node = el('input'); node.type = 'number'; node.step = f.kind === 'int' ? '1' : 'any'; node.value = value ?? 0; break;
+        case 'ref': {
+          node = el('input'); node.type = 'search';
+          node.value = value ? value.label + ' #' + value.index : '';
+          node.placeholder = t('db.refHint', { type: f.refType });
+          const list = el('datalist');
+          list.id = 'db-ref-' + f.name;
+          node.setAttribute('list', list.id);
+          let timer = null;
+          node.addEventListener('input', () => {
+            clearTimeout(timer);
+            timer = setTimeout(async () => {
+              try {
+                const rows = await Api.get('api/db/' + f.refType + '/lookup?q=' + encodeURIComponent(node.value.replace(/#\d+\s*$/, '').trim()));
+                list.textContent = '';
+                for (const r of rows) { const o = el('option'); o.value = r.label + ' #' + r.index; list.appendChild(o); }
+              } catch { /* ignore */ }
+            }, 250);
+          });
+          node.dbList = list;
+          break;
+        }
+        default: node = el('input'); node.value = value ?? ''; break;
+      }
+      return node;
+    }
+
+    function readInput(f, node) {
+      switch (f.kind) {
+        case 'bool': return node.checked;
+        case 'int': case 'decimal': case 'float': return node.value === '' ? null : Number(node.value);
+        case 'ref': {
+          const v = node.value.trim();
+          if (!v) return null;
+          const m = v.match(/#(\d+)\s*$/) || v.match(/^(\d+)$/);
+          return m ? Number(m[1]) : v; // text without an index is sent as-is and rejected by the server with a message
+        }
+        default: return node.value;
+      }
+    }
+    function sameValue(f, original, now) {
+      if (f.kind === 'ref') return (original ? original.index : null) === now;
+      if (f.kind === 'string') return (original ?? '') === now;
+      return original === now;
+    }
+
+    async function openRow(index) {
+      let d;
+      try { d = await Api.get('api/db/' + type + '/' + index); }
+      catch (err) { editor.hidden = false; editor.textContent = Api.errorText(err); return; }
+      editor.textContent = '';
+      editor.hidden = false;
+      const row = d.row;
+      editor.appendChild(el('h2', null, type + ' #' + row.index + ' · ' + row.label));
+
+      const form = el('div', 'db-form');
+      const inputs = [];
+      for (const f of schema.fields) {
+        const id = 'db-f-' + f.name;
+        const lab = el('label', null, f.name);
+        lab.htmlFor = id;
+        const node = input(f, row[f.name]);
+        node.id = id;
+        const cell = el('div', 'db-field' + (f.kind === 'bool' ? ' db-bool' : ''));
+        cell.append(lab, node);
+        if (node.dbList) cell.appendChild(node.dbList);
+        if (f.kind === 'ref' && row[f.name]) {
+          const go = el('a', 'muted', '→');
+          go.href = hashFor(f.refType, row[f.name].index);
+          go.title = t('db.open', { type: f.refType });
+          go.setAttribute('aria-label', t('db.open', { type: f.refType }));
+          lab.append(' ', go);
+        }
+        const err = el('span', 'db-error');
+        cell.appendChild(err);
+        form.appendChild(cell);
+        inputs.push({ f, node, err });
+      }
+      editor.appendChild(form);
+
+      if (d.children.length) {
+        editor.appendChild(el('h3', null, t('db.children')));
+        const ul = el('ul', 'db-children');
+        for (const c of d.children) {
+          const li = el('li');
+          if (c.via) { const a = el('a', null, c.name + ' (' + number(c.count) + ')'); a.href = hashFor(c.type, null, c.via + ':' + row.index); li.appendChild(a); }
+          else li.textContent = c.name + ' (' + number(c.count) + ')';
+          ul.appendChild(li);
+        }
+        editor.appendChild(ul);
+      }
+
+      const actions = el('div', 'toolbar');
+      const btnApply = button(t('db.apply'), 'btn btn-primary');
+      const btnInsert = button(t('db.insertAfter'), 'btn');
+      const btnDelete = button(t('db.delete'), 'btn btn-danger');
+      const confirmBox = el('span', 'db-confirm');
+      actions.append(btnApply, btnInsert, btnDelete, confirmBox);
+      editor.appendChild(actions);
+      const hint = el('p', 'muted', t('db.stopHint'));
+      editor.appendChild(hint);
+
+      function showErrors(err) {
+        for (const i of inputs) i.err.textContent = '';
+        const fields = err && err.body && err.body.fields;
+        if (fields) for (const i of inputs) if (fields[i.f.name]) i.err.textContent = fields[i.f.name];
+        say(Api.errorText(err), 'error');
+      }
+
+      btnApply.addEventListener('click', async () => {
+        const values = {};
+        for (const i of inputs) {
+          if (i.f.readOnly) continue;
+          const v = readInput(i.f, i.node);
+          if (!sameValue(i.f, row[i.f.name], v)) values[i.f.name] = v;
+        }
+        if (!Object.keys(values).length) { say(t('db.nothingChanged')); return; }
+        try {
+          const r = await Api.put('api/db/' + type + '/' + row.index, { values });
+          paintStatus(r.status);
+          say(t('db.applied', { n: Object.keys(values).length }));
+          await loadRows();
+          openRow(row.index);
+        } catch (err) { showErrors(err); }
+      });
+
+      // Inline confirmation instead of a browser dialog.
+      function ask(text, label, action) {
+        confirmBox.textContent = '';
+        confirmBox.appendChild(document.createTextNode(text + ' '));
+        const yes = button(label, 'btn btn-danger btn-small');
+        const no = button(t('db.cancel'), 'btn btn-small');
+        yes.addEventListener('click', () => { confirmBox.textContent = ''; action(); });
+        no.addEventListener('click', () => { confirmBox.textContent = ''; });
+        confirmBox.append(yes, no);
+        yes.focus();
+      }
+
+      async function doDelete(cascade) {
+        try {
+          const r = await Api.del('api/db/' + type + '/' + row.index + (cascade ? '?cascade=true' : ''));
+          paintStatus(r.status);
+          say(t('db.deleted', { type, index: row.index }));
+          editor.hidden = true; selected = null;
+          history.replaceState(null, '', hashFor(type, null, where));
+          await loadRows();
+        } catch (err) {
+          if (err.code === 'has_children') ask(err.body.message, t('db.deleteAll'), () => doDelete(true));
+          else if (err.code === 'referenced') say(t('db.referenced', { list: Object.entries(err.body.references).map(([k, n]) => k + ' ×' + n).join(', ') }), 'error');
+          else showErrors(err);
+        }
+      }
+      btnDelete.addEventListener('click', () => ask(t('db.confirmDelete', { type, index: row.index }), t('db.delete'), () => doDelete(false)));
+
+      btnInsert.addEventListener('click', () => ask(t('db.confirmInsert', { index: row.index }), t('db.insertAfter'), async () => {
+        try {
+          const r = await Api.post('api/db/' + type, { values: {}, after: row.index });
+          paintStatus(r.status);
+          say(t('db.inserted', { index: r.row.index }));
+          selected = r.row.index;
+          history.replaceState(null, '', hashFor(type, selected, where));
+          await loadRows();
+          openRow(selected);
+        } catch (err) { showErrors(err); }
+      }));
+
+      editor.scrollIntoView({ block: 'nearest' });
+    }
+
+    // ---------- toolbar ----------
+
+    btnNew.addEventListener('click', async () => {
+      try {
+        const r = await Api.post('api/db/' + type, { values: {} });
+        paintStatus(r.status);
+        say(t('db.created', { type, index: r.row.index }));
+        selected = r.row.index;
+        history.replaceState(null, '', hashFor(type, selected, where));
+        sort = 'index'; desc = true; page = 1;
+        await loadRows();
+        openRow(selected);
+      } catch (err) { say(Api.errorText(err), 'error'); }
+    });
+    btnSave.addEventListener('click', async () => {
+      try { const r = await Api.post('api/db/save'); paintStatus(r.status); say(t('db.savedNow', { version: r.version })); }
+      catch (err) { say(Api.errorText(err), 'error'); }
+    });
+    btnDiscard.addEventListener('click', async () => {
+      try { paintStatus(await Api.post('api/db/discard')); say(t('db.discarded')); await loadTypes(); await selectType(type, true); }
+      catch (err) { say(Api.errorText(err), 'error'); }
+    });
+    picker.addEventListener('change', () => { history.replaceState(null, '', hashFor(picker.value)); selected = null; selectType(picker.value); });
+    allColsBox.addEventListener('change', loadRows);
+    let timer = null;
+    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; loadRows(); }, 300); });
+    prev.addEventListener('click', () => { page--; loadRows(); });
+    next.addEventListener('click', () => { page++; loadRows(); });
+
+    (async () => {
+      try {
+        await loadTypes();
+        await selectType(type, true);
+        if (selected != null) openRow(selected);
+      } catch (err) { say(Api.errorText(err), 'error'); }
+    })();
+    loadStatus();
+  });
+})();

@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 248，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 287，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -192,7 +192,12 @@
 
 做法：先做一个**通用的 DBObject 表格编辑器**（P1-14），通过反射读取 `SystemModels` 的字段，支持增、删、改、批量粘贴、关联字段下拉。大部分视图可以直接复用它；只有复杂的视图单独做页面。
 
-- [ ] **P1-14 通用表格编辑器**：`GET/PUT/POST/DELETE /api/db/{type}`，字段元数据接口，前端是通用网格页面。
+- [x] **P1-14 通用表格编辑器**：`GET/PUT/POST/DELETE /api/db/{type}`，字段元数据接口，前端是通用网格页面。
+  - 完成说明：`ServerCore/WebAdmin/DbEditor.cs` 和 `DbEditorEndpoints.cs`。编辑器像原来的 SMain 一样，单独打开一个 System 模式的 MirDB 会话，和运行中的游戏世界互不影响：修改先留在编辑器里，点「保存到 System.db」才写盘，**下次启动游戏世界时生效**（客户端也要换成新的 System.db，见 P1-23；免重启见 P1-24）。
+  - 接口：表清单（只列系统表，用户数据表和 SystemDatabaseInfo 不出现）、字段元数据（类型、枚举值、引用目标、下属列表）、分页/搜索/排序/按引用筛选（`where=Item:3`）、单行详情、修改（所有值先校验，有一个错就全部不改）、新增、批量（最多 500 行，同样全对才生效）、删除、保存、放弃、引用下拉查询。
+  - 安全措施：删除和「在下面插入」必须先停止游戏世界；删除前检查引用：被其他系统数据或玩家数据（Users.db）引用时拒绝（409 referenced），带下属数据（例如物品的掉落行）时先提示，确认后才连同删除（`cascade=true`）；插入会把后面的行编号加 1，并同步改写 Users.db 里玩家物品等引用（等同 SMain.ShiftUserDatabaseReferencesAfterInsert），要求编辑器没有未保存的修改，插入后立即保存；编辑器有未保存修改时，数据库加密操作会被拒绝（409 editor_unsaved）；所有操作写日志。
+  - 前端：`js/pages/db.js`，导航「游戏数据 → 全部数据表」，路由 `#/db/<表>/<行>`。页面上方显示未保存/已保存的状态；引用字段带搜索建议，可以点击跳转；下属数据可以点进去查看（自动筛选）；删除和插入在页面内确认，不弹浏览器对话框。P1-15 会把物品、怪物等导航项接到这个编辑器。
+  - 修复：只接收 HttpContext、返回 Task 的 lambda 会被 ASP.NET 当成 RequestDelegate，返回值被丢掉（保存接口返回空的 200），已改成显式 Delegate。
   - 要复刻 `SMain.InsertRowAfterFocusedObject` 和 `ShiftUserDatabaseReferencesAfterInsert` 的插入语义（插入行之后，要修正用户数据里的引用）。
   - 验收：增删改之后 `Session.Save`，重启加载，数据一致；插入行之后用户引用正确（单独写一项测试）
 - [ ] **P1-15 用通用编辑器批量接入下面这些视图**（每接一组勾一次）：
@@ -207,6 +212,11 @@
 - [ ] **P1-17 诊断**：把 `Server/Diagnostics/OrphanDiagnostic.cs`（孤儿数据检查）和 `DiagnosticView` 迁成 API + 页面
 - [ ] **P1-18 地图查看器**：`MapViewer` 依赖 RenderingCore 加 WinForms。Web 版用服务端渲染 PNG 瓦片，或者在前端用 Canvas 读取地图格子数据。**先评估再做**，必要时降级为只读的网格视图。
 - [ ] **P1-19 SyncForm**（数据同步）：先弄清它的用途再决定，可能并入 P1-16
+- [ ] **P1-23 客户端游戏数据更新（检查更新或主动推送）**（用户 2026-12-22 提出）：现在后台改完游戏数据，要手工把新的 System.db 拷给每个客户端，否则客户端版本对不上。改成客户端登录时检查版本，不一致就从服务端下载；也可以在服务端保存后主动推送给在线客户端。数据要**精简**：只下发客户端用得到的表和字段，不带掉落表、怪物刷新这类服务端数据，这一点和 P1-22 里记录的"客户端完整 System.db 泄露掉落表"一起解决。最好支持增量更新，只传变化的部分。
+  - 先出方案给用户确认再做：传输方式（现有游戏连接 / HTTP 下载）、精简规则（哪些表和字段下发）、增量还是整包、客户端改动范围（与阶段 2 客户端跨平台一起）。
+  - 依赖：P1-14 编辑器保存后会得到新的 SystemDatabaseVersion，可作为版本号。
+- [ ] **P1-24 部分游戏数据免重启生效（热更新）**（用户 2026-12-22 提出）：目前编辑器保存后要重启游戏世界才生效。想法：给字段分级，纯数值字段（物品价格、掉落几率、怪物经验等）保存时在游戏线程里同步写到运行中的对象，立即生效；启动时预先构建的数据（刷怪点、地图区域、NPC 和商店、技能等）需要重建相关对象，单独评估；增删行和插入后的整体编号后移仍然需要重启。客户端显示依赖本地 System.db，要和 P1-23 一起设计。
+  - 先列出可热更新的表和字段清单和方案，给用户确认后再做。
 
 ### 1E. 资源占用优化（用户 2026-12-22 提出：地图太占资源）
 
@@ -333,3 +343,4 @@
 | 2026-12-22 | P1-11 | 服务器配置：全部 126 个字段按分区编辑；整批校验、在游戏线程上生效、立即写入 ini；标出需要重启的项；密钥不回显；修改主密码后其他主密码会话失效 | T-WEB：通过 216 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-12 | 用户数据：邮件、掉落进度、攻城统计、元宝充值、商城销售的只读列表和详情；账号页支持用地址直接打开详情；种子工具生成这些记录 | T-WEB：通过 231 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-13 | 数据库加密：开启、关闭、换密钥（停服、备份、全部重写、校验、失败恢复）；修复原来的窗口漏加密 System.db、错误密钥读出乱码、文件锁泄漏、MirDB 路径拼接、启动失败导致进程崩溃；新增 T-ENC；按用户要求记录用户数据只读的待决事项 | T-ENC：通过 21 项；T-WEB：通过 248 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
+| 2026-12-22 | P1-14 | 通用游戏数据编辑器：独立 System 会话、字段元数据、搜索排序筛选、修改/新增/批量/删除/插入（同步改玩家数据引用）/保存/放弃，删除引用检查和下属数据确认；前端通用表格页；记录新需求 P1-23（客户端数据更新推送）、P1-24（免重启生效） | T-WEB：通过 287 项（新增 39 项编辑器检查，48 项 Run C）；T-ENC：通过 21 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过（编辑、报错提示、运行中删除被拒、保存后重启仍在、下属数据跳转） |

@@ -212,3 +212,19 @@ th.num .th-sort { text-align: right; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover { background: var(--accent-soft); }
 .mail-body { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; font-family: var(--mono); font-size: 13px; max-height: 320px; overflow: auto; }
+
+/* Game data editor */
+.db-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.db-banner span { flex: 1; min-width: 240px; }
+.db-check { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.db-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; }
+.db-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.db-field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.db-field input, .db-field select { height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius); font: inherit; font-size: 13px; background: var(--surface); min-width: 0; }
+.db-field input[type=checkbox] { width: 18px; height: 18px; align-self: flex-start; }
+.db-field input:disabled { color: var(--muted); background: #f6f7f9; }
+.db-error { color: var(--bad); font-size: 12px; }
+.db-error:empty { display: none; }
+.db-children { margin: 0; padding-left: 18px; }
+.db-confirm { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.db-banner [hidden] { display: none; }

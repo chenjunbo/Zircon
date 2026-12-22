@@ -19,6 +19,7 @@
       { id: 'userdata', label: 'nav.userdata' },
     ] },
     { group: 'nav.content', pages: [
+      { id: 'db', label: 'nav.db' },
       { id: 'items', label: 'nav.items', task: 'P1-15' },
       { id: 'monsters', label: 'nav.monsters', task: 'P1-15' },
       { id: 'maps', label: 'nav.maps', task: 'P1-15' },
