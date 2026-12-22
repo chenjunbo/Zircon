@@ -28,40 +28,33 @@
         /// </summary>
         private void InitializeComponent()
         {
-            this.components = new System.ComponentModel.Container();
-            this.labelControl1 = new DevExpress.XtraEditors.LabelControl();
-            this.CleanClientButtonEdit = new DevExpress.XtraEditors.ButtonEdit();
-            this.DLookAndFeel = new DevExpress.LookAndFeel.DefaultLookAndFeel(this.components);
-            this.labelControl2 = new DevExpress.XtraEditors.LabelControl();
-            this.UsernameTextEdit = new DevExpress.XtraEditors.TextEdit();
-            this.UseLoginCheckEdit = new DevExpress.XtraEditors.CheckEdit();
-            this.labelControl3 = new DevExpress.XtraEditors.LabelControl();
-            this.labelControl4 = new DevExpress.XtraEditors.LabelControl();
-            this.labelControl5 = new DevExpress.XtraEditors.LabelControl();
-            this.HostTextEdit = new DevExpress.XtraEditors.TextEdit();
-            this.PasswordTextEdit = new DevExpress.XtraEditors.TextEdit();
-            this.UploadPatchButton = new DevExpress.XtraEditors.SimpleButton();
-            this.labelControl6 = new DevExpress.XtraEditors.LabelControl();
-            this.StatusLabel = new DevExpress.XtraEditors.LabelControl();
-            this.labelControl8 = new DevExpress.XtraEditors.LabelControl();
-            this.UploadSizeLabel = new DevExpress.XtraEditors.LabelControl();
-            this.TotalProgressBar = new DevExpress.XtraEditors.ProgressBarControl();
-            this.UploadSpeedLabel = new DevExpress.XtraEditors.LabelControl();
-            this.labelControl10 = new DevExpress.XtraEditors.LabelControl();
+            this.components = new System.ComponentModel.Container(); // P3-3: standard WinForms controls
+            this.labelControl1 = new System.Windows.Forms.Label();
+            this.CleanClientButtonEdit = new System.Windows.Forms.TextBox();
+            this.labelControl2 = new System.Windows.Forms.Label();
+            this.UsernameTextEdit = new System.Windows.Forms.TextBox();
+            this.UseLoginCheckEdit = new System.Windows.Forms.CheckBox();
+            this.labelControl3 = new System.Windows.Forms.Label();
+            this.labelControl4 = new System.Windows.Forms.Label();
+            this.labelControl5 = new System.Windows.Forms.Label();
+            this.HostTextEdit = new System.Windows.Forms.TextBox();
+            this.PasswordTextEdit = new System.Windows.Forms.TextBox();
+            this.UploadPatchButton = new System.Windows.Forms.Button();
+            this.labelControl6 = new System.Windows.Forms.Label();
+            this.StatusLabel = new System.Windows.Forms.Label();
+            this.labelControl8 = new System.Windows.Forms.Label();
+            this.UploadSizeLabel = new System.Windows.Forms.Label();
+            this.TotalProgressBar = new System.Windows.Forms.ProgressBar();
+            this.UploadSpeedLabel = new System.Windows.Forms.Label();
+            this.labelControl10 = new System.Windows.Forms.Label();
             this.FolderDialog = new System.Windows.Forms.FolderBrowserDialog();
-            this.ProtocolDropDown = new DevExpress.XtraEditors.ComboBoxEdit();
-            this.labelControl7 = new DevExpress.XtraEditors.LabelControl();
-            ((System.ComponentModel.ISupportInitialize)(this.CleanClientButtonEdit.Properties)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.UsernameTextEdit.Properties)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.UseLoginCheckEdit.Properties)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.HostTextEdit.Properties)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.PasswordTextEdit.Properties)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.TotalProgressBar.Properties)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.ProtocolDropDown.Properties)).BeginInit();
+            this.ProtocolDropDown = new System.Windows.Forms.ComboBox();
+            this.labelControl7 = new System.Windows.Forms.Label();
             this.SuspendLayout();
             // 
             // labelControl1
             // 
+            this.labelControl1.AutoSize = true;
             this.labelControl1.Location = new System.Drawing.Point(12, 15);
             this.labelControl1.Name = "labelControl1";
             this.labelControl1.Size = new System.Drawing.Size(61, 13);
@@ -72,18 +65,12 @@
             // 
             this.CleanClientButtonEdit.Location = new System.Drawing.Point(79, 12);
             this.CleanClientButtonEdit.Name = "CleanClientButtonEdit";
-            this.CleanClientButtonEdit.Properties.Buttons.AddRange(new DevExpress.XtraEditors.Controls.EditorButton[] {
-            new DevExpress.XtraEditors.Controls.EditorButton()});
             this.CleanClientButtonEdit.Size = new System.Drawing.Size(233, 20);
             this.CleanClientButtonEdit.TabIndex = 1;
-            this.CleanClientButtonEdit.EditValueChanged += new System.EventHandler(this.CleanClientButtonEdit_EditValueChanged);
-            // 
-            // DLookAndFeel
-            // 
-            this.DLookAndFeel.LookAndFeel.SkinName = "Blue";
-            // 
+            this.CleanClientButtonEdit.TextChanged += new System.EventHandler(this.CleanClientButtonEdit_EditValueChanged);
             // labelControl2
             // 
+            this.labelControl2.AutoSize = true;
             this.labelControl2.Location = new System.Drawing.Point(47, 41);
             this.labelControl2.Name = "labelControl2";
             this.labelControl2.Size = new System.Drawing.Size(26, 13);
@@ -96,19 +83,19 @@
             this.UsernameTextEdit.Name = "UsernameTextEdit";
             this.UsernameTextEdit.Size = new System.Drawing.Size(233, 20);
             this.UsernameTextEdit.TabIndex = 3;
-            this.UsernameTextEdit.EditValueChanged += new System.EventHandler(this.UsernameTextEdit_EditValueChanged);
+            this.UsernameTextEdit.TextChanged += new System.EventHandler(this.UsernameTextEdit_EditValueChanged);
             // 
             // UseLoginCheckEdit
             // 
             this.UseLoginCheckEdit.Location = new System.Drawing.Point(79, 92);
             this.UseLoginCheckEdit.Name = "UseLoginCheckEdit";
-            this.UseLoginCheckEdit.Properties.Caption = "";
             this.UseLoginCheckEdit.Size = new System.Drawing.Size(75, 19);
             this.UseLoginCheckEdit.TabIndex = 4;
             this.UseLoginCheckEdit.CheckedChanged += new System.EventHandler(this.UseLoginCheckEdit_CheckedChanged);
             // 
             // labelControl3
             // 
+            this.labelControl3.AutoSize = true;
             this.labelControl3.Location = new System.Drawing.Point(23, 95);
             this.labelControl3.Name = "labelControl3";
             this.labelControl3.Size = new System.Drawing.Size(50, 13);
@@ -117,6 +104,7 @@
             // 
             // labelControl4
             // 
+            this.labelControl4.AutoSize = true;
             this.labelControl4.Location = new System.Drawing.Point(21, 120);
             this.labelControl4.Name = "labelControl4";
             this.labelControl4.Size = new System.Drawing.Size(52, 13);
@@ -125,6 +113,7 @@
             // 
             // labelControl5
             // 
+            this.labelControl5.AutoSize = true;
             this.labelControl5.Location = new System.Drawing.Point(23, 146);
             this.labelControl5.Name = "labelControl5";
             this.labelControl5.Size = new System.Drawing.Size(50, 13);
@@ -137,16 +126,16 @@
             this.HostTextEdit.Name = "HostTextEdit";
             this.HostTextEdit.Size = new System.Drawing.Size(233, 20);
             this.HostTextEdit.TabIndex = 8;
-            this.HostTextEdit.EditValueChanged += new System.EventHandler(this.HostTextEdit_EditValueChanged);
+            this.HostTextEdit.TextChanged += new System.EventHandler(this.HostTextEdit_EditValueChanged);
             // 
             // PasswordTextEdit
             // 
             this.PasswordTextEdit.Location = new System.Drawing.Point(79, 143);
             this.PasswordTextEdit.Name = "PasswordTextEdit";
-            this.PasswordTextEdit.Properties.PasswordChar = '*';
+            this.PasswordTextEdit.PasswordChar = '*';
             this.PasswordTextEdit.Size = new System.Drawing.Size(233, 20);
             this.PasswordTextEdit.TabIndex = 9;
-            this.PasswordTextEdit.EditValueChanged += new System.EventHandler(this.PasswordTextEdit_EditValueChanged);
+            this.PasswordTextEdit.TextChanged += new System.EventHandler(this.PasswordTextEdit_EditValueChanged);
             // 
             // UploadPatchButton
             // 
@@ -159,6 +148,7 @@
             // 
             // labelControl6
             // 
+            this.labelControl6.AutoSize = true;
             this.labelControl6.Location = new System.Drawing.Point(14, 210);
             this.labelControl6.Name = "labelControl6";
             this.labelControl6.Size = new System.Drawing.Size(35, 13);
@@ -167,6 +157,7 @@
             // 
             // StatusLabel
             // 
+            this.StatusLabel.AutoSize = true;
             this.StatusLabel.Location = new System.Drawing.Point(55, 210);
             this.StatusLabel.Name = "StatusLabel";
             this.StatusLabel.Size = new System.Drawing.Size(41, 13);
@@ -175,6 +166,7 @@
             // 
             // labelControl8
             // 
+            this.labelControl8.AutoSize = true;
             this.labelControl8.Location = new System.Drawing.Point(12, 229);
             this.labelControl8.Name = "labelControl8";
             this.labelControl8.Size = new System.Drawing.Size(37, 13);
@@ -183,6 +175,7 @@
             // 
             // UploadSizeLabel
             // 
+            this.UploadSizeLabel.AutoSize = true;
             this.UploadSizeLabel.Location = new System.Drawing.Point(55, 229);
             this.UploadSizeLabel.Name = "UploadSizeLabel";
             this.UploadSizeLabel.Size = new System.Drawing.Size(41, 13);
@@ -198,6 +191,7 @@
             // 
             // UploadSpeedLabel
             // 
+            this.UploadSpeedLabel.AutoSize = true;
             this.UploadSpeedLabel.Location = new System.Drawing.Point(262, 229);
             this.UploadSpeedLabel.Name = "UploadSpeedLabel";
             this.UploadSpeedLabel.Size = new System.Drawing.Size(41, 13);
@@ -206,6 +200,7 @@
             // 
             // labelControl10
             // 
+            this.labelControl10.AutoSize = true;
             this.labelControl10.Location = new System.Drawing.Point(222, 229);
             this.labelControl10.Name = "labelControl10";
             this.labelControl10.Size = new System.Drawing.Size(34, 13);
@@ -214,20 +209,19 @@
             // 
             // ProtocolDropDown
             // 
+            this.ProtocolDropDown.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.ProtocolDropDown.Location = new System.Drawing.Point(79, 65);
             this.ProtocolDropDown.Name = "ProtocolDropDown";
-            this.ProtocolDropDown.Properties.Buttons.AddRange(new DevExpress.XtraEditors.Controls.EditorButton[] {
-            new DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)});
-            this.ProtocolDropDown.Properties.Items.AddRange(new object[] {
+            this.ProtocolDropDown.Items.AddRange(new object[] {
             "Ftp",
             "SFtp"});
-            this.ProtocolDropDown.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor;
             this.ProtocolDropDown.Size = new System.Drawing.Size(100, 20);
             this.ProtocolDropDown.TabIndex = 18;
             this.ProtocolDropDown.SelectedIndexChanged += new System.EventHandler(this.ProtocolDropDown_SelectedIndexChanged);
             // 
             // labelControl7
             // 
+            this.labelControl7.AutoSize = true;
             this.labelControl7.Location = new System.Drawing.Point(30, 68);
             this.labelControl7.Name = "labelControl7";
             this.labelControl7.Size = new System.Drawing.Size(43, 13);
@@ -265,13 +259,6 @@
             this.Text = "Patch Manager";
             this.TopMost = true;
             this.Load += new System.EventHandler(this.PMain_Load);
-            ((System.ComponentModel.ISupportInitialize)(this.CleanClientButtonEdit.Properties)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.UsernameTextEdit.Properties)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.UseLoginCheckEdit.Properties)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.HostTextEdit.Properties)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.PasswordTextEdit.Properties)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.TotalProgressBar.Properties)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.ProtocolDropDown.Properties)).EndInit();
             this.ResumeLayout(false);
             this.PerformLayout();
 
@@ -279,28 +266,27 @@
 
         #endregion
 
-        private DevExpress.XtraEditors.LabelControl labelControl1;
-        private DevExpress.XtraEditors.ButtonEdit CleanClientButtonEdit;
-        private DevExpress.LookAndFeel.DefaultLookAndFeel DLookAndFeel;
-        private DevExpress.XtraEditors.LabelControl labelControl2;
-        private DevExpress.XtraEditors.TextEdit UsernameTextEdit;
-        private DevExpress.XtraEditors.CheckEdit UseLoginCheckEdit;
-        private DevExpress.XtraEditors.LabelControl labelControl3;
-        private DevExpress.XtraEditors.LabelControl labelControl4;
-        private DevExpress.XtraEditors.LabelControl labelControl5;
-        private DevExpress.XtraEditors.TextEdit HostTextEdit;
-        private DevExpress.XtraEditors.TextEdit PasswordTextEdit;
-        private DevExpress.XtraEditors.SimpleButton UploadPatchButton;
-        private DevExpress.XtraEditors.LabelControl labelControl6;
-        private DevExpress.XtraEditors.LabelControl StatusLabel;
-        private DevExpress.XtraEditors.LabelControl labelControl8;
-        private DevExpress.XtraEditors.LabelControl UploadSizeLabel;
-        private DevExpress.XtraEditors.ProgressBarControl TotalProgressBar;
-        private DevExpress.XtraEditors.LabelControl UploadSpeedLabel;
-        private DevExpress.XtraEditors.LabelControl labelControl10;
+        private System.Windows.Forms.Label labelControl1;
+        private System.Windows.Forms.TextBox CleanClientButtonEdit;
+        private System.Windows.Forms.Label labelControl2;
+        private System.Windows.Forms.TextBox UsernameTextEdit;
+        private System.Windows.Forms.CheckBox UseLoginCheckEdit;
+        private System.Windows.Forms.Label labelControl3;
+        private System.Windows.Forms.Label labelControl4;
+        private System.Windows.Forms.Label labelControl5;
+        private System.Windows.Forms.TextBox HostTextEdit;
+        private System.Windows.Forms.TextBox PasswordTextEdit;
+        private System.Windows.Forms.Button UploadPatchButton;
+        private System.Windows.Forms.Label labelControl6;
+        private System.Windows.Forms.Label StatusLabel;
+        private System.Windows.Forms.Label labelControl8;
+        private System.Windows.Forms.Label UploadSizeLabel;
+        private System.Windows.Forms.ProgressBar TotalProgressBar;
+        private System.Windows.Forms.Label UploadSpeedLabel;
+        private System.Windows.Forms.Label labelControl10;
         private System.Windows.Forms.FolderBrowserDialog FolderDialog;
-        private DevExpress.XtraEditors.ComboBoxEdit ProtocolDropDown;
-        private DevExpress.XtraEditors.LabelControl labelControl7;
+        private System.Windows.Forms.ComboBox ProtocolDropDown;
+        private System.Windows.Forms.Label labelControl7;
     }
 }
 
