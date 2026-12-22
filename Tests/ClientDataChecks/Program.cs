@@ -1,4 +1,4 @@
-// T-CDATA (P1-23): the trimmed client data package. Built from the official System.db, then loaded the way the client
+﻿// T-CDATA (P1-23): the trimmed client data package. Built from the official System.db, then loaded the way the client
 // loads Data/System.db, and compared with the source row by row. Also checks the client code still does not use what
 // the package leaves out (when the client changes, raise ClientDataPackage.Profile and change the rules). Usage:
 //   dotnet run --project Tests/ClientDataChecks [-- <System.db>]
@@ -123,9 +123,9 @@ try
     // Packet IDs come from the sorted packet names: the update packets must take the last IDs, so every older packet
     // keeps its ID and older clients still reach the version check.
     var packetList = (List<Type>)typeof(Library.Network.Packet).GetField("Packets", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-    var updatePackets = new[] { typeof(Library.Network.ClientPackets.ZClientDataRequest), typeof(Library.Network.ServerPackets.ZClientDataPart), typeof(Library.Network.ServerPackets.ZClientDataAvailable) };
+    var updatePackets = new[] { typeof(Library.Network.ClientPackets.ZClientDataRequest), typeof(Library.Network.ServerPackets.ZClientDataPart), typeof(Library.Network.ServerPackets.ZClientDataAvailable), typeof(Library.Network.ServerPackets.ZWeaponRefineLimit) };
     Check(updatePackets.All(t => packetList.IndexOf(t) >= packetList.Count - updatePackets.Length),
-        $"the client data packets have the last packet IDs ({string.Join(", ", updatePackets.Select(t => $"{t.Name} {packetList.IndexOf(t)}"))} of {packetList.Count}); older packets keep theirs");
+        $"the new packets (client data, decision 15 weapon cap) have the last packet IDs ({string.Join(", ", updatePackets.Select(t => $"{t.Name} {packetList.IndexOf(t)}"))} of {packetList.Count}); older packets keep theirs");
 
     // The client code must not use what the package leaves out.
     string Code(string dir, string exclude = null) => string.Join("\n", Directory.GetFiles(Path.Combine(repo, dir), "*.cs", SearchOption.AllDirectories)

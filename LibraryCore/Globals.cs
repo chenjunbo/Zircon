@@ -259,6 +259,17 @@ namespace Library
             200000000000000,
         };
 
+        /// <summary>
+        /// Decision 15: the highest level a weapon of this quality can reach. cap 0: no cap (every weapon reaches
+        /// <see cref="WeaponExperienceList"/>.Count, upstream). Otherwise elite weapons reach cap, each lower quality step less.
+        /// </summary>
+        public static int WeaponMaxLevel(Rarity rarity, int cap, int rarityStep)
+        {
+            int max = WeaponExperienceList.Count;
+            if (cap <= 0) return max;
+            return Math.Clamp(cap - (Rarity.Elite - rarity) * rarityStep, 1, max);
+        }
+
         public static List<decimal> WeaponExperienceList = new List<decimal>
         {
             0, //0

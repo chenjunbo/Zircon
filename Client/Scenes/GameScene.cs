@@ -2738,9 +2738,9 @@ namespace Client.Scenes
                     if ((MouseItem.Flags & UserItemFlags.NonRefinable) == UserItemFlags.NonRefinable) return;
 
                     builder.StartSection();
-                    builder.AddLine($"{displayInfo.ItemType} Level: " + (MouseItem.Level < Globals.WeaponExperienceList.Count ? MouseItem.Level.ToString() : "Max"), Color.White);
+                    builder.AddLine($"{displayInfo.ItemType} Level: " + (MouseItem.Level < CEnvir.WeaponMaxLevel(MouseItem.Info.Rarity) ? MouseItem.Level.ToString() : "Max"), Color.White);
 
-                    if (MouseItem.Level >= Globals.WeaponExperienceList.Count) return;
+                    if (MouseItem.Level >= CEnvir.WeaponMaxLevel(MouseItem.Info.Rarity)) return;
 
                     if ((MouseItem.Flags & UserItemFlags.Refinable) == UserItemFlags.Refinable)
                         builder.AddLine("Ready for Refine", Color.LightGreen);

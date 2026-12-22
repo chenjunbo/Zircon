@@ -2011,7 +2011,7 @@ namespace Server.Models
 
             UserItem weapon = Equipment[(int)EquipmentSlot.Weapon];
 
-            if (weapon != null && weapon.Info.ItemEffect != ItemEffect.PickAxe && (weapon.Flags & UserItemFlags.Refinable) != UserItemFlags.Refinable && (weapon.Flags & UserItemFlags.NonRefinable) != UserItemFlags.NonRefinable && weapon.Level < Globals.WeaponExperienceList.Count && rateEffected)
+            if (weapon != null && weapon.Info.ItemEffect != ItemEffect.PickAxe && (weapon.Flags & UserItemFlags.Refinable) != UserItemFlags.Refinable && (weapon.Flags & UserItemFlags.NonRefinable) != UserItemFlags.NonRefinable && weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity) && rateEffected)
             {
                 weapon.Experience += amount / 10;
 
@@ -2020,7 +2020,7 @@ namespace Server.Models
                     weapon.Experience = 0;
                     weapon.Level++;
 
-                    if (weapon.Level < Globals.WeaponExperienceList.Count)
+                    if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                         weapon.Flags |= UserItemFlags.Refinable;
                 }
             }
@@ -6918,7 +6918,7 @@ namespace Server.Models
                                 return;
                             }
 
-                            if (weapon.Level != Globals.WeaponExperienceList.Count)
+                            if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                             {
                                 Connection.ReceiveChat("Your weapon is not the max level.", MessageType.System);
                                 return;
@@ -6987,7 +6987,7 @@ namespace Server.Models
                                 return;
                             }
 
-                            if (weapon.Level != Globals.WeaponExperienceList.Count)
+                            if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                             {
                                 Connection.ReceiveChat("Your weapon is not the max level.", MessageType.System);
                                 return;
@@ -7028,7 +7028,7 @@ namespace Server.Models
                                 return;
                             }
 
-                            if (weapon.Level != Globals.WeaponExperienceList.Count)
+                            if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                             {
                                 Connection.ReceiveChat("Your weapon is not the max level.", MessageType.System);
                                 return;
@@ -7103,7 +7103,7 @@ namespace Server.Models
                                 return;
                             }
 
-                            if (weapon.Level != Globals.WeaponExperienceList.Count)
+                            if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                             {
                                 Connection.ReceiveChat("Your weapon is not the max level.", MessageType.System);
                                 return;
@@ -12904,7 +12904,7 @@ namespace Server.Models
 
             if ((weapon.Flags & UserItemFlags.NonRefinable) == UserItemFlags.NonRefinable) return;
 
-            if (weapon.Level != Globals.WeaponExperienceList.Count) return;
+            if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity)) return;
 
             long fragmentCount = 0;
             int special = 0;
@@ -13351,7 +13351,7 @@ namespace Server.Models
 
             if (weapon == null) return;
 
-            if (weapon.Level != Globals.WeaponExperienceList.Count) return;
+            if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity)) return;
 
             weapon.AddStat(stat, amount, StatSource.Refine);
 
@@ -13403,7 +13403,7 @@ namespace Server.Models
 
             if ((weapon.Flags & UserItemFlags.NonRefinable) == UserItemFlags.NonRefinable) return;
 
-            if (weapon.Level != Globals.WeaponExperienceList.Count) return;
+            if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity)) return;
 
             long fragmentCount = 0;
             int special = 0;

@@ -471,6 +471,9 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(CfgField(cfg, "RankingTopLimit").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "UserBackupIntervalMinutes").GetProperty("value").GetInt32() == 60,
             "ranking limit off and Users.db backups every 60 minutes by default (upstream)");
         Check(CfgField(cfg, "ItemSummonedMonsterLifetime").GetProperty("value").GetString() == "00:00:00", "item-summoned bosses never expire by default (upstream)");
+        Check(CfgField(cfg, "WeaponRefineCap").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "WeaponRefineCapRarityStep").GetProperty("value").GetInt32() == 3,
+              "weapons have no level cap by quality by default (upstream)");
+        Check(await Rejected(new Dictionary<string, object> { ["WeaponRefineCap"] = -1 }, "WeaponRefineCap"), "a negative weapon cap is rejected");
         Check(CfgField(cfg, "UnloadIdleMapsMinutes").GetProperty("value").GetInt32() == 0, "idle maps are not unloaded by default (upstream)");
         Check(await Rejected(new Dictionary<string, object> { ["UnloadIdleMapsMinutes"] = -1 }, "UnloadIdleMapsMinutes"), "a negative idle map time is rejected");
         Check(CfgField(cfg, "DropMinArmourLevel").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "DropMinWeaponLevel").GetProperty("value").GetInt32() == 0
@@ -1207,6 +1210,21 @@ async Task RunGameChecks(TestServer server)
     var start = await bot.StartGameAsync(created.Character.CharacterIndex);
     Check(start.Result == StartGameResult.Success, $"bot enters the game (got {start.Result} {start.Message})");
     if (start.Result != StartGameResult.Success) return;
+    // Decision 15: the weapon cap by quality reaches the client on entering the game (0 = none) and when it changes.
+    {
+        var limit = await bot.WaitAsync<S.ZWeaponRefineLimit>(null, TimeSpan.FromSeconds(5));
+        Check(limit.Cap == 0 && limit.RarityStep == 3, $"entering the game sends the weapon cap (cap {limit.Cap}, step {limit.RarityStep}: none, upstream)");
+        int top = Globals.WeaponExperienceList.Count;
+        Check(Globals.WeaponMaxLevel(Rarity.Common, 0, 3) == top && Globals.WeaponMaxLevel(Rarity.Elite, 0, 3) == top
+              && Globals.WeaponMaxLevel(Rarity.Elite, 20, 3) == Math.Min(20, top) && Globals.WeaponMaxLevel(Rarity.Superior, 20, 3) == Math.Min(17, top)
+              && Globals.WeaponMaxLevel(Rarity.Common, 20, 3) == Math.Min(14, top) && Globals.WeaponMaxLevel(Rarity.Common, 2, 3) == 1 && Globals.WeaponMaxLevel(Rarity.Elite, 999, 3) == top,
+              $"weapon cap by quality: none by default, fork values 20 / 17 / 14, never below 1 or above {top}");
+        var capOk = await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["WeaponRefineCap"] = 20 } });
+        var pushed = await bot.WaitAsync<S.ZWeaponRefineLimit>(l => l.Cap == 20, TimeSpan.FromSeconds(5));
+        Check(capOk.Status == HttpStatusCode.OK && pushed.Cap == 20 && pushed.RarityStep == 3, "changing the weapon cap tells the players in the game at once");
+        await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["WeaponRefineCap"] = 0 } });
+        await bot.WaitAsync<S.ZWeaponRefineLimit>(l => l.Cap == 0, TimeSpan.FromSeconds(5));
+    }
     Check((await ReadJson(await http.GetAsync("api/health"))).GetProperty("players").GetInt32() == 1, "health reports 1 player online");
     var monitorOn = await PostJson(http, "api/diagnostics/packets/monitor", token, new { enabled = true });
     Check(monitorOn.StatusCode == HttpStatusCode.OK, $"packet monitoring switched on with a player online (got {(int)monitorOn.StatusCode})");

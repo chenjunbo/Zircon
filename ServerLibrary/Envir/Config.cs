@@ -169,6 +169,10 @@ namespace Server.Envir
         public static int WeaponRefineMaxChanceBase { get; set; } = 90;
         public static int WeaponRefineChanceBase { get; set; } = 60;
         public static int WeaponRefineChancePerLevel { get; set; } = 5;
+        /// <summary>Decision 15 (fork 武器最高精炼等级): elite weapons reach at most this level, each lower quality
+        /// <see cref="WeaponRefineCapRarityStep"/> less (fork: 20 / 17 / 14). 0: no cap (upstream).</summary>
+        public static int WeaponRefineCap { get; set; } = 0;
+        public static int WeaponRefineCapRarityStep { get; set; } = 3;
         /// <summary>P2-10 (fork 挖出的黑铁矿最小/最大纯度): purity range of ore from mining. Both 0: the item's own random purity.</summary>
         public static int MineOrePurityMin { get; set; } = 0;
         public static int MineOrePurityMax { get; set; } = 0;

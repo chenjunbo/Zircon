@@ -4109,6 +4109,7 @@ namespace Server.Envir
 
                 PlayerObject player = new PlayerObject(character, con);
                 player.StartGame();
+                con.Enqueue(WeaponRefineLimitPacket()); // decision 15
                 return;
             }
 
@@ -4321,6 +4322,19 @@ namespace Server.Envir
                 : $"{map.Info.Description} [{map.Instance.Name}:{map.InstanceSequence}:{map.Info.FileName}]";
 
             Log($"Map loaded: {scope}");
+        }
+
+        /// <summary>Decision 15: the highest level a weapon of this quality can reach with the current settings.</summary>
+        public static int WeaponMaxLevel(Rarity rarity) => Globals.WeaponMaxLevel(rarity, Config.WeaponRefineCap, Config.WeaponRefineCapRarityStep);
+
+        public static S.ZWeaponRefineLimit WeaponRefineLimitPacket() => new() { Cap = Config.WeaponRefineCap, RarityStep = Config.WeaponRefineCapRarityStep };
+
+        /// <summary>Decision 15: tells every player in the game the changed cap (the client shows levels and "Max" with it).</summary>
+        public static void BroadcastWeaponRefineLimit()
+        {
+            foreach (SConnection con in Connections)
+                if (con.Stage == GameStage.Game || con.Stage == GameStage.Observer)
+                    con.Enqueue(WeaponRefineLimitPacket());
         }
 
         private static DateTime NextIdleMapCheck;

@@ -1545,6 +1545,12 @@ namespace Library.Network.ServerPackets
         public int Total { get; set; }
         public byte[] Data { get; set; }
     }
+    /// <summary>Decision 15: the weapon level cap by quality (see Globals.WeaponMaxLevel); sent on entering the game and when it changes.</summary>
+    public sealed class ZWeaponRefineLimit : Packet
+    {
+        public int Cap { get; set; }
+        public int RarityStep { get; set; }
+    }
     /// <summary>Server → online clients: the game data was saved with a new version.</summary>
     public sealed class ZClientDataAvailable : Packet
     {

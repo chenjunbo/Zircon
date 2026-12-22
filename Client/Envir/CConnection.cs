@@ -161,6 +161,11 @@ namespace Client.Envir
         {
             CEnvir.ClientDataPart(p);
         }
+        public void Process(S.ZWeaponRefineLimit p)
+        {
+            CEnvir.WeaponRefineCap = p.Cap;
+            CEnvir.WeaponRefineCapRarityStep = p.RarityStep;
+        }
         public void Process(S.ZClientDataAvailable p)
         {
             // New game data was saved on the server: fetch the changed tables now; in game they are used from the next login.
@@ -2041,7 +2046,7 @@ namespace Client.Envir
 
             ClientUserItem weapon = GameScene.Game.Equipment[(int)EquipmentSlot.Weapon];
 
-            if (weapon != null && weapon.Info.ItemEffect != ItemEffect.PickAxe && (weapon.Flags & UserItemFlags.Refinable) != UserItemFlags.Refinable && (weapon.Flags & UserItemFlags.NonRefinable) != UserItemFlags.NonRefinable && weapon.Level < Globals.WeaponExperienceList.Count)
+            if (weapon != null && weapon.Info.ItemEffect != ItemEffect.PickAxe && (weapon.Flags & UserItemFlags.Refinable) != UserItemFlags.Refinable && (weapon.Flags & UserItemFlags.NonRefinable) != UserItemFlags.NonRefinable && weapon.Level < CEnvir.WeaponMaxLevel(weapon.Info.Rarity))
             {
                 weapon.Experience += p.Amount / 10;
 

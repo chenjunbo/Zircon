@@ -246,7 +246,7 @@ namespace Server.WebAdmin
                 errors[nameof(Config.FishPointFailureRewardMin)] = "must not be above FishPointFailureRewardMax";
             if ((int)After(nameof(Config.MineOrePurityMin)) > (int)After(nameof(Config.MineOrePurityMax)) && (int)After(nameof(Config.MineOrePurityMax)) > 0)
                 errors[nameof(Config.MineOrePurityMin)] = "must not be above MineOrePurityMax";
-            foreach (string name in new[] { nameof(Config.UnloadIdleMapsMinutes), nameof(Config.DropMinArmourLevel), nameof(Config.DropMinWeaponLevel), nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
+            foreach (string name in new[] { nameof(Config.UnloadIdleMapsMinutes), nameof(Config.DropMinArmourLevel), nameof(Config.DropMinWeaponLevel), nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.WeaponRefineCap), nameof(Config.WeaponRefineCapRarityStep), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
                 if ((int)After(name) < 0) errors[name] = "must not be negative (0 turns it off)";
 
             var current = (AdminSession)context.Items[AdminTokenHandler.TokenItem];
@@ -266,6 +266,8 @@ namespace Server.WebAdmin
             {
                 foreach (var (f, value) in changes) f.Property.SetValue(null, value);
                 if (changes.Any(c => Rates.Contains(c.Key.Name)) && SEnvir.Started) SEnvir.ServerBuffChanged = true;
+                if (changes.Any(c => c.Key.Name is nameof(Config.WeaponRefineCap) or nameof(Config.WeaponRefineCapRarityStep)) && SEnvir.Started)
+                    SEnvir.BroadcastWeaponRefineLimit(); // decision 15
             }
 
             if (state == EnvironmentState.Running)

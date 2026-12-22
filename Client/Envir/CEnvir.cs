@@ -57,6 +57,9 @@ namespace Client.Envir
         public static DBCollection<CastleInfo> CastleInfoList;
         public static MirDB.Session Session;
         public static string ClientSystemDatabaseVersion, ServerSystemDatabaseVersion;
+        /// <summary>Decision 15: the server's weapon level cap by quality (0: none); see Globals.WeaponMaxLevel.</summary>
+        public static int WeaponRefineCap, WeaponRefineCapRarityStep = 3;
+        public static int WeaponMaxLevel(Rarity rarity) => Globals.WeaponMaxLevel(rarity, WeaponRefineCap, WeaponRefineCapRarityStep);
         public static bool ClientSystemDatabaseExists;
 
         public static ConcurrentQueue<string> ChatLog = new ConcurrentQueue<string>();
