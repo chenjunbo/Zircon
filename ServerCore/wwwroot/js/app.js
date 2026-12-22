@@ -13,7 +13,7 @@
     { group: 'nav.overview', pages: [{ id: 'dashboard', label: 'nav.dashboard' }] },
     { group: 'nav.operations', pages: [
       { id: 'players', label: 'nav.players', task: 'P1-10' },
-      { id: 'accounts', label: 'nav.accounts', task: 'P1-8' },
+      { id: 'accounts', label: 'nav.accounts' },
       { id: 'characters', label: 'nav.characters', task: 'P1-9' },
       { id: 'logs', label: 'nav.logs' },
       { id: 'userdata', label: 'nav.userdata', task: 'P1-12' },

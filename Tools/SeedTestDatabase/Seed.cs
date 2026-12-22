@@ -60,7 +60,7 @@ namespace ZirconTestSupport
                 account.Password = SEnvir.CreateHash(spec.Password);
                 account.Activated = spec.Activated;
                 account.Admin = spec.Admin;
-                account.CreationDate = DateTime.Now;
+                account.CreationDate = DateTime.UtcNow; // the game stores UTC (SEnvir.Now)
                 if (spec.BannedUntil is DateTime until)
                 {
                     account.Banned = true;

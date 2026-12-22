@@ -97,6 +97,7 @@ namespace Server.WebAdmin
             AdminAuth.Map(app);
             DashboardEndpoints.Map(app);
             LogEndpoints.Map(app);
+            AccountEndpoints.Map(app);
         }
 
         private static async Task<IResult> GetHealth()

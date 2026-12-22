@@ -32,7 +32,7 @@ const string MasterPassword = "Test-Master-Password-42";
 var admin = new TestAccount("admin@test.local", "AdminPass1", Admin: true);
 var admin2 = new TestAccount("admin2@test.local", "AdminPass2", Admin: true);
 var player = new TestAccount("player@test.local", "PlayerPass1", Admin: false);
-var banned = new TestAccount("banned@test.local", "BannedPass1", Admin: true, BannedUntil: DateTime.Now.AddDays(1));
+var banned = new TestAccount("banned@test.local", "BannedPass1", Admin: true, BannedUntil: DateTime.UtcNow.AddDays(1));
 var inactive = new TestAccount("inactive@test.local", "Inactive1", Admin: true, Activated: false);
 
 var keptFolders = new List<string>();
@@ -149,6 +149,81 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var masterMe = await Get(http, "api/auth/me", master.Token);
         Check(masterMe.StatusCode == HttpStatusCode.OK && (await ReadJson(masterMe)).GetProperty("role").GetString() == "Master", "master session is accepted on protected routes");
 
+        // Accounts (P1-8)
+        const string NewPlayerPassword = "NewPass9";
+        {
+            Check((await http.GetAsync("api/accounts")).StatusCode == HttpStatusCode.Unauthorized, "/api/accounts requires login");
+            string at = (await Login(http, admin.Email, admin.Password)).Token!;
+
+            async Task<JsonElement> List(string query) => await ReadJson(await Get(http, "api/accounts" + query, at));
+            var all = await List("");
+            Check(all.GetProperty("total").GetInt32() == 5 && all.GetProperty("items").GetArrayLength() == 5, "account list returns all 5 seeded accounts");
+            Check((await List("?q=PLAYER@")).GetProperty("total").GetInt32() == 1, "search matches e-mail, case-insensitive");
+            Check((await List("?filter=admin")).GetProperty("total").GetInt32() == 4 && (await List("?filter=banned")).GetProperty("total").GetInt32() == 1 && (await List("?filter=inactive")).GetProperty("total").GetInt32() == 1, "filters: 4 admins (banned and inactive seeds are admins too), 1 banned, 1 inactive");
+            var paged = await List("?pageSize=2&page=3");
+            Check(paged.GetProperty("items").GetArrayLength() == 1 && paged.GetProperty("total").GetInt32() == 5, "paging returns the last partial page");
+
+            int IndexOf(JsonElement list, string email) => list.GetProperty("items").EnumerateArray().First(a => a.GetProperty("email").GetString() == email).GetProperty("index").GetInt32();
+            int playerIdx = IndexOf(all, player.Email), adminIdx = IndexOf(all, admin.Email);
+
+            var detailResponse = await Get(http, $"api/accounts/{playerIdx}", at);
+            string detailRaw = await detailResponse.Content.ReadAsStringAsync();
+            Check(detailResponse.StatusCode == HttpStatusCode.OK && detailRaw.Contains(player.Email), "account details load");
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(detailRaw, "\"(password|question|answer|activationKey|resetKey)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase), "details never include password hash, security answer or keys");
+            Check((await Get(http, "api/accounts/999999", at)).StatusCode == HttpStatusCode.NotFound, "unknown account returns 404");
+
+            async Task<(HttpStatusCode Status, JsonElement Body)> Post(string path, object body)
+            {
+                var r = await PostJson(http, path, at, body);
+                return (r.StatusCode, r.Content.Headers.ContentLength == 0 || r.StatusCode == HttpStatusCode.NoContent ? default : await ReadJson(r));
+            }
+
+            Check((await Post($"api/accounts/{playerIdx}/ban", new { minutes = 60, reason = "" })).Status == HttpStatusCode.BadRequest, "ban without a reason is rejected");
+            Check((await Post($"api/accounts/{playerIdx}/ban", new { minutes = 0, reason = "x" })).Status == HttpStatusCode.BadRequest, "ban with 0 minutes is rejected");
+            var selfBan = await Post($"api/accounts/{adminIdx}/ban", new { minutes = 60, reason = "test" });
+            Check(selfBan.Status == HttpStatusCode.Conflict && selfBan.Body.GetProperty("error").GetString() == "self", "cannot ban your own account (409 self)");
+            var ban = await Post($"api/accounts/{playerIdx}/ban", new { minutes = 60, reason = "Web admin test ban" });
+            Check(ban.Status == HttpStatusCode.OK && ban.Body.GetProperty("banned").GetBoolean(), "ban sets banned");
+            var banDetail = await ReadJson(await Get(http, $"api/accounts/{playerIdx}", at));
+            Check(banDetail.GetProperty("banReason").GetString() == "Web admin test ban" && (await List("?filter=banned")).GetProperty("total").GetInt32() == 2, "ban reason stored and banned filter updated");
+            var unban = await Post($"api/accounts/{playerIdx}/unban", new { });
+            Check(unban.Status == HttpStatusCode.OK && !unban.Body.GetProperty("banned").GetBoolean(), "unban clears the ban");
+
+            var chatBan = await Post($"api/accounts/{playerIdx}/chat-ban", new { minutes = 10 });
+            Check(chatBan.Status == HttpStatusCode.OK && chatBan.Body.GetProperty("chatBanned").GetBoolean(), "chat ban applies");
+            Check((await Post($"api/accounts/{playerIdx}/chat-ban", new { minutes = -1 })).Status == HttpStatusCode.BadRequest, "negative chat ban is rejected");
+
+            // Granting admin lets the player into the web admin; revoking ends that session at once.
+            Check((await Login(http, player.Email, player.Password)).Status == HttpStatusCode.Unauthorized, "player cannot use the web admin before being granted admin");
+            var grant = await Post($"api/accounts/{playerIdx}/flags", new { admin = true, observer = true });
+            Check(grant.Status == HttpStatusCode.OK && grant.Body.GetProperty("admin").GetBoolean() && grant.Body.GetProperty("observer").GetBoolean(), "flags: grant admin and observer");
+            string? playerToken = (await Login(http, player.Email, player.Password)).Token;
+            Check(playerToken != null && (await Get(http, "api/accounts", playerToken)).StatusCode == HttpStatusCode.OK, "newly granted admin can sign in and use the API");
+            var selfDemote = await PostJson(http, $"api/accounts/{playerIdx}/flags", playerToken!, new { admin = false });
+            Check(selfDemote.StatusCode == HttpStatusCode.Conflict, "cannot remove your own admin rights (409)");
+            Check((await Post($"api/accounts/{playerIdx}/flags", new { admin = false })).Status == HttpStatusCode.OK, "flags: revoke admin");
+            Check((await Get(http, "api/auth/me", playerToken!)).StatusCode == HttpStatusCode.Unauthorized, "revoking admin ends that account's web sessions");
+            Check((await Post($"api/accounts/{playerIdx}/flags", new { })).Status == HttpStatusCode.BadRequest, "flags with nothing to change are rejected");
+
+            // Password reset
+            Check((await Post($"api/accounts/{playerIdx}/password", new { password = "has space" })).Status == HttpStatusCode.BadRequest, "password with a space is rejected");
+            Check((await Post($"api/accounts/{playerIdx}/password", new { password = "abc" })).Status == HttpStatusCode.BadRequest, "too-short password is rejected");
+            await Post($"api/accounts/{playerIdx}/flags", new { admin = true });
+            playerToken = (await Login(http, player.Email, player.Password)).Token;
+            var reset = await Post($"api/accounts/{playerIdx}/password", new { password = NewPlayerPassword });
+            Check(reset.Status == HttpStatusCode.NoContent, $"password reset returns 204 (got {(int)reset.Status})");
+            Check((await Get(http, "api/auth/me", playerToken!)).StatusCode == HttpStatusCode.Unauthorized, "password reset ends the account's web sessions");
+            Check((await Login(http, player.Email, player.Password)).Status == HttpStatusCode.Unauthorized && (await Login(http, player.Email, NewPlayerPassword)).Status == HttpStatusCode.OK, "old password stops working, new one works");
+            await Post($"api/accounts/{playerIdx}/flags", new { admin = false });
+
+            var kick = await Post($"api/accounts/{playerIdx}/kick", new { });
+            Check(kick.Status == HttpStatusCode.Conflict && kick.Body.GetProperty("error").GetString() == "not_online", "kicking an offline account returns 409 not_online");
+
+            var log = await ReadJson(await Get(http, "api/logs/system?limit=1000", at));
+            var lines = log.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").ToList();
+            Check(lines.Any(l => l.Contains("[Web Admin] Ban: " + player.Email)) && lines.Any(l => l.Contains("[Web Admin] Password reset: " + player.Email)) && !lines.Any(l => l.Contains(NewPlayerPassword)), "account changes are logged, and the new password never is");
+        }
+
         // Dashboard and server control (P1-6)
         Check((await http.GetAsync("api/dashboard")).StatusCode == HttpStatusCode.Unauthorized, "/api/dashboard requires login");
         Check((await http.PostAsync("api/server/stop", null)).StatusCode == HttpStatusCode.Unauthorized, "/api/server/stop requires login");
@@ -198,6 +273,14 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         bool runningAgain = await WaitUntil(async () => (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString() == "running", TimeSpan.FromSeconds(60));
         Check(runningAgain, "world runs again after start");
         Check((await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, "account login works again after restart (data reloaded)");
+        // Persistence: the account changes above survived stop (save) and start (reload from disk).
+        Check((await Login(http, player.Email, NewPlayerPassword)).Status == HttpStatusCode.Unauthorized, "after restart: player is still not an admin (revoke persisted)");
+        string rt = (await Login(http, admin.Email, admin.Password)).Token!;
+        var persisted = await ReadJson(await Get(http, "api/accounts?q=" + Uri.EscapeDataString(player.Email), rt));
+        var pRow = persisted.GetProperty("items")[0];
+        Check(pRow.GetProperty("observer").GetBoolean() && pRow.GetProperty("chatBanned").GetBoolean() && !pRow.GetProperty("banned").GetBoolean(), "after restart: observer flag and chat ban persisted, ban stays lifted");
+        await PostJson(http, $"api/accounts/{pRow.GetProperty("index").GetInt32()}/flags", rt, new { admin = true });
+        Check((await Login(http, player.Email, NewPlayerPassword)).Status == HttpStatusCode.OK, "after restart: the reset password persisted");
 
         // Logs (P1-7)
         Check((await http.GetAsync("api/logs/system")).StatusCode == HttpStatusCode.Unauthorized, "/api/logs/system requires login");
@@ -326,6 +409,13 @@ static async Task<bool> WaitUntil(Func<Task<bool>> condition, TimeSpan timeout)
 }
 
 static Task<HttpResponseMessage> Get(HttpClient http, string path, string token) => Send(http, HttpMethod.Get, path, token);
+
+static Task<HttpResponseMessage> PostJson(HttpClient http, string path, string token, object body)
+{
+    var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    return http.SendAsync(request);
+}
 
 static Task<HttpResponseMessage> Send(HttpClient http, HttpMethod method, string path, string token)
 {

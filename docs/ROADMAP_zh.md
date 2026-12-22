@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 87，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 120，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -103,12 +103,22 @@
 |---|---|---|---|
 | **P1-6** 仪表盘：在线人数、启动/停止、内存、存档、强制 GC | `SMain`（UpdateInterface / Start / Stop） | `DashboardEndpoints.cs`、`ServerControl.cs`、`app.js` 仪表盘页 | [x] |
 | **P1-7** 系统日志和聊天日志（实时，SSE 或轮询） | `SystemLogView`、`ChatLogView` | `LogBuffer.cs`、`LogEndpoints.cs`、`js/pages/logs.js` | [x] |
-| **P1-8** 账号管理：查询、封禁、改身份、重置密码 | `AccountView` | `AccountEndpoints.cs`、`accounts.html` | [ ] |
+| **P1-8** 账号管理：查询、封禁、改身份、重置密码 | `AccountView` | `GameThread.cs`、`AccountEndpoints.cs`、`js/pages/accounts.js` | [x] |
 | **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`characters.html` | [ ] |
 | **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`players.html` | [ ] |
 | **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`ConfigService.cs`、`settings.html` | [ ] |
 | **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | — | [ ] |
 | **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+
+> **P1-8 说明**
+> - 新增 `ServerCore/WebAdmin/GameThread.cs`：所有读写游戏数据的接口都通过它在游戏主线程执行。游戏世界没在运行时返回 503 `world_stopped`；主循环 10 秒内没有响应时返回 503 `busy`，并提示"操作可能稍后仍会生效"；返回的数据必须在主线程里先生成好列表（ToList），因为序列化是在网络线程上做的。
+> - 接口：`GET /api/accounts?q=&filter=&page=&pageSize=`（q 可以搜邮箱、角色名、IP；filter 可选 online / admin / banned / chat-banned / inactive；按最后登录时间排序），`GET /api/accounts/{index}`（详情、货币、角色列表），`POST …/ban`（必须填原因；minutes 不填表示永久，实际为 100 年；如果在线会被踢下线），`…/unban`、`…/chat-ban`（0 表示解除）、`…/flags`（admin / observer / activated）、`…/password`（规则和游戏一致：5–15 位、不含空格；重置后踢下线，并让该账号在后台的登录全部失效）、`…/kick`。
+> - 安全：**不返回**密码哈希、密保问题和答案、激活和重置密钥；不能封自己、不能取消自己的管理员身份、不能停用自己的账号（返回 409 `self`）；取消管理员身份、停用账号、重置密码都会立刻让该账号在后台的登录失效；每次操作都写日志，记录操作人、身份和 IP，日志里不会出现新密码。
+> - 前端 `js/pages/accounts.js`：搜索栏、分页表格（带状态标记）、详情（基本信息和角色表）、操作区（封号/解封、禁言、身份、重置密码、踢下线）。重置密码需要在 5 秒内点两次确认。
+> - 顺带修复：`Tools/SeedTestDatabase` 的注册时间原来用本地时间写入，和游戏不一致（游戏用 UTC），已改成 UTC。这是浏览器测试时发现"注册时间比封号到期还晚 13 小时"才查出来的。
+> - 验收：T-WEB 新增 33 项，共 120 项：列表、搜索、筛选、分页、详情不泄露敏感字段、404、封号参数校验、不能封自己、封号/解封、禁言、授予管理员后能登录后台、取消后会话立刻失效、不能取消自己的管理员身份、密码规则、重置后旧会话失效且新旧密码表现正确、踢离线账号返回 409、操作写入日志且不含密码。**持久化验证**（P1-6 时留下的）：修改账号 → 停止游戏世界 → 再启动 → 管理员身份的撤销、观察者标记、禁言、新密码都还在。**Chrome 人工测试**（种子库）：列表、详情、未填原因时有提示、封号后列表显示"封号中"、解封、两次点击确认重置密码、curl 验证旧密码返回 401 新密码返回 200、服务器日志有 3 条操作记录；控制台没有错误。
+> - 还没测：在线玩家被封号或踢下线时客户端的表现。需要客户端登录（P0-5），等联调时一起测。
+
 
 > **P1-7 说明**
 > - 新增 `ServerLibrary/Envir/LogBuffer.cs`：带序号的环形缓冲区。`SEnvir.SystemLog` 和 `SEnvir.ChatLog` 各保留最近 5000 条。多个读者可以各自读取"某个序号之后"的内容，互不影响（原来的 `DisplayLogs` 队列，取走一条就少一条）。时间统一用 UTC，由浏览器换算成本地时间显示。
@@ -149,6 +159,14 @@
 - [ ] **P1-17 诊断**：把 `Server/Diagnostics/OrphanDiagnostic.cs`（孤儿数据检查）和 `DiagnosticView` 迁成 API + 页面
 - [ ] **P1-18 地图查看器**：`MapViewer` 依赖 RenderingCore 加 WinForms。Web 版用服务端渲染 PNG 瓦片，或者在前端用 Canvas 读取地图格子数据。**先评估再做**，必要时降级为只读的网格视图。
 - [ ] **P1-19 SyncForm**（数据同步）：先弄清它的用途再决定，可能并入 P1-16
+
+### 1E. 资源占用优化（用户 2026-12-22 提出：地图太占资源）
+
+- [ ] **P1-22 服务端地图内存和启动优化**：先列出方案给用户选，用户同意后再实施。
+  - 现状：服务端直接读取客户端那份完整的 `.map` 文件（`ServerLibrary/Models/Map.cs:58-90`），但只用每格 14 字节里的 1 个字节判断能不能走，图片层完全不读。可走格每格都创建一个 `Cell` 对象，不可走格为 null。`LazyLoadMaps=False` 时启动加载全部 244 张图：官方数据实测 123,683 个对象、内存约 1.5 GB；`LazyLoadMaps=True`（默认）时，地图第一次有人进入才加载，启动后约 6,930 个对象、内存约 171 MB。
+  - 为什么服务端必须有地图：它是权威方。客户端的移动包只有方向和距离；移动校验、怪物寻路、刷怪和随机传送选格、掉落选格、范围技能、安全区和传送点都靠服务端查格子。
+  - 待评估的方向：①只给服务端提取"碰撞层"（宽高加上每格 1 位），文件约缩到原来的 1/112，服务端也不用再放美术资源；②稀疏的 Cell，或者用位图加"有对象或区域时才创建 Cell"；③空闲地图卸载，长时间没人的懒加载地图释放掉；④默认保持 `LazyLoadMaps=True`，并在后台显示每张地图的加载状态和占用。
+  - 验收（待定）：给出官方数据下各方案前后的内存和启动时间对比；碰撞结果与原实现逐格一致（自动比对全部 244 张图）。
 
 ### 1D. 部署与替换
 
@@ -257,3 +275,4 @@
 | 2026-12-22 | P1-4 | Web 前端框架：登录页、后台外壳、仪表盘、中英文切换、令牌自动刷新；严格 CSP 和安全头；SeedTestDatabase 新增 `--admin` 参数 | T-WEB：通过 57 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工走查通过 |
 | 2026-12-22 | P1-6 | 仪表盘指标和服务器控制（启动、停止、立即存档、GC）；ServerControl 把停止游戏世界和关闭进程分开；支持 SIGTERM 正常关闭 | T-WEB：通过 77 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；用官方数据在 Chrome 中人工测试通过 |
 | 2026-12-22 | P1-7 | 系统日志和聊天日志：LogBuffer 环形缓冲区、轮询接口、日志页面；前端拆成 ui.js 加 pages/；修复控制台模式不写 Logs.txt、Linux 日志路径、停服时丢日志 | T-WEB：通过 87 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；用官方数据在 Chrome 中人工测试通过 |
+| 2026-12-22 | P1-8 | 账号管理：查询、筛选、详情、封号/禁言、身份、重置密码、踢下线；新增 GameThread 帮助类；修复种子工具的时区问题；新增 P1-22 地图资源优化待办 | T-WEB：通过 120 项（包含持久化验证）；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
