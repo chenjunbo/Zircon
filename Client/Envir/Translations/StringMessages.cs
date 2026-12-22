@@ -268,6 +268,9 @@ namespace Client.Envir.Translations
         public abstract string LoginConnectionAttemptMessage { get; set; }
         public abstract string LoginConnectionAttemptCaption { get; set; }
         public abstract string LoginLoadingMessage { get; set; }
+        public abstract string ClientDataUpdatingMessage { get; set; }
+        public abstract string ClientDataUpdatedNextLogin { get; set; }
+        public abstract string ClientDataUpdateFailed { get; set; }
         public abstract string LoginLoadingCaption { get; set; }
         public abstract string LoginDialogTitle { get; set; }
         public abstract string LoginDialogEMailHelpHint { get; set; }

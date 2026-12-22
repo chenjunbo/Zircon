@@ -270,6 +270,9 @@ namespace Client.Envir.Translations
         public override string LoginConnectionAttemptMessage { get; set; } = "Attempting to connect to the server.\nAttempt:{0}";
         public override string LoginConnectionAttemptCaption { get; set; } = "Connecting";
         public override string LoginLoadingMessage { get; set; } = "Loading Client Information...\nPlease wait...";
+        public override string ClientDataUpdatingMessage { get; set; } = "Updating game data...\nPlease wait...";
+        public override string ClientDataUpdatedNextLogin { get; set; } = "Game data was updated to {0}; it is used from your next login.";
+        public override string ClientDataUpdateFailed { get; set; } = "Game data update failed: {0}";
         public override string LoginLoadingCaption { get; set; } = "Loading";
         public override string LoginDialogTitle { get; set; } = "Enter your Email and Password";
         public override string LoginDialogEMailHelpHint { get; set; } = "E-Mail Address.\nFormat: Example@Example.Com.\nMax Length: {0} characters.";

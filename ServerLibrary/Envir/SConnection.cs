@@ -299,6 +299,17 @@ namespace Server.Envir
                 SystemDatabaseVersion = SEnvir.Session?.RefreshSystemVersion(),
             });
         }
+        private DateTime _clientDataNext;
+        /// <summary>P1-23: a client asks for game data (before loading it, or after ClientDataAvailable). One request per 5 seconds.</summary>
+        public void Process(G.ClientDataRequest p)
+        {
+            if (Stage == GameStage.None || Stage == GameStage.Disconnected) return;
+            if (SEnvir.Now < _clientDataNext) return;
+            _clientDataNext = SEnvir.Now.AddSeconds(5);
+            string fingerprint = p.Fingerprint ?? "";
+            if (fingerprint.Length > 64 * 1024) return;
+            System.Threading.Tasks.Task.Run(() => ClientDataPackage.Send(this, fingerprint));
+        }
         public void Process(G.Ping p)
         {
             if (Stage == GameStage.None) return;

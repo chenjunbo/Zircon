@@ -63,12 +63,45 @@ namespace Server.Envir
             public string DataVersion { get; set; }
             public long Size { get; set; }
             public string Sha256 { get; set; }
+            /// <summary>SHA-256 of the decrypted contents (equal to Sha256 when the database is not encrypted).</summary>
+            public string ContentSha256 { get; set; }
+            /// <summary>SHA-256 of the table layout; a delta can only be applied by a client with the same layout.</summary>
+            public string HeaderSha256 { get; set; }
             public DateTime BuiltUtc { get; set; }
             public long SourceSize { get; set; }
             public string SourceSha256 { get; set; }
             public List<TableInfo> Tables { get; set; } = new();
             public string[] RemovedTables { get; set; } = ClientDataPackage.RemovedTables;
             public Dictionary<string, string[]> BlankedFields { get; set; } = ClientDataPackage.BlankedFields;
+        }
+
+        /// <summary>What a client gets for its fingerprint: the changed tables (Delta) or the whole decrypted file.</summary>
+        public sealed record Reply(string DataVersion, bool Delta, string ContentSha256, byte[] Data, int Tables);
+
+        /// <summary>Set by the host (ServerCore) that keeps the package; null means clients cannot be updated.</summary>
+        public static Func<string, Reply> Provider;
+
+        public const int PartSize = 60 * 1024;
+
+        /// <summary>Answers a client's request in pieces. Runs off the game thread (building or reading the package takes time).</summary>
+        public static void Send(SConnection connection, string fingerprint)
+        {
+            Reply reply = null;
+            try { reply = Provider?.Invoke(fingerprint); }
+            catch (Exception ex) { SEnvir.Log($"[Client Data] Could not prepare game data for {connection.IPAddress}: {ex.Message}"); }
+            if (reply == null) { connection.Enqueue(new Library.Network.GeneralPackets.ClientDataPart()); return; }
+
+            for (int offset = 0; offset < reply.Data.Length; offset += PartSize)
+            {
+                if (!connection.Connected) return;
+                int length = Math.Min(PartSize, reply.Data.Length - offset);
+                connection.Enqueue(new Library.Network.GeneralPackets.ClientDataPart
+                {
+                    DataVersion = reply.DataVersion, Delta = reply.Delta, ContentSha256 = reply.ContentSha256,
+                    Offset = offset, Total = reply.Data.Length, Data = reply.Data.AsSpan(offset, length).ToArray(),
+                });
+            }
+            SEnvir.Log($"[Client Data] Sent {(reply.Delta ? $"{reply.Tables} changed table(s)" : "the whole file")} of data version {reply.DataVersion} ({reply.Data.Length / 1024} KB) to {connection.IPAddress}");
         }
 
         public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -95,15 +128,20 @@ namespace Server.Envir
                 string target = Path.Combine(outFolder, "System.db");
                 File.Move(Path.Combine(work, "System.db"), target, true);
 
+                byte[] plain = SystemDbFile.ReadPlain(target);
+                SystemDbFile parts = SystemDbFile.Parse(plain);
+                var rows = SystemTypes().ToDictionary(t => t.Name, t => Rows(session, t).Count);
                 var manifest = new Manifest
                 {
                     DataVersion = version,
                     Size = new FileInfo(target).Length,
                     Sha256 = Hash(File.ReadAllBytes(target)),
+                    ContentSha256 = Hash(plain),
+                    HeaderSha256 = parts.HeaderHash,
                     BuiltUtc = DateTime.UtcNow,
                     SourceSize = new FileInfo(systemDb).Length,
                     SourceSha256 = Hash(File.ReadAllBytes(systemDb)),
-                    Tables = TableHashes(session),
+                    Tables = parts.Tables.Select((t, i) => new TableInfo { Name = t, Rows = rows.GetValueOrDefault(t), Sha256 = Hash(parts.Blocks[i]) }).OrderBy(t => t.Name).ToList(),
                 };
                 File.WriteAllText(Path.Combine(outFolder, "manifest.json"), JsonSerializer.Serialize(manifest, Json));
                 return manifest;
@@ -168,20 +206,6 @@ namespace Server.Envir
             var seen = new HashSet<ItemInfo>();
             foreach (DropInfo drop in Rows(session, typeof(DropInfo)).Cast<DropInfo>().ToList())
                 if (drop.Item == null || !seen.Add(drop.Item)) drop.Delete();
-        }
-
-        private static List<TableInfo> TableHashes(Session session)
-        {
-            var list = new List<TableInfo>();
-            foreach (Type type in SystemTypes())
-            {
-                object collection = session.GetCollection(type);
-                const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-                collection.GetType().GetMethod("SaveObjects", any).Invoke(collection, null);
-                byte[] data = (byte[])collection.GetType().GetMethod("GetSaveData", any).Invoke(collection, null);
-                list.Add(new TableInfo { Name = type.Name, Rows = Rows(session, type).Count, Sha256 = Hash(data) });
-            }
-            return list;
         }
 
         public static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();

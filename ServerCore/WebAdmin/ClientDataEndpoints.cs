@@ -4,6 +4,8 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Library;
+using MirDB;
 using Server.Envir;
 
 namespace Server.WebAdmin
@@ -25,6 +27,21 @@ namespace Server.WebAdmin
         {
             app.MapGet("/client-data/manifest.json", (Delegate)((HttpContext c) => ServeManifest(c)));
             app.MapGet("/client-data/System.db", (Delegate)((HttpContext c) => ServeFile(c)));
+
+            app.MapPost("/client-data/delta", (Delegate)(async (HttpContext c) =>
+            {
+                using var reader = new StreamReader(c.Request.Body);
+                char[] buffer = new char[64 * 1024 + 1];
+                int read = await reader.ReadBlockAsync(buffer, 0, buffer.Length);
+                if (read > 64 * 1024) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                var reply = Reply(new string(buffer, 0, read));
+                if (reply == null) return Results.NotFound();
+                if (!reply.Delta) return GameThread.Error(StatusCodes.Status409Conflict, "full_required", "The table layout differs: download /client-data/System.db.");
+                c.Response.Headers["X-Data-Version"] = reply.DataVersion;
+                c.Response.Headers["X-Changed-Tables"] = reply.Tables.ToString();
+                return Results.File(reply.Data, "application/octet-stream", "delta.zcdd");
+            }));
+            ClientDataPackage.Provider = Reply;
 
             var g = app.MapGroup("/api/clientdata").RequireAuthorization();
             g.MapGet("", () => Status(false));
@@ -56,6 +73,45 @@ namespace Server.WebAdmin
                 return manifest;
             }
         });
+
+        /// <summary>For a client's fingerprint: the changed tables, or the whole decrypted file when the layout differs or it has none.</summary>
+        public static ClientDataPackage.Reply Reply(string fingerprint)
+        {
+            var m = Current();
+            if (m == null) return null;
+            byte[] plain = DbEditor.Locked(() => SystemDbFile.ReadPlain(Path.Combine(Folder, "System.db")));
+            var file = SystemDbFile.Parse(plain);
+            var have = SystemDbFile.ParseFingerprint(fingerprint);
+            int changed = 0;
+            byte[] delta = have.Count > 0 ? file.DeltaFrom(have, out changed) : null;
+            return delta != null
+                ? new ClientDataPackage.Reply(m.DataVersion, true, m.ContentSha256, delta, changed)
+                : new ClientDataPackage.Reply(m.DataVersion, false, m.ContentSha256, plain, file.Tables.Count);
+        }
+
+        /// <summary>
+        /// After a save: tells connected clients a new data version exists (they ask for the changed tables). Called
+        /// while the editor lock is held, so the package is built on another task once the save has released it.
+        /// </summary>
+        public static void Announce()
+        {
+            if (ServerControl.State != EnvironmentState.Running) return;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+            try
+            {
+                string version = Current()?.DataVersion;
+                if (version == null) return;
+                MainThreadDispatcher.InvokeAsync(() =>
+                {
+                    foreach (SConnection con in SEnvir.Connections)
+                        if (con.Stage != GameStage.None && con.Stage != GameStage.Disconnected)
+                            con.Enqueue(new Library.Network.GeneralPackets.ClientDataAvailable { DataVersion = version });
+                });
+            }
+            catch (Exception ex) { SEnvir.Log($"[Client Data] Could not announce the new data: {ex.Message}"); }
+            });
+        }
 
         private static IResult Status(bool force)
         {

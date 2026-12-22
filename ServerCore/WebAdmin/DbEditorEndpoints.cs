@@ -362,6 +362,7 @@ namespace Server.WebAdmin
             }
             SEnvir.Log($"[Web Admin] Game data saved to System.db (version {s.SystemDatabaseVersion}); {hot.Summary}; by {GameThread.Who(c)}");
             foreach (string e in hot.Errors) SEnvir.Log($"[Web Admin] Hot apply error: {e}");
+            ClientDataEndpoints.Announce(); // P1-23: online clients fetch the changed tables
             return Results.Ok(new
             {
                 status = Status(), version = s.SystemDatabaseVersion,

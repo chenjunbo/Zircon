@@ -9,6 +9,9 @@ using System.Text.Json;
 using ZirconTestSupport;
 using S = Library.Network.ServerPackets;
 using C = Library.Network.ClientPackets;
+using G = Library.Network.GeneralPackets;
+using MirDB;
+using Library.SystemModels;
 
 // Black-box checks for the web admin hosted by ServerCore.
 // Starts the BUILT ServerCore (build it first) in disposable folders with seeded test databases,
@@ -1401,6 +1404,67 @@ async Task RunGameChecks(TestServer server)
     await using (var bot4 = await GameBot.ConnectAsync(server.GamePort))
     {
         Check((await bot4.LoginAsync(GameEmail, GamePassword)).Result != LoginResult.Success && (await bot4.LoginAsync(GameEmail, "BotPass2")).Result == LoginResult.Success, "game login: old password refused, new one accepted");
+    }
+
+    // P1-23: game data over the game connection, as the client does it before loading its data (Library.ClientDataReceiver).
+    string botData = Path.Combine(server.Folder, "BotClientData");
+    Directory.CreateDirectory(botData);
+    string botDb = Path.Combine(botData, "System.db");
+    File.Copy(officialDb, botDb); // a client with the full official System.db
+    await using (var bot5 = await GameBot.ConnectAsync(server.GamePort))
+    {
+        var good = await bot5.WaitAsync<G.GoodVersion>();
+        var manifest = (await ItemCall(HttpMethod.Get, "client-data/manifest.json")).Body;
+        Check(good.SystemDatabaseVersion == manifest.GetProperty("dataVersion").GetString() && ClientDataReceiver.LocalVersion(botDb) != good.SystemDatabaseVersion,
+            "the client learns the data version at connect and has no matching local version");
+        async Task<(ClientDataReceiver Receiver, int Parts)> Fetch(GameBot b)
+        {
+            b.Send(ClientDataReceiver.Request(botDb));
+            var receiver = new ClientDataReceiver();
+            int parts = 0;
+            while (true) { parts++; if (receiver.Add(await b.WaitAsync<G.ClientDataPart>(null, TimeSpan.FromSeconds(20)))) return (receiver, parts); }
+        }
+        var (first, firstParts) = await Fetch(bot5);
+        int firstKb = first.Total / 1024; bool firstDelta = first.Delta;
+        int replaced = first.ApplyTo(botDb);
+        // The official file was written with an older table layout (field lists), so the whole file is sent.
+        Check(SystemDbFile.Hash(SystemDbFile.ReadPlain(botDb)) == manifest.GetProperty("contentSha256").GetString() && ClientDataReceiver.LocalVersion(botDb) == good.SystemDatabaseVersion,
+            $"official System.db → {(firstDelta ? $"{replaced} changed tables" : "the whole file (different table layout)")} sent ({firstKb} KB in {firstParts} parts); the result equals the server's package");
+        string olderPackage = Path.Combine(botData, "older.db");
+        File.Copy(botDb, olderPackage);
+        var cliSession = new Session(SessionMode.Users, botData + Path.DirectorySeparatorChar, Path.Combine(botData, "bk") + Path.DirectorySeparatorChar) { BackUp = false };
+        cliSession.Initialize(typeof(ItemInfo).Assembly);
+        Check(cliSession.SystemDatabaseVersion == good.SystemDatabaseVersion && cliSession.GetCollection<ItemInfo>().Count > 1000 && cliSession.GetCollection<SafeZoneInfo>().Count == 0,
+            "the updated System.db loads like the client loads it, with the server's version");
+
+        // The server announces a save; the client fetches just the changed tables.
+        var anyItem = (await ItemCall(HttpMethod.Get, "api/db/ItemInfo?pageSize=1")).Body.GetProperty("items")[0];
+        int anyItemIdx = anyItem.GetProperty("index").GetInt32();
+        int oldPrice = (await ItemCall(HttpMethod.Get, $"api/db/ItemInfo/{anyItemIdx}")).Body.GetProperty("row").GetProperty("Price").GetInt32();
+        await ItemCall(HttpMethod.Put, $"api/db/ItemInfo/{anyItemIdx}", new { values = new Dictionary<string, object> { ["Price"] = oldPrice + 1 } });
+        string newVersion = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("version").GetString()!;
+        var announced = await bot5.WaitAsync<G.ClientDataAvailable>(null, TimeSpan.FromSeconds(10));
+        Check(announced.DataVersion == newVersion, $"after a save, connected clients are told the new data version ({newVersion})");
+        await Task.Delay(TimeSpan.FromSeconds(5.5)); // one request per 5 seconds per connection
+        var (second, secondParts) = await Fetch(bot5);
+        int secondKb = second.Total / 1024; bool secondDelta = second.Delta;
+        int replaced2 = second.ApplyTo(botDb);
+        var manifest2 = (await ItemCall(HttpMethod.Get, "client-data/manifest.json")).Body;
+        Check(secondDelta && replaced2 == 2 && SystemDbFile.Hash(SystemDbFile.ReadPlain(botDb)) == manifest2.GetProperty("contentSha256").GetString(),
+            $"the update after a save carries only the changed tables ({replaced2}: item table and version stamp; {secondKb} KB in {secondParts} part(s), delta={secondDelta})");
+
+        // The same over HTTP: the delta for an older copy.
+        File.Copy(olderPackage, botDb, true);
+        var deltaRequest = new HttpRequestMessage(HttpMethod.Post, "client-data/delta") { Content = new StringContent(SystemDbFile.Parse(SystemDbFile.ReadPlain(botDb)).Fingerprint()) };
+        var deltaResponse = await http.SendAsync(deltaRequest);
+        byte[] delta = await deltaResponse.Content.ReadAsByteArrayAsync();
+        byte[] applied = SystemDbFile.Parse(SystemDbFile.ReadPlain(botDb)).Apply(delta);
+        Check(deltaResponse.StatusCode == HttpStatusCode.OK && SystemDbFile.Hash(applied) == manifest2.GetProperty("contentSha256").GetString(),
+            $"HTTP: POST /client-data/delta with the client's hashes gives the changed tables ({deltaResponse.Headers.GetValues("X-Changed-Tables").First()}), and applying them gives the package");
+        var badLayout = new HttpRequestMessage(HttpMethod.Post, "client-data/delta") { Content = new StringContent("Header=0000\nItemInfo=1") };
+        Check((await http.SendAsync(badLayout)).StatusCode == HttpStatusCode.Conflict, "HTTP: a different table layout gets 409 full_required");
+        await ItemCall(HttpMethod.Put, $"api/db/ItemInfo/{anyItemIdx}", new { values = new Dictionary<string, object> { ["Price"] = oldPrice } });
+        await ItemCall(HttpMethod.Post, "api/db/save");
     }
 }
 

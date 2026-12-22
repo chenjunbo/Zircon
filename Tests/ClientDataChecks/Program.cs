@@ -102,6 +102,24 @@ try
     Check(Rows(cli, typeof(RespawnInfo)).Cast<RespawnInfo>().All(r => r.Count == 0 && r.Delay == 0), "spawn rows carry no counts or timings");
     Check(cliItems.All(i => i.Stats.Values.OrderBy(k => k.Key).SequenceEqual(srcItems[i.Index].Stats.Values.OrderBy(k => k.Key))), "item stats (from item stat rows) are the same on the client");
 
+    // File parts and deltas (SystemDbFile): exact round trips, and a delta that does not fit is refused.
+    byte[] srcPlain = SystemDbFile.ReadPlain(source), pkgPlain = SystemDbFile.ReadPlain(pkg);
+    var srcFile = SystemDbFile.Parse(srcPlain); var pkgFile = SystemDbFile.Parse(pkgPlain);
+    Check(srcFile.ToBytes().SequenceEqual(srcPlain) && pkgFile.ToBytes().SequenceEqual(pkgPlain), $"System.db splits into header and {pkgFile.Tables.Count} tables and joins back to the same bytes");
+    Check(SystemDbFile.Hash(pkgPlain) == manifest.ContentSha256 && pkgFile.HeaderHash == manifest.HeaderSha256
+          && manifest.Tables.All(t => pkgFile.TableHashes()[t.Name] == t.Sha256), "manifest content, layout and table hashes are those of the file");
+    byte[] none = pkgFile.DeltaFrom(SystemDbFile.ParseFingerprint(pkgFile.Fingerprint()), out int noneChanged);
+    Check(noneChanged == 0 && pkgFile.Apply(none).SequenceEqual(pkgPlain), "an up-to-date client gets an empty delta");
+    var older = SystemDbFile.Parse(pkgPlain); int itemTable = older.Tables.IndexOf("ItemInfo");
+    older.Blocks[itemTable] = older.Blocks[itemTable].Take(older.Blocks[itemTable].Length / 2).ToArray(); // a client with a different item table
+    byte[] fix = pkgFile.DeltaFrom(SystemDbFile.ParseFingerprint(older.Fingerprint()), out int fixChanged);
+    Check(fixChanged == 1 && older.Apply(fix).SequenceEqual(pkgPlain), "a client with one different table gets just that table, and the result matches");
+    byte[] tampered = fix.ToArray(); tampered[^1] ^= 0xFF;
+    bool refused = false; try { older.Apply(tampered); } catch (InvalidDataException) { refused = true; }
+    Check(refused, "a damaged delta is refused (content hash)");
+    Check(pkgFile.DeltaFrom(SystemDbFile.ParseFingerprint(srcFile.Fingerprint()), out _) == null || srcFile.HeaderHash == pkgFile.HeaderHash,
+        "a client with another table layout gets no delta (whole file instead)");
+
     // The client code must not use what the package leaves out.
     string Code(string dir, string exclude = null) => string.Join("\n", Directory.GetFiles(Path.Combine(repo, dir), "*.cs", SearchOption.AllDirectories)
         .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && (exclude == null || !f.Contains(exclude)))

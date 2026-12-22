@@ -269,6 +269,9 @@ namespace Client.Envir.Translations
         public override string LoginConnectionAttemptMessage { get; set; } = "正在尝试连接至服务器.\n尝试次数:{0}";
         public override string LoginConnectionAttemptCaption { get; set; } = "连接中";
         public override string LoginLoadingMessage { get; set; } = "正在加载客户端信息...\n请稍候...";
+        public override string ClientDataUpdatingMessage { get; set; } = "正在更新游戏数据...\n请稍候...";
+        public override string ClientDataUpdatedNextLogin { get; set; } = "游戏数据已更新到 {0}，下次登录时生效。";
+        public override string ClientDataUpdateFailed { get; set; } = "游戏数据更新失败：{0}";
         public override string LoginLoadingCaption { get; set; } = "加载中";
         public override string LoginDialogTitle { get; set; } = "输入你的邮箱和密码";
         public override string LoginDialogEMailHelpHint { get; set; } = "邮箱地址.\n格式: Example@Example.Com.\n长度限制: {0}个字符.";

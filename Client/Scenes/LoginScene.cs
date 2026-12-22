@@ -1,4 +1,4 @@
-using Client.Controls;
+﻿using Client.Controls;
 using Client.Envir;
 using Shared.Rendering;
 using Client.Scenes.Views;
@@ -289,7 +289,7 @@ namespace Client.Scenes
 
             if (!CEnvir.Loaded)
             {
-                string message = CEnvir.Language.LoginLoadingMessage;
+                string message = CEnvir.ClientDataUpdating ? CEnvir.Language.ClientDataUpdatingMessage : CEnvir.Language.LoginLoadingMessage;
 
                 if (ConnectionBox == null)
                 {
@@ -407,7 +407,13 @@ namespace Client.Scenes
             string clientVersion = CEnvir.ClientSystemDatabaseVersion;
             string serverVersion = CEnvir.ServerSystemDatabaseVersion;
 
-            if (CEnvir.Loading)
+            ClientDataReceiver clientData = CEnvir.ClientData; // cleared by the update task when it finishes
+            if (clientData != null)
+            {
+                SystemDatabaseVersionLabel.Text = clientData.Total > 0 ? $"Database: Updating {clientData.Received * 100L / clientData.Total}%" : "Database: Updating";
+                SystemDatabaseVersionLabel.ForeColour = Color.Yellow;
+            }
+            else if (CEnvir.Loading)
             {
                 SystemDatabaseVersionLabel.Text = "Database: Loading";
                 SystemDatabaseVersionLabel.ForeColour = Color.Yellow;

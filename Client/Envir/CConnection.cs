@@ -149,9 +149,24 @@ namespace Client.Envir
 
             LoginScene scene = DXControl.ActiveScene as LoginScene;
 
-            scene?.LoadDatabase();
+            // P1-23: fetch the server's game data first when ours is from another version (then load it).
+            if (scene != null && !string.IsNullOrWhiteSpace(p.SystemDatabaseVersion) && ClientDataReceiver.LocalVersion(CEnvir.SystemDbPath) != p.SystemDatabaseVersion)
+                CEnvir.BeginClientDataUpdate(reloadAfter: true);
+            else
+                scene?.LoadDatabase();
 
             Enqueue(new C.SelectLanguage { Language = Config.Language });
+        }
+        public void Process(G.ClientDataPart p)
+        {
+            CEnvir.ClientDataPart(p);
+        }
+        public void Process(G.ClientDataAvailable p)
+        {
+            // New game data was saved on the server: fetch the changed tables now; in game they are used from the next login.
+            CEnvir.ServerSystemDatabaseVersion = p.DataVersion;
+            if (ClientDataReceiver.LocalVersion(CEnvir.SystemDbPath) == p.DataVersion) return;
+            CEnvir.BeginClientDataUpdate(reloadAfter: DXControl.ActiveScene is LoginScene);
         }
         public void Process(G.Ping p)
         {

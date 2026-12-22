@@ -20,9 +20,9 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 387，其中 98 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 394，其中 105 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
-| T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 17）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
+| T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 23）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -239,7 +239,13 @@
     - 新增 `ServerLibrary/Envir/ClientDataPackage.cs`：从 System.db 生成客户端数据包：上面这些表清空；掉落行只留物品（每件物品一行，去掉怪物、几率、数量）；刷怪行只留怪物和区域（去掉数量、间隔等）；其他表逐字段原样保留，**数据版本号和服务端相同**，客户端照常当 System.db 读。规则写在带版本号的数据清单（manifest.json：格式、格式版本、规则版本 profile、数据版本、大小、SHA-256、每张表的行数和哈希、去掉的表和字段），以后客户端需要更多数据时提高 profile，服务端会自动重建。官方数据：5631 KB → 5321 KB（主要目的是不再把掉落几率、刷怪设置、NPC 脚本逻辑发给玩家；体积大头是客户端确实要用的数据）。
     - 新增 `ServerCore/WebAdmin/ClientDataEndpoints.cs`：`GET /client-data/manifest.json`、`GET /client-data/System.db`（**不用登录**，内容就是每个客户端本来就有的数据；ETag 是 SHA-256，没变化回 304），`GET /api/clientdata`、`POST /api/clientdata/build`（管理员）。数据包放在 `Database/ClientData/`，System.db 变了（按文件哈希判断）或规则版本变了才重建，重建时持有编辑器锁，不会读到保存到一半的文件。
     - 测试：新增 T-CDATA（17 项）：官方库生成数据包，按客户端的方式（Users 模式）打开，和原库逐表逐行逐字段比较（15802 行一致，只有规定的字段被清空）；运势查看器的 798 件可掉落物品不变；每张地图的怪物列表不变；物品属性不变；版本号相同；manifest 哈希正确；**客户端和共享代码里没有用到被去掉的表或列表**（以后客户端改了，这项会提醒更新规则）。T-WEB 新增 6 项：匿名下载、文件和清单一致、ETag 304、管理接口要登录、同一个库重建结果完全相同、保存后数据包跟着换版本且只有改动的表哈希变化。
-  - [ ] **第 2 步（待做）**：客户端：登录前比较版本，不一致就从 HTTP 下载（或经游戏连接收取）新数据包替换 `Data/System.db` 并重新加载；增量更新（按 manifest 里每张表的哈希只取变化的表）；服务端保存后通知在线客户端。
+  - [x] **第 2 步：增量更新、游戏连接传输、客户端自动更新（已完成，真实客户端界面待你实测，见「待你决定」第 11 条）**。
+    - 新增 `LibraryCore/MirDB/SystemDbFile.cs`：把 System.db（解密后）拆成「表结构头 + 每张表的数据块」，拼回去字节完全一致；客户端发自己每张表的哈希（指纹），服务端只回不同的表（增量包，格式 ZCDD v1，带目标内容的 SHA-256），表结构不同（比如老版本写的库）就回整个文件。客户端拼好后**按服务端的内容哈希校验**，对不上就不写。
+    - 游戏连接：新增 3 个通用包 `ClientDataRequest`（客户端 → 服务端，指纹）、`ClientDataPart`（服务端 → 客户端，每片 60 KB）、`ClientDataAvailable`（服务端保存游戏数据后通知所有在线连接）。这 3 个包不转发给观战者；服务端在后台线程准备数据，不卡游戏循环；每个连接 5 秒最多请求一次。**注意：加了新包，包编号会变，服务端和客户端要用同一版本的 LibraryCore 一起更新。**
+    - HTTP：`POST /client-data/delta`（请求体是指纹，回增量包；表结构不同回 409 full_required，改下 `/client-data/System.db`）。
+    - 客户端（`Client/Envir/CEnvir.cs`、`CConnection.cs`、`LoginScene.cs`）：连上后收到服务端的数据版本，和 `Data/ClientData.version` 不一样就先请求更新（登录框显示「正在更新游戏数据」和百分比），写好新的 `Data/System.db` 再加载；更新失败就用原来的数据加载并提示。游戏中收到 `ClientDataAvailable` 会在后台下载变化的表，聊天框提示「游戏数据已更新到 X，下次登录时生效」（游戏中不替换正在用的数据，避免物品、怪物等对象错乱）。收发逻辑在 `LibraryCore/ClientDataReceiver.cs`，客户端和测试机器人共用。
+    - 测试：T-CDATA 增加到 23 项（拆分/拼接字节一致、清单哈希、最新客户端得到空增量、只差一张表就只发这张、损坏的增量被拒、表结构不同不给增量）。T-WEB 新增 7 项（Run C 机器人走游戏连接）：拿官方完整 System.db 的客户端连上，服务端发整个文件（官方库是旧表结构），89 片 5307 KB，结果和服务端数据包哈希一致，按客户端方式能打开；后台保存后机器人收到新版本通知，再请求只收到 2 张表（物品表和版本戳，108 KB）；HTTP 增量同样正确；表结构不同回 409。客户端项目编译通过。
+    - 没做到：真实客户端（DirectX 窗口）在这台机器的后台会话里没有跑起游戏循环（连接都没发起），无法自动实测，需要你在桌面上试一次。
 - [ ] **P1-24 部分游戏数据免重启生效（热更新）**（用户 2026-12-22 提出）：目前编辑器保存后要重启游戏世界才生效。想法：给字段分级，纯数值字段（物品价格、掉落几率、怪物经验等）保存时在游戏线程里同步写到运行中的对象，立即生效；启动时预先构建的数据（刷怪点、地图区域、NPC 和商店、技能等）需要重建相关对象，单独评估；增删行和插入后的整体编号后移仍然需要重启。客户端显示依赖本地 System.db，要和 P1-23 一起设计。
   - **【已决定 2026-12-22】**：目标是**尽量所有内容都不需要重启**。做法：修改后重新加载对应的资源（例如重建刷怪点、NPC、商店、地图区域等运行时对象），前提是不会造成数据中断（在线玩家、背包物品、进行中的任务等不能丢或错乱）；确实不能安全热加载的，明确标出来仍需重启。
   - [x] **第 1 步：字段值和服务端专用的新行（已完成）**。新增 `ServerCore/WebAdmin/HotReload.cs`：游戏世界运行时点「保存到 System.db」，保存后在游戏线程里把编辑器和运行中的数据逐表逐行比较（同表同编号），改过的字段直接写到运行中的对象上，引用字段指向运行中同编号的对象；然后重建派生数据：物品/怪物/地图/活动等的属性合计（StatsChanged，改了属性行也会重建它所属的物品）、金币和精炼石等按效果查找的物品、BOSS 列表；改了物品、套装、地图的属性时，**在线玩家的属性立即重算并发给客户端**。服务端专用的新行（物品属性、怪物属性、掉落、地图属性、套装属性、副本属性、声望属性）也直接加到运行中的游戏，编号和编辑器一致。保存结果里列出「仍需重启」的部分和原因：新增的物品、怪物、NPC、地图等（客户端的 System.db 里还没有，见 P1-23）、删除的行、地图搭建时用到的数据（区域、安全区、守卫、城堡、矿区，以及指向区域的字段、地图文件名）、引用了游戏里还没有的新行。已经在地图上的怪物、NPC 和物品保留生成时的数值（怪物重生后用新值），和原版一致。页面：保存后的提示里显示应用了多少、哪些需要重启。
@@ -363,6 +369,7 @@
 9. **数据库加密强度**（P1-13 发现）：服务器会把数据库密钥发给每个连接的客户端，而 Users.db 用的也是这把密钥。如果要真正保护玩家数据，Users.db 需要单独用一把只有服务器知道的密钥（需要改 MirDB 和协议），在阶段 2 评估。
 
 10. **【待你决定】服务端地图内存（P1-22 后续）**：方案①（碰撞层）已做完，省的是磁盘和读取时间，**内存没变**：全量加载 248 张图仍约 1.5 GB，默认的懒加载（`LazyLoadMaps=True`）启动约 171 MB。要继续省内存，可选：②可走格不再每格建 `Cell` 对象，改成位图，只在格子上有东西（玩家、怪、物品、区域）时才建（改动大，涉及移动、寻路、刷怪、范围技能的所有查格子代码，收益最大）；③懒加载的地图长时间没人就卸载（改动小，要处理地图上的怪和掉落物、定时事件）；④只在后台显示每张图的加载状态和内存（最小改动）。**要做哪几个？**
+11. **【请你实测】客户端自动更新游戏数据（P1-23）**：自动测试用的是协议机器人，真实客户端界面我这边跑不起来。试法：编译 Client，`Zircon.ini` 的 `[Network]` 里设 `UseNetworkConfig=True` 和服务端地址端口，客户端 `Data/System.db` 用一份旧的（比如官方原版），启动后登录框应先显示「正在更新游戏数据」，然后正常加载；`Data/ClientData.version` 会写上服务端的数据版本。进游戏后在后台改一个物品并保存，聊天框应出现「游戏数据已更新到 …，下次登录时生效」。**有问题告诉我现象即可。**
 
 ---
 
@@ -399,3 +406,4 @@
 | 2026-12-22 | P1-24 第 1 步 | 保存游戏数据时直接应用到运行中的游戏（字段值、服务端专用新行、派生数据重建、在线玩家属性重算），不能应用的列出原因 | T-WEB：376（93 项 Run C，新增 8 项含机器人收到属性更新）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-22 | P1-24 第 2 步 | 热更新支持新增刷怪点、刷怪点换区域、只被刷怪/传送终点使用的区域重画；被其他功能使用的区域列为需重启；新增运行中地图对象接口 | T-WEB：381（98 项 Run C，新增 5 项：重画区域 + 新刷怪点 20 秒内刷出 4 只怪且都在新区域内）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P1-23 第 1 步 | 精简客户端数据包（去掉客户端用不到的表、掉落几率和刷怪设置）、带版本的数据清单、公开 HTTP 下载（ETag）和管理接口 | T-CDATA：17（新增）；T-WEB：387（98 项 Run C，新增 6 项）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
+| 2026-12-23 | P1-23 第 2 步 | System.db 按表拆分/增量包（内容哈希校验）、游戏连接 3 个新包、HTTP 增量接口、保存后通知在线客户端、客户端登录前自动更新和游戏中后台更新 | T-CDATA：23；T-WEB：394（105 项 Run C，新增 7 项：机器人整包和增量更新、保存通知、HTTP 增量、409）；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；真实客户端界面待用户实测 |

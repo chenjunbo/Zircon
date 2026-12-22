@@ -65,6 +65,64 @@ namespace Client.Envir
         public static bool DatabaseLoadAttempted;
         public static bool Loading { get; private set; }
 
+        // P1-23: game data updates from the server (see Library.ClientDataReceiver).
+        public const string SystemDbPath = @".\Data\System.db";
+        public static ClientDataReceiver ClientData;
+        public static bool ClientDataUpdating => ClientData != null;
+        private static bool _clientDataReloadAfter;
+        private static volatile bool _clientDataReloadPending;
+        private static volatile string _clientDataMessage;
+
+        /// <summary>Asks the server for the tables that differ from the local System.db.</summary>
+        public static void BeginClientDataUpdate(bool reloadAfter)
+        {
+            if (ClientData != null || Connection == null) return;
+            ClientData = new ClientDataReceiver();
+            _clientDataReloadAfter = reloadAfter;
+            CConnection connection = Connection;
+            Task.Run(() => connection.Enqueue(ClientDataReceiver.Request(SystemDbPath)));
+        }
+
+        public static void ClientDataPart(Library.Network.GeneralPackets.ClientDataPart p)
+        {
+            ClientDataReceiver receiver = ClientData;
+            if (receiver == null) return;
+            bool done;
+            try { done = receiver.Add(p); }
+            catch (Exception ex) { FinishClientData(false, ex.Message); return; }
+            if (!done) return;
+            Task.Run(() =>
+            {
+                try { receiver.ApplyTo(SystemDbPath); FinishClientData(true, null); }
+                catch (Exception ex) { FinishClientData(false, ex.Message); }
+            });
+        }
+
+        private static void FinishClientData(bool ok, string error)
+        {
+            string version = ClientData?.DataVersion;
+            ClientData = null;
+            if (!ok) _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, error);
+            else if (!_clientDataReloadAfter) _clientDataMessage = string.Format(Language.ClientDataUpdatedNextLogin, version);
+            if (_clientDataReloadAfter) _clientDataReloadPending = true; // load the new (or, after a failure, the old) data
+        }
+
+        /// <summary>On the main thread: load the updated data at the login screen, or tell the player in game.</summary>
+        private static void ProcessClientData()
+        {
+            if (_clientDataReloadPending)
+            {
+                _clientDataReloadPending = false;
+                (DXControl.ActiveScene as LoginScene)?.LoadDatabase();
+            }
+            string message = _clientDataMessage;
+            if (message != null && (GameScene.Game != null || DXControl.ActiveScene is LoginScene))
+            {
+                _clientDataMessage = null;
+                GameScene.Game?.ReceiveChat(message, MessageType.System);
+            }
+        }
+
         public static string BuyAddress;
         public static string C;
 
@@ -163,6 +221,7 @@ namespace Client.Envir
                 return;
 
             UpdateRealtime();
+            ProcessClientData();
             UpdateSimulation();
             RenderGame();
 
