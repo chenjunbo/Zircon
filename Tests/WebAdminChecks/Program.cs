@@ -1769,6 +1769,48 @@ async Task RunGameChecks(TestServer server)
         string help = await Gm(gm, "@命令列表");
         Check(help.Contains("在线统计") && help.Contains("MOVE(") && help.Contains("地图") && help.Contains("LEVEL("), "@命令列表 lists the commands with their other names");
 
+        // P2-3: bag sort order. Two stackable potions whose name order is the reverse of their database order.
+        var allItems = new List<JsonElement>();
+        for (int page = 1; ; page++)
+        {
+            var pageBody = (await ItemCall(HttpMethod.Get, $"api/db/ItemInfo?pageSize=500&page={page}")).Body;
+            allItems.AddRange(pageBody.GetProperty("items").EnumerateArray());
+            if (page * 500 >= pageBody.GetProperty("total").GetInt32()) break;
+        }
+        string Stripped(JsonElement r) => (r.GetProperty("ItemName").GetString() ?? "").Replace(" ", "");
+        var potions = allItems.Where(r => (r.GetProperty("ItemType").ToString() is "Consumable" or "1") && r.GetProperty("StackSize").GetInt32() > 2
+                                          && Stripped(r).Length > 0 && Stripped(r).All(char.IsAsciiLetterOrDigit)
+                                          && allItems.First(o => string.Equals(Stripped(o), Stripped(r), StringComparison.OrdinalIgnoreCase)).GetProperty("index").GetInt32() == r.GetProperty("index").GetInt32())
+                              .OrderBy(r => r.GetProperty("index").GetInt32()).ToList();
+        (JsonElement A, JsonElement B)? pair = null;
+        for (int i = 0; i < potions.Count && pair == null; i++)
+            for (int j = i + 1; j < potions.Count && pair == null; j++)
+                if (string.CompareOrdinal(Stripped(potions[i]), Stripped(potions[j])) > 0 && string.Compare(potions[i].GetProperty("ItemName").GetString(), potions[j].GetProperty("ItemName").GetString(), StringComparison.CurrentCulture) > 0)
+                    pair = (potions[i], potions[j]);
+        if (pair == null) Check(false, "two potions to test the sort order with");
+        else
+        {
+            int lowIdx = pair.Value.A.GetProperty("index").GetInt32(), highIdx = pair.Value.B.GetProperty("index").GetInt32();
+            await Gm(gm, $"@MAKE {Stripped(pair.Value.A)} 1");
+            await Gm(gm, $"@MAKE {Stripped(pair.Value.B)} 1");
+            await Gm(gm, $"@MAKE {Stripped(pair.Value.A)} 1"); // a second partial stack: the sort merges it
+            async Task<List<ClientUserItem>> Sorted()
+            {
+                gm.Drain<S.ItemSort>();
+                gm.Send(new C.ItemSort { Grid = GridType.Inventory });
+                return (await gm.WaitAsync<S.ItemSort>(null, TimeSpan.FromSeconds(5))).Items.OrderBy(i => i.Slot).ToList();
+            }
+            List<int> Order(List<ClientUserItem> items) => items.Where(i => i.InfoIndex == lowIdx || i.InfoIndex == highIdx).Select(i => i.InfoIndex).ToList();
+            var sortedByName = await Sorted();
+            Check(Order(sortedByName).SequenceEqual(new[] { highIdx, lowIdx }) && sortedByName.First(i => i.InfoIndex == lowIdx).Count == 2,
+                $"bag sort by default (upstream): by name, partial stacks merged ({string.Join(",", Order(sortedByName))})");
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ItemSortByDatabaseOrder"] = true } });
+            var sortedByIndex = await Sorted();
+            Check(Order(sortedByIndex).SequenceEqual(new[] { lowIdx, highIdx }) && sortedByIndex.First(i => i.InfoIndex == lowIdx).Count == 2,
+                $"ItemSortByDatabaseOrder: by database order, partial stacks merged ({string.Join(",", Order(sortedByIndex))})");
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ItemSortByDatabaseOrder"] = false } });
+        }
+
         // @找怪物: a monster out of view on the GM's map.
         var gmRow = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GmCharacter);
         int gmMap = gmRow.GetProperty("mapIndex").GetInt32(), gx = gmRow.GetProperty("x").GetInt32(), gy = gmRow.GetProperty("y").GetInt32();

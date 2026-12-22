@@ -8039,11 +8039,21 @@ namespace Server.Models
                 }
             }
 
-            var sorted = items
-                .OrderBy(item => item?.Info.ItemType)
-                .ThenBy(item => item?.Info.ItemName)
-                .ThenBy(item => item?.Count)
-                .ToArray();
+            var sorted = Config.ItemSortByDatabaseOrder
+                ? items // P2-3: the fork's order
+                    .OrderBy(item => item.Info.ItemType)
+                    .ThenBy(item => item.Info.ItemType == ItemType.ItemPart ? item.Stats[Stat.ItemIndex] : 0)
+                    .ThenBy(item => item.Info.Index)
+                    .ThenBy(item => item.Level)
+                    .ThenBy(item => item.AddedStats?.Count ?? 0)
+                    .ThenBy(item => item.CurrentDurability)
+                    .ThenBy(item => item.Count)
+                    .ToArray()
+                : items
+                    .OrderBy(item => item?.Info.ItemType)
+                    .ThenBy(item => item?.Info.ItemName)
+                    .ThenBy(item => item?.Count)
+                    .ToArray();
 
             for (int i = 0; i < length; i++)
             {

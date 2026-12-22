@@ -430,6 +430,7 @@
       'cfg.DropLayers': '掉落层数',
       'cfg.TorchRate': '火把掉落几率',
       'cfg.MaxGemPurity': '宝石最高纯度',
+      'cfg.ItemSortByDatabaseOrder': '背包/仓库整理按数据库顺序（分支的排法：同类物品按品种、强化等级排；关闭 = 上游按名称排）',
       'cfg.WeaponResetCoolDown': '武器重置冷却时间',
       'cfg.MineOrePurityMin': '挖矿得到的矿石最低纯度（两个都为 0 时用物品自己的随机纯度）',
       'cfg.MineOrePurityMax': '挖矿得到的矿石最高纯度',

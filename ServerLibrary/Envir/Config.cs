@@ -137,6 +137,9 @@ namespace Server.Envir
         public static int DropLayers { get; set; } = 5;
         public static int TorchRate { get; set; } = 10;
         public static int MaxGemPurity { get; set; } = 100;
+        /// <summary>P2-3: bag and storage sort order. false (upstream): type, name, count. true (fork): type, database order
+        /// (usually low to high grade), refine level, added stats, durability; item parts grouped by the item they make.</summary>
+        public static bool ItemSortByDatabaseOrder { get; set; } = false;
         /// <summary>P2-10 (fork 武器重置冷却分钟): how long a weapon must wait before it can be reset again.</summary>
         public static TimeSpan WeaponResetCoolDown { get; set; } = TimeSpan.FromDays(14);
         /// <summary>P2-10 (fork 挖出的黑铁矿最小/最大纯度): purity range of ore from mining. Both 0: the item's own random purity.</summary>

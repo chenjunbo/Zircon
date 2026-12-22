@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 455，其中 146 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 457，其中 148 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 24）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
@@ -301,7 +301,7 @@
 |---|---|---|---|---|
 | **P2-1** | 挂机 / 自动打怪：挂机配置、技能配置、切换寻怪模式、挂机时长 | 服务端 `Server/Envir/SConnection.cs`、`Server/Models/PlayerObject.cs`；客户端 `Scenes/Views/BigPatchDialog.cs`、`Envir/CConnection.cs`、`Models/UserObject.cs`、`Scenes/GameScene.cs`（相关包：AutoFightConfChanged、SkillConfig、Qiehuanxunzhaoguaiwumoshi、AutoTimeChanged） | 无。可以复用上游的 **AutoPath**（`Models/AutoPath`）来寻路 | [ ] |
 | **P2-2** | 拾取过滤 | `SConnection.cs`（PktFilterItem、PickUpA/C/S）；客户端 `BigPatchDialog.cs` | 只有组队拾取筛选（GroupLoot），没有个人拾取过滤 | [ ] |
-| **P2-3** | 背包 / 仓库整理 | `SortBagItem`、`SortStorageItem`；客户端 `InventoryDialog.cs`、`StorageDialog.cs` | **上游已有 `C.ItemSort`**。只需核对排序规则是否符合习惯，可能不用做 | [ ] |
+| **P2-3** | 背包 / 仓库整理 | `SortBagItem`、`SortStorageItem`；客户端 `InventoryDialog.cs`、`StorageDialog.cs` | **上游已有 `C.ItemSort`**（背包、仓库、零件仓库）。核对结果：上游先合并没满的堆叠（分支不合并），再按 类型 → 名称 → 数量 排；分支按 类型 → 数据库顺序（一般是从低级到高级）→ 强化等级 → 附加属性数 → 耐久 排，零件按要合成的物品归在一起。已加配置 `ItemSortByDatabaseOrder`（默认关 = 上游排法；开 = 分支排法，堆叠照样合并），配置页可改、立即生效。默认用哪个见「待你决定」第 14 条。测试：T-WEB 新增 2 项（Run C：管理员机器人造出名称顺序和数据库顺序相反的两种药水，两种排法各整理一次，检查顺序和堆叠合并） | [x] |
 | **P2-4** | 客户端文件校验 / 自动更新 | `CheckClientHash`、`CheckClientDb`、`UpgradeClient`；服务端 `SConnection.cs`；客户端 `CEnvir.cs`、`LoginScene.cs`；启动器 `CConnection.cs`、`CEnvir.cs` | 上游 Launcher 通过 HTTP 补丁清单更新（`PatchManager` 负责生成）。**先决定保留哪种机制**，倾向于保留上游的 HTTP 方式，只补一个"服务端强制校验客户端版本"的功能 | [ ] |
 | **P2-5** | 赏金 / 元宝 | `HuntGoldChanged`、`GameGoldChanged`；`SEnvir.cs`、`MapObject.cs`、`PlayerObject.cs` | **上游已有** `CurrencyType.HuntGold` / `GameGold` 多货币系统。只需核对分支特有的获取规则（例如打怪掉赏金） | [ ] |
 | **P2-6** | 账号扩展 / 简易登录 | `AccountExpand`、`LoginSimple`；`SConnection.cs` | 弄清楚含义之后再定 | [ ] |
@@ -381,6 +381,7 @@
 11. **【请你实测】客户端自动更新游戏数据（P1-23）**：自动测试用的是协议机器人，真实客户端界面我这边跑不起来。试法：编译 Client，`Zircon.ini` 的 `[Network]` 里设 `UseNetworkConfig=True` 和服务端地址端口，客户端 `Data/System.db` 用一份旧的（比如官方原版），启动后登录框应先显示「正在更新游戏数据」，然后正常加载；`Data/ClientData.version` 会写上服务端的数据版本。进游戏后在后台改一个物品并保存，聊天框应出现「游戏数据已更新到 …，下次登录时生效」。**有问题告诉我现象即可。**
 12. **【待你决定】运行中新增物品、怪物、NPC、地图（P1-24 第 3 步剩下的部分）**：服务端可以直接把新行加到运行中的游戏，但在线玩家的客户端在游戏中不替换数据（P1-23 设计：下次登录才生效），如果这时把新物品发给他、或让他看到新怪物，客户端找不到这条数据，可能显示错乱甚至崩溃。可选：①（建议）新行立即加到服务端，但只对已经拿到新数据的客户端（登录时版本一致的）可见/可获得，其他在线玩家下次登录后才有；②新行等所有在线玩家都重新登录后再生效（简单，但可能等很久）；③客户端在游戏中也热加载新数据（改动大，风险高）；④维持现状：新增这几类需要重启。
 13. **【待你决定】GM 命令的权限分级和剩下的命令（P2-8）**：上游只有一级管理员（用角色名 + 主密码登录游戏），分支有五级（普通玩家、监督者、运营者、管理员、超级管理员），不同级别能用的命令不同。已移植的命令都只给管理员。要不要做分级？可选：①（建议）在账号上加一个「GM 级别」（后台账号页可设置），按分支的分级开放命令，主密码登录仍是最高级；②维持只有一级管理员。另外这几个先没做，需要你确认要不要：`@身份`（在游戏里给账号管理员权限）、`@修改配置`（分支不校验值）、`@修改密码`（后台已能改）。依赖分支专有系统的（怪物攻城、怪物倍率、屏蔽掉落、地图属性、大 BOSS 暴击等）需要先移植那些系统，列在 `docs/GM_COMMANDS_zh.md`。
+14. **【待你决定】背包/仓库整理默认用哪种排法（P2-3）**：已做成配置 `ItemSortByDatabaseOrder`。①（现在的默认）上游：同类按名称排（中文名按服务器系统的排序规则，一般是拼音）；②分支：同类按数据库顺序排（一般是从低级到高级，例如小红药在大红药前），再按强化等级。两种都会合并没满的堆叠。**默认要不要改成分支的排法？**
 
 ---
 
@@ -425,3 +426,4 @@
 | 2026-12-23 | P1-24 第 3 步（安全区） | 安全区改了直接生效：重新标记格子和边框，进出安全区的在线玩家收到通知；安全区表新增行也直接生效 | T-WEB：429（新增 6 项，124 项 Run C）；T-CDATA 24；T-MIRDB 10；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P2-8 第 1 步 | GM 命令别名（分支英文名 + 中文名）和 11 个分支管理员命令；权限分级等列入「待你决定」第 13 条；新增 docs/GM_COMMANDS_zh.md | T-WEB：450（新增 21 项，145 项 Run C）；T-CDATA 24；T-MIRDB 10；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P2-10 第 1 批 | 分支配置项：ConnectionLimit、PetChaseRange、MinCommonPotionDropPrice、WeaponResetCoolDown、MineOrePurityMin/Max（默认等于上游行为，配置页可改，立即生效）；其余配置项逐项列出所依赖的任务 | T-WEB：455（新增 5 项，146 项 Run C）；T-CDATA 24；T-MIRDB 10；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
+| 2026-12-23 | P2-3 | 背包/仓库整理：核对上游和分支的排法；新增配置 `ItemSortByDatabaseOrder`（默认上游排法，开了用分支排法，都合并堆叠）；默认用哪种列入「待你决定」第 14 条 | T-WEB：457（新增 2 项，148 项 Run C）；其余测试和 P2-10 同一轮代码之后未改动的部分照旧（T-BUILD 0 错误） |
