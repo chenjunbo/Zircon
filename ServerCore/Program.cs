@@ -14,6 +14,12 @@ namespace Server
         {
             // ServerCore --extract-maps <folder with .map files> [<output folder>]: write the server-only collision files.
             if (args.Length >= 2 && args[0] == "--extract-maps") return ExtractMaps(args[1], args.Length >= 3 ? args[2] : args[1]);
+            // ServerCore --build-patch <clean client folder> <output folder>: the Launcher's HTTP patch (decision 17).
+            if (args.Length >= 1 && args[0] == "--build-patch")
+            {
+                if (args.Length < 3) { Console.Error.WriteLine("Usage: ServerCore --build-patch <clean client folder> <output folder>"); return 2; }
+                return BuildPatch(args[1], args[2]);
+            }
 
             // The compiled-in default is public; the web admin refuses master logins while it is still in use.
             AdminAuth.DefaultMasterPassword = Config.MasterPassword;
@@ -95,6 +101,28 @@ namespace Server
             Console.WriteLine($"{result.Maps} maps, {result.SourceBytes / 1048576.0:0.0} MB -> {result.CollisionBytes / 1048576.0:0.00} MB in {watch.Elapsed.TotalSeconds:0.0}s; {result.Failed.Count} failed.");
             Console.WriteLine("Point [System] MapPath at the output folder; the server then needs no client map files.");
             return result.Failed.Count == 0 && result.Maps > 0 ? 0 : 1;
+        }
+
+        private static int BuildPatch(string client, string output)
+        {
+            client = PathUtil.Native(client); output = PathUtil.Native(output);
+            if (!System.IO.Directory.Exists(client)) { Console.Error.WriteLine($"Folder not found: {client}"); return 2; }
+            Console.WriteLine($"Building patch: {client} -> {output}");
+            try
+            {
+                var result = PatchBuilder.Build(client, output);
+                foreach (string name in result.Changed) Console.WriteLine("  + " + name);
+                foreach (string name in result.Removed) Console.WriteLine("  - " + name + " (no longer in the client folder)");
+                Console.WriteLine($"{result.Files} files, {result.Changed.Count} compressed ({result.ChangedBytes / 1048576.0:0.0} MB), " +
+                                  $"{result.Removed.Count} removed, patch size {result.TotalCompressedBytes / 1048576.0:0.0} MB, {result.Elapsed.TotalSeconds:0.0}s.");
+                Console.WriteLine($"Put the output folder on the patch web site (the Launcher's Host); {PatchBuilder.ListFileName} is written last.");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Patch failed: " + ex.Message);
+                return 1;
+            }
         }
 
         private static void ReadConsoleCommands()
