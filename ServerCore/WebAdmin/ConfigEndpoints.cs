@@ -244,6 +244,10 @@ namespace Server.WebAdmin
                 errors[nameof(Config.FishPointSuccessRewardMin)] = "must not be above FishPointSuccessRewardMax";
             if ((int)After(nameof(Config.FishPointFailureRewardMin)) > (int)After(nameof(Config.FishPointFailureRewardMax)))
                 errors[nameof(Config.FishPointFailureRewardMin)] = "must not be above FishPointFailureRewardMax";
+            if ((int)After(nameof(Config.MineOrePurityMin)) > (int)After(nameof(Config.MineOrePurityMax)) && (int)After(nameof(Config.MineOrePurityMax)) > 0)
+                errors[nameof(Config.MineOrePurityMin)] = "must not be above MineOrePurityMax";
+            foreach (string name in new[] { nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
+                if ((int)After(name) < 0) errors[name] = "must not be negative (0 turns it off)";
 
             var current = (AdminSession)context.Items[AdminTokenHandler.TokenItem];
             if (current?.Role == AdminRole.Master && parsed.Any(p => p.Key.Name == nameof(Config.WebAdminAllowMasterPassword) && (bool)p.Value == false))

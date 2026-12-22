@@ -1268,6 +1268,11 @@ namespace Server.Models
             if (Target != null)
             {
                 if (!CanMove && !CanAttack && Visible) return;
+                if (PetOwner != null && Config.PetChaseRange > 0 && Functions.Distance(PetOwner.CurrentLocation, Target.CurrentLocation) > Config.PetChaseRange)
+                {
+                    Target = null; // P2-10: do not chase too far from the owner
+                    return;
+                }
             }
             else
             {
@@ -2879,6 +2884,10 @@ namespace Server.Models
             foreach (DropInfo drop in MonsterInfo.Drops)
             {
                 if (drop?.Item == null || drop.Chance == 0 || (DropSet & drop.DropSet) != drop.DropSet) continue;
+
+                // P2-10: no cheap plain common potions.
+                if (Config.MinCommonPotionDropPrice > 0 && drop.Item.ItemType == ItemType.Consumable && drop.Item.Shape == 0
+                    && drop.Item.Rarity == Rarity.Common && drop.Item.Price < Config.MinCommonPotionDropPrice) continue;
 
                 if (drop.EasterEvent && !EasterEventMob) continue;
 

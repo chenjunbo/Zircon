@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 450，其中 145 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 455，其中 146 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 24）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
@@ -308,7 +308,7 @@
 | **P2-7** | 武器基础精炼 | `WeaponRefineBase`；`SEnvir.cs`、客户端 `CConnection.cs` | 上游有精炼体系；核对差异 | [ ] |
 | **P2-8** | 中文 GM 命令 | 分支 `PlayerObject.cs` 里约 124 个 `case "..."`；对照 `GM命令使用指南.md` | 上游的 `Envir/Commands/Command/Admin` 有 38 个英文命令。给已有命令加中文别名，缺的补上新命令。**第 1 步已做**：别名表 `Commands/CommandAliases.cs`（分支的 `@MAP`、`@GM`、`@FORCEWAR`、`@FORCEENDWAR`、`@GCCOLLECT` 和 40 多个中文名）；11 个新命令（`@在线统计`、`@在线角色`、`@找怪物`、`@角色信息`、`@禁止登录`、`@清理怪物`、`@保存数据库`、`@仅限管理员登录`、`@转生等级`、`@恢复误删`、`@命令列表`），都只给管理员。说明见 `docs/GM_COMMANDS_zh.md`。测试：T-WEB 新增 21 项（Run C：用角色名 + 主密码登录的游戏内管理员机器人逐个执行命令，检查回复和效果；普通玩家用不了管理员命令）。剩下的等「待你决定」第 13 条 | [~] |
 | **P2-9** | Webhook 通知 | 分支 `Server/WebHook/*`（登录结果、在线人数定时上报、阈值告警）；参考 `Webhook通知使用指南.md` | **已移植**：`ServerLibrary/Envir/WebHook.cs`、`[WebHook]` 配置（后台可改，立即生效）、登录事件在 `AdminAuth.cs`；事件和字段与分支一致，间隔改为时长 `WebHookInterval`（最少 10 秒），地址按密码类配置处理。说明见 `docs/WEBHOOK_zh.md`。T-WEB 新增 16 项（本机接收端） | [x] |
-| **P2-10** | 分支服务端的中文配置项（武器重置、黑铁矿纯度、技能最高等级等，见分支 `Program.cs`） | 分支 `Server/Envir/Config.cs` | 逐项对照，上游没有的才移植 | [ ] |
+| **P2-10** | 分支服务端的中文配置项（武器重置、黑铁矿纯度、技能最高等级等，见分支 `Program.cs`） | 分支 `Server/Envir/Config.cs` | 逐项对照，上游没有的才移植。**第 1 批已做**（默认值都等于上游现在的行为，开了才生效；后台配置页可改，立即生效）：`ConnectionLimit`（连接数超过就拒绝玩家登录，管理员不受限）、`PetChaseRange`（宠物不追离主人太远的目标）、`MinCommonPotionDropPrice`（不掉便宜的普通药水）、`WeaponResetCoolDown`（武器重置冷却，上游写死 14 天）、`MineOrePurityMin/Max`（挖矿得到的矿石纯度范围）。上游已有的：`OnlyAdminLogin`（= `AllowLogin`，另有 `@仅限管理员登录`）、`数据清理间隔分钟`（上游每天强制回收一次内存）。**剩下的依赖别的任务**：武器精炼几率/上限/重置保留属性（P2-7）、转生次数/等级/标识文件（转生系统）、技能最高等级和技能经验倍率（`Globals.MagicMaxLevel` 客户端也在用，要和客户端一起改）、掉落归属（`MonsterDropGroupShare`、`CanSeeOthersDropped`、`MonsterDropProtectionDuration`，要和上游组队拾取一起看）、`Boss掉落倍率`、`DropNothingTypeCommonItem`、`DropLowest*`、道具召唤怪物存活时间和成长文件、排名、敏感词、地狱/异界之门地图名、玩家数据备份间隔、欢迎词文件、`UseProxy`、`UpgradeChunkSize`（P2-4）、`AllowBuyGammeGold`。测试：T-WEB 新增 5 项（默认值、负数和最小大于最大被拒、改了不用重启、Run C 里连接数上限拒绝玩家登录）；宠物追击、药水掉落、矿石纯度、武器重置冷却只验证了编译和配置，游戏内效果需要人工确认 | [~] |
 
 每项的验收：
 1. 在 ItemPacketChecks 风格的检查项目里加服务端逻辑检查（可以新建 `Tests/FeatureChecks`）；
@@ -424,3 +424,4 @@
 | 2026-12-23 | P1-24 第 3 步（一部分） | NPC、传送起点/终点、任务区域改了直接生效（重新标记已加载地图的格子、重生 NPC 并通知附近玩家、关闭正在进行的对话）；新增格子查看接口；新增物品/怪物等列入「待你决定」第 12 条 | T-WEB：423（新增 13 项，118 项 Run C，机器人实际走上改过的传送点并到达新终点）；T-CDATA 24；T-MIRDB 10；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P1-24 第 3 步（安全区） | 安全区改了直接生效：重新标记格子和边框，进出安全区的在线玩家收到通知；安全区表新增行也直接生效 | T-WEB：429（新增 6 项，124 项 Run C）；T-CDATA 24；T-MIRDB 10；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P2-8 第 1 步 | GM 命令别名（分支英文名 + 中文名）和 11 个分支管理员命令；权限分级等列入「待你决定」第 13 条；新增 docs/GM_COMMANDS_zh.md | T-WEB：450（新增 21 项，145 项 Run C）；T-CDATA 24；T-MIRDB 10；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
+| 2026-12-23 | P2-10 第 1 批 | 分支配置项：ConnectionLimit、PetChaseRange、MinCommonPotionDropPrice、WeaponResetCoolDown、MineOrePurityMin/Max（默认等于上游行为，配置页可改，立即生效）；其余配置项逐项列出所依赖的任务 | T-WEB：455（新增 5 项，146 项 Run C）；T-CDATA 24；T-MIRDB 10；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |

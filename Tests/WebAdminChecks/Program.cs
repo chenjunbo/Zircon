@@ -455,6 +455,18 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(proc.GetProperty("restart").GetString() == "process", "changing the web admin address reports that a process restart is needed");
         await PutConfig(token, new Dictionary<string, object> { ["WebAdminBindAddress"] = "127.0.0.1", ["AllowNewAccount"] = true });
 
+        // Fork settings (P2-10): off by default (upstream behaviour), checked values.
+        Check(CfgField(cfg, "ConnectionLimit").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "PetChaseRange").GetProperty("value").GetInt32() == 0
+              && CfgField(cfg, "MinCommonPotionDropPrice").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "MineOrePurityMax").GetProperty("value").GetInt32() == 0
+              && CfgField(cfg, "WeaponResetCoolDown").GetProperty("value").GetString() == "14.00:00:00",
+            "the fork's settings default to upstream behaviour (off; weapon reset cooldown 14 days)");
+        Check(await Rejected(new Dictionary<string, object> { ["PetChaseRange"] = -1 }, "PetChaseRange") && await Rejected(new Dictionary<string, object> { ["ConnectionLimit"] = -5 }, "ConnectionLimit"),
+            "negative limits are rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["MineOrePurityMin"] = 40, ["MineOrePurityMax"] = 30 }, "MineOrePurityMin"), "ore purity min above max is rejected");
+        var forkOk = await PutConfig(token, new Dictionary<string, object> { ["MineOrePurityMin"] = 25, ["MineOrePurityMax"] = 45, ["WeaponResetCoolDown"] = "1.00:00:00" });
+        Check(forkOk.StatusCode == HttpStatusCode.OK && (await ReadJson(forkOk)).GetProperty("restart").ValueKind == JsonValueKind.Null, "the fork's settings apply without a restart");
+        await PutConfig(token, new Dictionary<string, object> { ["MineOrePurityMin"] = 0, ["MineOrePurityMax"] = 0, ["WeaponResetCoolDown"] = "14.00:00:00" });
+
         // Webhook notifications (P2-9), to a receiver on this machine
         {
             await using var hook = await HookReceiver.StartAsync();
@@ -1790,6 +1802,11 @@ async Task RunGameChecks(TestServer server)
         await using (var p2 = await GameBot.ConnectAsync(server.GamePort))
             Check((await p2.LoginAsync(GameEmail, "BotPass2")).Result != LoginResult.Success, "@仅限管理员登录 true: players cannot log in");
         await Gm(gm, "@仅限管理员登录 false");
+        // P2-10 ConnectionLimit: with more connections open than the limit, players are refused, admins are not.
+        await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ConnectionLimit"] = 1 } });
+        await using (var pl = await GameBot.ConnectAsync(server.GamePort))
+            Check((await pl.LoginAsync(GameEmail, "BotPass2")).Result == LoginResult.Disabled, "ConnectionLimit 1 with 2 connections open: a player login is refused");
+        await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ConnectionLimit"] = 0 } });
         await using (var p3 = await GameBot.ConnectAsync(server.GamePort))
         {
             Check((await p3.LoginAsync(GameEmail, "BotPass2")).Result == LoginResult.Success, "after @禁止登录 0 and @仅限管理员登录 false the player logs in again");

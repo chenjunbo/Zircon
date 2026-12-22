@@ -7122,7 +7122,7 @@ namespace Server.Models
 
                             item.StatsChanged();
                             weapon.StatsChanged();
-                            weapon.ResetCoolDown = SEnvir.Now.AddDays(14);
+                            weapon.ResetCoolDown = SEnvir.Now + Config.WeaponResetCoolDown;
 
                             Enqueue(new S.ItemStatsRefreshed { Slot = (int)EquipmentSlot.Weapon, GridType = GridType.Equipment, NewStats = new Stats(weapon.Stats) });
                             RefreshStats();
@@ -12658,7 +12658,7 @@ namespace Server.Models
                         break;
                     case RefineType.Reset:
                         weapon.Level = 1;
-                        weapon.ResetCoolDown = SEnvir.Now.AddDays(14);
+                        weapon.ResetCoolDown = SEnvir.Now + Config.WeaponResetCoolDown;
 
                         weapon.MergeRefineElements(out Stat element);
 
@@ -15085,6 +15085,11 @@ namespace Server.Models
                         if (!CanGainItems(false, check)) continue;
 
                         UserItem item = SEnvir.CreateDropItem(check);
+                        if (item.Info.ItemType == ItemType.Ore && Config.MineOrePurityMax > 0)
+                        {
+                            int low = Math.Clamp(Config.MineOrePurityMin, 0, Config.MineOrePurityMax);
+                            item.CurrentDurability = SEnvir.Random.Next(low, Config.MineOrePurityMax + 1) * 1000;
+                        }
                         GainItem(item);
 
                         LogMilestone(MilestoneType.MineCatch, item.Count, item: item.Info);

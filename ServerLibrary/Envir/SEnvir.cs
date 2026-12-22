@@ -3355,7 +3355,7 @@ namespace Server.Envir
             }
             else
             {
-                if (!Config.AllowLogin)
+                if (!Config.AllowLogin || (Config.ConnectionLimit > 0 && Connections.Count > Config.ConnectionLimit))
                 {
                     con.Enqueue(new S.Login { Result = 0 });
                     return;

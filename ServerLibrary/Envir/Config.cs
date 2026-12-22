@@ -45,6 +45,8 @@ namespace Server.Envir
 
         [ConfigSection("Control")]
         public static bool AllowLogin { get; set; } = true;
+        /// <summary>P2-10 (fork ConnectionLimit): refuse player logins while more connections than this are open; admin logins still work. 0: no limit.</summary>
+        public static int ConnectionLimit { get; set; } = 0;
         public static bool AllowNewAccount { get; set; } = true;
         public static bool AllowChangePassword { get; set; } = true;
 
@@ -121,6 +123,10 @@ namespace Server.Envir
 
         [ConfigSection("Monsters")]
         public static TimeSpan DeadDuration { get; set; } = TimeSpan.FromMinutes(1);
+        /// <summary>P2-10 (fork 宠物不追击距离玩家多少格以外的敌人): a pet drops a target further than this from its owner. 0: no limit.</summary>
+        public static int PetChaseRange { get; set; } = 0;
+        /// <summary>P2-10 (fork 不掉落低于本价格的普通药水): monsters do not drop plain common potions cheaper than this. 0: off.</summary>
+        public static int MinCommonPotionDropPrice { get; set; } = 0;
         public static TimeSpan HarvestDuration { get; set; } = TimeSpan.FromMinutes(5);
         public static int MysteryShipRegionIndex { get; set; } = 0;
         public static int LairRegionIndex { get; set; } = 0;
@@ -131,6 +137,11 @@ namespace Server.Envir
         public static int DropLayers { get; set; } = 5;
         public static int TorchRate { get; set; } = 10;
         public static int MaxGemPurity { get; set; } = 100;
+        /// <summary>P2-10 (fork 武器重置冷却分钟): how long a weapon must wait before it can be reset again.</summary>
+        public static TimeSpan WeaponResetCoolDown { get; set; } = TimeSpan.FromDays(14);
+        /// <summary>P2-10 (fork 挖出的黑铁矿最小/最大纯度): purity range of ore from mining. Both 0: the item's own random purity.</summary>
+        public static int MineOrePurityMin { get; set; } = 0;
+        public static int MineOrePurityMax { get; set; } = 0;
         public static TimeSpan SpecialRepairDelay { get; set; } = TimeSpan.FromHours(8);
         public static int MaxLuck { get; set; } = 7;
         public static int MaxCurse { get; set; } = -10;
