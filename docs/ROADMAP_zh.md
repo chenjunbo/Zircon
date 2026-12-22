@@ -23,6 +23,7 @@
 | T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 394，其中 105 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 24）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
+| T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -64,7 +65,10 @@
   - 已验证：配置地图后重跑 T-SRV，"守卫生成失败"和"传送点起点无效"都从约 1900 行降到 0；全量加载地图没有任何报错。
   - **已自动化（P1-10）**：`Tests/WebAdminChecks` 的 Run C 用官方库加地图启动服务器，再用协议级测试机器人 `GameBot` 完成注册 → 登录 → 建角色 → 进入游戏（比奇城），说明服务端的登录流程完全可用。剩下的只是真实客户端（图形界面）这一侧。
   - 待做（人工联调）：运行 Launcher 把 2019 年的客户端数据补丁到最新 → 客户端 `Data/System.db` 换成官方库 → 本地注册、登录、进游戏。幻影船区域、熔岩巢穴区域的 Index 配置现在可以在 Web 后台的「服务器配置 → 怪物」里填写（P1-11 已完成）。
-- [ ] **P0-6 修复 MirDB 字段类型变宽时静默丢值的问题**（见 P0-4 的分析），补测试，并在提交说明里写明它是上游 bug。
+- [x] **P0-6 修复 MirDB 字段类型变宽时静默丢值的问题**（见 P0-4 的分析），补测试，并在提交说明里写明它是上游 bug。
+  - 完成说明：`LibraryCore/MirDB/DBObject.cs` 的 `Load`：字段类型变了时，改为转换成**属性现在的类型**（新增 `ConvertStored`：枚举用 `Enum.ToObject`，其他用 `Convert.ChangeType`，固定用 InvariantCulture），装不下的值（比如超出 Int32 的 Int64）仍然留默认值，但只吞转换类异常并计数（`DBObject.ConversionFailures`），不再吞所有异常。
+  - 更正 P0-4 的分析：实测**单纯变宽（Int32→Int64、Byte→Int32 枚举、Int16→Int32）原来就没问题**，因为 .NET 反射赋值会自动做基本类型的变宽转换；真正丢值的是其他变化：整数→Decimal、Int64→Int32（值装得下也丢）、整数→Boolean 等。
+  - 测试：新增 T-MIRDB（`Tests/MirDbChecks`，10 项）：手工写一个用旧字段类型存的 System.db（9 个字段，覆盖变宽、变窄、整数→Decimal/Boolean/枚举、类型不变），用新类型读入，检查每个值；再保存、重新读入，值不变。旧代码跑这个测试 3 项失败（Decimal、变窄、Boolean），修复后全过。
 
 ---
 
@@ -408,3 +412,4 @@
 | 2026-12-23 | P1-23 第 1 步 | 精简客户端数据包（去掉客户端用不到的表、掉落几率和刷怪设置）、带版本的数据清单、公开 HTTP 下载（ETag）和管理接口 | T-CDATA：17（新增）；T-WEB：387（98 项 Run C，新增 6 项）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P1-23 第 2 步 | System.db 按表拆分/增量包（内容哈希校验）、游戏连接 3 个新包、HTTP 增量接口、保存后通知在线客户端、客户端登录前自动更新和游戏中后台更新 | T-CDATA：23；T-WEB：394（105 项 Run C，新增 7 项：机器人整包和增量更新、保存通知、HTTP 增量、409）；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；真实客户端界面待用户实测 |
 | 2026-12-23 | P1-23 修正 | 3 个客户端数据包改名为 Z 开头、移到 Client/ServerPackets，排在所有老包之后，老包编号不变；路线图写明包编号按名字排序 | T-CDATA：24（新增包编号检查）；T-WEB：394；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
+| 2026-12-23 | P0-6 | 修复上游 MirDB bug：字段类型变化后读库按属性的新类型转换（原来按文件里的旧类型转换，除基本变宽外都静默变成 0）；更正 P0-4 分析 | T-MIRDB：10（新增；旧代码 3 项失败）；T-CDATA 24；T-WEB 394；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |

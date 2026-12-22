@@ -112,15 +112,35 @@ namespace MirDB
                         continue;
                     }
 
+                    // The field's type changed since the file was written. Convert to the property's type (upstream
+                    // converted to the file's own type, so any change other than a primitive widening failed and the
+                    // value silently became 0; see Tests/MirDbChecks). A value that does not fit stays at the default.
                     try
                     {
-                        dbValue.Property.SetValue(this, Convert.ChangeType(value, dbValue.PropertyType));
+                        dbValue.Property.SetValue(this, ConvertStored(value, dbValue.Property.PropertyType));
                         MigrationApplied |= dbValue.IsMigration;
                     }
-                    catch { }
+                    catch (Exception ex) when (ex is InvalidCastException || ex is OverflowException || ex is FormatException || ex is ArgumentException)
+                    {
+                        System.Threading.Interlocked.Increment(ref _conversionFailures);
+                    }
                 }
             }
         }
+        private static int _conversionFailures;
+        /// <summary>Stored values that could not be converted to a changed field type while loading (left at the default).</summary>
+        public static int ConversionFailures => _conversionFailures;
+
+        /// <summary>A stored value (always a plain value: enums are stored as their underlying type) as <paramref name="target"/>.</summary>
+        internal static object ConvertStored(object value, Type target)
+        {
+            if (value == null) return target.IsValueType ? Activator.CreateInstance(target) : null;
+            if (target.IsInstanceOfType(value)) return value;
+            if (target.IsEnum)
+                return Enum.ToObject(target, Convert.ChangeType(value, Enum.GetUnderlyingType(target), System.Globalization.CultureInfo.InvariantCulture));
+            return Convert.ChangeType(value, target, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         internal void Save()
         {
             if (IsTemporary) return;
