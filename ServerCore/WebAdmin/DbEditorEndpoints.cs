@@ -344,8 +344,29 @@ namespace Server.WebAdmin
         {
             if (!DbEditor.Dirty) return GameThread.Error(StatusCodes.Status409Conflict, "no_change", "There are no unsaved changes.");
             DbEditor.Save(s);
-            SEnvir.Log($"[Web Admin] Game data saved to System.db (version {s.SystemDatabaseVersion}); takes effect when the world is next started; by {GameThread.Who(c)}");
-            return Results.Ok(new { status = Status(), version = s.SystemDatabaseVersion });
+
+            // P1-24: copy the saved values onto the running world (on the game thread; this thread holds the editor lock).
+            HotReload.Report hot = new HotReload.Report { WorldRunning = false };
+            if (ServerControl.State == EnvironmentState.Running)
+            {
+                try
+                {
+                    var task = MainThreadDispatcher.InvokeAsync(() => HotReload.Apply(s));
+                    hot = task.Wait(TimeSpan.FromSeconds(30)) ? task.Result : new HotReload.Report { WorldRunning = true, Errors = { "The game loop did not answer in time." } };
+                }
+                catch (Exception ex) when (ex is AggregateException || ex is InvalidOperationException)
+                {
+                    hot = new HotReload.Report { WorldRunning = true };
+                    hot.Errors.Add((ex as AggregateException)?.InnerException?.Message ?? ex.Message);
+                }
+            }
+            SEnvir.Log($"[Web Admin] Game data saved to System.db (version {s.SystemDatabaseVersion}); {hot.Summary}; by {GameThread.Who(c)}");
+            foreach (string e in hot.Errors) SEnvir.Log($"[Web Admin] Hot apply error: {e}");
+            return Results.Ok(new
+            {
+                status = Status(), version = s.SystemDatabaseVersion,
+                hot = new { worldRunning = hot.WorldRunning, rows = hot.Rows, fields = hot.Fields, inserted = hot.Inserted, playersRefreshed = hot.PlayersRefreshed, applied = hot.Applied, restart = hot.Restart, errors = hot.Errors },
+            });
         }
     }
 }

@@ -552,16 +552,7 @@ namespace Server.Envir
             WorldEventInfoTriggerList = Session.GetCollection<WorldEventTrigger>();
             PlayerEventInfoTriggerList = Session.GetCollection<PlayerEventTrigger>();
 
-            GoldInfo = CurrencyInfoList.Binding.First(x => x.Type == CurrencyType.Gold).DropItem;
-
-            RefinementStoneInfo = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.RefinementStone);
-            FragmentInfo = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.Fragment1);
-            Fragment2Info = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.Fragment2);
-            Fragment3Info = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.Fragment3);
-
-            ItemPartInfo = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.ItemPart);
-            FortuneCheckerInfo = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.FortuneChecker);
-
+            RefreshSystemLookups();
             MysteryShipMapRegion = MapRegionList.Binding.FirstOrDefault(x => x.Index == Config.MysteryShipRegionIndex);
             LairMapRegion = MapRegionList.Binding.FirstOrDefault(x => x.Index == Config.LairRegionIndex);
             StarterGuild = GuildInfoList.Binding.FirstOrDefault(x => x.StarterGuild);
@@ -595,6 +586,30 @@ namespace Server.Envir
                 if (UserQuestTaskList[i].Task == null)
                     UserQuestTaskList[i].Delete();
 
+            RefreshBossList();
+
+            CreateMagic();
+        }
+
+        /// <summary>Items found by their effect (gold, refinement stones, fragments, ...). Re-run after game data is hot-applied (P1-24).</summary>
+        public static void RefreshSystemLookups()
+        {
+            GoldInfo = CurrencyInfoList.Binding.First(x => x.Type == CurrencyType.Gold).DropItem;
+
+            RefinementStoneInfo = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.RefinementStone);
+            FragmentInfo = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.Fragment1);
+            Fragment2Info = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.Fragment2);
+            Fragment3Info = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.Fragment3);
+
+            ItemPartInfo = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.ItemPart);
+            FortuneCheckerInfo = ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.FortuneChecker);
+
+        }
+
+        /// <summary>Bosses with drops. Re-run after game data is hot-applied (P1-24).</summary>
+        public static void RefreshBossList()
+        {
+            BossList.Clear();
             foreach (MonsterInfo monster in MonsterInfoList.Binding)
             {
                 if (!monster.IsBoss) continue;
@@ -602,8 +617,6 @@ namespace Server.Envir
 
                 BossList.Add(monster);
             }
-
-            CreateMagic();
         }
 
         public static void RankingSort(CharacterInfo character, bool updateLead = true, bool initialSetup = false)

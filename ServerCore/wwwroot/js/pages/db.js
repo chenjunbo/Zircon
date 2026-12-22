@@ -462,7 +462,16 @@
     btnToRemote.addEventListener('click', () => sync('remote', btnToRemote));
 
     btnSave.addEventListener('click', async () => {
-      try { const r = await Api.post('api/db/save'); paintStatus(r.status); say(t('db.savedNow', { version: r.version })); }
+      try {
+        const r = await Api.post('api/db/save'); paintStatus(r.status);
+        const h = r.hot || {};
+        let msg = !h.worldRunning ? t('db.savedNow', { version: r.version })
+          : t('db.savedHot', { version: r.version, fields: h.fields || 0, rows: h.rows || 0, inserted: h.inserted || 0 });
+        if (h.worldRunning && h.restart && h.restart.length)
+          msg += ' ' + t('db.hotRestart', { list: h.restart.map(x => `${x.type}（${t('db.hotReason.' + x.reason)}，${x.count}）`).join('、') });
+        if (h.errors && h.errors.length) msg += ' ' + t('db.hotErrors', { list: h.errors.join('; ') });
+        say(msg);
+      }
       catch (err) { say(Api.errorText(err), 'error'); }
     });
     btnDiscard.addEventListener('click', async () => {

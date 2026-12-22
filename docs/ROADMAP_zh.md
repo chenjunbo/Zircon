@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 368，其中 89 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 376，其中 93 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
@@ -194,7 +194,7 @@
 做法：先做一个**通用的 DBObject 表格编辑器**（P1-14），通过反射读取 `SystemModels` 的字段，支持增、删、改、批量粘贴、关联字段下拉。大部分视图可以直接复用它；只有复杂的视图单独做页面。
 
 - [x] **P1-14 通用表格编辑器**：`GET/PUT/POST/DELETE /api/db/{type}`，字段元数据接口，前端是通用网格页面。
-  - 完成说明：`ServerCore/WebAdmin/DbEditor.cs` 和 `DbEditorEndpoints.cs`。编辑器像原来的 SMain 一样，单独打开一个 System 模式的 MirDB 会话，和运行中的游戏世界互不影响：修改先留在编辑器里，点「保存到 System.db」才写盘，**下次启动游戏世界时生效**（客户端也要换成新的 System.db，见 P1-23；免重启见 P1-24）。
+  - 完成说明：`ServerCore/WebAdmin/DbEditor.cs` 和 `DbEditorEndpoints.cs`。编辑器像原来的 SMain 一样，单独打开一个 System 模式的 MirDB 会话，和运行中的游戏世界互不影响：修改先留在编辑器里，点「保存到 System.db」才写盘（P1-24 之后，大部分改动保存时直接应用到运行中的游戏；客户端也要换成新的 System.db，见 P1-23）。
   - 接口：表清单（只列系统表，用户数据表和 SystemDatabaseInfo 不出现）、字段元数据（类型、枚举值、引用目标、下属列表）、分页/搜索/排序/按引用筛选（`where=Item:3`）、单行详情、修改（所有值先校验，有一个错就全部不改）、新增、批量（最多 500 行，同样全对才生效）、删除、保存、放弃、引用下拉查询。
   - 安全措施：删除和「在下面插入」必须先停止游戏世界；删除前检查引用：被其他系统数据或玩家数据（Users.db）引用时拒绝（409 referenced），带下属数据（例如物品的掉落行）时先提示，确认后才连同删除（`cascade=true`）；插入会把后面的行编号加 1，并同步改写 Users.db 里玩家物品等引用（等同 SMain.ShiftUserDatabaseReferencesAfterInsert），要求编辑器没有未保存的修改，插入后立即保存；编辑器有未保存修改时，数据库加密操作会被拒绝（409 editor_unsaved）；所有操作写日志。
   - 前端：`js/pages/db.js`，导航「游戏数据 → 全部数据表」，路由 `#/db/<表>/<行>`。页面上方显示未保存/已保存的状态；引用字段带搜索建议，可以点击跳转；下属数据可以点进去查看（自动筛选）；删除和插入在页面内确认，不弹浏览器对话框。P1-15 会把物品、怪物等导航项接到这个编辑器。
@@ -236,6 +236,9 @@
   - 依赖：P1-14 编辑器保存后会得到新的 SystemDatabaseVersion，可作为版本号。
 - [ ] **P1-24 部分游戏数据免重启生效（热更新）**（用户 2026-12-22 提出）：目前编辑器保存后要重启游戏世界才生效。想法：给字段分级，纯数值字段（物品价格、掉落几率、怪物经验等）保存时在游戏线程里同步写到运行中的对象，立即生效；启动时预先构建的数据（刷怪点、地图区域、NPC 和商店、技能等）需要重建相关对象，单独评估；增删行和插入后的整体编号后移仍然需要重启。客户端显示依赖本地 System.db，要和 P1-23 一起设计。
   - **【已决定 2026-12-22】**：目标是**尽量所有内容都不需要重启**。做法：修改后重新加载对应的资源（例如重建刷怪点、NPC、商店、地图区域等运行时对象），前提是不会造成数据中断（在线玩家、背包物品、进行中的任务等不能丢或错乱）；确实不能安全热加载的，明确标出来仍需重启。
+  - [x] **第 1 步：字段值和服务端专用的新行（已完成）**。新增 `ServerCore/WebAdmin/HotReload.cs`：游戏世界运行时点「保存到 System.db」，保存后在游戏线程里把编辑器和运行中的数据逐表逐行比较（同表同编号），改过的字段直接写到运行中的对象上，引用字段指向运行中同编号的对象；然后重建派生数据：物品/怪物/地图/活动等的属性合计（StatsChanged，改了属性行也会重建它所属的物品）、金币和精炼石等按效果查找的物品、BOSS 列表；改了物品、套装、地图的属性时，**在线玩家的属性立即重算并发给客户端**。服务端专用的新行（物品属性、怪物属性、掉落、地图属性、套装属性、副本属性、声望属性）也直接加到运行中的游戏，编号和编辑器一致。保存结果里列出「仍需重启」的部分和原因：新增的物品、怪物、NPC、地图等（客户端的 System.db 里还没有，见 P1-23）、删除的行、地图搭建时用到的数据（区域、安全区、守卫、城堡、矿区，以及指向区域的字段、地图文件名）、引用了游戏里还没有的新行。已经在地图上的怪物、NPC 和物品保留生成时的数值（怪物重生后用新值），和原版一致。页面：保存后的提示里显示应用了多少、哪些需要重启。
+    - 测试：T-WEB 新增 8 项。Run A：保存后运行中的游戏立即使用新物品名；新物品和新怪物列为需要重启；指向新怪物的新掉落行被报告。Run C（官方数据 + 在线机器人）：给机器人穿着的武器的物品类型加 MaxAC 7 属性行并保存，机器人收到角色属性更新（MaxAC 3 → 10）；改成 12 再保存（→ 15）；改回 0 恢复；改地图区域不应用并列为需要重启。
+  - [ ] **第 2 步：重建地图搭建时的运行时对象**（刷怪点、NPC、安全区、传送点、区域等），只在不会造成数据中断时做；做不到的继续列为需要重启。
 - [x] **P1-25 用户数据可编辑**（用户 2026-12-22 决定）：用户数据页（邮件、掉落进度、攻城统计、充值、商城销售、NPC 脚本变量）和玩家物品都允许直接修改，**包括玩家身上装备的属性（UserItemStat）随意增删改**。在游戏线程里改运行中的对象；在线玩家的物品改动要同步通知客户端（或要求下线后改），写日志。
   - 完成说明（记录）：`UserDataEndpoints` 新增 `GET /api/userdata/{类型}/{编号}/fields`、`PUT`、`DELETE`。可改字段按类型列出：邮件（发件人、标题、正文、已读）、掉落进度（进度、次数）、攻城统计（城堡、行会、等级、各项数值）、元宝充值（元宝数、金额、币种、手续费、状态、错误标记）、商城销售（数量、价格、狩猎币）、NPC 脚本变量（三个字段）。先整批校验（类型、不能为负、未知字段），有错就什么都不改；每次改动写日志（旧值 → 新值）。删除邮件会连带删除附件物品，在线玩家的客户端会收到删除通知；在线账号的邮件不允许修改（客户端的邮件列表无法更新）。改记录只改记录本身，不会补发或扣除元宝、物品（页面上有提示）。页面：用户数据页每一行都能点开，下方有修改表单和「删除这条记录」（页面内二次确认）。
   - 完成说明（物品和附加属性）：新增 `ServerCore/WebAdmin/ItemEndpoints.cs`：`GET/PUT /api/items/{物品}`（数量、当前/最大耐久、等级、经验、标记、颜色、过期时间），`POST /api/items/{物品}/stats`、`PUT/DELETE /api/items/{物品}/stats/{属性}`（UserItemStat 增删改，增加时和游戏的 @AddStat 一样合并同类同来源的属性），`GET /api/items/meta`。**主人在线时**：改动用游戏自己的包立即同步到客户端（数量 ItemChanged、耐久 ItemDurability、等级/经验/标记 ItemExperience、属性 ItemStatsRefreshed），在身上和背包里的物品还会重新计算角色属性和负重、刷新外观；游戏没有通知客户端的字段（最大耐久、颜色、过期时间），以及在线玩家的宠物物品、邮件附件，返回 409 `owner_online`，要等玩家下线再改。页面：角色详情里点物品名称打开物品编辑器。
@@ -385,3 +388,4 @@
 | 2026-12-22 | P1-18 | 地图查看：可走格子图 + 区域重画（不需要美术资源）；MapGrid 供游戏和后台共用 | T-WEB：338（70 项 Run C，新增 20 项逐格对照官方地图）；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-22 ① | 服务端碰撞层文件 .cmap 和 `--extract-maps` 提取命令；服务端可不带客户端地图运行；内存优化（②③④）记入待你决定 | T-MAP：13 项（248 张官方图逐格一致）；T-WEB：340（72 项 Run C，改为只用碰撞层启动）；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Docker 内提取实测；全量加载对比：文件 323 MB→2.75 MB，启动 2 秒→1 秒，内存 1.52→1.50 GB |
 | 2026-12-22 | P1-25 | 用户数据记录可改可删；物品编辑器（字段 + 附加属性增删改），在线玩家实时同步到客户端并重算属性，无法同步的字段要求下线 | T-WEB：368（89 项 Run C，新增 28 项含机器人收包和穿装备后角色属性变化）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Chrome 人工测试通过 |
+| 2026-12-22 | P1-24 第 1 步 | 保存游戏数据时直接应用到运行中的游戏（字段值、服务端专用新行、派生数据重建、在线玩家属性重算），不能应用的列出原因 | T-WEB：376（93 项 Run C，新增 8 项含机器人收到属性更新）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |

@@ -708,7 +708,20 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var encDirty = await PostEnc(new { enabled = true });
         Check(encDirty.StatusCode == HttpStatusCode.Conflict && (await ReadJson(encDirty)).GetProperty("error").GetString() == "editor_unsaved", "encryption waits for unsaved editor changes");
         var save1 = await DbSend(HttpMethod.Post, "api/db/save");
-        Check(save1.StatusCode == HttpStatusCode.OK && !(await ReadJson(save1)).GetProperty("status").GetProperty("dirty").GetBoolean(), "save writes System.db");
+        var save1Body = await ReadJson(save1);
+        Check(save1.StatusCode == HttpStatusCode.OK && !save1Body.GetProperty("status").GetProperty("dirty").GetBoolean(), "save writes System.db");
+        // P1-24: saving while the world runs applies the changes to the running game.
+        var hot1 = save1Body.GetProperty("hot");
+        Check(hot1.GetProperty("worldRunning").GetBoolean() && hot1.GetProperty("fields").GetInt32() >= 2 && hot1.GetProperty("errors").GetArrayLength() == 0,
+            $"hot apply: changed fields are set on the running game ({hot1.GetProperty("fields").GetInt32()} fields)");
+        var elixirLive = await ReadJson(await Get(http, "api/lookup/items?q=Elixir", token));
+        Check(elixirLive.GetArrayLength() == 1 && elixirLive[0].GetProperty("index").GetInt32() == potionIdx, "hot apply: the running game uses the new item name without a restart");
+        var restart1 = hot1.GetProperty("restart").EnumerateArray().ToList();
+        Check(restart1.Any(r => r.GetProperty("type").GetString() == "ItemInfo" && r.GetProperty("reason").GetString() == "new_rows" && r.GetProperty("count").GetInt32() == 2)
+              && restart1.Any(r => r.GetProperty("type").GetString() == "MonsterInfo" && r.GetProperty("reason").GetString() == "new_rows"),
+            "hot apply: new items and monsters are listed as needing a restart (clients do not have them yet)");
+        Check(restart1.Any(r => r.GetProperty("type").GetString() == "DropInfo" && r.GetProperty("reason").GetString() == "refers_new_row"),
+            "hot apply: a new drop row pointing at a new monster is added but reported (its monster is not in the game yet)");
         Check((await DbSend(HttpMethod.Post, "api/db/save")).StatusCode == HttpStatusCode.Conflict, "saving with nothing pending returns 409");
 
         // P1-19 setup: turn on the legacy web server (receives System.db pushes) for the next world start.
@@ -1221,6 +1234,41 @@ async Task RunGameChecks(TestServer server)
         await ItemCall(HttpMethod.Delete, $"api/items/{wornIdx}/stats/{wornStatIdx}");
         statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
         Check(statsUpdate.Stats[Stat.MaxAC] == acWith - 50, "online, equipped: removing the stat lowers the character stats again");
+
+        // P1-24: a stat added to the worn weapon's item type in the content editor reaches the online player without a restart.
+        int acBase = statsUpdate.Stats[Stat.MaxAC];
+        int weaponInfoIdx = (await ItemCall(HttpMethod.Get, $"api/items/{wornIdx}")).Body.GetProperty("info").GetProperty("index").GetInt32();
+        var newInfoStat = await ItemCall(HttpMethod.Post, "api/db/ItemInfoStat", new { values = new Dictionary<string, object> { ["Item"] = weaponInfoIdx, ["Stat"] = "MaxAC", ["Amount"] = 7 } });
+        int infoStatIdx = newInfoStat.Body.GetProperty("row").GetProperty("index").GetInt32();
+        bot.Drain<S.StatsUpdate>();
+        var hotSave = await ItemCall(HttpMethod.Post, "api/db/save");
+        var hot = hotSave.Body.GetProperty("hot");
+        statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
+        Check(hotSave.Status == HttpStatusCode.OK && hot.GetProperty("inserted").GetInt32() == 1 && hot.GetProperty("playersRefreshed").GetInt32() >= 1
+              && hot.GetProperty("errors").GetArrayLength() == 0 && statsUpdate.Stats[Stat.MaxAC] == acBase + 7,
+            $"hot apply: a new item stat row is added to the running game and the online player's stats are resent (MaxAC {acBase} → {statsUpdate.Stats[Stat.MaxAC]})");
+        await ItemCall(HttpMethod.Put, $"api/db/ItemInfoStat/{infoStatIdx}", new { values = new Dictionary<string, object> { ["Amount"] = 12 } });
+        bot.Drain<S.StatsUpdate>();
+        hot = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+        statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
+        Check(hot.GetProperty("fields").GetInt32() == 1 && statsUpdate.Stats[Stat.MaxAC] == acBase + 12, $"hot apply: changing the stat amount updates the online player again (MaxAC {statsUpdate.Stats[Stat.MaxAC]})");
+        // Put the system data back: delete needs a stopped world, so set the amount to zero instead.
+        await ItemCall(HttpMethod.Put, $"api/db/ItemInfoStat/{infoStatIdx}", new { values = new Dictionary<string, object> { ["Amount"] = 0 } });
+        bot.Drain<S.StatsUpdate>();
+        await ItemCall(HttpMethod.Post, "api/db/save");
+        statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
+        Check(statsUpdate.Stats[Stat.MaxAC] == acBase, "hot apply: the stat back at zero restores the player's stats");
+
+        // A changed region is not applied while running (the world builds region cells when a map is set up): reported.
+        var region = (await ItemCall(HttpMethod.Get, "api/db/MapRegion?pageSize=1")).Body.GetProperty("items")[0];
+        int regionIdx = region.GetProperty("index").GetInt32();
+        string regionDesc = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{regionIdx}")).Body.GetProperty("row").GetProperty("Description").GetString() ?? "";
+        await ItemCall(HttpMethod.Put, $"api/db/MapRegion/{regionIdx}", new { values = new Dictionary<string, object> { ["Description"] = "Hot Region" } });
+        var hotRegion = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+        Check(hotRegion.GetProperty("fields").GetInt32() == 0 && hotRegion.GetProperty("restart").EnumerateArray().Any(r => r.GetProperty("type").GetString() == "MapRegion" && r.GetProperty("reason").GetString() == "startup_type"),
+            "hot apply: region changes are not applied while running and are listed as needing a restart");
+        await ItemCall(HttpMethod.Put, $"api/db/MapRegion/{regionIdx}", new { values = new Dictionary<string, object> { ["Description"] = regionDesc } });
+        await ItemCall(HttpMethod.Post, "api/db/save");
     }
 
     // Chat ban while online, then kick.

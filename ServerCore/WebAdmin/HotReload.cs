@@ -1,0 +1,198 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Reflection;
+using Library.SystemModels;
+using MirDB;
+using Server.Envir;
+
+namespace Server.WebAdmin
+{
+    /// <summary>
+    /// P1-24: after the content editor saves while the world runs, the saved values are copied onto the running game's
+    /// objects (on the game thread), so most edits take effect without a restart.
+    /// <para>Compared row by row (same table, same index): every changed field is set on the live object; references are
+    /// pointed at the live object with the same index. Derived values are rebuilt afterwards: item / monster / map stat
+    /// totals (StatsChanged) and the server's lookups (gold, refinement stone, fragments, bosses).</para>
+    /// <para>Not applied, and listed as "needs a world restart": anything the world builds once when a map is set up
+    /// (regions and their cells, safe zones, guards, castles, mines, and any field that points at a region), the map file
+    /// name, new or removed rows. Monsters, NPCs and items already in the world keep values they copied when they were
+    /// made (a monster's stats until it respawns), the same as in the original game.</para>
+    /// </summary>
+    public static class HotReload
+    {
+        /// <summary>Tables the world turns into runtime objects when a map is set up.</summary>
+        private static readonly HashSet<Type> StartupTypes = new()
+        {
+            typeof(MapRegion), typeof(SafeZoneInfo), typeof(GuardInfo), typeof(CastleInfo), typeof(CastleFlagInfo),
+            typeof(CastleGateInfo), typeof(CastleGuardInfo), typeof(MineInfo),
+        };
+
+        /// <summary>
+        /// Tables whose new rows can be added to the running game: server-only rows the game reads when needed (stats, drops).
+        /// New items, monsters, NPCs, maps, ... are not added: clients look them up in their own System.db by index and
+        /// do not have them until they are updated (P1-23), and the world builds maps, spawns and NPCs only at start.
+        /// </summary>
+        private static readonly HashSet<Type> LiveInsertTypes = new()
+        {
+            typeof(ItemInfoStat), typeof(MonsterInfoStat), typeof(DropInfo), typeof(MapInfoStat), typeof(SetInfoStat),
+            typeof(InstanceInfoStat), typeof(FameInfoStat),
+        };
+
+        public sealed record Pending(string Type, string Reason, int Count, List<string> Examples);
+        public sealed record Applied(string Type, int Rows, int Fields);
+
+        public sealed class Report
+        {
+            public bool WorldRunning { get; init; }
+            public int Rows { get; set; }
+            public int Fields { get; set; }
+            public int Inserted { get; set; }
+            public int PlayersRefreshed { get; set; }
+            public List<Applied> Applied { get; } = new();
+            public List<Pending> Restart { get; } = new();
+            public List<string> Errors { get; } = new();
+            public string Summary => !WorldRunning ? "world not running: everything takes effect when it starts"
+                : $"applied {Fields} field(s) on {Rows} row(s), {Inserted} new row(s){(Restart.Count > 0 ? $"; needs a world restart: {string.Join(", ", Restart.Select(r => $"{r.Type} ({r.Reason}, {r.Count})"))}" : "")}{(Errors.Count > 0 ? $"; {Errors.Count} error(s)" : "")}";
+        }
+
+        /// <summary>Must run on the game thread, with the editor session locked by the caller.</summary>
+        public static Report Apply(Session editor)
+        {
+            var report = new Report { WorldRunning = true };
+            Session live = SEnvir.Session;
+            var liveIndex = new Dictionary<Type, Dictionary<int, DBObject>>();
+            Dictionary<int, DBObject> LiveRows(Type t) =>
+                liveIndex.TryGetValue(t, out var d) ? d : liveIndex[t] = DbEditor.Objects(live, t).ToDictionary(o => o.Index);
+            var touched = new HashSet<DBObject>();
+
+            // New rows first (references between them are set in the field pass below). The live collection hands out
+            // ++Index, so a row appended in the editor gets the same index here when nothing newer exists in the game.
+            foreach (Type type in LiveInsertTypes)
+            {
+                var running = LiveRows(type);
+                object collection = live.GetCollection(type);
+                PropertyInfo counter = collection.GetType().GetProperty("Index");
+                foreach (DBObject ob in DbEditor.Objects(editor, type).Where(o => !running.ContainsKey(o.Index)).OrderBy(o => o.Index))
+                {
+                    if (ob.Index <= (int)counter.GetValue(collection)) continue; // reported as new_rows below
+                    counter.SetValue(collection, ob.Index - 1);
+                    DBObject created = DbEditor.Create(live, type);
+                    if (created.Index != ob.Index) { report.Errors.Add($"{type.Name}: new row got #{created.Index}, expected #{ob.Index}"); created.Delete(); continue; }
+                    running[created.Index] = created;
+                    report.Inserted++;
+                }
+            }
+
+            foreach (Type type in DbEditor.Types.Values.OrderBy(t => t.Name))
+            {
+                var edited = DbEditor.Objects(editor, type).ToDictionary(o => o.Index);
+                var running = LiveRows(type);
+                var fields = DbEditor.Fields(type);
+                var restartRows = new Dictionary<string, List<string>>();
+                void NeedsRestart(string reason, DBObject ob)
+                {
+                    if (!restartRows.TryGetValue(reason, out var list)) restartRows[reason] = list = new List<string>();
+                    list.Add($"{DbEditor.Label(ob)} #{ob.Index}");
+                }
+
+                foreach (var (index, ob) in edited) if (!running.ContainsKey(index)) NeedsRestart("new_rows", ob);
+                foreach (var (index, ob) in running) if (!edited.ContainsKey(index)) NeedsRestart("removed_rows", ob);
+
+                int rows = 0, count = 0;
+                foreach (var (index, source) in edited)
+                {
+                    if (!running.TryGetValue(index, out DBObject target)) continue;
+                    var changes = new List<(DbEditor.Field Field, object Value)>();
+                    bool restart = false, refersNew = false;
+                    foreach (var f in fields)
+                    {
+                        object want = f.Property.GetValue(source), have = f.Property.GetValue(target);
+                        if (Same(f, want, have)) continue;
+                        if (StartupTypes.Contains(type) || f.Kind == "other" || (f.Kind == "ref" && f.RefType == typeof(MapRegion))
+                            || (type == typeof(MapInfo) && f.Name == nameof(MapInfo.FileName)))
+                        { restart = true; continue; }
+                        if (f.Kind == "ref" && want is DBObject w)
+                        {
+                            if (!LiveRows(f.RefType).TryGetValue(w.Index, out DBObject liveRef)) { refersNew = true; continue; } // points at a row the game does not have
+                            want = liveRef;
+                        }
+                        changes.Add((f, want));
+                    }
+                    if (type == typeof(MapRegion) && !SameRegion((MapRegion)source, (MapRegion)target)) restart = true;
+                    if (restart) NeedsRestart(StartupTypes.Contains(type) ? "startup_type" : "startup_field", source);
+                    if (refersNew) NeedsRestart("refers_new_row", source);
+                    if (changes.Count == 0) continue;
+
+                    foreach (var (f, value) in changes)
+                    {
+                        try
+                        {
+                            if (f.Property.GetValue(target) is DBObject oldRef) touched.Add(oldRef);
+                            f.Property.SetValue(target, value);
+                            if (value is DBObject newRef) touched.Add(newRef);
+                            count++;
+                        }
+                        catch (Exception ex)
+                        {
+                            report.Errors.Add($"{type.Name} #{index}.{f.Name}: {(ex is TargetInvocationException t ? t.InnerException : ex).Message}");
+                        }
+                    }
+                    touched.Add(target);
+                    rows++;
+                }
+
+                if (rows > 0) { report.Applied.Add(new Applied(type.Name, rows, count)); report.Rows += rows; report.Fields += count; }
+                foreach (var (reason, list) in restartRows) report.Restart.Add(new Pending(type.Name, reason, list.Count, list.Take(5).ToList()));
+            }
+
+            // Rebuild what the game derives from the changed rows, and from the rows they belong to (a stat row's item).
+            foreach (DBObject ob in touched.ToList())
+                foreach (var f in DbEditor.Fields(ob.GetType()))
+                    if (f.Kind == "ref" && f.Property.GetValue(ob) is DBObject owner) touched.Add(owner);
+            foreach (DBObject ob in touched)
+            {
+                try { ob.GetType().GetMethod("StatsChanged", BindingFlags.Public | BindingFlags.Instance, Type.EmptyTypes)?.Invoke(ob, null); }
+                catch (Exception ex) { report.Errors.Add($"{ob.GetType().Name} #{ob.Index} StatsChanged: {(ex is TargetInvocationException t ? t.InnerException : ex).Message}"); }
+            }
+            if (report.Rows > 0 || report.Inserted > 0)
+            {
+                try { SEnvir.RefreshSystemLookups(); SEnvir.RefreshBossList(); }
+                catch (Exception ex) { report.Errors.Add("lookups: " + ex.Message); }
+            }
+
+            // Online players' totals come from item, set and map stats: recalculate them (sends the client a stats update).
+            if (touched.Any(o => PlayerStatTypes.Contains(o.GetType())))
+            {
+                foreach (var player in SEnvir.Players.ToList())
+                {
+                    try { player.RefreshStats(); report.PlayersRefreshed++; }
+                    catch (Exception ex) { report.Errors.Add($"refresh {player.Name}: {ex.Message}"); }
+                }
+            }
+            return report;
+        }
+
+        private static readonly HashSet<Type> PlayerStatTypes = new()
+        {
+            typeof(ItemInfo), typeof(ItemInfoStat), typeof(SetInfo), typeof(SetInfoStat), typeof(MapInfo), typeof(MapInfoStat),
+        };
+
+        private static bool Same(DbEditor.Field f, object a, object b)
+        {
+            if (f.Kind == "ref") return (a as DBObject)?.Index == (b as DBObject)?.Index;
+            if (a is Color ca && b is Color cb) return ca.ToArgb() == cb.ToArgb();
+            if (a is IEnumerable ea && b is IEnumerable eb && a is not string) return ea.Cast<object>().SequenceEqual(eb.Cast<object>());
+            return Equals(a, b);
+        }
+
+        private static bool SameRegion(MapRegion a, MapRegion b)
+        {
+            bool Bits(BitArray x, BitArray y) => x == null ? y == null : y != null && x.Length == y.Length && x.Cast<bool>().SequenceEqual(y.Cast<bool>());
+            bool Points(Point[] x, Point[] y) => x == null ? y == null : y != null && x.SequenceEqual(y);
+            return Bits(a.BitRegion, b.BitRegion) && Points(a.PointRegion, b.PointRegion);
+        }
+    }
+}
