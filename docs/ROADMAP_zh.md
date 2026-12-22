@@ -53,7 +53,12 @@
 
 - [~] **P0-5 官方数据联调环境**：官方 System.db 经 InspectDatabase 检查为**兼容**：无字段类型冲突；只缺上游较新的字段，取默认值；12 张新表为空，包括制作、地下城、里程碑、帮助。加载结果：地图 244、物品 1080、怪物 309、NPC 125、技能 190、掉落 10382、刷怪点 1471、任务 34、货币 5。
   - 已验证：ServerCore 用官方库启动成功（T-SRV）。缺地图文件时会出现"守卫生成失败"和"传送点起点无效"的日志，属于预期现象。
-  - 待做：Client.7z 下载完 → 解压 → 配置 MapPath → 重新跑 T-SRV，确认地图相关的错误消失 → 客户端登录、进游戏（人工联调）。
+  - 已完成：Client.7z 下载完成，大小与服务器公布的一致，`7z t` 校验通过；用 winget 装了 7-Zip，解压到 `D:\code\ZirconTestData\client-2019\`（2135 个文件，7.5 GB，`Map\` 下 248 张地图）。
+  - 测试用的服务端配置：`D:\code\ZirconTestData\server-config\Server.ini`，内容是 `MapPath` 指向客户端的 `Map\`、`AllowStartGame=True`、`LazyLoadMaps=False`。
+    - `LazyLoadMaps=False` 只在测试时用，用来验证全部地图都能加载。上游默认是懒加载，启动时只加载 5 张主城地图。
+    - 帖子里的 `RequireActivation` 在上游已经没有了：从本机 IP 注册的账号会自动激活（`SEnvir.IsServerMachineIPAddress`），本地测试不用配置。
+  - 已验证：配置地图后重跑 T-SRV，"守卫生成失败"和"传送点起点无效"都从约 1900 行降到 0；全量加载地图没有任何报错。
+  - 待做（人工联调）：运行 Launcher 把 2019 年的客户端数据补丁到最新 → 客户端 `Data/System.db` 换成官方库 → 本地注册、登录、进游戏。幻影船区域、熔岩巢穴区域的 Index 配置等用 Web 后台（P1-11）时再填。
 - [ ] **P0-6 修复 MirDB 字段类型变宽时静默丢值的问题**（见 P0-4 的分析），补测试，并在提交说明里写明它是上游 bug。
 
 ---
@@ -213,3 +218,4 @@
 | 2026-12-22 | P0-3 | 在网上查找数据来源（上游不公开数据）；新增 `Tools/SeedTestDatabase` 生成最小测试库 | 空库启动会因为找不到 Gold 货币而崩溃（已确认）；生成测试库后 T-SRV 通过，日志出现 `Network Started. Listen: 127.0.0.1:7000` |
 | 2026-12-22 | P0-4（分析） | 新增 `Tools/InspectDatabase`：只读，逐类型逐字段对比文件头和当前代码，并在副本上做一次完整加载。检查了你提供的 System.db 和 Users.db | 能加载；缺 Gold 货币，服务器无法启动；发现 MirDB 在字段类型变宽时会静默丢值；判定为中文分支格式的库 |
 | 2026-12-22 | P0-5 | 在 LOMCN 找到官方数据（需要登录）；下载官方 Database 20251014 并解压，Client.7z 正在下载；分支库挪到 `ZirconTestData\fork-db-2022\` | InspectDatabase：兼容；T-SRV（官方库、无地图）：启动成功 |
+| 2026-12-22 | P0-5 | 下载并解压 Client.7z（含地图）；安装 7-Zip；写好测试用的 Server.ini | 校验通过；T-SRV（官方库加地图）：地图相关错误从约 1900 行降到 0；全量加载地图无报错 |
