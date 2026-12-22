@@ -22,50 +22,45 @@
 
         #region Windows Form Designer generated code
 
-        /// <summary>
-        /// Required method for Designer support - do not modify
-        /// the contents of this method with the code editor.
-        /// </summary>
+        // P3-4: standard WinForms controls (were DevExpress XtraEditors); same layout, names and handlers.
         private void InitializeComponent()
         {
-            this.ribbonPageGroup1 = new DevExpress.XtraBars.Ribbon.RibbonPageGroup();
-            this.SelectedFolderButtonEdit = new DevExpress.XtraEditors.ButtonEdit();
-            this.labelControl1 = new DevExpress.XtraEditors.LabelControl();
-            this.SubFoldersCheckEdit = new DevExpress.XtraEditors.CheckEdit();
-            this.labelControl2 = new DevExpress.XtraEditors.LabelControl();
-            this.ConvertButton = new DevExpress.XtraEditors.SimpleButton();
-            this.progressBarControl1 = new DevExpress.XtraEditors.ProgressBarControl();
-            this.labelControl3 = new DevExpress.XtraEditors.LabelControl();
-            this.ProgressLabel = new DevExpress.XtraEditors.LabelControl();
-            this.CreaetLibrariesButton = new DevExpress.XtraEditors.SimpleButton();
+            this.SelectedFolderTextBox = new System.Windows.Forms.TextBox();
+            this.BrowseButton = new System.Windows.Forms.Button();
+            this.labelControl1 = new System.Windows.Forms.Label();
+            this.SubFoldersCheckEdit = new System.Windows.Forms.CheckBox();
+            this.labelControl2 = new System.Windows.Forms.Label();
+            this.ConvertButton = new System.Windows.Forms.Button();
+            this.progressBarControl1 = new System.Windows.Forms.ProgressBar();
+            this.labelControl3 = new System.Windows.Forms.Label();
+            this.ProgressLabel = new System.Windows.Forms.Label();
+            this.CreaetLibrariesButton = new System.Windows.Forms.Button();
             this.FolderDialog = new System.Windows.Forms.FolderBrowserDialog();
-            this.simpleButton1 = new DevExpress.XtraEditors.SimpleButton();
-            ((System.ComponentModel.ISupportInitialize)(this.SelectedFolderButtonEdit.Properties)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.SubFoldersCheckEdit.Properties)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.progressBarControl1.Properties)).BeginInit();
+            this.simpleButton1 = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
-            // ribbonPageGroup1
+            // SelectedFolderTextBox
             // 
-            this.ribbonPageGroup1.Name = "ribbonPageGroup1";
-            this.ribbonPageGroup1.Text = "ribbonPageGroup1";
+            this.SelectedFolderTextBox.Text = "C:\\Zircon Server\\Data Works\\Test";
+            this.SelectedFolderTextBox.Location = new System.Drawing.Point(113, 12);
+            this.SelectedFolderTextBox.Name = "SelectedFolderTextBox";
+            this.SelectedFolderTextBox.Size = new System.Drawing.Size(158, 20);
+            this.SelectedFolderTextBox.TabIndex = 1;
             // 
-            // SelectedFolderButtonEdit
+            // BrowseButton
             // 
-            this.SelectedFolderButtonEdit.EditValue = "C:\\Zircon Server\\Data Works\\Test";
-            this.SelectedFolderButtonEdit.Location = new System.Drawing.Point(113, 12);
-            this.SelectedFolderButtonEdit.Name = "SelectedFolderButtonEdit";
-            this.SelectedFolderButtonEdit.Properties.Buttons.AddRange(new DevExpress.XtraEditors.Controls.EditorButton[] {
-            new DevExpress.XtraEditors.Controls.EditorButton()});
-            this.SelectedFolderButtonEdit.Size = new System.Drawing.Size(184, 20);
-            this.SelectedFolderButtonEdit.TabIndex = 1;
-            this.SelectedFolderButtonEdit.ButtonClick += new DevExpress.XtraEditors.Controls.ButtonPressedEventHandler(this.SelectedFolderButtonEdit_ButtonClick);
+            this.BrowseButton.Location = new System.Drawing.Point(273, 11);
+            this.BrowseButton.Name = "BrowseButton";
+            this.BrowseButton.Size = new System.Drawing.Size(24, 22);
+            this.BrowseButton.TabIndex = 2;
+            this.BrowseButton.Text = "...";
+            this.BrowseButton.Click += new System.EventHandler(this.SelectedFolderButtonEdit_ButtonClick);
             // 
             // labelControl1
             // 
+            this.labelControl1.AutoSize = true;
             this.labelControl1.Location = new System.Drawing.Point(41, 15);
             this.labelControl1.Name = "labelControl1";
-            this.labelControl1.Size = new System.Drawing.Size(66, 13);
             this.labelControl1.TabIndex = 2;
             this.labelControl1.Text = "Select Folder:";
             // 
@@ -73,15 +68,14 @@
             // 
             this.SubFoldersCheckEdit.Location = new System.Drawing.Point(113, 38);
             this.SubFoldersCheckEdit.Name = "SubFoldersCheckEdit";
-            this.SubFoldersCheckEdit.Properties.Caption = "";
             this.SubFoldersCheckEdit.Size = new System.Drawing.Size(75, 19);
             this.SubFoldersCheckEdit.TabIndex = 3;
             // 
             // labelControl2
             // 
+            this.labelControl2.AutoSize = true;
             this.labelControl2.Location = new System.Drawing.Point(12, 41);
             this.labelControl2.Name = "labelControl2";
-            this.labelControl2.Size = new System.Drawing.Size(95, 13);
             this.labelControl2.TabIndex = 4;
             this.labelControl2.Text = "Include SubFolders:";
             // 
@@ -103,17 +97,17 @@
             // 
             // labelControl3
             // 
+            this.labelControl3.AutoSize = true;
             this.labelControl3.Location = new System.Drawing.Point(12, 133);
             this.labelControl3.Name = "labelControl3";
-            this.labelControl3.Size = new System.Drawing.Size(46, 13);
             this.labelControl3.TabIndex = 7;
             this.labelControl3.Text = "Progress:";
             // 
             // ProgressLabel
             // 
+            this.ProgressLabel.AutoSize = true;
             this.ProgressLabel.Location = new System.Drawing.Point(64, 133);
             this.ProgressLabel.Name = "ProgressLabel";
-            this.ProgressLabel.Size = new System.Drawing.Size(41, 13);
             this.ProgressLabel.TabIndex = 8;
             this.ProgressLabel.Text = "<None>";
             // 
@@ -152,14 +146,12 @@
             this.Controls.Add(this.labelControl2);
             this.Controls.Add(this.SubFoldersCheckEdit);
             this.Controls.Add(this.labelControl1);
-            this.Controls.Add(this.SelectedFolderButtonEdit);
+            this.Controls.Add(this.BrowseButton);
+            this.Controls.Add(this.SelectedFolderTextBox);
             this.Controls.Add(this.CreaetLibrariesButton);
             this.Name = "IMain";
             this.Text = "Image Manager";
             this.Load += new System.EventHandler(this.IMain_Load);
-            ((System.ComponentModel.ISupportInitialize)(this.SelectedFolderButtonEdit.Properties)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.SubFoldersCheckEdit.Properties)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.progressBarControl1.Properties)).EndInit();
             this.ResumeLayout(false);
             this.PerformLayout();
 
@@ -167,18 +159,17 @@
 
         #endregion
 
-        private DevExpress.XtraBars.Ribbon.RibbonPageGroup ribbonPageGroup1;
-        private DevExpress.XtraEditors.ButtonEdit SelectedFolderButtonEdit;
-        private DevExpress.XtraEditors.LabelControl labelControl1;
-        private DevExpress.XtraEditors.CheckEdit SubFoldersCheckEdit;
-        private DevExpress.XtraEditors.LabelControl labelControl2;
-        private DevExpress.XtraEditors.SimpleButton ConvertButton;
-        private DevExpress.XtraEditors.ProgressBarControl progressBarControl1;
-        private DevExpress.XtraEditors.LabelControl labelControl3;
-        private DevExpress.XtraEditors.LabelControl ProgressLabel;
-        private DevExpress.XtraEditors.SimpleButton CreaetLibrariesButton;
+        private System.Windows.Forms.TextBox SelectedFolderTextBox;
+        private System.Windows.Forms.Button BrowseButton;
+        private System.Windows.Forms.Label labelControl1;
+        private System.Windows.Forms.CheckBox SubFoldersCheckEdit;
+        private System.Windows.Forms.Label labelControl2;
+        private System.Windows.Forms.Button ConvertButton;
+        private System.Windows.Forms.ProgressBar progressBarControl1;
+        private System.Windows.Forms.Label labelControl3;
+        private System.Windows.Forms.Label ProgressLabel;
+        private System.Windows.Forms.Button CreaetLibrariesButton;
         private System.Windows.Forms.FolderBrowserDialog FolderDialog;
-        private DevExpress.XtraEditors.SimpleButton simpleButton1;
+        private System.Windows.Forms.Button simpleButton1;
     }
 }
-
