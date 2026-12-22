@@ -83,7 +83,7 @@ namespace Client.Envir
             Task.Run(() => connection.Enqueue(ClientDataReceiver.Request(SystemDbPath)));
         }
 
-        public static void ClientDataPart(Library.Network.GeneralPackets.ClientDataPart p)
+        public static void ClientDataPart(Library.Network.ServerPackets.ZClientDataPart p)
         {
             ClientDataReceiver receiver = ClientData;
             if (receiver == null) return;

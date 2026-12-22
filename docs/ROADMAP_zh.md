@@ -22,7 +22,7 @@
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
 | T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 394，其中 105 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
-| T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 23）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
+| T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 24）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -241,7 +241,7 @@
     - 测试：新增 T-CDATA（17 项）：官方库生成数据包，按客户端的方式（Users 模式）打开，和原库逐表逐行逐字段比较（15802 行一致，只有规定的字段被清空）；运势查看器的 798 件可掉落物品不变；每张地图的怪物列表不变；物品属性不变；版本号相同；manifest 哈希正确；**客户端和共享代码里没有用到被去掉的表或列表**（以后客户端改了，这项会提醒更新规则）。T-WEB 新增 6 项：匿名下载、文件和清单一致、ETag 304、管理接口要登录、同一个库重建结果完全相同、保存后数据包跟着换版本且只有改动的表哈希变化。
   - [x] **第 2 步：增量更新、游戏连接传输、客户端自动更新（已完成，真实客户端界面待你实测，见「待你决定」第 11 条）**。
     - 新增 `LibraryCore/MirDB/SystemDbFile.cs`：把 System.db（解密后）拆成「表结构头 + 每张表的数据块」，拼回去字节完全一致；客户端发自己每张表的哈希（指纹），服务端只回不同的表（增量包，格式 ZCDD v1，带目标内容的 SHA-256），表结构不同（比如老版本写的库）就回整个文件。客户端拼好后**按服务端的内容哈希校验**，对不上就不写。
-    - 游戏连接：新增 3 个通用包 `ClientDataRequest`（客户端 → 服务端，指纹）、`ClientDataPart`（服务端 → 客户端，每片 60 KB）、`ClientDataAvailable`（服务端保存游戏数据后通知所有在线连接）。这 3 个包不转发给观战者；服务端在后台线程准备数据，不卡游戏循环；每个连接 5 秒最多请求一次。**注意：加了新包，包编号会变，服务端和客户端要用同一版本的 LibraryCore 一起更新。**
+    - 游戏连接：新增 3 个包 `ZClientDataRequest`（客户端 → 服务端，指纹）、`ZClientDataPart`（服务端 → 客户端，每片 60 KB）、`ZClientDataAvailable`（服务端保存游戏数据后通知所有在线连接）。**包编号按包名排序产生**，所以名字以 Z 开头排在所有老包之后：老包编号不变，老客户端仍能完成握手、走到版本检查（第一版误放进 GeneralPackets，导致所有包编号后移，当场发现并改正；T-CDATA 新增一项检查新包占最后 3 个编号）。这 3 个包不转发给观战者；服务端在后台线程准备数据，不卡游戏循环；每个连接 5 秒最多请求一次。
     - HTTP：`POST /client-data/delta`（请求体是指纹，回增量包；表结构不同回 409 full_required，改下 `/client-data/System.db`）。
     - 客户端（`Client/Envir/CEnvir.cs`、`CConnection.cs`、`LoginScene.cs`）：连上后收到服务端的数据版本，和 `Data/ClientData.version` 不一样就先请求更新（登录框显示「正在更新游戏数据」和百分比），写好新的 `Data/System.db` 再加载；更新失败就用原来的数据加载并提示。游戏中收到 `ClientDataAvailable` 会在后台下载变化的表，聊天框提示「游戏数据已更新到 X，下次登录时生效」（游戏中不替换正在用的数据，避免物品、怪物等对象错乱）。收发逻辑在 `LibraryCore/ClientDataReceiver.cs`，客户端和测试机器人共用。
     - 测试：T-CDATA 增加到 23 项（拆分/拼接字节一致、清单哈希、最新客户端得到空增量、只差一张表就只发这张、损坏的增量被拒、表结构不同不给增量）。T-WEB 新增 7 项（Run C 机器人走游戏连接）：拿官方完整 System.db 的客户端连上，服务端发整个文件（官方库是旧表结构），89 片 5307 KB，结果和服务端数据包哈希一致，按客户端方式能打开；后台保存后机器人收到新版本通知，再请求只收到 2 张表（物品表和版本戳，108 KB）；HTTP 增量同样正确；表结构不同回 409。客户端项目编译通过。
@@ -286,7 +286,7 @@
 
 ## 阶段 2：移植皓石分支的功能
 
-原则：按上游现有的结构重写（技能在 `Models/Magics`，命令在 `Envir/Commands`，事件在 `Envir/Events`）。新增的协议包追加到 `LibraryCore/Network/ClientPackets.cs` / `ServerPackets.cs` 的末尾，**不要改已有包的顺序**（包 ID 依赖顺序，改了会和已有客户端不兼容，需要先确认）。
+原则：按上游现有的结构重写（技能在 `Models/Magics`，命令在 `Envir/Commands`，事件在 `Envir/Events`）。新增的协议包追加到 `LibraryCore/Network/ClientPackets.cs` / `ServerPackets.cs` 的末尾，**不要改已有包的顺序**（包 ID 依赖顺序，改了会和已有客户端不兼容，需要先确认）。注意包 ID 实际是**按包名排序**得到的（`Library.Network.Packet` 的静态构造），新包的名字要排在所有已有包之后（P1-23 用 Z 开头），不要加到 GeneralPackets（它整体排在最前面）。
 
 | 任务 | 功能 | 分支参考源码 | 上游现状 | 状态 |
 |---|---|---|---|---|
@@ -407,3 +407,4 @@
 | 2026-12-22 | P1-24 第 2 步 | 热更新支持新增刷怪点、刷怪点换区域、只被刷怪/传送终点使用的区域重画；被其他功能使用的区域列为需重启；新增运行中地图对象接口 | T-WEB：381（98 项 Run C，新增 5 项：重画区域 + 新刷怪点 20 秒内刷出 4 只怪且都在新区域内）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P1-23 第 1 步 | 精简客户端数据包（去掉客户端用不到的表、掉落几率和刷怪设置）、带版本的数据清单、公开 HTTP 下载（ETag）和管理接口 | T-CDATA：17（新增）；T-WEB：387（98 项 Run C，新增 6 项）；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P1-23 第 2 步 | System.db 按表拆分/增量包（内容哈希校验）、游戏连接 3 个新包、HTTP 增量接口、保存后通知在线客户端、客户端登录前自动更新和游戏中后台更新 | T-CDATA：23；T-WEB：394（105 项 Run C，新增 7 项：机器人整包和增量更新、保存通知、HTTP 增量、409）；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；真实客户端界面待用户实测 |
+| 2026-12-23 | P1-23 修正 | 3 个客户端数据包改名为 Z 开头、移到 Client/ServerPackets，排在所有老包之后，老包编号不变；路线图写明包编号按名字排序 | T-CDATA：24（新增包编号检查）；T-WEB：394；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |

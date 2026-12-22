@@ -301,7 +301,7 @@ namespace Server.Envir
         }
         private DateTime _clientDataNext;
         /// <summary>P1-23: a client asks for game data (before loading it, or after ClientDataAvailable). One request per 5 seconds.</summary>
-        public void Process(G.ClientDataRequest p)
+        public void Process(C.ZClientDataRequest p)
         {
             if (Stage == GameStage.None || Stage == GameStage.Disconnected) return;
             if (SEnvir.Now < _clientDataNext) return;

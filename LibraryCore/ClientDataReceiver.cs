@@ -1,7 +1,8 @@
 using System;
 using System.IO;
 using MirDB;
-using G = Library.Network.GeneralPackets;
+using C = Library.Network.ClientPackets;
+using S = Library.Network.ServerPackets;
 
 namespace Library
 {
@@ -30,16 +31,16 @@ namespace Library
         }
 
         /// <summary>The request to send: hashes of the local file (empty when missing or unreadable, which asks for the whole file).</summary>
-        public static G.ClientDataRequest Request(string systemDbPath)
+        public static C.ZClientDataRequest Request(string systemDbPath)
         {
             string fingerprint = "";
             try { if (File.Exists(systemDbPath)) fingerprint = SystemDbFile.Parse(SystemDbFile.ReadPlain(systemDbPath)).Fingerprint(); }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is ApplicationException || ex is System.Security.Cryptography.CryptographicException) { }
-            return new G.ClientDataRequest { Fingerprint = fingerprint };
+            return new C.ZClientDataRequest { Fingerprint = fingerprint };
         }
 
         /// <summary>Adds a piece; true when the data is complete. Throws when the server has no data (Total 0).</summary>
-        public bool Add(G.ClientDataPart p)
+        public bool Add(S.ZClientDataPart p)
         {
             if (p.Total <= 0) throw new InvalidOperationException("The server has no game data to send.");
             if (_buffer == null || _buffer.Length != p.Total || DataVersion != p.DataVersion)

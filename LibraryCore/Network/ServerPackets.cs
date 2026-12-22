@@ -1531,5 +1531,24 @@ namespace Library.Network.ServerPackets
         public int Level { get; set; }
         public long Experience { get; set; }
     }
-}
 
+    // P1-23. Named to sort after every older packet: packet IDs come from the sorted names (Library.Network.Packet),
+    // so older packets keep their IDs and an older client still gets through the handshake to the version check.
+    /// <summary>Server → client: one piece of the changed tables (Delta) or of the whole file. Total 0: not available.</summary>
+    public sealed class ZClientDataPart : Packet
+    {
+        public ZClientDataPart() { ObserverPacket = false; }
+        public string DataVersion { get; set; }
+        public bool Delta { get; set; }
+        public string ContentSha256 { get; set; }
+        public int Offset { get; set; }
+        public int Total { get; set; }
+        public byte[] Data { get; set; }
+    }
+    /// <summary>Server → online clients: the game data was saved with a new version.</summary>
+    public sealed class ZClientDataAvailable : Packet
+    {
+        public ZClientDataAvailable() { ObserverPacket = false; }
+        public string DataVersion { get; set; }
+    }
+}

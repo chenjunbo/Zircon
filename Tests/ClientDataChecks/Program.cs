@@ -120,6 +120,13 @@ try
     Check(pkgFile.DeltaFrom(SystemDbFile.ParseFingerprint(srcFile.Fingerprint()), out _) == null || srcFile.HeaderHash == pkgFile.HeaderHash,
         "a client with another table layout gets no delta (whole file instead)");
 
+    // Packet IDs come from the sorted packet names: the update packets must take the last IDs, so every older packet
+    // keeps its ID and older clients still reach the version check.
+    var packetList = (List<Type>)typeof(Library.Network.Packet).GetField("Packets", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+    var updatePackets = new[] { typeof(Library.Network.ClientPackets.ZClientDataRequest), typeof(Library.Network.ServerPackets.ZClientDataPart), typeof(Library.Network.ServerPackets.ZClientDataAvailable) };
+    Check(updatePackets.All(t => packetList.IndexOf(t) >= packetList.Count - updatePackets.Length),
+        $"the client data packets have the last packet IDs ({string.Join(", ", updatePackets.Select(t => $"{t.Name} {packetList.IndexOf(t)}"))} of {packetList.Count}); older packets keep theirs");
+
     // The client code must not use what the package leaves out.
     string Code(string dir, string exclude = null) => string.Join("\n", Directory.GetFiles(Path.Combine(repo, dir), "*.cs", SearchOption.AllDirectories)
         .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && (exclude == null || !f.Contains(exclude)))

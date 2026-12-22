@@ -901,4 +901,13 @@ namespace Library.Network.ClientPackets
     public sealed class CraftingCancel : Packet
     {
     }
+
+    // P1-23. Named to sort after every older packet: packet IDs come from the sorted names (Library.Network.Packet),
+    // so older packets keep their IDs and an older client still gets through the handshake to the version check.
+    /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
+    public sealed class ZClientDataRequest : Packet
+    {
+        public ZClientDataRequest() { ObserverPacket = false; }
+        public string Fingerprint { get; set; }
+    }
 }

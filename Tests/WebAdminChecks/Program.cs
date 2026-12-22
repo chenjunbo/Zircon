@@ -1422,7 +1422,7 @@ async Task RunGameChecks(TestServer server)
             b.Send(ClientDataReceiver.Request(botDb));
             var receiver = new ClientDataReceiver();
             int parts = 0;
-            while (true) { parts++; if (receiver.Add(await b.WaitAsync<G.ClientDataPart>(null, TimeSpan.FromSeconds(20)))) return (receiver, parts); }
+            while (true) { parts++; if (receiver.Add(await b.WaitAsync<S.ZClientDataPart>(null, TimeSpan.FromSeconds(20)))) return (receiver, parts); }
         }
         var (first, firstParts) = await Fetch(bot5);
         int firstKb = first.Total / 1024; bool firstDelta = first.Delta;
@@ -1443,7 +1443,7 @@ async Task RunGameChecks(TestServer server)
         int oldPrice = (await ItemCall(HttpMethod.Get, $"api/db/ItemInfo/{anyItemIdx}")).Body.GetProperty("row").GetProperty("Price").GetInt32();
         await ItemCall(HttpMethod.Put, $"api/db/ItemInfo/{anyItemIdx}", new { values = new Dictionary<string, object> { ["Price"] = oldPrice + 1 } });
         string newVersion = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("version").GetString()!;
-        var announced = await bot5.WaitAsync<G.ClientDataAvailable>(null, TimeSpan.FromSeconds(10));
+        var announced = await bot5.WaitAsync<S.ZClientDataAvailable>(null, TimeSpan.FromSeconds(10));
         Check(announced.DataVersion == newVersion, $"after a save, connected clients are told the new data version ({newVersion})");
         await Task.Delay(TimeSpan.FromSeconds(5.5)); // one request per 5 seconds per connection
         var (second, secondParts) = await Fetch(bot5);

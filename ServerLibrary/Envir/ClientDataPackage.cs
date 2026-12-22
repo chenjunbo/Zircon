@@ -89,13 +89,13 @@ namespace Server.Envir
             Reply reply = null;
             try { reply = Provider?.Invoke(fingerprint); }
             catch (Exception ex) { SEnvir.Log($"[Client Data] Could not prepare game data for {connection.IPAddress}: {ex.Message}"); }
-            if (reply == null) { connection.Enqueue(new Library.Network.GeneralPackets.ClientDataPart()); return; }
+            if (reply == null) { connection.Enqueue(new Library.Network.ServerPackets.ZClientDataPart()); return; }
 
             for (int offset = 0; offset < reply.Data.Length; offset += PartSize)
             {
                 if (!connection.Connected) return;
                 int length = Math.Min(PartSize, reply.Data.Length - offset);
-                connection.Enqueue(new Library.Network.GeneralPackets.ClientDataPart
+                connection.Enqueue(new Library.Network.ServerPackets.ZClientDataPart
                 {
                     DataVersion = reply.DataVersion, Delta = reply.Delta, ContentSha256 = reply.ContentSha256,
                     Offset = offset, Total = reply.Data.Length, Data = reply.Data.AsSpan(offset, length).ToArray(),

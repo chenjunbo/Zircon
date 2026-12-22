@@ -157,11 +157,11 @@ namespace Client.Envir
 
             Enqueue(new C.SelectLanguage { Language = Config.Language });
         }
-        public void Process(G.ClientDataPart p)
+        public void Process(S.ZClientDataPart p)
         {
             CEnvir.ClientDataPart(p);
         }
-        public void Process(G.ClientDataAvailable p)
+        public void Process(S.ZClientDataAvailable p)
         {
             // New game data was saved on the server: fetch the changed tables now; in game they are used from the next login.
             CEnvir.ServerSystemDatabaseVersion = p.DataVersion;
