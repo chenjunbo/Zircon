@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed 14 dispatcher checks`（检查数只增不减） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 40，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 57，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -88,8 +88,13 @@
   - 新增配置项（`[WebAdmin]`）：`WebAdminTokenLifetime=01:00:00`、`WebAdminAllowMasterPassword=True`、`WebAdminMaxFailedLogins=5`、`WebAdminLockoutTime=00:15:00`。
   - `Tools/SeedTestDatabase/Seed.cs` 现在可以创建测试账号（管理员、普通玩家、封禁、未激活）。
   - 验收：T-WEB 从 13 项增加到 40 项，全部通过，覆盖以上所有规则，另外包括令牌 3 秒过期（第二次启动服务器时验证），以及关服时 Users.db 确实重新写入（比较修改时间）。**还没有测试"账号在登录期间被取消管理员"的情况**，因为目前还没有修改账号的接口，留到 P1-8 补上。
-- [ ] **P1-4 前端框架**：`ServerCore/wwwroot/`，静态 HTML + JS，参考分支 `wwwroot` 的布局（`api.js`、`auth.js`、主题），中英文双语。
-  - 验收：浏览器打开能看到登录页，登录后进入仪表盘
+- [x] **P1-4 前端框架**：`ServerCore/wwwroot/`，构建时复制到输出目录。纯静态 HTML、CSS、JS，没有构建步骤，也不依赖第三方库。
+  - `index.html` 加 `js/login.js`：登录页，分"管理员账号"和"主密码"两个标签；底部显示服务器状态；中英文切换。
+  - `app.html` 加 `js/app.js`：后台外壳，包括顶栏（服务器状态、当前登录者、语言切换、退出）、左侧导航（分组：概览 / 运营 / 游戏数据 / 系统）、按 `#/页面` 切换内容。已完成**仪表盘**，显示服务器状态、在线人数、版本、当前登录信息，每 5 秒刷新。其余页面先占位，显示由哪个路线图任务完成。
+  - `js/api.js`：请求封装。令牌存在 **sessionStorage**（关闭标签页即清除；分支存在 localStorage）；在有效期过去 80% 时自动刷新；收到 401 就清除令牌并跳回登录页。`js/i18n.js`：中英文对照表，选择的语言记在 localStorage。
+  - 安全：服务端给所有响应加上严格的 CSP（只允许本站脚本和样式，**禁止内联代码**），以及 `X-Frame-Options: DENY`、`nosniff`、`Referrer-Policy: no-referrer`；接口响应加 `Cache-Control: no-store`。页面只用 `textContent` 写入文本，不用 innerHTML。WebRoot 固定为 `wwwroot`，所以 Server.ini、Database 等文件永远不会被访问到。
+  - `Tools/SeedTestDatabase` 新增 `--admin <email> <password>` 参数，方便本地打开后台试用。
+  - 验收：T-WEB 从 40 项增加到 57 项（页面和脚本能正常返回且类型正确、HTML 里没有内联代码、CSP 等安全头、接口不缓存、Server.ini 和数据库等 6 种私有路径或路径穿越都返回 404）。**浏览器人工测试**（Chrome，2026-12-22）：英文默认显示 → 错误密码提示 → 登录进入仪表盘（显示 Running、0、1.0.0.0、账号和有效期）→ 切换中文 → 打开未实现的页面看到占位提示 → 退出后显示"已退出登录" → 默认主密码登录被拒绝，并给出配置提示；控制台没有 JS 错误。
 - [ ] **P1-5 新增测试项目 `Tests/WebAdminChecks`**：用 `WebApplicationFactory` 或者真实启动 ServerCore 加临时数据库，对 API 做黑盒测试，并加入回归基线（T-WEB）。
 
 ### 1B. 运营功能（对应 `Server/SMain.cs` 主窗口 + 用户数据视图）
@@ -231,3 +236,4 @@
 | 2026-12-22 | P0-5 | 下载并解压 Client.7z（含地图）；安装 7-Zip；写好测试用的 Server.ini | 校验通过；T-SRV（官方库加地图）：地图相关错误从约 1900 行降到 0；全量加载地图无报错 |
 | 2026-12-22 | P1-2 | ServerCore 托管 Kestrel Web 后台，提供 `/api/health`；新增 `[WebAdmin]` 配置；修复 Ctrl+C 不存档和输入关闭时空转两个问题；新增 `exit` 命令；新增 `Tests/WebAdminChecks`（T-WEB） | T-WEB：通过 13 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；T-SRV（官方库加地图）：health 返回 running，局域网地址不可达，exit 后退出码 0 |
 | 2026-12-22 | P1-3 | 后台登录认证：账号和主密码两种登录方式、服务端会话令牌、失败锁定、主密码为默认值时禁止登录；测试库生成器支持创建账号 | T-WEB：通过 40 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
+| 2026-12-22 | P1-4 | Web 前端框架：登录页、后台外壳、仪表盘、中英文切换、令牌自动刷新；严格 CSP 和安全头；SeedTestDatabase 新增 `--admin` 参数 | T-WEB：通过 57 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工走查通过 |

@@ -32,6 +32,8 @@ namespace Server.WebAdmin
             var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
             {
                 ContentRootPath = AppContext.BaseDirectory,
+                // Only this folder is served; Server.ini, Database\ etc. live beside it and are never exposed.
+                WebRootPath = System.IO.Path.Combine(AppContext.BaseDirectory, "wwwroot"),
             });
 
             builder.Logging.ClearProviders();
@@ -45,6 +47,9 @@ namespace Server.WebAdmin
             builder.Services.AddAuthorization();
 
             var app = builder.Build();
+            app.Use(AddSecurityHeaders);
+            app.UseDefaultFiles();
+            app.UseStaticFiles();
             app.UseAuthentication();
             app.UseAuthorization();
             MapEndpoints(app);
@@ -64,6 +69,24 @@ namespace Server.WebAdmin
             using (var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5)))
                 app.StopAsync(timeout.Token).GetAwaiter().GetResult();
             app.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// Strict CSP: pages may only load scripts/styles from this server and contain no inline code,
+        /// which blunts injected markup. API responses are never cached (they carry account data).
+        /// </summary>
+        private static Task AddSecurityHeaders(HttpContext context, Func<Task> next)
+        {
+            var headers = context.Response.Headers;
+            headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+            headers["X-Content-Type-Options"] = "nosniff";
+            headers["X-Frame-Options"] = "DENY";
+            headers["Referrer-Policy"] = "no-referrer";
+
+            if (context.Request.Path.StartsWithSegments("/api"))
+                headers["Cache-Control"] = "no-store";
+
+            return next();
         }
 
         private static void MapEndpoints(WebApplication app)

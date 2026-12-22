@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zircon Admin</title>
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <main class="login-page">
+    <section class="login-card" aria-labelledby="login-title">
+      <h1 id="login-title" data-i18n="app.title">Zircon Admin</h1>
+      <p class="subtitle" data-i18n="login.subtitle">Sign in with an administrator account</p>
+
+      <div id="notice" class="notice hidden" role="alert"></div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" role="tab" id="tab-account" aria-selected="true" aria-controls="form-account" data-i18n="login.tab.account">Admin account</button>
+        <button type="button" class="tab" role="tab" id="tab-master" aria-selected="false" aria-controls="form-master" data-i18n="login.tab.master">Master password</button>
+      </div>
+
+      <form id="form-account" role="tabpanel" aria-labelledby="tab-account" autocomplete="on">
+        <div class="field">
+          <label for="email" data-i18n="login.email">E-mail</label>
+          <input id="email" name="email" type="email" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="password" data-i18n="login.password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary" data-i18n="login.submit">Sign in</button>
+      </form>
+
+      <form id="form-master" role="tabpanel" aria-labelledby="tab-master" class="hidden">
+        <p class="notice notice-info" data-i18n="login.masterHint"></p>
+        <div class="field">
+          <label for="master" data-i18n="login.masterPassword">Master password</label>
+          <input id="master" name="master" type="password" autocomplete="off" required>
+        </div>
+        <button type="submit" class="btn btn-primary" data-i18n="login.submit">Sign in</button>
+      </form>
+
+      <div class="login-footer">
+        <span id="server-status" class="status-pill"><span class="status-dot"></span><span class="status-text"></span></span>
+        <button type="button" class="lang-switch" id="lang" data-i18n="lang.switch">English</button>
+      </div>
+    </section>
+  </main>
+  <script src="js/i18n.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/login.js"></script>
+</body>
+</html>

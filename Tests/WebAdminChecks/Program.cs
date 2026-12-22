@@ -77,6 +77,34 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             Check(refused, $"web admin not reachable on LAN address {lan} when bound to 127.0.0.1");
         }
 
+        // Static front end (P1-4)
+        var index = await http.GetAsync("");
+        string indexHtml = await index.Content.ReadAsStringAsync();
+        Check(index.StatusCode == HttpStatusCode.OK && index.Content.Headers.ContentType?.MediaType == "text/html" && indexHtml.Contains("id=\"form-account\"") && indexHtml.Contains("id=\"form-master\""), "GET / serves the login page with both sign-in forms");
+        var appPage = await http.GetAsync("app.html");
+        string appHtml = await appPage.Content.ReadAsStringAsync();
+        Check(appPage.StatusCode == HttpStatusCode.OK && appHtml.Contains("id=\"nav\""), "GET /app.html serves the app shell");
+        foreach (string asset in new[] { "js/i18n.js", "js/api.js", "js/login.js", "js/app.js", "css/admin.css" })
+        {
+            var r = await http.GetAsync(asset);
+            string type = r.Content.Headers.ContentType?.MediaType ?? "";
+            Check(r.StatusCode == HttpStatusCode.OK && (asset.EndsWith(".css") ? type == "text/css" : type.Contains("javascript")), $"{asset} served as {type}");
+        }
+        // CSP forbids inline code: every <script> must have src, and no style= attributes or <style> blocks.
+        bool NoInline(string html) => !System.Text.RegularExpressions.Regex.IsMatch(html, @"<script(?![^>]*\bsrc=)[^>]*>|\sstyle=|<style", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        Check(NoInline(indexHtml) && NoInline(appHtml), "pages contain no inline scripts or styles (required by the CSP)");
+
+        string csp = index.Headers.TryGetValues("Content-Security-Policy", out var cspValues) ? string.Join(";", cspValues) : "";
+        Check(csp.Contains("script-src 'self'") && csp.Contains("frame-ancestors 'none'") && !csp.Contains("unsafe-inline"), "strict Content-Security-Policy on pages");
+        Check(index.Headers.TryGetValues("X-Frame-Options", out var xfo) && xfo.Contains("DENY") && index.Headers.TryGetValues("X-Content-Type-Options", out var xcto) && xcto.Contains("nosniff"), "X-Frame-Options DENY and nosniff on pages");
+        Check(health.Headers.CacheControl?.NoStore == true, "API responses are marked no-store");
+
+        foreach (string secret in new[] { "Server.ini", "Database/System.db", "Database/Users.db", "ServerCore.dll", "%2e%2e/Server.ini", "wwwroot/../Server.ini" })
+        {
+            var r = await http.GetAsync(new Uri(http.BaseAddress!, secret).ToString().Replace("/wwwroot/../", "/wwwroot/%2e%2e/"));
+            Check(r.StatusCode == HttpStatusCode.NotFound, $"{secret} is not served (got {(int)r.StatusCode})");
+        }
+
         // Protected endpoints without a valid token
         Check((await http.GetAsync("api/auth/me")).StatusCode == HttpStatusCode.Unauthorized, "/api/auth/me without token returns 401");
         Check((await Get(http, "api/auth/me", "not-a-real-token")).StatusCode == HttpStatusCode.Unauthorized, "/api/auth/me with a forged token returns 401");
