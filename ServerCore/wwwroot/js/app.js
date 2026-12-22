@@ -23,6 +23,7 @@
       { id: 'items', label: 'nav.items' },
       { id: 'monsters', label: 'nav.monsters' },
       { id: 'maps', label: 'nav.maps' },
+      { id: 'mapview', label: 'nav.mapview' },
       { id: 'npcs', label: 'nav.npcs' },
       { id: 'magics', label: 'nav.magics' },
       { id: 'economy', label: 'nav.economy' },

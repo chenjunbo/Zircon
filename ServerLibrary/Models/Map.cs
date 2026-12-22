@@ -57,29 +57,23 @@ namespace Server.Models
 
         public void Load()
         {
-            var path = Path.Combine(Library.PathUtil.Native(Config.MapPath), Info.FileName + ".map");
+            MapGrid grid = MapGrid.Load(Info.FileName);
 
-            if (!File.Exists(path))
+            if (grid == null)
             {
-                SEnvir.Log($"Map: {path} not found.");
+                SEnvir.Log($"Map: {MapGrid.PathFor(Info.FileName)} not found.");
                 return;
             }
 
-            byte[] fileBytes = File.ReadAllBytes(path);
-
-            Width = fileBytes[23] << 8 | fileBytes[22];
-            Height = fileBytes[25] << 8 | fileBytes[24];
+            Width = grid.Width;
+            Height = grid.Height;
 
             Cells = new Cell[Width, Height];
-
-            int offSet = 28 + Width * Height / 4 * 3;
 
             for (int x = 0; x < Width; x++)
                 for (int y = 0; y < Height; y++)
                 {
-                    byte flag = fileBytes[offSet + (x * Height + y) * 14];
-
-                    if ((flag & 0x02) != 2 || (flag & 0x01) != 1) continue;
+                    if (!grid.IsWalkable(x, y)) continue;
 
                     ValidCells.Add(Cells[x, y] = new Cell(new Point(x, y)) { Map = this });
                 }

@@ -309,6 +309,12 @@
         editor.appendChild(ul);
       }
 
+      if (type === 'MapInfo' || (type === 'MapRegion' && row.Map)) {
+        const a = el('a', 'btn', t(type === 'MapInfo' ? 'db.openMap' : 'db.editRegion'));
+        a.href = type === 'MapInfo' ? '#/mapview/' + row.index : '#/mapview/' + row.Map.index + '?region=' + row.index;
+        editor.appendChild(el('p')).appendChild(a);
+      }
+
       const actions = el('div', 'toolbar');
       const btnApply = button(t('db.apply'), 'btn btn-primary');
       const btnInsert = button(t('db.insertAfter'), 'btn');

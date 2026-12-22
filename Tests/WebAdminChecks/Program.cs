@@ -887,6 +887,7 @@ else
     {
         Check(server.Started, "server starts on the official database with real maps");
         await RunGameChecks(server);
+        await RunMapViewChecks(server, mapDir);
     }
     catch (Exception ex)
     {
@@ -896,6 +897,93 @@ else
     Check(await server.ExitAsync() && server.ExitCode == 0, "official-data server exits cleanly");
     gameChecks = checks - checksBeforeC;
     if (failures > failuresBeforeC) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
+}
+
+// P1-18: map view (walkable grid from the real map files) and repainting a MapRegion through the editor.
+async Task RunMapViewChecks(TestServer server, string maps)
+{
+    var http = server.Http;
+    string token = (await Master(http, MasterPassword)).Token!;
+    async Task<HttpResponseMessage> PutCells(int region, string cells)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"api/mapview/region/{region}") { Content = JsonContent.Create(new { cells }) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await http.SendAsync(request);
+    }
+    static int Bits(byte[] a, int n) { int c = 0; for (int i = 0; i < n; i++) c += a[i >> 3] >> (i & 7) & 1; return c; }
+
+    var regions = await ReadJson(await Get(http, "api/db/MapRegion?sort=Size&desc=true&pageSize=200", token));
+    int regionIdx = -1, mapIdx = -1, regionSize = 0; string fileName = "";
+    foreach (var r in regions.GetProperty("items").EnumerateArray())
+    {
+        if (r.GetProperty("Map").ValueKind != JsonValueKind.Object || r.GetProperty("Size").GetInt32() < 10) continue;
+        int mi = r.GetProperty("Map").GetProperty("index").GetInt32();
+        var mapRow = await ReadJson(await Get(http, $"api/db/MapInfo/{mi}", token));
+        string fn = mapRow.GetProperty("row").GetProperty("FileName").GetString()!;
+        if (!File.Exists(Path.Combine(maps, fn + ".map"))) continue;
+        regionIdx = r.GetProperty("index").GetInt32(); mapIdx = mi; regionSize = r.GetProperty("Size").GetInt32(); fileName = fn;
+        break;
+    }
+    Check(regionIdx >= 0, "official data has a region on a map whose file exists");
+    if (regionIdx < 0) return;
+
+    var gridRes = await Get(http, $"api/mapview/{mapIdx}", token);
+    Check(gridRes.StatusCode == HttpStatusCode.OK, $"map view grid returns 200 (got {(int)gridRes.StatusCode})");
+    var grid = await ReadJson(gridRes);
+    byte[] file = File.ReadAllBytes(Path.Combine(maps, fileName + ".map"));
+    int w = file[23] << 8 | file[22], h = file[25] << 8 | file[24], offset = 28 + w * h / 4 * 3;
+    Check(grid.GetProperty("width").GetInt32() == w && grid.GetProperty("height").GetInt32() == h, $"grid size matches the map file header ({w}x{h})");
+    byte[] walk = Convert.FromBase64String(grid.GetProperty("walkable").GetString()!);
+    // Independent reading of the file (cells are stored column by column, 14 bytes each; walkable = flag bits 0 and 1).
+    int expected = 0; bool layoutOk = true;
+    for (int x = 0; x < w; x++)
+        for (int y = 0; y < h; y++)
+        {
+            byte flag = file[offset + (x * h + y) * 14];
+            bool ok = (flag & 3) == 3;
+            if (ok) expected++;
+            if (ok != ((walk[(y * w + x) >> 3] >> ((y * w + x) & 7) & 1) == 1)) layoutOk = false;
+        }
+    Check(walk.Length == (w * h + 7) / 8 && layoutOk && Bits(walk, w * h) == expected, $"walkable bits match the map file cell by cell ({expected} walkable)");
+    Check(grid.GetProperty("regions").EnumerateArray().Any(r => r.GetProperty("index").GetInt32() == regionIdx), "grid lists the map's regions");
+
+    var region = await ReadJson(await Get(http, $"api/mapview/region/{regionIdx}", token));
+    byte[] original = Convert.FromBase64String(region.GetProperty("cells").GetString()!);
+    Check(region.GetProperty("outside").GetInt32() == 0 && Bits(original, w * h) == regionSize, $"region cells match its stored size ({regionSize})");
+
+    var same = await PutCells(regionIdx, Convert.ToBase64String(original));
+    Check(same.StatusCode == HttpStatusCode.OK && (await ReadJson(same)).GetProperty("region").GetProperty("size").GetInt32() == regionSize, "re-applying the same cells keeps the region size");
+
+    // Small selection (stored as a point list): three walkable cells.
+    var three = new byte[walk.Length]; var picked = new List<int>();
+    for (int i = 0; i < w * h && picked.Count < 3; i++) if ((walk[i >> 3] >> (i & 7) & 1) == 1) { three[i >> 3] |= (byte)(1 << (i & 7)); picked.Add(i); }
+    var small = await PutCells(regionIdx, Convert.ToBase64String(three));
+    Check(small.StatusCode == HttpStatusCode.OK, "repainting a region to three cells succeeds");
+    var back = Convert.FromBase64String((await ReadJson(await Get(http, $"api/mapview/region/{regionIdx}", token))).GetProperty("cells").GetString()!);
+    Check(back.SequenceEqual(three), "the three painted cells read back exactly");
+    var row = (await ReadJson(await Get(http, $"api/db/MapRegion/{regionIdx}", token))).GetProperty("row");
+    Check(row.GetProperty("Size").GetInt32() == 3, "editor row shows the new size");
+    var status = await ReadJson(await Get(http, "api/db/status", token));
+    Check(status.GetProperty("dirty").GetBoolean(), "repainting marks the editor as having unsaved changes");
+
+    // Dense selection (stored as a bit set over the whole map): every walkable cell.
+    var dense = await PutCells(regionIdx, Convert.ToBase64String(walk));
+    Check(dense.StatusCode == HttpStatusCode.OK && (await ReadJson(dense)).GetProperty("region").GetProperty("size").GetInt32() == expected, "repainting to every walkable cell succeeds");
+    back = Convert.FromBase64String((await ReadJson(await Get(http, $"api/mapview/region/{regionIdx}", token))).GetProperty("cells").GetString()!);
+    Check(back.SequenceEqual(walk), "the dense region reads back exactly");
+
+    Check((await PutCells(regionIdx, Convert.ToBase64String(new byte[3]))).StatusCode == HttpStatusCode.BadRequest, "cells of the wrong length are refused (400)");
+    Check((await PutCells(regionIdx, "not base64!")).StatusCode == HttpStatusCode.BadRequest, "cells that are not base64 are refused (400)");
+    Check((await Get(http, "api/mapview/region/99999999", token)).StatusCode == HttpStatusCode.NotFound, "unknown region is 404");
+    Check((await Get(http, "api/mapview/99999999", token)).StatusCode == HttpStatusCode.NotFound, "unknown map is 404");
+    Check((await Get(http, $"api/mapview/{mapIdx}", "")).StatusCode == HttpStatusCode.Unauthorized, "map view needs a login");
+
+    await Send(http, HttpMethod.Post, "api/db/discard", token);
+    back = Convert.FromBase64String((await ReadJson(await Get(http, $"api/mapview/region/{regionIdx}", token))).GetProperty("cells").GetString()!);
+    Check(back.SequenceEqual(original), "discarding the editor restores the original region");
+
+    var page = await http.GetAsync("js/pages/mapview.js");
+    Check(page.StatusCode == HttpStatusCode.OK && (await http.GetStringAsync("app.html")).Contains("js/pages/mapview.js"), "map view page is served and loaded by app.html");
 }
 
 async Task RunGameChecks(TestServer server)

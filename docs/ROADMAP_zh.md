@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 318，其中 50 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 338，其中 70 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -220,7 +220,10 @@
   - 完成说明：`OrphanDiagnostic.cs` 移到 `ServerLibrary/Diagnostics/`（没有 WinForms 依赖，桌面版照样能用）。新增 `ServerCore/WebAdmin/DiagnosticsEndpoints.cs` 和页面「系统 → 诊断」：①网络数据包统计（对应 DiagnosticView）：开始/停止统计、清零、按名称筛选、按次数/耗时/大小排序，开启时每 3 秒刷新；②用户数据孤儿行（对应 OrphanDiagnosticView）：扫描、清理（页面内确认，把孤儿行标为临时数据，下次保存时丢弃），带文字报告。两者都读运行中的游戏数据，所以在游戏线程执行，游戏世界停止时返回 503。
   - 测试：Run A 检查开关、清零、扫描、清理需要 confirm；Run C 用机器人发聊天包，确认双向数据包都被统计。
   - 又碰到一次 ASP.NET 的坑：只接收 HttpContext、返回 Task 的 lambda 会被当成 RequestDelegate，结果被丢掉。已全局检查，只剩不返回 Task 的写法。
-- [ ] **P1-18 地图查看器**：`MapViewer` 依赖 RenderingCore 加 WinForms。Web 版用服务端渲染 PNG 瓦片，或者在前端用 Canvas 读取地图格子数据。**先评估再做**，必要时降级为只读的网格视图。
+- [x] **P1-18 地图查看器**：`MapViewer` 依赖 RenderingCore 加 WinForms。Web 版用服务端渲染 PNG 瓦片，或者在前端用 Canvas 读取地图格子数据。**先评估再做**，必要时降级为只读的网格视图。
+  - 评估：旧 MapViewer 的实际用途是**给地图区域（MapRegion）画范围**（地图贴图只是底图，要读客户端 .Zl 美术资源）。区域只关心格子，所以 Web 版用「可走/阻挡格子图」做底图，不需要美术资源，也不需要服务端渲染瓦片；画区域的功能完整保留（不是只读）。以后 P1-22 换成碰撞层文件也能直接用。
+  - 完成说明：新增 `ServerLibrary/Models/MapGrid.cs`（读地图文件的宽高和可走格子），游戏的 `Map.Load` 也改用它（P1-22 只需改这一处）。接口 `ServerCore/WebAdmin/MapViewEndpoints.cs`：`GET /api/mapview/{地图}`（格子位图 + 区域列表）、`GET/PUT /api/mapview/region/{区域}`（区域格子，存储规则和旧 MapViewer 一样：密集时存整图位图，稀疏时存点列表）。改动进数据编辑器的会话，和其他编辑一样「保存到 System.db」后生效。页面「内容 → 地图查看」：Canvas 显示，Ctrl+滚轮缩放、拖动平移，画笔/橡皮（1–15 格，默认只画可走格子），应用/撤销；数据编辑器里 MapInfo 行有「在地图上查看」，MapRegion 行有「在地图上画区域」。
+  - 测试：T-WEB Run C 用官方数据新增 20 项：格子图与地图文件逐格对照（800×800）、区域格数与 Size 一致、原样写回、改成 3 格（点列表）和全部可走格（位图）都能准确读回、错误长度/非 base64 拒绝、404、需要登录、放弃修改后恢复。Chrome 人工测试：比奇城显示正常，9×9 画笔加了 80 格（1 格阻挡被跳过）、橡皮恢复、应用后编辑器里 Size 变成 101、链接互通。
 - [x] **P1-19 SyncForm**（数据同步）：先弄清它的用途再决定，可能并入 P1-16
   - 调查结果：和 P1-16 不是一回事。SyncForm 是「把本机 System.db 推到另一台服务器」：POST 到 `SyncRemotePreffix?Type=SystemDBSync&Key=SyncKey`，对方的旧 Web 服务（`WebServer.SystemDBSync`，需要 `AllowSystemDBSync`）备份旧文件后覆盖 System.db，对方下次启动游戏世界时生效；典型用法是开发机改好数据推到正式服。ConfigView 里还有「同步到本地」：把 System.db 复制到 `ClientPath\Data\`。
   - 完成说明：`ServerCore/WebAdmin/SyncEndpoints.cs`：`GET /api/sync`（状态，不返回密钥）、`POST /api/sync/local`（复制到客户端 Data 目录，先写临时文件再替换）、`POST /api/sync/remote`（推送）。目标地址和密钥**只从配置读**，网页不能随便填地址；编辑器有未保存修改时拒绝。页面：数据编辑器横幅上的「复制到客户端」「推送到远程服务器」。
@@ -370,3 +373,4 @@
 | 2026-12-22 | P1-17 | 诊断页：数据包统计（开关/清零/排序）、用户数据孤儿行扫描和清理；OrphanDiagnostic 移入 ServerLibrary；记录用户对风险 #8、P1-22/23/24 的决定，新增 P1-25 | T-WEB：通过 308 项（50 项 Run C）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-19 | System.db 分发：复制到客户端、推送到远程服务器；接收端拒绝弱/默认 SyncKey，定长比较 | T-WEB：通过 318 项（50 项 Run C，新增 10 项含端到端推送）；T-ENC：21；T-DISP：23；T-BUILD：0 错误；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（错误提示） |
 | 2026-12-22 | P1-20 | Docker 多阶段镜像、compose、入口脚本、部署文档；服务端路径改为跨平台写法（PathUtil.Native） | Docker Desktop 实测：官方数据启动、Web 后台、配置写回、机器人进游戏、SIGTERM 存档、重启后数据保留；Windows：T-WEB 318、T-ENC 21、T-DISP 23、T-BUILD 0 错误、T-ITEM 6735、T-LOOT 正常 |
+| 2026-12-22 | P1-18 | 地图查看：可走格子图 + 区域重画（不需要美术资源）；MapGrid 供游戏和后台共用 | T-WEB：338（70 项 Run C，新增 20 项逐格对照官方地图）；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常；Chrome 人工测试通过 |
