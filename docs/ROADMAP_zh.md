@@ -19,6 +19,7 @@
 | T-BUILD | `dotnet build "Zircon Server.sln" -c Debug` | 0 个错误；警告数不超过基线（55 个） |
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
+| T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed 14 dispatcher checks`（检查数只增不减） |
 | T-SRV | 构建并启动 `ServerCore`（用一份测试数据库） | 控制台出现启动完成的日志，`Ctrl+C` 后能正常保存退出 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -42,9 +43,10 @@
 
 ### 1A. 基础设施
 
-- [ ] **P1-1 主线程任务队列**：在 `ServerLibrary/Envir/SEnvir.cs` 里新增 `SEnvir.Invoke(Action)` / `InvokeAsync<T>(Func<T>)`（底层是 `ConcurrentQueue`），在 `EnvirLoop`（`while (Started)`，约第 1403 行）的每一帧里执行队列中的任务。
+- [x] **P1-1 主线程任务队列**：新增 `ServerLibrary/Envir/MainThreadDispatcher.cs`，提供 `InvokeAsync(Action)` / `InvokeAsync<T>(Func<T>)`（底层是 `ConcurrentQueue`）。`SEnvir.EnvirLoop` 在进入 `while (Started)` 前调用 `Bind`，每帧开头调用 `ProcessQueue()`，循环退出后调用 `Unbind()`（这时还没排到的任务会被取消）。
+  - 实现约定：服务器没运行时调用会被拒绝（`InvalidOperationException`），不会在调用方线程上偷偷执行；在游戏主线程内部调用时直接同步执行（避免死锁）；每帧只处理本帧开始前已入队的任务，防止 Web 请求把主循环拖住。
   - 原因：分支的 Web 后台直接在 HTTP 线程里改游戏对象，有竞态风险。这里规定：**所有写操作必须通过 Invoke 交给游戏主线程执行**。
-  - 验收：新增单元检查，从多个线程并发 Invoke 1 万次，结果正确，且确认任务都在 EnvirThread 上执行；T-BUILD、T-ITEM
+  - 验收：`Tests/DispatcherChecks`（T-DISP）共 14 项：16 线程 × 1000 次并发调用结果正确、都在循环线程上执行、返回值和异常能传回调用方、出异常后循环继续、嵌套调用不死锁、忙碌帧之后排队的任务能完成、在其他线程调用 ProcessQueue 会被拒绝、停止时待执行任务都有结果；T-BUILD、T-ITEM、T-LOOT
 - [ ] **P1-2 ServerCore 托管 Web**：`ServerCore` 改用 `Microsoft.NET.Sdk.Web`（或者引用 ASP.NET Core 的 FrameworkReference）；新增 `ServerCore/WebAdmin/`，在里面用 Kestrel 启动，端口配置写在 `Config`（`WebAdminPort`，默认 7080）。
   - 和现有的 `ServerLibrary/Envir/WebServer.cs`（HttpListener，用于账号激活和支付回调）共存。端口要分开，或者把这部分迁移成 Kestrel 路由（迁移的话另开任务 P1-2b 评估）。
   - 验收：启动后 `GET /api/health` 返回 200；T-SRV
@@ -185,3 +187,4 @@
 | 日期 | 任务 | 做了什么 | 测试结果 |
 |---|---|---|---|
 | 2026-12-22 | P0-1、P0-2 | 新建 `headless-web-admin` 分支；盘点上游和分支的差异，写出本路线图 | T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
+| 2026-12-22 | P1-1 | 新增 `MainThreadDispatcher` 并接入 `SEnvir.EnvirLoop`（改动 3 行）；新增 `Tests/DispatcherChecks` | T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；**T-SRV 未执行**：缺测试数据（P0-3） |

@@ -1400,6 +1400,8 @@ namespace Server.Envir
 
             Log($"Loading Time: {Functions.ToString(Time.Now - Now, true)}");
 
+            MainThreadDispatcher.Bind(Thread.CurrentThread);
+
             while (Started)
             {
                 Now = Time.Now;
@@ -1407,6 +1409,8 @@ namespace Server.Envir
 
                 try
                 {
+                    MainThreadDispatcher.ProcessQueue();
+
                     SConnection connection;
                     while (!NewConnections.IsEmpty)
                     {
@@ -1635,6 +1639,8 @@ namespace Server.Envir
                     break;
                 }
             }
+
+            MainThreadDispatcher.Unbind();
 
             WebServer.StopWebServer();
             StopNetwork();
