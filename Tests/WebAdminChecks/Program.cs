@@ -1977,6 +1977,10 @@ async Task RunGameChecks(TestServer server)
         Check(restored.Contains("已恢复角色 " + OldCharacter), $"@恢复误删 restores a deleted character: {restored}");
         Check((await Gm(gm, $"@恢复误删 {OldCharacter}")).Contains("没有已删除的角色"), "restoring it twice is refused");
     }
+    // P2-10 WelcomeMessagesFile: each line is announced when the player enters the game.
+    string welcomeFile = Path.Combine(Path.GetTempPath(), $"zircon-welcome-{Guid.NewGuid():N}.txt");
+    File.WriteAllLines(welcomeFile, new[] { "欢迎来到测试服务器", "", "  第二行公告  " });
+    await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["WelcomeMessagesFile"] = welcomeFile } });
     await using (var plain = await GameBot.ConnectAsync(server.GamePort))
     {
         var pl = await plain.LoginAsync(GameEmail, "BotPass2");
@@ -1988,6 +1992,12 @@ async Task RunGameChecks(TestServer server)
         int pIdx = pl.Characters?.FirstOrDefault(c => c.CharacterName == GameCharacter)?.CharacterIndex ?? -1;
         if (pl.Result == LoginResult.Success && pIdx > 0 && (await plain.StartGameAsync(pIdx)).Result == StartGameResult.Success)
         {
+            await Task.Delay(1000);
+            var welcome = plain.Drain<S.Chat>().Where(c => c.Type == MessageType.Announcement).Select(c => c.Text).ToList();
+            Check(welcome.Contains("欢迎来到测试服务器") && welcome.Contains("第二行公告") && !welcome.Contains(""),
+                $"WelcomeMessagesFile: the player is greeted with each non-empty line ({string.Join(" | ", welcome)})");
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["WelcomeMessagesFile"] = "" } });
+            File.Delete(welcomeFile);
             plain.Drain<S.Chat>();
             plain.Send(new C.Chat { Text = "@在线统计", LinkedItemIndexes = new List<int>() });
             string reply = (await plain.WaitAsync<S.Chat>(null, TimeSpan.FromSeconds(5))).Text;

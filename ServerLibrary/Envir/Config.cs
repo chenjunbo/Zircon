@@ -49,6 +49,9 @@ namespace Server.Envir
         public static int ConnectionLimit { get; set; } = 0;
         /// <summary>P2-10 (fork 排名只显示前多少名): players only see the top N of the rankings (admins see all). 0: no limit.</summary>
         public static int RankingTopLimit { get; set; } = 0;
+        /// <summary>P2-10 (fork WelcomeWordsFile): a text file; each non-empty line is sent as an announcement when a player enters the game.
+        /// Re-read when the file changes. Empty: none.</summary>
+        public static string WelcomeMessagesFile { get; set; } = "";
         /// <summary>P2-10 (fork 玩家数据备份间隔): Users.db keeps one backup file per this many minutes (later saves in the same window overwrite it).</summary>
         public static int UserBackupIntervalMinutes { get; set; } = 60;
         public static bool AllowNewAccount { get; set; } = true;

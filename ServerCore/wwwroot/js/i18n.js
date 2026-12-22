@@ -360,6 +360,7 @@
       'cfg.AllowLogin': '允许登录',
       'cfg.ConnectionLimit': '连接数上限（超过后拒绝玩家登录，管理员不受限；0 = 不限）',
       'cfg.RankingTopLimit': '排行榜只给玩家看前多少名（管理员不受限；0 = 不限）',
+      'cfg.WelcomeMessagesFile': '欢迎语文件（每行一条，玩家进游戏时发送；改了文件不用重启；留空 = 不发）',
       'cfg.UserBackupIntervalMinutes': '玩家数据（Users.db）每多少分钟保留一份备份',
       'cfg.AllowNewAccount': '允许注册',
       'cfg.AllowChangePassword': '允许改密码',

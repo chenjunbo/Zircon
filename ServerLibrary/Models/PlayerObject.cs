@@ -1048,6 +1048,8 @@ namespace Server.Models
             //Send Items
 
             Connection.ReceiveChatWithObservers(con => con.Language.Welcome, MessageType.Announcement);
+            foreach (string line in WelcomeMessages.Lines) // P2-10
+                Connection.ReceiveChat(line, MessageType.Announcement);
 
             SendGuildInfo();
 
