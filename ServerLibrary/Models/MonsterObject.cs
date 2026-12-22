@@ -1073,9 +1073,18 @@ namespace Server.Models
 
             base.ProcessAction(action);
         }
+        /// <summary>P2-10: despawn after this time (DateTime.MinValue: never).</summary>
+        public DateTime LifeLimit { get; set; } = DateTime.MinValue;
+
         public override void Process()
         {
             base.Process();
+
+            if (LifeLimit > DateTime.MinValue && SEnvir.Now > LifeLimit)
+            {
+                Despawn();
+                return;
+            }
 
             ProcessVengeance();
 

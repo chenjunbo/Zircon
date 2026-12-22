@@ -6850,6 +6850,8 @@ namespace Server.Models
                                 }
 
                                 MonsterObject mob = MonsterObject.GetMonster(boss);
+                                if (Config.ItemSummonedMonsterLifetime > TimeSpan.Zero)
+                                    mob.LifeLimit = SEnvir.Now + Config.ItemSummonedMonsterLifetime; // P2-10
 
                                 if (mob.Spawn(CurrentMap, CurrentMap.GetRandomLocation(CurrentLocation, 2)))
                                 {

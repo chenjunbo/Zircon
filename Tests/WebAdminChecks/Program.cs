@@ -470,6 +470,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         // Ranking limit and user backup interval (P2-10).
         Check(CfgField(cfg, "RankingTopLimit").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "UserBackupIntervalMinutes").GetProperty("value").GetInt32() == 60,
             "ranking limit off and Users.db backups every 60 minutes by default (upstream)");
+        Check(CfgField(cfg, "ItemSummonedMonsterLifetime").GetProperty("value").GetString() == "00:00:00", "item-summoned bosses never expire by default (upstream)");
         Check(await Rejected(new Dictionary<string, object> { ["UserBackupIntervalMinutes"] = 0 }, "UserBackupIntervalMinutes") && await Rejected(new Dictionary<string, object> { ["RankingTopLimit"] = -1 }, "RankingTopLimit"),
             "a backup interval of 0 and a negative ranking limit are rejected");
 
@@ -1800,6 +1801,80 @@ async Task RunGameChecks(TestServer server)
         var hunt2 = await Currency($"@REFUNDHUNTGOLD {GmCharacter} 7");
         Check(hunt1.Count == 1 && hunt2.Count == 1 && hunt1[0].CurrencyIndex != refund1.FirstOrDefault()?.CurrencyIndex && hunt2[0].Amount == hunt1[0].Amount + 7,
             "@退还赏金 / @REFUNDHUNTGOLD add hunt gold");
+        // P2-10 ItemSummonedMonsterLifetime: a boss summoned by a whistle (MapSummoning) despawns after the lifetime.
+        {
+            static int? StatItem(JsonElement row) => row.GetProperty("Item").ValueKind == JsonValueKind.Object ? row.GetProperty("Item").GetProperty("index").GetInt32() : null;
+            var statRows = new List<JsonElement>();
+            for (int page = 1; ; page++)
+            {
+                var body = (await ItemCall(HttpMethod.Get, $"api/db/ItemInfoStat?pageSize=500&page={page}")).Body;
+                statRows.AddRange(body.GetProperty("items").EnumerateArray());
+                if (page * 500 >= body.GetProperty("total").GetInt32()) break;
+            }
+            string? whistle = null, whistleInfo = ""; int whistleIdx = 0;
+            foreach (var r in statRows.Where(r => r.GetProperty("Stat").ToString() == "MapSummoning" && r.GetProperty("Amount").GetInt32() > 0 && StatItem(r) != null))
+            {
+                var row = (await ItemCall(HttpMethod.Get, $"api/db/ItemInfo/{StatItem(r)}")).Body.GetProperty("row");
+                if (row.GetProperty("ItemType").ToString() is not ("Consumable" or "1") || row.GetProperty("Shape").GetInt32() != 18) continue;
+                whistle = row.GetProperty("ItemName").GetString()?.Replace(" ", "");
+                whistleIdx = StatItem(r)!.Value;
+                whistleInfo = $"needs {row.GetProperty("RequiredType")} {row.GetProperty("RequiredAmount")}, class {row.GetProperty("RequiredClass")}";
+                break;
+            }
+            await Gm(gm, $"@LEVEL {GmCharacter} 100"); // the whistle may need a high level
+            if (whistle == null) Check(false, "an item that summons a boss (MapSummoning) in the official data");
+            else
+            {
+                // Boss monster indexes: the whistle summons one of them next to the user (whether it is announced is random).
+                var bossIdx = new HashSet<int>();
+                for (int page = 1; ; page++)
+                {
+                    var body = (await ItemCall(HttpMethod.Get, $"api/db/MonsterInfo?pageSize=500&page={page}")).Body;
+                    foreach (var m in body.GetProperty("items").EnumerateArray())
+                        if (m.GetProperty("IsBoss").GetBoolean()) bossIdx.Add(m.GetProperty("index").GetInt32());
+                    if (page * 500 >= body.GetProperty("total").GetInt32()) break;
+                }
+                await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ItemSummonedMonsterLifetime"] = "00:00:03" } });
+                var mapNames = (await ItemCall(HttpMethod.Get, "api/db/MapInfo?pageSize=30")).Body.GetProperty("items").EnumerateArray()
+                    .Select(m => m.GetProperty("FileName").GetString()).Where(n => !string.IsNullOrEmpty(n)).ToList();
+                uint summoned = 0; string usedOn = "", lastUse = "";
+                foreach (string mapName in mapNames)
+                {
+                    gm.Drain<S.Chat>();
+                    gm.Send(new C.Chat { Text = $"@MOVE {mapName}", LinkedItemIndexes = new List<int>() });
+                    await Task.Delay(800);
+                    gm.Drain<S.ItemsGained>();
+                    gm.Send(new C.Chat { Text = $"@MAKE {whistle} 1", LinkedItemIndexes = new List<int>() });
+                    await gm.WaitAsync<S.ItemsGained>(null, TimeSpan.FromSeconds(5));
+                    gm.Drain<S.ItemSort>();
+                    gm.Send(new C.ItemSort { Grid = GridType.Inventory });
+                    var bag = (await gm.WaitAsync<S.ItemSort>(null, TimeSpan.FromSeconds(5))).Items;
+                    var whistleItem = bag.FirstOrDefault(i => i.InfoIndex == whistleIdx);
+                    if (whistleItem == null) { lastUse = $"whistle not in the bag ({bag.Count} items)"; continue; }
+                    await Task.Delay(500);
+                    gm.Drain<S.ObjectMonster>(); gm.Drain<S.ObjectRemove>(); gm.Drain<S.Chat>(); gm.Drain<S.ItemChanged>();
+                    gm.Send(new C.ItemUse { Link = new CellLinkInfo { GridType = GridType.Inventory, Slot = whistleItem.Slot, Count = 1 } });
+                    await Task.Delay(700);
+                    lastUse = $"slot {whistleItem.Slot}: " + string.Join(",", gm.Drain<S.ItemChanged>().Select(c => c.Success)) + " " + string.Join(" / ", gm.Drain<S.Chat>().Select(c => c.Text));
+                    var boss = gm.Drain<S.ObjectMonster>().FirstOrDefault(m => bossIdx.Contains(m.MonsterIndex));
+                    if (boss != null) { summoned = boss.ObjectID; usedOn = mapName; break; }
+                }
+                bool despawned = false;
+                if (summoned != 0)
+                {
+                    var until = DateTime.UtcNow.AddSeconds(8);
+                    while (!despawned && DateTime.UtcNow < until)
+                    {
+                        despawned = gm.Drain<S.ObjectRemove>().Any(r => r.ObjectID == summoned);
+                        if (!despawned) await Task.Delay(250);
+                    }
+                }
+                await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ItemSummonedMonsterLifetime"] = "00:00:00" } });
+                Check(summoned != 0 && despawned,
+                    $"ItemSummonedMonsterLifetime 3s: the boss summoned by {whistle} on {usedOn} despawns (summoned {summoned != 0}, despawned {despawned}; item {whistleInfo}; last use: {lastUse})");
+            }
+        }
+
         string zeroRefund = await Gm(gm, $"@退还元宝 {GmCharacter} 0");
         Check(zeroRefund.Contains("Invalid Parameters"), $"a refund of 0 is refused ({zeroRefund})");
 

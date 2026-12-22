@@ -131,6 +131,8 @@ namespace Server.Envir
         public static int PetChaseRange { get; set; } = 0;
         /// <summary>P2-10 (fork 不掉落低于本价格的普通药水): monsters do not drop plain common potions cheaper than this. 0: off.</summary>
         public static int MinCommonPotionDropPrice { get; set; } = 0;
+        /// <summary>P2-10 (fork 道具呼唤的怪物存活分钟): a boss summoned by an item (MapSummoning) despawns after this long. 0: it stays (upstream).</summary>
+        public static TimeSpan ItemSummonedMonsterLifetime { get; set; } = TimeSpan.Zero;
         public static TimeSpan HarvestDuration { get; set; } = TimeSpan.FromMinutes(5);
         public static int MysteryShipRegionIndex { get; set; } = 0;
         public static int LairRegionIndex { get; set; } = 0;

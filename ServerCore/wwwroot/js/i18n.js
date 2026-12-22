@@ -424,6 +424,7 @@
       'cfg.DeadDuration': '尸体保留时间',
       'cfg.PetChaseRange': '宠物不追击离主人多少格以外的目标（0 = 不限）',
       'cfg.MinCommonPotionDropPrice': '怪物不掉落低于这个价格的普通药水（0 = 关闭）',
+      'cfg.ItemSummonedMonsterLifetime': '道具召唤出的 BOSS 存活多久后消失（0 = 不消失）',
       'cfg.HarvestDuration': '可挖尸体时间',
       'cfg.MysteryShipRegionIndex': '幻影船区域编号',
       'cfg.LairRegionIndex': '熔岩巢穴区域编号',
