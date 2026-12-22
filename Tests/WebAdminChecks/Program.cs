@@ -671,6 +671,16 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(save1.StatusCode == HttpStatusCode.OK && !(await ReadJson(save1)).GetProperty("status").GetProperty("dirty").GetBoolean(), "save writes System.db");
         Check((await DbSend(HttpMethod.Post, "api/db/save")).StatusCode == HttpStatusCode.Conflict, "saving with nothing pending returns 409");
 
+        // P1-19 setup: turn on the legacy web server (receives System.db pushes) for the next world start.
+        int syncPort = TestServer.FreePort(), buyPort = TestServer.FreePort(), ipnPort = TestServer.FreePort();
+        string syncPrefix = $"http://localhost:{syncPort}/Command/";
+        string clientDir = Path.Combine(server.Folder, "FakeClient");
+        Directory.CreateDirectory(clientDir);
+        const string SyncKeyValue = "sync-key-0123456789";
+        var syncCfg = await PutConfig(token, new Dictionary<string, object> {
+            ["EnableWebServer"] = true, ["WebPrefix"] = syncPrefix, ["BuyPrefix"] = $"http://localhost:{buyPort}/", ["IPNPrefix"] = $"http://localhost:{ipnPort}/",
+            ["AllowSystemDBSync"] = true, ["SyncKey"] = SyncKeyValue, ["SyncRemotePreffix"] = syncPrefix, ["ClientPath"] = clientDir });
+        Check(syncCfg.StatusCode == HttpStatusCode.OK, $"sync settings saved (got {(int)syncCfg.StatusCode} {await syncCfg.Content.ReadAsStringAsync()})");
         await Send(http, HttpMethod.Post, "api/server/stop", token);
         Check(await WaitState("stopped", 30), "world stopped for deletes and inserts");
         var delUsed = await DbSend(HttpMethod.Delete, $"api/db/ItemInfo/{potionIdx}");
@@ -698,6 +708,37 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
 
         await Send(http, HttpMethod.Post, "api/server/start", token);
         Check(await WaitState("running", 60), "world starts on the edited game data");
+
+        // System.db distribution (P1-19)
+        Check((await http.GetAsync("api/sync")).StatusCode == HttpStatusCode.Unauthorized, "/api/sync requires login");
+        var syncStatus = await ReadJson(await Get(http, "api/sync", token));
+        Check(syncStatus.GetProperty("keyUsable").GetBoolean() && syncStatus.GetProperty("receiveEnabled").GetBoolean() && syncStatus.GetProperty("clientPathExists").GetBoolean()
+              && !syncStatus.GetRawText().Contains(SyncKeyValue), "sync status shows the setup without the key");
+        var local = await Send(http, HttpMethod.Post, "api/sync/local", token);
+        string sysDb = Path.Combine(server.Folder, "Database", "System.db");
+        Check(local.StatusCode == HttpStatusCode.OK && File.ReadAllBytes(Path.Combine(clientDir, "Data", "System.db")).SequenceEqual(File.ReadAllBytes(sysDb)),
+            "System.db is copied into the client's Data folder");
+        string backups = Path.Combine(server.Folder, "Backup", "System");
+        DateTime pushStart = DateTime.UtcNow.AddSeconds(-1);
+        byte[] beforePush = File.ReadAllBytes(sysDb);
+        var push = await Send(http, HttpMethod.Post, "api/sync/remote", token);
+        Check(push.StatusCode == HttpStatusCode.OK && (await ReadJson(push)).GetProperty("bytes").GetInt32() == beforePush.Length,
+            $"System.db is pushed to the remote web server (here: itself) (got {(int)push.StatusCode})");
+        Check(File.ReadAllBytes(sysDb).SequenceEqual(beforePush) && Directory.Exists(backups) && Directory.GetFiles(backups, "System *").Any(f => File.GetLastWriteTimeUtc(f) >= pushStart),
+            "the receiving side kept a backup and wrote the same file");
+        using (var raw = new HttpClient())
+        {
+            var wrongKey = await raw.PostAsync($"{syncPrefix}?Type=SystemDBSync&Key=wrong-key-123", new ByteArrayContent(new byte[] { 1, 2, 3 }));
+            Check(wrongKey.StatusCode == HttpStatusCode.BadRequest && File.ReadAllBytes(sysDb).SequenceEqual(beforePush), "a push with the wrong key is refused and changes nothing");
+            await PutConfig(token, new Dictionary<string, object> { ["SyncKey"] = "short" });
+            var weakSend = await Send(http, HttpMethod.Post, "api/sync/remote", token);
+            Check(weakSend.StatusCode == HttpStatusCode.Conflict && (await ReadJson(weakSend)).GetProperty("error").GetString() == "weak_sync_key", "pushing with a weak key is refused");
+            var weakReceive = await raw.PostAsync($"{syncPrefix}?Type=SystemDBSync&Key=short", new ByteArrayContent(new byte[] { 1, 2, 3 }));
+            Check(weakReceive.StatusCode == HttpStatusCode.Unauthorized && File.ReadAllBytes(sysDb).SequenceEqual(beforePush), "the receiver refuses pushes while its key is weak, even with the right key");
+        }
+        await DbSend(HttpMethod.Put, $"api/db/ItemInfo/{swordIdx}", new { values = new Dictionary<string, object> { ["Price"] = 1 } });
+        var dirtyPush = await Send(http, HttpMethod.Post, "api/sync/local", token);
+        Check(dirtyPush.StatusCode == HttpStatusCode.Conflict && (await ReadJson(dirtyPush)).GetProperty("error").GetString() == "editor_unsaved", "sync waits for unsaved editor changes");
         var liveElixir = await ReadJson(await Get(http, "api/lookup/items?q=Elixir", token));
         Check(liveElixir.GetArrayLength() == 1 && liveElixir[0].GetProperty("index").GetInt32() == potionIdx + 1, "the game now uses the saved data (renamed row at its new index)");
         var heroRow = (await ReadJson(await Get(http, "api/characters?q=Hero", token))).GetProperty("items")[0];

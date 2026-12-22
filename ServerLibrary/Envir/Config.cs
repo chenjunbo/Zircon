@@ -26,6 +26,11 @@ namespace Server.Envir
         public static byte[] ClientHash;
         public static string MasterPassword { get; set; } = @"REDACTED";
         public static string SyncKey { get; set; } = "REDACTED";
+        /// <summary>The SyncKey shipped in the source: System.db sync refuses it (anyone could know it).</summary>
+        public static readonly string BuiltInSyncKey = SyncKey;
+        public const int MinSyncKeyLength = 8;
+        /// <summary>A method, not a property: ConfigReader treats every static property here as a setting.</summary>
+        public static bool IsSyncKeyUsable() => !string.IsNullOrEmpty(SyncKey) && SyncKey.Length >= MinSyncKeyLength && SyncKey != BuiltInSyncKey;
         public static string ClientPath { get; set; }
         public static DateTime ReleaseDate { get; set; } = new DateTime(2017, 12, 22, 18, 00, 00, DateTimeKind.Utc);
         public static bool TestServer { get; set; } = false;

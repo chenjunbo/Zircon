@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 308，其中 50 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 318，其中 50 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -221,7 +221,12 @@
   - 测试：Run A 检查开关、清零、扫描、清理需要 confirm；Run C 用机器人发聊天包，确认双向数据包都被统计。
   - 又碰到一次 ASP.NET 的坑：只接收 HttpContext、返回 Task 的 lambda 会被当成 RequestDelegate，结果被丢掉。已全局检查，只剩不返回 Task 的写法。
 - [ ] **P1-18 地图查看器**：`MapViewer` 依赖 RenderingCore 加 WinForms。Web 版用服务端渲染 PNG 瓦片，或者在前端用 Canvas 读取地图格子数据。**先评估再做**，必要时降级为只读的网格视图。
-- [ ] **P1-19 SyncForm**（数据同步）：先弄清它的用途再决定，可能并入 P1-16
+- [x] **P1-19 SyncForm**（数据同步）：先弄清它的用途再决定，可能并入 P1-16
+  - 调查结果：和 P1-16 不是一回事。SyncForm 是「把本机 System.db 推到另一台服务器」：POST 到 `SyncRemotePreffix?Type=SystemDBSync&Key=SyncKey`，对方的旧 Web 服务（`WebServer.SystemDBSync`，需要 `AllowSystemDBSync`）备份旧文件后覆盖 System.db，对方下次启动游戏世界时生效；典型用法是开发机改好数据推到正式服。ConfigView 里还有「同步到本地」：把 System.db 复制到 `ClientPath\Data\`。
+  - 完成说明：`ServerCore/WebAdmin/SyncEndpoints.cs`：`GET /api/sync`（状态，不返回密钥）、`POST /api/sync/local`（复制到客户端 Data 目录，先写临时文件再替换）、`POST /api/sync/remote`（推送）。目标地址和密钥**只从配置读**，网页不能随便填地址；编辑器有未保存修改时拒绝。页面：数据编辑器横幅上的「复制到客户端」「推送到远程服务器」。
+  - 安全加固（接收端）：`SyncKey` 为空、短于 8 位或等于源码里的默认值时，**拒绝接收推送**（以前用默认密钥就能覆盖别人的 System.db）；密钥比较改为定长比较。发送端同样拒绝弱密钥。这会影响还在用默认 SyncKey 的旧部署：需要两边都改成私有密钥。
+  - 测试：Run A 里让服务器推给自己（打开旧 Web 服务，端到端走一遍接收逻辑），检查备份已生成、文件一致；错误密钥、弱密钥（发送端和接收端）都被拒绝且文件不变；本地复制后文件一致。
+  - 顺带发现：ConfigReader 会把 `Config` 里所有静态属性都当成配置项（只读属性会让启动崩溃），所以辅助判断写成方法 `Config.IsSyncKeyUsable()`。
 - [ ] **P1-23 客户端游戏数据更新（检查更新或主动推送）**（用户 2026-12-22 提出）：现在后台改完游戏数据，要手工把新的 System.db 拷给每个客户端，否则客户端版本对不上。改成客户端登录时检查版本，不一致就从服务端下载；也可以在服务端保存后主动推送给在线客户端。数据要**精简**：只下发客户端用得到的表和字段，不带掉落表、怪物刷新这类服务端数据，这一点和 P1-22 里记录的"客户端完整 System.db 泄露掉落表"一起解决。最好支持增量更新，只传变化的部分。
   - **【已决定 2026-12-22】**：传输方式两种都支持（现有游戏连接推送 + HTTP 下载）；精简规则：只传客户端代码实际用到的表和字段（先检查客户端代码需要哪些数据）；增量和整包都支持；客户端按需要的数据改。这是本次的规则，以后客户端功能变化导致需要的数据变化时，靠这套更新机制本身来支持（要设计成可以扩展的：数据清单带版本）。
   - 依赖：P1-14 编辑器保存后会得到新的 SystemDatabaseVersion，可作为版本号。
@@ -359,3 +364,4 @@
 | 2026-12-22 | P1-15 | 六个游戏数据菜单接入通用编辑器（按组列表）；NPC 脚本变量加到用户数据（只读）；新增检查：所有表都有菜单 | T-WEB：通过 290 项（48 项 Run C）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（物品、怪物页，NPC 脚本变量页） |
 | 2026-12-22 | P1-16 | JSON 导出（整表/选中行）和导入（按标识更新或新增，失败整体回滚）；修复转换器静态缓存记住旧会话的问题 | T-WEB：通过 299 项（新增 9 项往返检查：导出→导入→再导出完全一致）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（错误文件提示、正确文件导入） |
 | 2026-12-22 | P1-17 | 诊断页：数据包统计（开关/清零/排序）、用户数据孤儿行扫描和清理；OrphanDiagnostic 移入 ServerLibrary；记录用户对风险 #8、P1-22/23/24 的决定，新增 P1-25 | T-WEB：通过 308 项（50 项 Run C）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过 |
+| 2026-12-22 | P1-19 | System.db 分发：复制到客户端、推送到远程服务器；接收端拒绝弱/默认 SyncKey，定长比较 | T-WEB：通过 318 项（50 项 Run C，新增 10 项含端到端推送）；T-ENC：21；T-DISP：23；T-BUILD：0 错误；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（错误提示） |

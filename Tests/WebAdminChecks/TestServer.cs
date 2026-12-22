@@ -124,7 +124,7 @@ sealed class TestServer : IAsyncDisposable
             try { Directory.Delete(Folder, true); } catch { }
     }
 
-    private static int FreePort()
+    public static int FreePort()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();

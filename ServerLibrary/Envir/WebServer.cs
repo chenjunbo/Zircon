@@ -195,8 +195,16 @@ namespace Server.Envir
                     return;
                 }
 
+                if (!Config.IsSyncKeyUsable())
+                {
+                    SEnvir.Log($"Trying sync but [System] SyncKey is empty, shorter than {Config.MinSyncKeyLength} characters or the built-in default");
+                    context.Response.StatusCode = 401;
+                    return;
+                }
+
                 var masterPassword = context.Request.QueryString["Key"];
-                if (string.IsNullOrEmpty(masterPassword) || !masterPassword.Equals(Config.SyncKey))
+                if (string.IsNullOrEmpty(masterPassword) || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                        Encoding.UTF8.GetBytes(masterPassword), Encoding.UTF8.GetBytes(Config.SyncKey)))
                 {
                     SEnvir.Log($"Trying sync but key received is not valid");
                     context.Response.StatusCode = 400;

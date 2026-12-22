@@ -55,7 +55,9 @@
     const bannerText = el('span');
     const btnSave = button(t('db.save'), 'btn btn-primary btn-small');
     const btnDiscard = button(t('db.discard'), 'btn btn-small');
-    banner.append(bannerText, btnSave, btnDiscard);
+    const btnToClient = button(t('sync.local'), 'btn btn-small');
+    const btnToRemote = button(t('sync.remote'), 'btn btn-small');
+    banner.append(bannerText, btnSave, btnDiscard, btnToClient, btnToRemote);
     const message = el('div', 'notice');
     message.hidden = true;
     root.append(banner, message);
@@ -104,6 +106,7 @@
     function paintStatus(s) {
       if (!s) return;
       btnSave.hidden = btnDiscard.hidden = !s.dirty;
+      btnToClient.hidden = btnToRemote.hidden = !!s.dirty;
       if (s.dirty) bannerText.textContent = t('db.unsaved');
       else if (s.savedAt) bannerText.textContent = t('db.saved', { time: Ui.dateTime(s.savedAt) });
       else bannerText.textContent = t('db.intro');
@@ -440,6 +443,18 @@
         openRow(selected);
       } catch (err) { say(Api.errorText(err), 'error'); }
     });
+    // Distribute the saved System.db (target folder / server and key come from the server configuration).
+    async function sync(kind, button) {
+      button.disabled = true;
+      try {
+        const r = await Api.post('api/sync/' + kind);
+        say(kind === 'local' ? t('sync.localDone', { target: r.target }) : t('sync.remoteDone', { target: r.target, size: Ui.bytes(r.bytes) }));
+      } catch (err) { say(Api.errorText(err) + (err.code === 'remote_refused' || err.code === 'remote_unreachable' ? ' ' + err.body.message : ''), 'error'); }
+      finally { button.disabled = false; }
+    }
+    btnToClient.addEventListener('click', () => sync('local', btnToClient));
+    btnToRemote.addEventListener('click', () => sync('remote', btnToRemote));
+
     btnSave.addEventListener('click', async () => {
       try { const r = await Api.post('api/db/save'); paintStatus(r.status); say(t('db.savedNow', { version: r.version })); }
       catch (err) { say(Api.errorText(err), 'error'); }
