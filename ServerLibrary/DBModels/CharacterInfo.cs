@@ -905,7 +905,7 @@ namespace Server.DBModels
         }
         private string _PickupSkipItems = "";
 
-        /// <summary>Pick up wanted items around the character by itself (only while [Rules] AllowAutoPickup is on).</summary>
+        /// <summary>Pick up wanted items around the character by itself (only while [Items] AllowAutoPickup is on).</summary>
         public bool AutoPickup
         {
             get { return _AutoPickup; }
