@@ -93,8 +93,9 @@ namespace Server.WebAdmin
             if (info == null) return GameThread.NotFound("Map");
             Server.Models.Map map = SEnvir.LoadedMap(info);
             if (map == null) return Results.Ok(new { loaded = false });
-            Server.Models.Cell cell = map.GetCell(x, y);
-            if (cell == null) return Results.Ok(new { loaded = true, walkable = false });
+            if (!map.IsWalkable(x, y)) return Results.Ok(new { loaded = true, walkable = false });
+            Server.Models.Cell cell = map.PeekCell(x, y); // looking does not make the cell (decision 10 ②); a cell never used has no marks
+            if (cell == null) return Results.Ok(new { loaded = true, walkable = true, movements = new List<int>(), questTasks = new List<int>(), safeZone = (int?)null, regions = new List<int>(), objects = (object)null });
             return Results.Ok(new
             {
                 loaded = true,

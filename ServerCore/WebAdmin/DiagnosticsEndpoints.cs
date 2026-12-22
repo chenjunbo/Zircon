@@ -67,7 +67,7 @@ namespace Server.WebAdmin
                 var copies = SEnvir.LoadedCopies(info).Select(m => new
                 {
                     instance = m.Instance == null ? null : $"{m.Instance.Name}:{m.InstanceSequence}",
-                    width = m.Width, height = m.Height, cells = m.ValidCells.Count,
+                    width = m.Width, height = m.Height, cells = m.WalkableCount, cellObjects = m.CellObjectCount,
                     players = m.Players.Count, npcs = m.NPCs.Count, monsters = m.Objects.Count(o => o.Race == Library.ObjectType.Monster), objects = m.Objects.Count,
                     idleMinutes = m.Players.Count > 0 ? 0 : Math.Round((SEnvir.Now - m.LastPlayer).TotalMinutes, 1),
                     bytes = m.EstimatedBytes(),

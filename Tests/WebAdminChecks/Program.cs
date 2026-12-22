@@ -1220,6 +1220,8 @@ async Task RunGameChecks(TestServer server)
         Check(mapsResp.StatusCode == HttpStatusCode.OK && mapStatus.GetProperty("totalMaps").GetInt32() == items.Count && items.Count > 100
               && mapStatus.GetProperty("lazyLoad").GetBoolean() && loaded.Count >= 1 && loaded.Count < items.Count && mapStatus.GetProperty("loadedMaps").GetInt32() == loaded.Count,
               $"map status lists every map and which are loaded ({loaded.Count} of {items.Count} loaded with lazy loading)");
+        Check(withPlayer.Count == 1 && withPlayer[0].GetProperty("cellObjects").GetInt32() > 0 && withPlayer[0].GetProperty("cellObjects").GetInt32() < withPlayer[0].GetProperty("cells").GetInt32(),
+              $"decision 10 ②: cell objects are made only where needed ({withPlayer.FirstOrDefault().GetProperty("cellObjects")} of {withPlayer.FirstOrDefault().GetProperty("cells")} walkable cells)");
         Check(withPlayer.Count == 1 && withPlayer[0].GetProperty("bytes").GetInt64() > 0 && withPlayer[0].GetProperty("cells").GetInt32() > 0
               && withPlayer[0].GetProperty("idleMinutes").GetDouble() == 0, "the bot's map shows one player, its walkable cells and a size estimate");
         Check(items.Where(i => !i.GetProperty("loaded").GetBoolean()).All(i => i.GetProperty("bytes").GetInt64() == 0 && i.GetProperty("copies").GetArrayLength() == 0)

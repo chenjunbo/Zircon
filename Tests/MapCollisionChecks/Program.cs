@@ -47,7 +47,32 @@ try
     double extractSeconds = watch.Elapsed.TotalSeconds;
     Check(result.Failed.Count == 0 && result.Maps == files.Length, $"every map extracts ({result.Maps}/{files.Length}, failed: {string.Join("; ", result.Failed)})");
 
-    long walkable = 0, cellsTotal = 0; int mismatched = 0;
+    long walkable = 0, cellsTotal = 0; int mismatched = 0, lazyMismatched = 0;
+    Server.Envir.Config.MapPath = target; // Map.Load reads the extracted collision files
+    Server.Envir.SEnvir.Random ??= new Random(1);
+    // Decision 10 ②: Map keeps a walkable bitmap and makes Cell objects on first use. It must agree with the original code on
+    // every cell: no cell objects after loading, GetCell non-null exactly on walkable cells (with the right location), and random
+    // locations always walkable.
+    static bool SameAsMap(string name, bool[,] reference, int w, int h)
+    {
+        var info = new Library.SystemModels.MapInfo(); // outside a database session: set the field, not the property
+        typeof(Library.SystemModels.MapInfo).GetField("_FileName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(info, name);
+        var map = new Server.Models.Map(info);
+        map.Load();
+        int expected = 0;
+        for (int x = 0; x < w; x++) for (int y = 0; y < h; y++) if (reference[x, y]) expected++;
+        if (map.Width != w || map.Height != h || map.WalkableCount != expected || map.CellObjectCount != 0) return false;
+        for (int x = 0; x < w; x++)
+            for (int y = 0; y < h; y++)
+            {
+                if (map.IsWalkable(x, y) != reference[x, y] || map.PeekCell(x, y) != null) return false;
+                var cell = map.GetCell(x, y);
+                if ((cell != null) != reference[x, y] || cell != null && (cell.Location.X != x || cell.Location.Y != y || cell.Map != map || map.GetCell(x, y) != cell)) return false;
+            }
+        if (map.CellObjectCount != expected || map.GetCell(-1, 0) != null || map.GetCell(w, 0) != null || map.GetCell(0, h) != null) return false;
+        for (int i = 0; i < 200 && expected > 0; i++) { var p = map.GetRandomLocation(); if (!reference[p.X, p.Y]) return false; }
+        return true;
+    }
     double readMapMs = 0, readColMs = 0;
     foreach (string file in files)
     {
@@ -64,10 +89,13 @@ try
 
         bool ok = Same(reference, w, h, parsed) && Same(reference, w, h, col) && parsed.SourceHash.AsSpan().SequenceEqual(col.SourceHash);
         if (!ok) { mismatched++; Console.WriteLine($"  mismatch: {name} ({w}x{h})"); }
+        if (!SameAsMap(name, reference, w, h)) { lazyMismatched++; Console.WriteLine($"  lazy Map differs: {name}"); }
         cellsTotal += (long)w * h;
         for (int x = 0; x < w; x++) for (int y = 0; y < h; y++) if (reference[x, y]) walkable++;
     }
     Check(mismatched == 0, $"all {files.Length} maps: .map parser and .cmap file match the original code cell by cell ({cellsTotal:N0} cells, {walkable:N0} walkable)");
+
+    Check(lazyMismatched == 0, $"all {files.Length} maps: the lazy Map (walkable bitmap, cells made on first use) matches the original code cell by cell");
 
     // MapGrid.Load picks the source from the map folder.
     Config.MapPath = target + Path.DirectorySeparatorChar;

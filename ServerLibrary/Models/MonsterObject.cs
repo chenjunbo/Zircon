@@ -1305,7 +1305,7 @@ namespace Server.Models
                         if (x < 0) continue;
                         if (x >= CurrentMap.Width) break;
 
-                        Cell cell = CurrentMap.Cells[x, y];
+                        Cell cell = CurrentMap.PeekCell(x, y);
 
                         if (cell?.Objects == null) continue;
 

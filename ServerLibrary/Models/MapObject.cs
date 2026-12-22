@@ -1177,7 +1177,7 @@ namespace Server.Models
                         if (x < 0) continue;
                         if (x >= CurrentMap.Width) break;
 
-                        Cell cell = CurrentMap.Cells[x, y]; //Direct Access we've checked the boudaries.
+                        Cell cell = CurrentMap.GetCell(x, y);
 
                         if (cell == null || cell.Movements != null) continue;
 
@@ -1575,7 +1575,7 @@ namespace Server.Models
                     if (x < 0) continue;
                     if (x >= map.Width) break;
 
-                    Cell cell = map.Cells[x, y];
+                    Cell cell = map.PeekCell(x, y);
 
                     if (cell?.Objects == null) continue;
 
@@ -1604,7 +1604,7 @@ namespace Server.Models
                     if (x < 0) continue;
                     if (x >= CurrentMap.Width) break;
 
-                    Cell cell = CurrentMap.Cells[x, y];
+                    Cell cell = CurrentMap.PeekCell(x, y);
 
                     if (cell?.Objects == null) continue;
 

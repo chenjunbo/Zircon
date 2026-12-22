@@ -4407,7 +4407,7 @@ namespace Server.Envir
         /// </summary>
         public static void RebuildCellMarkers(Map map)
         {
-            foreach (Cell cell in map.ValidCells)
+            foreach (Cell cell in map.CreatedCells())
             {
                 cell.Movements = null; // the game tests Movements != null
                 cell.QuestTasks = null;
@@ -4423,7 +4423,7 @@ namespace Server.Envir
         /// </summary>
         public static int RebuildSafeZones(Map map)
         {
-            foreach (Cell cell in map.ValidCells) cell.SafeZone = null;
+            foreach (Cell cell in map.CreatedCells()) cell.SafeZone = null;
             foreach (SpellObject border in map.Objects.OfType<SpellObject>().Where(o => o.Effect == SpellEffect.SafeZone && o.Owner == null).ToList())
                 border.Despawn();
             map.HasSafeZone = false;

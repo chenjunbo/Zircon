@@ -110,7 +110,7 @@ namespace Server.WebAdmin
                 {
                     if (x < 0 || y < 0 || x >= map.Width || y >= map.Height)
                         return GameThread.Invalid($"Coordinates must be inside 0–{map.Width - 1}, 0–{map.Height - 1}.");
-                    if (map.GetCell(x, y) == null)
+                    if (!map.IsWalkable(x, y))
                         return GameThread.Error(StatusCodes.Status409Conflict, "blocked", "That cell is a wall or outside the walkable area.");
                     location = new Point(x, y);
                 }

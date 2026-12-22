@@ -25,8 +25,18 @@ namespace Server.Models
 
         public bool HasSafeZone { get; set; }
 
-        public Cell[,] Cells { get; private set; }
-        public List<Cell> ValidCells { get; } = new List<Cell>();
+        // Decision 10 ②: the map keeps one bit a cell for "walkable"; a Cell object is made the first time a walkable cell is
+        // asked for (GetCell), which is when something is put on it or it is marked (regions, safe zones, teleports, quests).
+        // Cells live in 8x8 chunks so the empty parts of a map cost one reference per 64 cells.
+        private const int ChunkShift = 3, ChunkSize = 1 << ChunkShift, ChunkMask = ChunkSize - 1;
+        private System.Collections.BitArray Walkable;
+        private Cell[][] Chunks;
+        private int ChunkColumns;
+
+        /// <summary>Walkable cells on the map.</summary>
+        public int WalkableCount { get; private set; }
+        /// <summary>Cell objects made so far (decision 10 ②: at most <see cref="WalkableCount"/>).</summary>
+        public int CellObjectCount { get; private set; }
 
         public List<MapObject> Objects { get; } = new List<MapObject>();
         public List<PlayerObject> Players { get; } = new List<PlayerObject>();
@@ -68,15 +78,14 @@ namespace Server.Models
             Width = grid.Width;
             Height = grid.Height;
 
-            Cells = new Cell[Width, Height];
+            Walkable = grid.Walkable;
+            int count = 0;
+            for (int i = 0; i < Walkable.Length; i++)
+                if (Walkable[i]) count++;
+            WalkableCount = count;
 
-            for (int x = 0; x < Width; x++)
-                for (int y = 0; y < Height; y++)
-                {
-                    if (!grid.IsWalkable(x, y)) continue;
-
-                    ValidCells.Add(Cells[x, y] = new Cell(new Point(x, y)) { Map = this });
-                }
+            ChunkColumns = (Width + ChunkMask) >> ChunkShift;
+            Chunks = new Cell[ChunkColumns * ((Height + ChunkMask) >> ChunkShift)][];
 
             OrderedObjects = new HashSet<MapObject>[Width];
             for (int i = 0; i < OrderedObjects.Length; i++)
@@ -88,9 +97,13 @@ namespace Server.Models
         /// </summary>
         public long EstimatedBytes()
         {
-            if (Cells == null) return 0;
-            const int reference = 8, cellObject = 16 + 8 + 6 * reference, hashSet = 64;
-            return 24 + (long)Width * Height * reference + (long)ValidCells.Capacity * reference + (long)ValidCells.Count * cellObject + (long)Width * hashSet;
+            if (Chunks == null) return 0;
+            const int reference = 8, cellObject = 16 + 8 + 6 * reference, hashSet = 64, array = 24;
+            long chunks = 0;
+            foreach (Cell[] chunk in Chunks)
+                if (chunk != null) chunks++;
+            return array + (long)Width * Height / 8 + array + (long)Chunks.Length * reference
+                   + chunks * (array + ChunkSize * ChunkSize * reference) + (long)CellObjectCount * cellObject + (long)Width * hashSet;
         }
 
         public void Setup()
@@ -274,11 +287,45 @@ namespace Server.Models
             }
         }
 
+        public bool IsWalkable(int x, int y) => Walkable != null && x >= 0 && x < Width && y >= 0 && y < Height && Walkable[y * Width + x];
+
+        /// <summary>The cell, made now if it is walkable and has not been used yet; null if it is outside the map or not walkable.</summary>
         public Cell GetCell(int x, int y)
         {
-            if (x < 0 || x >= Width || y < 0 || y >= Height) return null;
+            if (x < 0 || x >= Width || y < 0 || y >= Height || Chunks == null) return null;
 
-            return Cells[x, y];
+            int c = (y >> ChunkShift) * ChunkColumns + (x >> ChunkShift), i = ((y & ChunkMask) << ChunkShift) | (x & ChunkMask);
+            Cell[] chunk = Chunks[c];
+            Cell cell = chunk?[i];
+            if (cell != null) return cell;
+            if (!Walkable[y * Width + x]) return null;
+
+            chunk ??= Chunks[c] = new Cell[ChunkSize * ChunkSize];
+            chunk[i] = cell = new Cell(new Point(x, y)) { Map = this };
+            CellObjectCount++;
+            return cell;
+        }
+
+        /// <summary>
+        /// The cell only if it has been made: for code that only looks for objects on cells (a cell never asked for has none).
+        /// Null for cells outside the map, not walkable, or not used yet.
+        /// </summary>
+        public Cell PeekCell(int x, int y)
+        {
+            if (x < 0 || x >= Width || y < 0 || y >= Height || Chunks == null) return null;
+            return Chunks[(y >> ChunkShift) * ChunkColumns + (x >> ChunkShift)]?[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)];
+        }
+
+        /// <summary>Every cell object made so far (marked cells and cells something has been on).</summary>
+        public IEnumerable<Cell> CreatedCells()
+        {
+            if (Chunks == null) yield break;
+            foreach (Cell[] chunk in Chunks)
+            {
+                if (chunk == null) continue;
+                foreach (Cell cell in chunk)
+                    if (cell != null) yield return cell;
+            }
         }
         public Cell GetCell(Point location)
         {
@@ -310,7 +357,7 @@ namespace Server.Models
                     if (distance < minRadius || distance > maxRadius)
                         continue;
 
-                    Cell cell = Cells[x, y];
+                    Cell cell = GetCell(x, y);
                     if (cell == null) continue;
 
                     cells.Add(cell);
@@ -325,9 +372,22 @@ namespace Server.Models
             return cells;
         }
 
+        /// <summary>A walkable cell chosen at random, each equally likely (Point.Empty if there is none).</summary>
         public Point GetRandomLocation()
         {
-            return ValidCells.Count > 0 ? ValidCells[SEnvir.Random.Next(ValidCells.Count)].Location : Point.Empty;
+            if (WalkableCount == 0) return Point.Empty;
+
+            // Pick the n-th walkable cell. Sampling until a walkable cell is hit is just as fair and much cheaper on most maps.
+            for (int attempt = 0; attempt < 64; attempt++)
+            {
+                int i = SEnvir.Random.Next(Walkable.Length);
+                if (Walkable[i]) return new Point(i % Width, i / Width);
+            }
+
+            int n = SEnvir.Random.Next(WalkableCount);
+            for (int i = 0; i < Walkable.Length; i++)
+                if (Walkable[i] && n-- == 0) return new Point(i % Width, i / Width);
+            return Point.Empty;
         }
 
         public Point GetRandomLocation(Point location, int range, int attempts = 25)
