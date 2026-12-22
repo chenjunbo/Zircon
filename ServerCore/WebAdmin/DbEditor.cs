@@ -69,6 +69,48 @@ namespace Server.WebAdmin
             SavedUtc = DateTime.UtcNow;
         }
 
+        /// <summary>Inside <see cref="Run{T}"/>: forget the session (e.g. after a failed import left it half-changed).</summary>
+        public static void DropLoadedSession() { _session = null; _dirty = false; }
+
+        // ---------- JSON export / import (was Server/Helpers/JsonExporter + JsonImporter) ----------
+
+        /// <summary>Rows as JSON in the format the WinForms server exported (references by identity, child lists inline).</summary>
+        public static string ExportJson(Session session, Type type, ICollection<int> indexes) =>
+            (string)typeof(DbEditor).GetMethod(nameof(ExportJsonOf), BindingFlags.NonPublic | BindingFlags.Static).MakeGenericMethod(type).Invoke(null, new object[] { session, indexes });
+
+        private static string ExportJsonOf<T>(Session session, ICollection<int> indexes) where T : DBObject, new()
+        {
+            T[] rows = session.GetCollection<T>().Binding.Where(o => indexes == null || indexes.Contains(o.Index)).ToArray();
+            var options = new JsonSerializerOptions { Converters = { new DBObjectArrayConverter<T>(session) }, WriteIndented = true };
+            return JsonSerializer.Serialize(rows, options);
+        }
+
+        public sealed record ImportResult(int Rows, int Created, int Resolved, int Pending);
+
+        /// <summary>
+        /// Imports rows: a row whose identity fields match an existing row updates it, others are added; child lists are replaced.
+        /// Throws on bad input; the caller drops the session then (changes may be half-applied).
+        /// </summary>
+        public static ImportResult ImportJson(Session session, Type type, string json)
+        {
+            try
+            {
+                return (ImportResult)typeof(DbEditor).GetMethod(nameof(ImportJsonOf), BindingFlags.NonPublic | BindingFlags.Static).MakeGenericMethod(type).Invoke(null, new object[] { session, json });
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException != null) { throw ex.InnerException; }
+        }
+
+        private static ImportResult ImportJsonOf<T>(Session session, string json) where T : DBObject, new()
+        {
+            int before = session.GetCollection<T>().Count;
+            ImportReferenceResolver.SetDeferredResolution(true);
+            var options = new JsonSerializerOptions { Converters = { new DBObjectArrayConverter<T>(session) }, PropertyNameCaseInsensitive = true };
+            T[] rows = JsonSerializer.Deserialize<T[]>(json, options) ?? throw new JsonException("The file holds no rows.");
+            var (resolved, pending) = ImportReferenceResolver.ResolvePendingReferences(session);
+            ImportReferenceResolver.SetDeferredResolution(true); // forget references that stayed missing (they point into this session)
+            return new ImportResult(rows.Length, session.GetCollection<T>().Count - before, resolved, pending);
+        }
+
         /// <summary>Drops the session (unsaved changes are lost); the next call reloads System.db.</summary>
         public static void Discard()
         {

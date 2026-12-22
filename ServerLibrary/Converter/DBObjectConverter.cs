@@ -450,8 +450,13 @@ namespace Server
     {
         protected Session Session { get; set; }
 
-        private static readonly Dictionary<Type, JsonConverter> _dbObjectReferenceConverterCache = new();
-        private static readonly Dictionary<Type, JsonConverter> _dbObjectConverterCache = new();
+        // Converters hold the session they read from and write to, so they are cached per session: a converter cached for an
+        // earlier session (e.g. one reloaded since) would otherwise keep resolving and creating rows in that old session.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Session, Dictionary<Type, JsonConverter>> _referenceCaches = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Session, Dictionary<Type, JsonConverter>> _objectCaches = new();
+
+        private Dictionary<Type, JsonConverter> _dbObjectReferenceConverterCache => _referenceCaches.GetValue(Session, _ => new Dictionary<Type, JsonConverter>());
+        private Dictionary<Type, JsonConverter> _dbObjectConverterCache => _objectCaches.GetValue(Session, _ => new Dictionary<Type, JsonConverter>());
 
         public DBObjectBaseConverter(Session session)
         {
@@ -519,22 +524,26 @@ namespace Server
         {
             JsonConverter converter = null;
 
-            if (bindingList == null && parent == null)
+            var cache = _dbObjectConverterCache;
+            lock (cache)
             {
-                if (_dbObjectConverterCache.TryGetValue(typeToConvert, out JsonConverter value))
-                {
-                    converter = value;
-                }
-            }
-
-            if (converter == null)
-            {
-                Type converterType = typeof(DBObjectConverter<>).MakeGenericType(typeToConvert);
-                converter = (JsonConverter)Activator.CreateInstance(converterType, Session, parent, bindingList);
-
                 if (bindingList == null && parent == null)
                 {
-                    _dbObjectConverterCache.Add(typeToConvert, converter);
+                    if (cache.TryGetValue(typeToConvert, out JsonConverter value))
+                    {
+                        converter = value;
+                    }
+                }
+
+                if (converter == null)
+                {
+                    Type converterType = typeof(DBObjectConverter<>).MakeGenericType(typeToConvert);
+                    converter = (JsonConverter)Activator.CreateInstance(converterType, Session, parent, bindingList);
+
+                    if (bindingList == null && parent == null)
+                    {
+                        cache[typeToConvert] = converter;
+                    }
                 }
             }
 
@@ -553,16 +562,16 @@ namespace Server
         {
             JsonConverter converter;
 
-            if (_dbObjectReferenceConverterCache.TryGetValue(typeToConvert, out JsonConverter value))
+            var cache = _dbObjectReferenceConverterCache;
+            lock (cache)
             {
-                converter = value;
-            }
-            else
-            {
-                Type converterType = typeof(DBObjectReferenceConverter<>).MakeGenericType(typeToConvert);
-                converter = (JsonConverter)Activator.CreateInstance(converterType, Session);
+                if (!cache.TryGetValue(typeToConvert, out converter))
+                {
+                    Type converterType = typeof(DBObjectReferenceConverter<>).MakeGenericType(typeToConvert);
+                    converter = (JsonConverter)Activator.CreateInstance(converterType, Session);
 
-                _dbObjectReferenceConverterCache.Add(typeToConvert, converter);
+                    cache[typeToConvert] = converter;
+                }
             }
 
             var converterOptions = new JsonSerializerOptions

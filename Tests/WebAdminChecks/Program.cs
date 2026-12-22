@@ -694,6 +694,51 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         await DbSend(HttpMethod.Put, $"api/db/ItemInfo/{swordIdx}", new { values = new Dictionary<string, object> { ["ItemName"] = "Scratch" } });
         var discard = await ReadJson(await DbSend(HttpMethod.Post, "api/db/discard"));
         Check(!discard.GetProperty("dirty").GetBoolean() && RowIndex(await DbRows("ItemInfo"), "Test Sword") == swordIdx, "discard drops unsaved edits");
+        // P1-16: JSON export / import round trip
+        async Task<HttpResponseMessage> ImportJson(string type, string json)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"api/db/{type}/import") { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return await http.SendAsync(request);
+        }
+        int itemCount = (await DbRows("ItemInfo")).GetProperty("total").GetInt32();
+        var export1 = await Get(http, "api/db/ItemInfo/export", token);
+        string json1 = await export1.Content.ReadAsStringAsync();
+        var exported = JsonDocument.Parse(json1).RootElement;
+        Check(export1.StatusCode == HttpStatusCode.OK && exported.GetArrayLength() == itemCount && json1.Contains("Test Elixir")
+              && (export1.Content.Headers.ContentDisposition?.FileName ?? "").Contains("ItemInfo"), "export gives every row as a JSON file");
+        var exportOne = JsonDocument.Parse(await (await Get(http, $"api/db/ItemInfo/export?indexes={swordIdx}", token)).Content.ReadAsStringAsync()).RootElement;
+        Check(exportOne.GetArrayLength() == 1 && exportOne[0].GetProperty("ItemName").GetString() == "Test Sword", "export of chosen rows");
+        var reimport = await ImportJson("ItemInfo", json1);
+        var reimportBody = await ReadJson(reimport);
+        Check(reimport.StatusCode == HttpStatusCode.OK && reimportBody.GetProperty("rows").GetInt32() == itemCount && reimportBody.GetProperty("created").GetInt32() == 0,
+            "importing the export matches every row (no new rows)");
+        string json2 = await (await Get(http, "api/db/ItemInfo/export", token)).Content.ReadAsStringAsync();
+        Check(json2 == json1, "round trip: export → import → export is identical");
+        var dirtyImport = await ImportJson("ItemInfo", json1);
+        Check(dirtyImport.StatusCode == HttpStatusCode.Conflict && (await ReadJson(dirtyImport)).GetProperty("error").GetString() == "editor_unsaved", "import waits for pending changes");
+        await DbSend(HttpMethod.Post, "api/db/discard");
+
+        var node = System.Text.Json.Nodes.JsonNode.Parse(json1)!.AsArray();
+        var swordNode = node.First(n => n!["ItemName"]!.GetValue<string>() == "Test Sword")!;
+        swordNode["Price"] = 4321;
+        var gemNode = System.Text.Json.Nodes.JsonNode.Parse(swordNode.ToJsonString())!;
+        gemNode["ItemName"] = "Imported Gem";
+        node.Add(gemNode);
+        var changed = await ReadJson(await ImportJson("ItemInfo", node.ToJsonString()));
+        var afterImport = await DbRows("ItemInfo");
+        var swordRow = afterImport.GetProperty("items").EnumerateArray().First(r => r.GetProperty("label").GetString() == "Test Sword");
+        Check(changed.GetProperty("created").GetInt32() == 1 && swordRow.GetProperty("Price").GetInt32() == 4321 && afterImport.GetProperty("total").GetInt32() == itemCount + 1,
+            "import updates matching rows (by name) and adds new ones");
+        await DbSend(HttpMethod.Post, "api/db/discard");
+
+        var broken = await ImportJson("ItemInfo", "[{\"ItemName\": \"Broken\", \"ItemType\": \"NotAType\"}]");
+        Check(broken.StatusCode == HttpStatusCode.BadRequest && (await ReadJson(broken)).GetProperty("error").GetString() == "import_failed", "a bad file is refused (400 import_failed)");
+        var afterBroken = await DbRows("ItemInfo");
+        Check(afterBroken.GetProperty("total").GetInt32() == itemCount && !(await ReadJson(await Get(http, "api/db/status", token))).GetProperty("dirty").GetBoolean(),
+            "a failed import leaves the editor unchanged");
+        Check((await ImportJson("ItemInfo", "not json")).StatusCode == HttpStatusCode.BadRequest, "text that is not JSON is refused");
+
         var dbLog = await ReadJson(await Get(http, "api/logs/system?limit=400", token));
         var dbLines = dbLog.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").ToList();
         Check(dbLines.Any(l => l.Contains("[Web Admin] Edit ItemInfo")) && dbLines.Any(l => l.Contains("[Web Admin] Insert ItemInfo")) && dbLines.Any(l => l.Contains("Game data saved")),

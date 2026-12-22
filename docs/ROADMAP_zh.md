@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 290，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 299，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
@@ -210,7 +210,11 @@
   - [x] NPC 和任务：`NPCInfoView`、`NPCPageView`、`NPCListView`、`QuestInfoView`、`StoreInfoView`
   - [x] 角色成长：`BaseStatView`、`MagicInfoView`、`DisciplineInfoView`、`FameInfoView`、`MilestoneInfoView`
   - [x] 经济和玩法：`CurrencyInfoView`、`BundleInfoView`、`LootBoxInfoView`、`CraftingInfoView`、`FishingInfoView`、`CompanionInfoView`、`CastleInfoView`、`EventInfoView`、`HelpInfoView`
-- [ ] **P1-16 JSON 导入导出**：把 `Server/Helpers/JsonExporter.cs` 和 `JsonImporter.cs` 迁到 ServerLibrary，Web 上提供下载和上传。
+- [x] **P1-16 JSON 导入导出**：把 `Server/Helpers/JsonExporter.cs` 和 `JsonImporter.cs` 迁到 ServerLibrary，Web 上提供下载和上传。
+  - 完成说明：真正干活的转换器（`DBObjectConverter`、`ImportReferenceResolver`）本来就在 ServerLibrary；`Server/Helpers` 里剩下的只是 WinForms 对话框，随 P1-21 一起删除。Web 版：`GET /api/db/{表}/export[?indexes=1,2]` 下载 JSON（格式和原来桌面版导出的一样，可以互相导入）；`POST /api/db/{表}/import` 上传。导入规则和原来一样：按 `[IsIdentity]` 字段（例如物品名）匹配已有行，匹配上就更新，没有就新增，下属列表整体替换。导入的内容进编辑器，要点保存才写入 System.db。
+  - 安全措施：导入前编辑器不能有未保存的修改；导入失败（文件格式错、枚举值不存在等）时丢弃编辑器副本、从 System.db 重新加载，所以**失败不会留下半截数据**；文件上限 64 MB；导入导出都写日志。
+  - 页面：每个数据表的工具栏有「导出 JSON」「导入 JSON」，编辑某一行时可以「导出这一行」。
+  - 修复：`DBObjectConverter` 的转换器缓存是静态的，只按类型缓存，会一直记住第一次用到的数据库会话。桌面版只有一个会话所以没暴露；Web 编辑器保存/放弃后会重新加载会话，第二次导入就会写进旧会话（导入"成功"但什么都没改）。已改为按会话缓存，并加了锁。
   - 验收：导出后再导入，前后数据一致（往返测试）
 - [ ] **P1-17 诊断**：把 `Server/Diagnostics/OrphanDiagnostic.cs`（孤儿数据检查）和 `DiagnosticView` 迁成 API + 页面
 - [ ] **P1-18 地图查看器**：`MapViewer` 依赖 RenderingCore 加 WinForms。Web 版用服务端渲染 PNG 瓦片，或者在前端用 Canvas 读取地图格子数据。**先评估再做**，必要时降级为只读的网格视图。
@@ -348,3 +352,4 @@
 | 2026-12-22 | P1-13 | 数据库加密：开启、关闭、换密钥（停服、备份、全部重写、校验、失败恢复）；修复原来的窗口漏加密 System.db、错误密钥读出乱码、文件锁泄漏、MirDB 路径拼接、启动失败导致进程崩溃；新增 T-ENC；按用户要求记录用户数据只读的待决事项 | T-ENC：通过 21 项；T-WEB：通过 248 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-14 | 通用游戏数据编辑器：独立 System 会话、字段元数据、搜索排序筛选、修改/新增/批量/删除/插入（同步改玩家数据引用）/保存/放弃，删除引用检查和下属数据确认；前端通用表格页；记录新需求 P1-23（客户端数据更新推送）、P1-24（免重启生效） | T-WEB：通过 287 项（新增 39 项编辑器检查，48 项 Run C）；T-ENC：通过 21 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过（编辑、报错提示、运行中删除被拒、保存后重启仍在、下属数据跳转） |
 | 2026-12-22 | P1-15 | 六个游戏数据菜单接入通用编辑器（按组列表）；NPC 脚本变量加到用户数据（只读）；新增检查：所有表都有菜单 | T-WEB：通过 290 项（48 项 Run C）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（物品、怪物页，NPC 脚本变量页） |
+| 2026-12-22 | P1-16 | JSON 导出（整表/选中行）和导入（按标识更新或新增，失败整体回滚）；修复转换器静态缓存记住旧会话的问题 | T-WEB：通过 299 项（新增 9 项往返检查：导出→导入→再导出完全一致）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（错误文件提示、正确文件导入） |

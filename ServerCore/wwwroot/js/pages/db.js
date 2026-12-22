@@ -66,10 +66,14 @@
     const q = el('input', 'filter');
     q.type = 'search'; q.placeholder = t('db.search'); q.setAttribute('aria-label', t('db.search'));
     const btnNew = button(t('db.new'), 'btn');
+    const btnExport = button(t('db.export'), 'btn');
+    const btnImport = button(t('db.import'), 'btn');
+    const fileInput = el('input');
+    fileInput.type = 'file'; fileInput.accept = '.json,application/json'; fileInput.hidden = true;
     const allCols = el('label', 'muted db-check');
     const allColsBox = el('input'); allColsBox.type = 'checkbox';
     allCols.append(allColsBox, document.createTextNode(' ' + t('db.allColumns')));
-    bar.append(picker, q, btnNew, allCols);
+    bar.append(picker, q, btnNew, btnExport, btnImport, fileInput, allCols);
     root.appendChild(bar);
 
     const whereNote = el('p', 'log-info');
@@ -306,8 +310,10 @@
       const btnApply = button(t('db.apply'), 'btn btn-primary');
       const btnInsert = button(t('db.insertAfter'), 'btn');
       const btnDelete = button(t('db.delete'), 'btn btn-danger');
+      const btnExportRow = button(t('db.exportRow'), 'btn');
+      btnExportRow.addEventListener('click', () => exportRows([row.index]));
       const confirmBox = el('span', 'db-confirm');
-      actions.append(btnApply, btnInsert, btnDelete, confirmBox);
+      actions.append(btnApply, btnInsert, btnExportRow, btnDelete, confirmBox);
       editor.appendChild(actions);
       const hint = el('p', 'muted', t('db.stopHint'));
       editor.appendChild(hint);
@@ -378,6 +384,47 @@
 
       editor.scrollIntoView({ block: 'nearest' });
     }
+
+    // ---------- JSON export / import ----------
+
+    async function exportRows(indexes) {
+      const s = Api.session();
+      try {
+        const r = await fetch('api/db/' + type + '/export' + (indexes ? '?indexes=' + indexes.join(',') : ''),
+          { headers: { 'Authorization': 'Bearer ' + (s && s.token) }, cache: 'no-store' });
+        if (!r.ok) { let body = null; try { body = await r.json(); } catch { } throw new Api.ApiError(r.status, body); }
+        const name = ((r.headers.get('Content-Disposition') || '').match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i) || [])[1];
+        const url = URL.createObjectURL(await r.blob());
+        const a = el('a');
+        a.href = url; a.download = name ? decodeURIComponent(name) : type + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        say(t('db.exported', { type }));
+      } catch (err) { say(Api.errorText(err), 'error'); }
+    }
+
+    btnExport.addEventListener('click', () => exportRows(null));
+    btnImport.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files[0];
+      fileInput.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const s = Api.session();
+        const r = await fetch('api/db/' + type + '/import', { method: 'POST', body: text, cache: 'no-store',
+          headers: { 'Authorization': 'Bearer ' + (s && s.token), 'Content-Type': 'application/json' } });
+        let body = null; try { body = await r.json(); } catch { }
+        if (!r.ok) throw new Api.ApiError(r.status, body);
+        await loadTypes(); await selectType(type, true);
+        paintStatus(body.status);
+        say(t('db.imported', { n: body.rows, created: body.created }) + (body.pending ? ' ' + t('db.importPending', { n: body.pending }) : ''));
+      } catch (err) {
+        try { await selectType(type, true); } catch { } // a failed import reloads the editor from System.db
+        loadStatus();
+        say(err.code === 'import_failed' ? t('db.importFailed', { msg: err.body.message }) : Api.errorText(err), 'error');
+      }
+    });
 
     // ---------- toolbar ----------
 

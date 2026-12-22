@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -41,6 +42,14 @@ namespace Server.WebAdmin
             g.MapPut("/{type}/{index:int}", (string type, int index, ValuesRequest body, HttpContext c) => WithType(type, (s, t) => Update(s, t, index, body, c)));
             g.MapPost("/{type}", (string type, CreateRequest body, HttpContext c) => WithType(type, (s, t) => Create(s, t, body, c)));
             g.MapPost("/{type}/batch", (string type, BatchRequest body, HttpContext c) => WithType(type, (s, t) => Batch(s, t, body, c)));
+            g.MapGet("/{type}/export", (string type, string indexes, HttpContext c) => WithType(type, (s, t) => Export(s, t, indexes, c)));
+            g.MapPost("/{type}/import", async (string type, HttpContext c) =>
+            {
+                string json;
+                try { json = await ReadBody(c.Request); }
+                catch (InvalidDataException ex) { return GameThread.Invalid(ex.Message); }
+                return await WithType(type, (s, t) => Import(s, t, json, c));
+            });
             g.MapDelete("/{type}/{index:int}", (string type, int index, bool? cascade, HttpContext c) => WithType(type, (s, t) => Delete(s, t, index, cascade == true, c)));
         }
 
@@ -274,6 +283,61 @@ namespace Server.WebAdmin
             string also = children.Count > 0 ? " with " + string.Join(", ", children.Select(r => $"{r.Key} ×{r.Value}")) : "";
             SEnvir.Log($"[Web Admin] Delete {t.Name} #{index} ({label}){also}; by {GameThread.Who(c)}");
             return Results.Ok(new { status = Status(), deleted = children });
+        }
+
+        public const int MaxImportBytes = 64 * 1024 * 1024;
+
+        private static async Task<string> ReadBody(HttpRequest request)
+        {
+            if (request.ContentLength > MaxImportBytes) throw new InvalidDataException($"The file is larger than {MaxImportBytes / 1024 / 1024} MB.");
+            using var reader = new StreamReader(request.Body, System.Text.Encoding.UTF8);
+            var buffer = new char[81920];
+            var text = new System.Text.StringBuilder();
+            int n;
+            while ((n = await reader.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                text.Append(buffer, 0, n);
+                if (text.Length > MaxImportBytes) throw new InvalidDataException($"The file is larger than {MaxImportBytes / 1024 / 1024} MB.");
+            }
+            return text.ToString();
+        }
+
+        private static IResult Export(Session s, Type t, string indexes, HttpContext c)
+        {
+            HashSet<int> wanted = null;
+            if (!string.IsNullOrWhiteSpace(indexes))
+            {
+                wanted = new HashSet<int>();
+                foreach (string part in indexes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    if (int.TryParse(part, out int i)) wanted.Add(i);
+                    else return GameThread.Invalid("indexes must be a comma separated list of row numbers.");
+            }
+            string json = DbEditor.ExportJson(s, t, wanted);
+            int rows = wanted == null ? s.GetCollection(t).Count : DbEditor.Objects(s, t).Count(o => wanted.Contains(o.Index));
+            string file = $"{t.Name} - {rows} - {DateTime.UtcNow:yyyy-MM-dd HH-mm-ss}.json";
+            SEnvir.Log($"[Web Admin] Export {t.Name}: {rows} rows; by {GameThread.Who(c)}");
+            return Results.File(System.Text.Encoding.UTF8.GetBytes(json), "application/json", file);
+        }
+
+        private static IResult Import(Session s, Type t, string json, HttpContext c)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return GameThread.Invalid("The file is empty.");
+            // An import can fail half way; with nothing else pending the editor can simply be reloaded from System.db then.
+            if (DbEditor.Dirty)
+                return GameThread.Error(StatusCodes.Status409Conflict, "editor_unsaved", "Save or discard the pending changes first; a failed import discards the editor's changes.");
+            try
+            {
+                var r = DbEditor.ImportJson(s, t, json);
+                if (r.Rows > 0) DbEditor.MarkDirty();
+                SEnvir.Log($"[Web Admin] Import {t.Name}: {r.Rows} rows ({r.Created} new), {r.Resolved} references resolved later, {r.Pending} missing; by {GameThread.Who(c)}");
+                return Results.Ok(new { rows = r.Rows, created = r.Created, resolved = r.Resolved, pending = r.Pending, status = Status() });
+            }
+            catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException or InvalidOperationException or NotSupportedException or InvalidCastException)
+            {
+                DbEditor.DropLoadedSession();
+                SEnvir.Log($"[Web Admin] Import {t.Name} failed: {ex.Message}; by {GameThread.Who(c)}");
+                return GameThread.Error(StatusCodes.Status400BadRequest, "import_failed", ex.Message);
+            }
         }
 
         private static IResult Save(Session s, HttpContext c)
