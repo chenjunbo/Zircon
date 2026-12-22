@@ -98,6 +98,7 @@ namespace Server.WebAdmin
             DashboardEndpoints.Map(app);
             LogEndpoints.Map(app);
             AccountEndpoints.Map(app);
+            CharacterEndpoints.Map(app);
         }
 
         private static async Task<IResult> GetHealth()

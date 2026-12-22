@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 120，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 138，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -104,11 +104,19 @@
 | **P1-6** 仪表盘：在线人数、启动/停止、内存、存档、强制 GC | `SMain`（UpdateInterface / Start / Stop） | `DashboardEndpoints.cs`、`ServerControl.cs`、`app.js` 仪表盘页 | [x] |
 | **P1-7** 系统日志和聊天日志（实时，SSE 或轮询） | `SystemLogView`、`ChatLogView` | `LogBuffer.cs`、`LogEndpoints.cs`、`js/pages/logs.js` | [x] |
 | **P1-8** 账号管理：查询、封禁、改身份、重置密码 | `AccountView` | `GameThread.cs`、`AccountEndpoints.cs`、`js/pages/accounts.js` | [x] |
-| **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`characters.html` | [ ] |
+| **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`js/pages/characters.js` | [x] |
 | **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`players.html` | [ ] |
 | **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`ConfigService.cs`、`settings.html` | [ ] |
 | **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | — | [ ] |
 | **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+
+> **P1-9 说明**
+> - 接口：`GET /api/characters?q=&filter=(active|online|deleted)&page=`（可以按角色名或账号邮箱搜索，按等级排序；返回 `maxLevel`，即经验表的长度），`GET /api/characters/{index}`（基本信息、坐标、HP/MP、行会、伴侣；**装备**用部位名显示，**背包**按格子排列，**账号仓库**不含零件仓库；还有技能列表），`POST …/level`（1–maxLevel；在线时走 `PlayerObject.Level` 加 `LevelUp()`，和 @level 命令一样，会立即重新计算属性并通知客户端；离线时直接改；经验都清零；已删除的角色不能改），`…/delete`（软删除，角色在线时不能删），`…/restore`（和建角色的规则一致：账号下未删除的角色不能超过 `MaxCharacterCount`=4，名字不能和其他未删除角色重复），`…/kick`。每次操作都写日志。
+> - 前端 `js/pages/characters.js`：列表、详情（装备、背包、仓库三张表，绑定和附加属性用标记显示）、改等级、两次点击确认删除、恢复。支持 `#/characters/编号` 直接打开某个角色，账号详情里的角色名就链接到这里。
+> - `Tools/SeedTestDatabase`：`TestAccount` 新增 `Characters`（每个角色自带装备的 Test Sword 和背包里 5 个 Gold，账号仓库里有 42 个 Test Potion）；命令行新增 `--player <email> <pw>` 和 `--character <email> <名字> <职业> <等级> [deleted]`。
+> - 验收：T-WEB 新增 18 项，共 138 项：列表和筛选、按名字或邮箱搜索、装备部位、背包和仓库物品数量、404、等级范围、离线改等级、已删除角色不能改等级、软删除和重复删除、恢复、名字被占用时拒绝恢复（name_taken）、恢复未删除的角色返回 409、踢离线角色返回 409；**持久化**：停止 → 启动后等级和恢复状态还在。**Chrome 人工测试**（种子库，中文角色名）：从账号详情点角色名跳转到角色页面，装备、背包、仓库显示正确；改等级 35→40；两次点击删除，列表显示"已删除"；恢复；切换英文后各列正常；控制台没有错误；日志有 3 条记录。
+> - 还没测：在线角色改等级（需要客户端，P0-5）。
+
 
 > **P1-8 说明**
 > - 新增 `ServerCore/WebAdmin/GameThread.cs`：所有读写游戏数据的接口都通过它在游戏主线程执行。游戏世界没在运行时返回 503 `world_stopped`；主循环 10 秒内没有响应时返回 503 `busy`，并提示"操作可能稍后仍会生效"；返回的数据必须在主线程里先生成好列表（ToList），因为序列化是在网络线程上做的。
@@ -276,3 +284,4 @@
 | 2026-12-22 | P1-6 | 仪表盘指标和服务器控制（启动、停止、立即存档、GC）；ServerControl 把停止游戏世界和关闭进程分开；支持 SIGTERM 正常关闭 | T-WEB：通过 77 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；用官方数据在 Chrome 中人工测试通过 |
 | 2026-12-22 | P1-7 | 系统日志和聊天日志：LogBuffer 环形缓冲区、轮询接口、日志页面；前端拆成 ui.js 加 pages/；修复控制台模式不写 Logs.txt、Linux 日志路径、停服时丢日志 | T-WEB：通过 87 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；用官方数据在 Chrome 中人工测试通过 |
 | 2026-12-22 | P1-8 | 账号管理：查询、筛选、详情、封号/禁言、身份、重置密码、踢下线；新增 GameThread 帮助类；修复种子工具的时区问题；新增 P1-22 地图资源优化待办 | T-WEB：通过 120 项（包含持久化验证）；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
+| 2026-12-22 | P1-9 | 角色管理：搜索、装备/背包/仓库/技能、改等级、软删除和恢复（检查名字和数量上限）、踢下线；种子工具支持创建角色 | T-WEB：通过 138 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |

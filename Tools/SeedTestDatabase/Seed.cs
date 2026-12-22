@@ -9,7 +9,11 @@ namespace ZirconTestSupport
 {
     /// <summary>Creates the smallest System.db that SEnvir.LoadDatabase accepts. Shared by tools and tests.</summary>
     /// <summary>An account to create in Users.db. Passwords are hashed exactly like in-game registration.</summary>
-    public sealed record TestAccount(string Email, string Password, bool Admin, bool Activated = true, DateTime? BannedUntil = null);
+    public sealed record TestAccount(string Email, string Password, bool Admin, bool Activated = true, DateTime? BannedUntil = null, TestCharacter[]? Characters = null);
+
+    /// <summary>A character on a test account. Each gets a "Test Sword" equipped and 5 Gold items in bag slot 1;
+    /// the account's storage gets one "Test Potion" stack when it has characters.</summary>
+    public sealed record TestCharacter(string Name, MirClass Class = MirClass.Warrior, int Level = 1, bool Deleted = false);
 
     public static class TestDatabaseSeeder
     {
@@ -52,6 +56,20 @@ namespace ZirconTestSupport
                 currency.Type = type;
             }
 
+            var sword = items.CreateNewObject();
+            sword.ItemName = "Test Sword";
+            sword.ItemType = ItemType.Weapon;
+            sword.StackSize = 1;
+            sword.Durability = 10000;
+
+            var potion = items.CreateNewObject();
+            potion.ItemName = "Test Potion";
+            potion.ItemType = ItemType.Consumable;
+            potion.StackSize = 100;
+
+            var characterList = session.GetCollection<CharacterInfo>();
+            var userItems = session.GetCollection<UserItem>();
+
             var accountList = session.GetCollection<AccountInfo>();
             foreach (TestAccount spec in accounts)
             {
@@ -66,6 +84,40 @@ namespace ZirconTestSupport
                     account.Banned = true;
                     account.BanExpiry = until;
                     account.BanReason = "test";
+                }
+
+                foreach (TestCharacter c in spec.Characters ?? Array.Empty<TestCharacter>())
+                {
+                    var character = characterList.CreateNewObject();
+                    character.Account = account;
+                    character.CharacterName = c.Name;
+                    character.Class = c.Class;
+                    character.Gender = MirGender.Male;
+                    character.Level = c.Level;
+                    character.Deleted = c.Deleted;
+                    character.CreationDate = DateTime.UtcNow;
+
+                    var weapon = userItems.CreateNewObject();
+                    weapon.Info = sword;
+                    weapon.Count = 1;
+                    weapon.CurrentDurability = weapon.MaxDurability = sword.Durability;
+                    weapon.Slot = Globals.EquipmentOffSet + (int)EquipmentSlot.Weapon;
+                    weapon.Character = character;
+
+                    var coins = userItems.CreateNewObject();
+                    coins.Info = goldItem;
+                    coins.Count = 5;
+                    coins.Slot = 0;
+                    coins.Character = character;
+                }
+
+                if (spec.Characters is { Length: > 0 })
+                {
+                    var stored = userItems.CreateNewObject();
+                    stored.Info = potion;
+                    stored.Count = 42;
+                    stored.Slot = 0;
+                    stored.Account = account;
                 }
             }
 

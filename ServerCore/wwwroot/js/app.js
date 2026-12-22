@@ -14,7 +14,7 @@
     { group: 'nav.operations', pages: [
       { id: 'players', label: 'nav.players', task: 'P1-10' },
       { id: 'accounts', label: 'nav.accounts' },
-      { id: 'characters', label: 'nav.characters', task: 'P1-9' },
+      { id: 'characters', label: 'nav.characters' },
       { id: 'logs', label: 'nav.logs' },
       { id: 'userdata', label: 'nav.userdata', task: 'P1-12' },
     ] },

@@ -1,3 +1,4 @@
+using Library;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -30,8 +31,13 @@ if (!File.Exists(Path.Combine(serverCoreDir, "ServerCore.dll")))
 
 const string MasterPassword = "Test-Master-Password-42";
 var admin = new TestAccount("admin@test.local", "AdminPass1", Admin: true);
-var admin2 = new TestAccount("admin2@test.local", "AdminPass2", Admin: true);
-var player = new TestAccount("player@test.local", "PlayerPass1", Admin: false);
+var admin2 = new TestAccount("admin2@test.local", "AdminPass2", Admin: true, Characters: new[] { new TestCharacter("Twin", MirClass.Assassin, 7) });
+var player = new TestAccount("player@test.local", "PlayerPass1", Admin: false, Characters: new[]
+{
+    new TestCharacter("Hero", MirClass.Warrior, 10),
+    new TestCharacter("Ghost", MirClass.Wizard, 5, Deleted: true),
+    new TestCharacter("Twin", MirClass.Taoist, 3, Deleted: true), // admin2 has a live "Twin": restoring must fail
+});
 var banned = new TestAccount("banned@test.local", "BannedPass1", Admin: true, BannedUntil: DateTime.UtcNow.AddDays(1));
 var inactive = new TestAccount("inactive@test.local", "Inactive1", Admin: true, Activated: false);
 
@@ -224,6 +230,52 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             Check(lines.Any(l => l.Contains("[Web Admin] Ban: " + player.Email)) && lines.Any(l => l.Contains("[Web Admin] Password reset: " + player.Email)) && !lines.Any(l => l.Contains(NewPlayerPassword)), "account changes are logged, and the new password never is");
         }
 
+        // Characters (P1-9)
+        const int NewHeroLevel = 50;
+        {
+            Check((await http.GetAsync("api/characters")).StatusCode == HttpStatusCode.Unauthorized, "/api/characters requires login");
+            string ct = (await Login(http, admin.Email, admin.Password)).Token!;
+            async Task<JsonElement> CList(string query) => await ReadJson(await Get(http, "api/characters" + query, ct));
+            async Task<(HttpStatusCode Status, JsonElement Body)> CPost(string path, object body)
+            {
+                var r = await PostJson(http, path, ct, body);
+                return (r.StatusCode, r.StatusCode == HttpStatusCode.NoContent ? default : await ReadJson(r));
+            }
+
+            var all = await CList("");
+            Check(all.GetProperty("total").GetInt32() == 4 && (await CList("?filter=deleted")).GetProperty("total").GetInt32() == 2, "character list: 4 characters, 2 deleted");
+            var heroSearch = await CList("?q=hero");
+            Check(heroSearch.GetProperty("total").GetInt32() == 1 && heroSearch.GetProperty("items")[0].GetProperty("account").GetString() == player.Email, "search by name finds Hero on the player account");
+            Check((await CList("?q=" + Uri.EscapeDataString(admin2.Email))).GetProperty("total").GetInt32() == 1, "search by account e-mail");
+            int maxLevel = all.GetProperty("maxLevel").GetInt32();
+
+            int Idx(JsonElement list, string name, bool deleted) => list.GetProperty("items").EnumerateArray()
+                .First(c => c.GetProperty("name").GetString() == name && c.GetProperty("deleted").GetBoolean() == deleted).GetProperty("index").GetInt32();
+            int hero = Idx(all, "Hero", false), ghost = Idx(all, "Ghost", true), twin = Idx(all, "Twin", true);
+
+            var d = await ReadJson(await Get(http, $"api/characters/{hero}", ct));
+            var eq = d.GetProperty("equipment");
+            Check(eq.GetArrayLength() == 1 && eq[0].GetProperty("slot").GetString() == "Weapon" && eq[0].GetProperty("name").GetString() == "Test Sword", "details: equipped weapon with its slot name");
+            Check(d.GetProperty("inventory")[0].GetProperty("count").GetInt64() == 5 && d.GetProperty("storage")[0].GetProperty("name").GetString() == "Test Potion" && d.GetProperty("storage")[0].GetProperty("count").GetInt64() == 42, "details: bag item and account storage item with counts");
+            Check((await Get(http, "api/characters/999999", ct)).StatusCode == HttpStatusCode.NotFound, "unknown character returns 404");
+
+            Check((await CPost($"api/characters/{hero}/level", new { level = 0 })).Status == HttpStatusCode.BadRequest && (await CPost($"api/characters/{hero}/level", new { level = maxLevel + 1 })).Status == HttpStatusCode.BadRequest, $"level outside 1–{maxLevel} is rejected");
+            var lv = await CPost($"api/characters/{hero}/level", new { level = NewHeroLevel });
+            Check(lv.Status == HttpStatusCode.OK && lv.Body.GetProperty("level").GetInt32() == NewHeroLevel, "set level of an offline character");
+            Check((await CPost($"api/characters/{ghost}/level", new { level = 9 })).Status == HttpStatusCode.Conflict, "level change on a deleted character is refused");
+
+            var del = await CPost($"api/characters/{hero}/delete", new { });
+            Check(del.Status == HttpStatusCode.OK && del.Body.GetProperty("deleted").GetBoolean(), "soft delete");
+            Check((await CPost($"api/characters/{hero}/delete", new { })).Status == HttpStatusCode.Conflict, "deleting twice returns 409");
+            Check((await CPost($"api/characters/{hero}/restore", new { })).Status == HttpStatusCode.OK, "restore brings the character back");
+            var taken = await CPost($"api/characters/{twin}/restore", new { });
+            Check(taken.Status == HttpStatusCode.Conflict && taken.Body.GetProperty("error").GetString() == "name_taken", "restore refused when another live character uses the name");
+            Check((await CPost($"api/characters/{ghost}/restore", new { })).Status == HttpStatusCode.OK, "restore Ghost");
+            Check((await CPost($"api/characters/{hero}/restore", new { })).Status == HttpStatusCode.Conflict, "restoring a live character returns 409");
+            var ck = await CPost($"api/characters/{hero}/kick", new { });
+            Check(ck.Status == HttpStatusCode.Conflict && ck.Body.GetProperty("error").GetString() == "not_online", "kicking an offline character returns 409 not_online");
+        }
+
         // Dashboard and server control (P1-6)
         Check((await http.GetAsync("api/dashboard")).StatusCode == HttpStatusCode.Unauthorized, "/api/dashboard requires login");
         Check((await http.PostAsync("api/server/stop", null)).StatusCode == HttpStatusCode.Unauthorized, "/api/server/stop requires login");
@@ -281,6 +333,9 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(pRow.GetProperty("observer").GetBoolean() && pRow.GetProperty("chatBanned").GetBoolean() && !pRow.GetProperty("banned").GetBoolean(), "after restart: observer flag and chat ban persisted, ban stays lifted");
         await PostJson(http, $"api/accounts/{pRow.GetProperty("index").GetInt32()}/flags", rt, new { admin = true });
         Check((await Login(http, player.Email, NewPlayerPassword)).Status == HttpStatusCode.OK, "after restart: the reset password persisted");
+        var heroAfter = (await ReadJson(await Get(http, "api/characters?q=Hero", rt))).GetProperty("items")[0];
+        var ghostAfter = (await ReadJson(await Get(http, "api/characters?q=Ghost", rt))).GetProperty("items")[0];
+        Check(heroAfter.GetProperty("level").GetInt32() == NewHeroLevel && !ghostAfter.GetProperty("deleted").GetBoolean(), "after restart: character level and restore persisted");
 
         // Logs (P1-7)
         Check((await http.GetAsync("api/logs/system")).StatusCode == HttpStatusCode.Unauthorized, "/api/logs/system requires login");

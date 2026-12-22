@@ -181,3 +181,4 @@ button, input, select { font: inherit; }
 .action-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .action-box h3 { width: 100%; margin: 0 0 4px; }
 .action-box .filter { flex: 1 1 160px; min-width: 0; }
+.small { font-size: 12px; margin: 0; width: 100%; }

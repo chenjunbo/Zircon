@@ -159,7 +159,11 @@
       for (const c of d.characterList) {
         const tr = el('tr');
         tr.classList.toggle('deleted', c.deleted);
-        tr.append(el('td', 'strong', c.name), el('td', null, t('class.' + c.class) || c.class), el('td', 'num', number(c.level)),
+        const nameCell = el('td', 'strong');
+        const link = el('a', null, c.name);
+        link.href = '#/characters/' + c.index;
+        nameCell.appendChild(link);
+        tr.append(nameCell, el('td', null, t('class.' + c.class)), el('td', 'num', number(c.level)),
           el('td', null, c.map || '–'), el('td', null, dateTime(c.lastLogin)));
         const st = el('td');
         if (c.online) st.appendChild(el('span', 'badge ok', t('acc.online')));
