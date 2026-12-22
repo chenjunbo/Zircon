@@ -1,0 +1,187 @@
+# Zircon 改造路线图（去 DevExpress / 移植皓石分支功能 / 客户端跨平台）
+
+> 本文档是这次改造的唯一进度记录。**每完成一个任务：先跑该任务的验收测试 → 通过后勾选状态 → 在文末「进度日志」追加一条记录**。
+> 测试没通过的任务不得勾选；跳过的测试必须在日志里写明原因。
+
+- 工作分支：`headless-web-admin`（基于 `master` @ `f60f4a1`）。之后每个阶段都从上一阶段的分支继续开，不直接改 `master`。
+- 上游仓库：`D:\code\Zircon`（Suprcode/Zircon，.NET 10）
+- 参考分支：`D:\code\mir3fenli`（皓石传奇三，zircon-legend-*）。**两边的网络协议不兼容，只能参考着重写，不能直接复制代码。**
+- 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 完成且测试通过 · `[-]` 取消 / 不需要（写明原因）
+
+---
+
+## 0. 通用测试规范
+
+所有任务完成后，至少要跑完下面的**回归基线**，再加上任务自己的验收项。
+
+| 编号 | 命令（在仓库根目录执行） | 通过标准 |
+|---|---|---|
+| T-BUILD | `dotnet build "Zircon Server.sln" -c Debug` | 0 个错误；警告数不超过基线（55 个） |
+| T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
+| T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
+| T-SRV | 构建并启动 `ServerCore`（用一份测试数据库） | 控制台出现启动完成的日志，`Ctrl+C` 后能正常保存退出 |
+
+注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
+
+阶段 1 起会新增测试项目 `Tests/WebAdminChecks`，用来自动验收 Web API，并加入回归基线。
+
+---
+
+## 阶段 0：准备与基线
+
+- [x] **P0-1** 新建分支 `headless-web-admin`
+- [x] **P0-2** 记录基线：.NET SDK 10.0.402；全量构建 0 错误 / 55 警告；T-ITEM 通过 6735 项；T-LOOT 正常
+- [ ] **P0-3** 准备测试数据：一份可以启动的 `Server.MirDB` 和地图文件，放到 `D:\code\ZirconTestData\`（不进 git）。在本文档记下获取方式。
+  - 验收：用 `ServerCore` 加载这份数据能启动（T-SRV）
+
+---
+
+## 阶段 1：服务端无头化 + Web 管理后台（替代 `Server` 项目，即 DevExpress 版 WinForms 管理器）
+
+目标：只用 `ServerCore`（net10.0，跨平台）加浏览器后台，就能完成原来 `Server` 管理器里的全部运营和配置工作；支持 Linux 和 Docker 部署。
+
+### 1A. 基础设施
+
+- [ ] **P1-1 主线程任务队列**：在 `ServerLibrary/Envir/SEnvir.cs` 里新增 `SEnvir.Invoke(Action)` / `InvokeAsync<T>(Func<T>)`（底层是 `ConcurrentQueue`），在 `EnvirLoop`（`while (Started)`，约第 1403 行）的每一帧里执行队列中的任务。
+  - 原因：分支的 Web 后台直接在 HTTP 线程里改游戏对象，有竞态风险。这里规定：**所有写操作必须通过 Invoke 交给游戏主线程执行**。
+  - 验收：新增单元检查，从多个线程并发 Invoke 1 万次，结果正确，且确认任务都在 EnvirThread 上执行；T-BUILD、T-ITEM
+- [ ] **P1-2 ServerCore 托管 Web**：`ServerCore` 改用 `Microsoft.NET.Sdk.Web`（或者引用 ASP.NET Core 的 FrameworkReference）；新增 `ServerCore/WebAdmin/`，在里面用 Kestrel 启动，端口配置写在 `Config`（`WebAdminPort`，默认 7080）。
+  - 和现有的 `ServerLibrary/Envir/WebServer.cs`（HttpListener，用于账号激活和支付回调）共存。端口要分开，或者把这部分迁移成 Kestrel 路由（迁移的话另开任务 P1-2b 评估）。
+  - 验收：启动后 `GET /api/health` 返回 200；T-SRV
+- [ ] **P1-3 认证**：JWT 登录，参考分支的 `Server/WebApi/Auth/JwtHelper.cs` 和 `AuthEndpoints.cs`。管理员身份来自上游的 `AccountInfo.Identity`；首次启动的初始化管理员流程参考分支的 `init-admin`。
+  - 验收：未登录访问受保护接口返回 401；身份等级不足返回 403；token 过期后可以刷新
+- [ ] **P1-4 前端框架**：`ServerCore/wwwroot/`，静态 HTML + JS，参考分支 `wwwroot` 的布局（`api.js`、`auth.js`、主题），中英文双语。
+  - 验收：浏览器打开能看到登录页，登录后进入仪表盘
+- [ ] **P1-5 新增测试项目 `Tests/WebAdminChecks`**：用 `WebApplicationFactory` 或者真实启动 ServerCore 加临时数据库，对 API 做黑盒测试，并加入回归基线（T-WEB）。
+
+### 1B. 运营功能（对应 `Server/SMain.cs` 主窗口 + 用户数据视图）
+
+| 任务 | 替代的 DevExpress 视图 | 参考的分支实现 | 状态 |
+|---|---|---|---|
+| **P1-6** 仪表盘：在线人数、启动/停止、内存、存档、强制 GC | `SMain`（UpdateInterface / Start / Stop） | `DashboardEndpoints.cs`、`dashboard.html` | [ ] |
+| **P1-7** 系统日志和聊天日志（实时，SSE 或轮询） | `SystemLogView`、`ChatLogView` | `LogEndpoints.cs`、`logs.html` | [ ] |
+| **P1-8** 账号管理：查询、封禁、改身份、重置密码 | `AccountView` | `AccountEndpoints.cs`、`accounts.html` | [ ] |
+| **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`characters.html` | [ ] |
+| **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`players.html` | [ ] |
+| **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`ConfigService.cs`、`settings.html` | [ ] |
+| **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | — | [ ] |
+| **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+
+每项的验收：WebAdminChecks 覆盖对应 API（成功路径 + 权限拒绝 + 参数非法）；在浏览器里人工走一遍；T-BUILD、T-ITEM。
+
+### 1C. 游戏内容编辑器（对应 `Server/Views/*InfoView`，共约 40 个）
+
+做法：先做一个**通用的 DBObject 表格编辑器**（P1-14），通过反射读取 `SystemModels` 的字段，支持增、删、改、批量粘贴、关联字段下拉。大部分视图可以直接复用它；只有复杂的视图单独做页面。
+
+- [ ] **P1-14 通用表格编辑器**：`GET/PUT/POST/DELETE /api/db/{type}`，字段元数据接口，前端是通用网格页面。
+  - 要复刻 `SMain.InsertRowAfterFocusedObject` 和 `ShiftUserDatabaseReferencesAfterInsert` 的插入语义（插入行之后，要修正用户数据里的引用）。
+  - 验收：增删改之后 `Session.Save`，重启加载，数据一致；插入行之后用户引用正确（单独写一项测试）
+- [ ] **P1-15 用通用编辑器批量接入下面这些视图**（每接一组勾一次）：
+  - [ ] 物品类：`ItemInfoView`、`ItemInfoStatView`、`SetInfoView`、`WeaponCraftStatInfoView`
+  - [ ] 怪物类：`MonsterInfoView`、`MonsterInfoStatView`、`DropInfoView`、`RespawnInfoView`
+  - [ ] 地图类：`MapInfoView`、`MapRegionView`、`SafeZoneInfoView`、`MovementInfoView`、`InstanceInfoView`、`DungeonInfoView`
+  - [ ] NPC 和任务：`NPCInfoView`、`NPCPageView`、`NPCListView`、`QuestInfoView`、`StoreInfoView`
+  - [ ] 角色成长：`BaseStatView`、`MagicInfoView`、`DisciplineInfoView`、`FameInfoView`、`MilestoneInfoView`
+  - [ ] 经济和玩法：`CurrencyInfoView`、`BundleInfoView`、`LootBoxInfoView`、`CraftingInfoView`、`FishingInfoView`、`CompanionInfoView`、`CastleInfoView`、`EventInfoView`、`HelpInfoView`
+- [ ] **P1-16 JSON 导入导出**：把 `Server/Helpers/JsonExporter.cs` 和 `JsonImporter.cs` 迁到 ServerLibrary，Web 上提供下载和上传。
+  - 验收：导出后再导入，前后数据一致（往返测试）
+- [ ] **P1-17 诊断**：把 `Server/Diagnostics/OrphanDiagnostic.cs`（孤儿数据检查）和 `DiagnosticView` 迁成 API + 页面
+- [ ] **P1-18 地图查看器**：`MapViewer` 依赖 RenderingCore 加 WinForms。Web 版用服务端渲染 PNG 瓦片，或者在前端用 Canvas 读取地图格子数据。**先评估再做**，必要时降级为只读的网格视图。
+- [ ] **P1-19 SyncForm**（数据同步）：先弄清它的用途再决定，可能并入 P1-16
+
+### 1D. 部署与替换
+
+- [ ] **P1-20 Docker**：`ServerCore/Dockerfile` 和 `docker-compose.yml`，参考分支 `zircon-legend-server/Dockerfile`。不从 GitHub release 拉包，改成多阶段构建。数据卷挂载 `datas`、`Map`。
+  - 验收：Linux 容器（WSL2 / Docker Desktop）启动成功，Web 后台能访问，客户端能连上
+- [ ] **P1-21 下线 `Server` 项目**：确认 1B 和 1C 全部完成之后，从 sln 移除 `Server`（WinForms + DevExpress）。`PluginCore` 的处置放到阶段 3。
+  - 验收：sln 里不再有 `Server` 项目；T-BUILD；把运营操作手册更新到 `docs/SERVER_RUNTIME.md`
+
+---
+
+## 阶段 2：移植皓石分支的功能
+
+原则：按上游现有的结构重写（技能在 `Models/Magics`，命令在 `Envir/Commands`，事件在 `Envir/Events`）。新增的协议包追加到 `LibraryCore/Network/ClientPackets.cs` / `ServerPackets.cs` 的末尾，**不要改已有包的顺序**（包 ID 依赖顺序，改了会和已有客户端不兼容，需要先确认）。
+
+| 任务 | 功能 | 分支参考源码 | 上游现状 | 状态 |
+|---|---|---|---|---|
+| **P2-1** | 挂机 / 自动打怪：挂机配置、技能配置、切换寻怪模式、挂机时长 | 服务端 `Server/Envir/SConnection.cs`、`Server/Models/PlayerObject.cs`；客户端 `Scenes/Views/BigPatchDialog.cs`、`Envir/CConnection.cs`、`Models/UserObject.cs`、`Scenes/GameScene.cs`（相关包：AutoFightConfChanged、SkillConfig、Qiehuanxunzhaoguaiwumoshi、AutoTimeChanged） | 无。可以复用上游的 **AutoPath**（`Models/AutoPath`）来寻路 | [ ] |
+| **P2-2** | 拾取过滤 | `SConnection.cs`（PktFilterItem、PickUpA/C/S）；客户端 `BigPatchDialog.cs` | 只有组队拾取筛选（GroupLoot），没有个人拾取过滤 | [ ] |
+| **P2-3** | 背包 / 仓库整理 | `SortBagItem`、`SortStorageItem`；客户端 `InventoryDialog.cs`、`StorageDialog.cs` | **上游已有 `C.ItemSort`**。只需核对排序规则是否符合习惯，可能不用做 | [ ] |
+| **P2-4** | 客户端文件校验 / 自动更新 | `CheckClientHash`、`CheckClientDb`、`UpgradeClient`；服务端 `SConnection.cs`；客户端 `CEnvir.cs`、`LoginScene.cs`；启动器 `CConnection.cs`、`CEnvir.cs` | 上游 Launcher 通过 HTTP 补丁清单更新（`PatchManager` 负责生成）。**先决定保留哪种机制**，倾向于保留上游的 HTTP 方式，只补一个"服务端强制校验客户端版本"的功能 | [ ] |
+| **P2-5** | 赏金 / 元宝 | `HuntGoldChanged`、`GameGoldChanged`；`SEnvir.cs`、`MapObject.cs`、`PlayerObject.cs` | **上游已有** `CurrencyType.HuntGold` / `GameGold` 多货币系统。只需核对分支特有的获取规则（例如打怪掉赏金） | [ ] |
+| **P2-6** | 账号扩展 / 简易登录 | `AccountExpand`、`LoginSimple`；`SConnection.cs` | 弄清楚含义之后再定 | [ ] |
+| **P2-7** | 武器基础精炼 | `WeaponRefineBase`；`SEnvir.cs`、客户端 `CConnection.cs` | 上游有精炼体系；核对差异 | [ ] |
+| **P2-8** | 中文 GM 命令 | 分支 `PlayerObject.cs` 里约 124 个 `case "..."`；对照 `GM命令使用指南.md` | 上游的 `Envir/Commands/Command/Admin` 有 38 个英文命令。给已有命令加中文别名，缺的补上新命令 | [ ] |
+| **P2-9** | Webhook 通知 | 分支 `Server/WebHook/*`（登录结果、在线人数定时上报、阈值告警）；参考 `Webhook通知使用指南.md` | 无 | [ ] |
+| **P2-10** | 分支服务端的中文配置项（武器重置、黑铁矿纯度、技能最高等级等，见分支 `Program.cs`） | 分支 `Server/Envir/Config.cs` | 逐项对照，上游没有的才移植 | [ ] |
+
+每项的验收：
+1. 在 ItemPacketChecks 风格的检查项目里加服务端逻辑检查（可以新建 `Tests/FeatureChecks`）；
+2. 起 ServerCore 和客户端，人工走一遍功能流程，并在日志里记录；
+3. 回归基线全部通过。
+
+---
+
+## 阶段 3：去除其余项目中的 DevExpress
+
+| 任务 | 项目 | 方案 | 状态 |
+|---|---|---|---|
+| **P3-1** | `Launcher` | 改成不依赖 DevExpress。为了配合阶段 4 的 Mac 客户端，**建议直接用 Avalonia 重写**（跨平台）；补丁逻辑 `PatchInformation.cs` 原样保留 | [ ] |
+| **P3-2** | `Patcher` | 本质就是"等待、移动文件、重启启动器"，改成控制台程序或者合并进 Launcher | [ ] |
+| **P3-3** | `PatchManager` | 改成命令行工具（生成清单和校验和、上传），或者集成到 Web 后台 | [ ] |
+| **P3-4** | `ImageManager` | 改成普通 WinForms 或命令行（它本来就是批处理转换） | [ ] |
+| **P3-5** | `PluginCore` / `PluginStandalone` | 插件接口里用到了 DevExpress 的 Ribbon（`Helpers/RibbonHelper`）和 GridActions。改成无 UI 的插件接口，插件的页面通过 Web 后台扩展。**会破坏现有第三方插件**，需要在文档里说明 | [ ] |
+| **P3-6** | 收尾 | 全仓库 `grep -ri devexpress` 结果为 0；从 `Directory.Packages.props` / csproj 中移除对应包 | [ ] |
+
+验收：T-BUILD；每个工具实际跑一遍主流程；P3-6 的 grep 结果为空。
+
+---
+
+## 阶段 4：客户端跨平台（Windows / macOS，顺带 Linux）
+
+现状（2026-12-22 统计）：
+
+| 依赖 | 规模 | 替换方案 |
+|---|---|---|
+| WinForms 窗口 `TargetForm`、消息循环（`Client/Program.cs`） | 入口 | Silk.NET.Windowing（底层用 GLFW 或 SDL） |
+| 鼠标和键盘事件（`MouseEventArgs` / `KeyEventArgs` / `Keys`） | 约 70 个文件，`Keys.` 有 353 处 | 定义自己的 `MirMouseEventArgs`、`MirKeys` 等平台无关类型，再从 Silk.NET 的输入事件转换过来 |
+| `DXTextBox` 里嵌了一个真的 WinForms `TextBox` | 相关调用 962 处，涉及 36 个文件 | 自己实现文本输入：光标、选区、剪贴板，以及**中文输入法（IME）**，用 SDL 的 TextInput / TextEditing 事件。**这是风险最大的一项** |
+| GDI+ 文字渲染（`TextRenderer`、`Graphics`、`new Font`） | 约 40 个文件，`new Font` 有 132 处 | SkiaSharp（或者 FreeType 加字形缓存）。需要打包中文字体 |
+| 声音：DirectSound（`Client/Envir/DXSound.cs`） | 2 个文件 | Silk.NET.OpenAL 或 miniaudio；NAudio / NVorbis 的解码部分可以保留 |
+| 渲染：RenderingCore 的 4 个后端（SharpDX D3D9 / D3D11、Silk D3D11、Silk Vulkan） | — | Mac 上用 **SilkVulkan + MoltenVK**。需要把 `KhrWin32Surface` 改成从 Silk 窗口创建 surface |
+| P/Invoke：user32、gdi32、kernel32、shcore、d3dcompiler_47 | 25 处 | 逐个替换，或者用 `OperatingSystem.IsWindows()` 隔离 |
+| 目标框架 `net10.0-windows8.0` | Client、RenderingCore | 改成多目标：`net10.0`（跨平台）+ `net10.0-windows`（保留 D3D 后端） |
+
+任务（每一步都要保证 **Windows 上的现有客户端不出现回退**）：
+
+- [ ] **P4-1 抽象层**：引入平台无关的输入、窗口、剪贴板接口，Windows 先用 WinForms 实现，行为不变。
+  - 验收：Windows 客户端完整跑一遍：登录、选角、进游戏、聊天输入、打怪、交易
+- [ ] **P4-2 文字渲染换成 SkiaSharp**（Windows 上先切换，和旧版做截图对比）
+  - 验收：参考 `Tools/LabelRenderingChecks` 做截图对比，中英文标签、描边、换行都正确
+- [ ] **P4-3 自研文本框替换 `DXTextBox` 内部的 WinForms TextBox**
+  - 验收：英文、中文输入法、粘贴、选中、密码框、多行（邮件 / 公告）都正常
+- [ ] **P4-4 声音换成 OpenAL / miniaudio**
+  - 验收：背景音乐、技能音效、音量设置都正常
+- [ ] **P4-5 窗口和消息循环换成 Silk.NET**（Windows 上先用 Silk 加 D3D11 或 Vulkan 跑通）
+- [ ] **P4-6 RenderingCore 的 Vulkan 后端跨平台化**（从 Silk 窗口创建 surface）
+- [ ] **P4-7 macOS 构建**：`osx-arm64` / `osx-x64` 发布、打包 MoltenVK、做成 .app，签名问题在这一步说明
+  - 验收：在 Mac 上实际登录并进入游戏（需要你提供 Mac 测试机，或者由你来测）
+- [ ] **P4-8 Launcher（P3-1 的 Avalonia 版）支持 Mac 补丁更新**
+
+---
+
+## 风险与待决事项
+
+1. **测试数据**（P0-3）：上游仓库不带数据库和地图资源，需要你提供，或者确认从哪里获取。
+2. **协议兼容**：阶段 2 会新增协议包，旧客户端将无法连接，需要统一发布新客户端。
+3. **插件破坏性变更**（P3-5）。
+4. **Mac 验证**：我这边只能在 Windows 上测试，Mac 的实机验证需要你来配合。
+5. **IME**（P4-3）：中文输入法是跨平台客户端里最容易出问题的一项，计划尽早做一个原型来验证。
+
+---
+
+## 进度日志
+
+| 日期 | 任务 | 做了什么 | 测试结果 |
+|---|---|---|---|
+| 2026-12-22 | P0-1、P0-2 | 新建 `headless-web-admin` 分支；盘点上游和分支的差异，写出本路线图 | T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
