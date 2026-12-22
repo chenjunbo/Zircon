@@ -95,7 +95,7 @@
   - 安全：服务端给所有响应加上严格的 CSP（只允许本站脚本和样式，**禁止内联代码**），以及 `X-Frame-Options: DENY`、`nosniff`、`Referrer-Policy: no-referrer`；接口响应加 `Cache-Control: no-store`。页面只用 `textContent` 写入文本，不用 innerHTML。WebRoot 固定为 `wwwroot`，所以 Server.ini、Database 等文件永远不会被访问到。
   - `Tools/SeedTestDatabase` 新增 `--admin <email> <password>` 参数，方便本地打开后台试用。
   - 验收：T-WEB 从 40 项增加到 57 项（页面和脚本能正常返回且类型正确、HTML 里没有内联代码、CSP 等安全头、接口不缓存、Server.ini 和数据库等 6 种私有路径或路径穿越都返回 404）。**浏览器人工测试**（Chrome，2026-12-22）：英文默认显示 → 错误密码提示 → 登录进入仪表盘（显示 Running、0、1.0.0.0、账号和有效期）→ 切换中文 → 打开未实现的页面看到占位提示 → 退出后显示"已退出登录" → 默认主密码登录被拒绝，并给出配置提示；控制台没有 JS 错误。
-- [ ] **P1-5 新增测试项目 `Tests/WebAdminChecks`**：用 `WebApplicationFactory` 或者真实启动 ServerCore 加临时数据库，对 API 做黑盒测试，并加入回归基线（T-WEB）。
+- [x] **P1-5 测试项目 `Tests/WebAdminChecks`**：在 P1-2 时已经建好，没有用 `WebApplicationFactory`，而是**真实启动 ServerCore 进程**，加上临时测试库，做黑盒测试，已纳入回归基线（T-WEB）。之后每做一个接口，都要在这里补上对应的检查。
 
 ### 1B. 运营功能（对应 `Server/SMain.cs` 主窗口 + 用户数据视图）
 
