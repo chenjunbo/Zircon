@@ -1,44 +1,47 @@
-﻿using DevExpress.XtraWaitForm;
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Patcher
 {
-    public partial class PMain : WaitForm
+    /// <summary>
+    /// Waits for the launcher to close, swaps in the new launcher file and starts it.
+    /// P3-2: a plain WinForms window (was a DevExpress WaitForm); same arguments and steps.
+    /// </summary>
+    public sealed class PMain : Form
     {
+        private readonly Label caption = new() { Text = "Please Wait", Dock = DockStyle.Top, Height = 26, Font = new Font("Microsoft Sans Serif", 12F), TextAlign = ContentAlignment.MiddleLeft };
+        private readonly Label description = new() { Text = "Loading ...", Dock = DockStyle.Top, Height = 20, TextAlign = ContentAlignment.MiddleLeft };
+        private readonly ProgressBar progress = new() { Style = ProgressBarStyle.Marquee, Dock = DockStyle.Bottom, Height = 10 };
+
         public PMain()
         {
-            InitializeComponent();
-            this.progressPanel1.AutoHeight = true;
+            Text = "Patcher";
+            ClientSize = new Size(260, 78);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterScreen;
+            ControlBox = false;
+            ShowInTaskbar = true;
+            TopMost = true;
+            Padding = new Padding(12, 8, 12, 10);
+            Controls.Add(description);
+            Controls.Add(caption);
+            Controls.Add(progress);
+            Load += PMain_Load;
         }
 
-        #region Overrides
-
-        public override void SetCaption(string caption)
-        {
-            base.SetCaption(caption);
-            this.progressPanel1.Caption = caption;
-        }
-        public override void SetDescription(string description)
-        {
-            base.SetDescription(description);
-            this.progressPanel1.Description = description;
-        }
-        public override void ProcessCommand(Enum cmd, object arg)
-        {
-            base.ProcessCommand(cmd, arg);
-        }
-
-        #endregion
-
+        public void SetDescription(string text) => description.Text = text;
 
         private async void PMain_Load(object sender, EventArgs e)
         {
             try
             {
+                if (Program.Arguments.Length < 2)
+                    throw new ArgumentException("Usage: Patcher <new launcher file> <launcher file>");
+
                 string patchFrom = Program.Arguments[0];
                 string patchTo = Program.Arguments[1];
 

@@ -322,7 +322,7 @@
 | 任务 | 项目 | 方案 | 状态 |
 |---|---|---|---|
 | **P3-1** | `Launcher` | 改成不依赖 DevExpress。为了配合阶段 4 的 Mac 客户端，**建议直接用 Avalonia 重写**（跨平台）；补丁逻辑 `PatchInformation.cs` 原样保留 | [ ] |
-| **P3-2** | `Patcher` | 本质就是"等待、移动文件、重启启动器"，改成控制台程序或者合并进 Launcher | [ ] |
+| **P3-2** | `Patcher` | 本质就是"等待、移动文件、重启启动器"，改成控制台程序或者合并进 Launcher。**已做**：去掉 DevExpress（原来是 DevExpress 的等待窗口），改成普通 WinForms 小窗口（标题、说明文字、滚动进度条），参数和步骤不变：等 5 秒 → 删除旧启动器 → 等 3 秒 → 把新文件移过去 → 启动；也去掉了没用到的 SqlClient、DataSetExtensions 包。注意：上游启动器实际用的是内嵌在 `Launcher/Resources/Patcher.exe` 的旧版文件（11 KB，初始提交时就有），不是这个项目编出来的；P3-1 重写启动器时再决定换成新的还是合并进去。测试：用临时文件实测——新文件替换了旧启动器并被启动，9 秒后自己退出 | [x] |
 | **P3-3** | `PatchManager` | 改成命令行工具（生成清单和校验和、上传），或者集成到 Web 后台 | [ ] |
 | **P3-4** | `ImageManager` | 改成普通 WinForms 或命令行（它本来就是批处理转换） | [ ] |
 | **P3-5** | `PluginCore` / `PluginStandalone` | 插件接口里用到了 DevExpress 的 Ribbon（`Helpers/RibbonHelper`）和 GridActions。改成无 UI 的插件接口，插件的页面通过 Web 后台扩展。**会破坏现有第三方插件**，需要在文档里说明 | [ ] |
@@ -432,3 +432,4 @@
 | 2026-12-23 | P2-5 | 赏金/元宝：核对获取规则，和上游一样不用改；补上分支的 3 个 GM 命令 `@REMOVEGAMEGOLD`/`@REFUNDGAMEGOLD`/`@REFUNDHUNTGOLD`（中文名 `@撤销充值`/`@退还元宝`/`@退还赏金`） | T-WEB：460（新增 3 项，151 项 Run C）；T-BUILD 0 错误 |
 | 2026-12-23 | P2-7（一部分） | 武器精炼：核对分支的 4 处改动；精炼几率、重置是否保留属性、重置等待时间做成配置（默认等于上游）；按品质限制最高等级要改客户端，列入「待你决定」第 15 条 | T-WEB：463（新增 3 项）；T-BUILD 0 错误 |
 | 2026-12-23 | P2-6 | 查清 `LoginSimple`（分支启动器的登录）和 `AccountExpand`（没用上的代码）；不移植，启动器要不要先登录列入「待你决定」第 16 条 | 只改文档，无代码改动 |
+| 2026-12-23 | P3-2 | Patcher 去掉 DevExpress，改成普通 WinForms 窗口，流程不变 | Patcher 编译 0 错误 0 警告；实测替换并启动新文件 |
