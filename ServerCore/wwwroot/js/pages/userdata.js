@@ -1,0 +1,131 @@
+// Player records (read-only): mail, drop progress, conquest stats, game gold payments, store sales.
+(function () {
+  const { el, button, number, dateTime } = Ui;
+  const t = (k, v) => I18n.t(k, v);
+  const KINDS = ['mail', 'drops', 'conquest', 'payments', 'sales'];
+  const DETAIL = { mail: true, payments: true };
+
+  Ui.page('userdata', function (root) {
+    root.appendChild(el('h1', null, t('nav.userdata')));
+
+    const tabs = el('div', 'seg');
+    tabs.setAttribute('role', 'tablist');
+    const bar = el('div', 'toolbar');
+    const q = el('input', 'filter');
+    q.type = 'search'; q.placeholder = t('ud.search'); q.setAttribute('aria-label', t('ud.search'));
+    bar.appendChild(q);
+    const panel = el('section', 'panel');
+    const summary = el('p', 'log-info');
+    const wrap = el('div', 'table-wrap');
+    const table = el('table', 'grid');
+    wrap.appendChild(table);
+    const pager = el('div', 'toolbar pager');
+    const prev = button('‹'), next = button('›');
+    prev.setAttribute('aria-label', t('ud.prev')); next.setAttribute('aria-label', t('ud.next'));
+    const pageInfo = el('span', 'muted');
+    pager.append(prev, pageInfo, next);
+    panel.append(summary, wrap, pager);
+    const detail = el('section', 'panel detail');
+    detail.hidden = true;
+    root.append(tabs, bar, panel, detail);
+
+    let kind = KINDS[0], page = 1, sort = null, desc = null, last = null;
+
+    for (const k of KINDS) {
+      const b = button(t('ud.' + k), 'seg-btn');
+      b.setAttribute('role', 'tab');
+      b.dataset.kind = k;
+      b.addEventListener('click', () => { kind = k; page = 1; sort = desc = null; detail.hidden = true; paintTabs(); load(); });
+      tabs.appendChild(b);
+    }
+    function paintTabs() { for (const b of tabs.children) b.setAttribute('aria-selected', b.dataset.kind === kind ? 'true' : 'false'); }
+
+    function cell(col, v) {
+      const td = el('td', ['number', 'decimal'].includes(col.type) ? 'num' : null);
+      if (v === null || v === undefined || v === '') { td.textContent = '–'; return td; }
+      if (col.type === 'account') { const a = el('a', null, v.name); a.href = '#/accounts/' + v.index; td.appendChild(a); }
+      else if (col.type === 'character') { if (v.index) { const a = el('a', null, v.name); a.href = '#/characters/' + v.index; td.appendChild(a); } else td.textContent = v.name; }
+      else if (col.type === 'date') td.textContent = dateTime(v);
+      else if (col.type === 'bool') td.textContent = v ? t('ud.yes') : t('ud.no');
+      else if (col.type === 'number') td.textContent = number(v);
+      else if (col.type === 'class') { const k = 'class.' + v; const s = t(k); td.textContent = s === k ? v : s; }
+      else td.textContent = String(v);
+      return td;
+    }
+
+    async function load() {
+      const params = new URLSearchParams({ q: q.value.trim(), page: String(page), pageSize: '50' });
+      if (sort) { params.set('sort', sort); params.set('desc', String(desc)); }
+      try {
+        const r = await Api.get('api/userdata/' + kind + '?' + params);
+        last = r;
+        table.textContent = '';
+        const hr = el('tr');
+        for (const c of r.columns) {
+          const th = el('th', ['number', 'decimal'].includes(c.type) ? 'num' : null);
+          const b = button(t('ud.c.' + c.key) + (r.sort === c.key ? (r.desc ? ' ↓' : ' ↑') : ''), 'th-sort');
+          b.addEventListener('click', () => { if (sort === c.key || r.sort === c.key) desc = !r.desc; else desc = c.type !== 'text' && c.type !== 'account'; sort = c.key; load(); });
+          th.setAttribute('aria-sort', r.sort === c.key ? (r.desc ? 'descending' : 'ascending') : 'none');
+          th.appendChild(b); hr.appendChild(th);
+        }
+        const thead = el('thead'); thead.appendChild(hr);
+        const tbody = el('tbody');
+        for (const row of r.items) {
+          const tr = el('tr');
+          for (const c of r.columns) tr.appendChild(cell(c, row[c.key]));
+          if (DETAIL[kind]) {
+            tr.tabIndex = 0; tr.classList.add('clickable');
+            const open = () => showDetail(row.index);
+            tr.addEventListener('click', e => { if (e.target.closest('a')) return; open(); });
+            tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
+          }
+          tbody.appendChild(tr);
+        }
+        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('ud.none')); td.colSpan = r.columns.length; tr.appendChild(td); tbody.appendChild(tr); }
+        table.append(thead, tbody);
+        summary.textContent = t('ud.total', { n: r.matched, m: r.total }) + (DETAIL[kind] ? ' · ' + t('ud.clickHint') : '');
+        const pages = Math.max(1, Math.ceil(r.matched / r.pageSize));
+        pageInfo.textContent = t('acc.page', { p: r.page, n: pages });
+        prev.disabled = r.page <= 1; next.disabled = r.page >= pages;
+      } catch (err) { summary.textContent = Api.errorText(err); table.textContent = ''; }
+    }
+
+    function kv(dl, k, v) { dl.append(el('dt', null, t(k)), el('dd', null, v === null || v === undefined || v === '' ? '–' : String(v))); }
+
+    async function showDetail(index) {
+      try {
+        const d = await Api.get('api/userdata/' + kind + '/' + index);
+        detail.textContent = '';
+        detail.hidden = false;
+        const dl = el('dl', 'kv');
+        if (kind === 'mail') {
+          detail.appendChild(el('h2', null, d.subject || '–'));
+          kv(dl, 'ud.c.date', dateTime(d.date)); kv(dl, 'ud.c.account', d.account && d.account.name); kv(dl, 'ud.c.sender', d.sender);
+          kv(dl, 'ud.c.opened', d.opened ? t('ud.yes') : t('ud.no'));
+          detail.appendChild(dl);
+          detail.appendChild(el('h3', null, t('ud.message')));
+          detail.appendChild(el('pre', 'mail-body', d.message || ''));
+          detail.appendChild(el('h3', null, t('ud.attachments')));
+          if (!d.items.length) detail.appendChild(el('p', 'muted', t('ud.noItems')));
+          else { const ul = el('ul'); for (const i of d.items) ul.appendChild(el('li', null, (i.name || '?') + ' × ' + number(i.count))); detail.appendChild(ul); }
+        } else {
+          detail.appendChild(el('h2', null, t('ud.payment') + ' #' + d.index));
+          for (const [k, v] of [['ud.c.paymentDate', d.paymentDate], ['ud.c.account', d.account && d.account.name], ['ud.c.character', d.character], ['ud.c.name', d.name],
+            ['ud.c.gameGold', number(d.gameGold)], ['ud.c.price', d.price + ' ' + (d.currency || '')], ['ud.c.fee', d.fee], ['ud.c.status', d.status], ['ud.c.type', d.type],
+            ['ud.c.transaction', d.transaction], ['ud.c.receiver', d.receiver], ['ud.c.payer', d.payer], ['ud.c.payerId', d.payerId], ['ud.c.error', d.error ? t('ud.yes') : t('ud.no')]]) kv(dl, k, v);
+          detail.appendChild(dl);
+          detail.appendChild(el('h3', null, t('ud.raw')));
+          detail.appendChild(el('pre', 'mail-body', d.raw || ''));
+        }
+        detail.scrollIntoView({ block: 'nearest' });
+      } catch (err) { detail.hidden = false; detail.textContent = Api.errorText(err); }
+    }
+
+    let timer = null;
+    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; load(); }, 300); });
+    prev.addEventListener('click', () => { page--; load(); });
+    next.addEventListener('click', () => { page++; load(); });
+    paintTabs();
+    load();
+  });
+})();

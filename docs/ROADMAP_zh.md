@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 216，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 231，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -108,8 +108,16 @@
 | **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`js/pages/characters.js` | [x] |
 | **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`js/pages/players.js`、`Tests/WebAdminChecks/GameBot.cs` | [x] |
 | **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`js/pages/config.js` | [x] |
-| **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | — | [ ] |
+| **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | `UserDataEndpoints.cs`、`js/pages/userdata.js` | [x] |
 | **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+
+> **P1-12 说明**
+> - 接口：`GET /api/userdata/{mail|drops|conquest|payments|sales}?q=&sort=&desc=&page=&pageSize=` 是一个通用的只读列表。服务端同时返回列定义（键和类型），前端据此画表格。支持按任意列排序。搜索会匹配所有文本列，以及账号邮箱、角色名。`GET /api/userdata/mail/{编号}` 返回邮件正文和附件，`GET /api/userdata/payments/{编号}` 返回 PayPal 的原始通知内容。
+> - 设计取舍：原来的 DevExpress 表格可以直接编辑这些记录，但它们都是玩家的历史记录，改了容易造成数据不一致，所以这里**只读**。要改邮件、补发物品，可以在 P1-14 通用编辑器里做，或者通过 P1-10 的发物品功能。
+> - 前端：顶部是 5 个分类，有搜索、表头排序和翻页；点邮件或充值的行可以看详情；账号链接到 `#/accounts/<编号>`（**账号页现在也支持直接用地址打开详情**），角色链接到 `#/characters/<编号>`。
+> - 种子工具：每个有角色的账号会各生成一条邮件（附 7 个 Test Potion）、掉落进度、商城销售、元宝充值和攻城统计。
+> - 测试：T-WEB 新增 15 项，覆盖 5 种列表、未知分类返回 404、按邮箱和标题搜索、邮件详情和附件、充值的原始通知、攻城统计链接到角色和职业、排序、翻页。Chrome 人工测试：5 个分类都能切换，邮件和充值详情正常，账号链接能直接打开账号详情，控制台没有错误。测试中发现种子工具没有给攻城统计填职业，已修复，并补了检查。
+
 
 > **P1-11 说明**
 > - 接口：`GET /api/config` 通过反射列出 `Config` 的全部 11 个分区、126 个字段，和 ConfigReader 读写 ini 的规则一致。每个字段带类型、当前值、最小值，以及是否需要重启：标 world 的在仪表盘停止再启动游戏世界即可生效，例如网络地址、端口、地图目录、按需加载、网页服务；标 process 的要重启整个程序，即 Web 后台的开关、地址和端口。`PUT /api/config {values:{名称:值}}` **一次提交、全部校验、要么全部生效要么都不生效**：类型；端口 1–65535；IP 格式；时长格式和最小值（例如存档间隔至少 30 秒）；整数不能为负，MaxLevel 等至少为 1，MaxCurse 必须 ≤ 0；钓鱼奖励的最小值不能大于最大值；字符串不能含换行，防止注入 ini。值在游戏线程上修改，然后立即写入 Server.ini。只有真正变化的项会被应用并写日志。修改倍率会通知游戏重新计算服务器 Buff（和原来的 ConfigView 一样）；修改版本文件会重新计算校验值。
@@ -306,3 +314,4 @@
 | 2026-12-22 | P1-9 | 角色管理：搜索、装备/背包/仓库/技能、改等级、软删除和恢复（检查名字和数量上限）、踢下线；种子工具支持创建角色 | T-WEB：通过 138 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-10 | 在线玩家：列表、传送（死亡时回城复活）、发物品和货币、私信、全服公告、地图和物品自动补全；协议级测试机器人 GameBot 和 Run C（官方数据）；`--bot` 人工测试模式；修复地图文件名是数字时的匹配错误；记录中文角色名问题和客户端 System.db 问题 | T-WEB：通过 186 项（Run C 48 项）；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试和回城复活脚本验证通过 |
 | 2026-12-22 | P1-11 | 服务器配置：全部 126 个字段按分区编辑；整批校验、在游戏线程上生效、立即写入 ini；标出需要重启的项；密钥不回显；修改主密码后其他主密码会话失效 | T-WEB：通过 216 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
+| 2026-12-22 | P1-12 | 用户数据：邮件、掉落进度、攻城统计、元宝充值、商城销售的只读列表和详情；账号页支持用地址直接打开详情；种子工具生成这些记录 | T-WEB：通过 231 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |

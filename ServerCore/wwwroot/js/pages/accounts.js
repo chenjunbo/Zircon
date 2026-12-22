@@ -50,7 +50,7 @@
     detail.hidden = true;
     root.appendChild(detail);
 
-    let page = 1, selected = null, lastList = null;
+    let page = 1, selected = Number((location.hash.match(/^#\/accounts\/(\d+)/) || [])[1]) || null, lastList = null;
 
     function badges(a) {
       const span = el('span', 'badges');
@@ -83,7 +83,7 @@
           tr.appendChild(el('td', 'num', a.highestLevel ? number(a.highestLevel) : '–'));
           tr.appendChild(el('td', null, dateTime(a.lastLogin)));
           tr.appendChild(el('td', 'mono', a.lastIP || '–'));
-          const open = () => { selected = a.index; for (const r2 of body.children) r2.classList.remove('selected'); tr.classList.add('selected'); loadDetail(); };
+          const open = () => { selected = a.index; for (const r2 of body.children) r2.classList.remove('selected'); tr.classList.add('selected'); history.replaceState(null, '', '#/accounts/' + a.index); loadDetail(); };
           tr.addEventListener('click', open);
           tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
           body.appendChild(tr);
@@ -293,6 +293,7 @@
     next.addEventListener('click', () => { page++; load(); });
 
     load();
+    if (selected) loadDetail();
     ctx.every(load, 15000);
   });
 })();

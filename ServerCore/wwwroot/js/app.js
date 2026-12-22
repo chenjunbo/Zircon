@@ -16,7 +16,7 @@
       { id: 'accounts', label: 'nav.accounts' },
       { id: 'characters', label: 'nav.characters' },
       { id: 'logs', label: 'nav.logs' },
-      { id: 'userdata', label: 'nav.userdata', task: 'P1-12' },
+      { id: 'userdata', label: 'nav.userdata' },
     ] },
     { group: 'nav.content', pages: [
       { id: 'items', label: 'nav.items', task: 'P1-15' },

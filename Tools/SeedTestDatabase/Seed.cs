@@ -1,3 +1,4 @@
+using System.Linq;
 using Library;
 using Library.SystemModels;
 using MirDB;
@@ -118,6 +119,55 @@ namespace ZirconTestSupport
                     stored.Count = 42;
                     stored.Slot = 0;
                     stored.Account = account;
+
+                    // One of each player record kind, for the web admin's user data pages.
+                    string first = spec.Characters[0].Name;
+                    var mail = session.GetCollection<MailInfo>().CreateNewObject();
+                    mail.Account = account;
+                    mail.Sender = "System";
+                    mail.Subject = $"Welcome {first}";
+                    mail.Message = "Test mail body";
+                    mail.Date = DateTime.UtcNow;
+                    mail.HasItem = true;
+                    var attached = userItems.CreateNewObject();
+                    attached.Info = potion;
+                    attached.Count = 7;
+                    attached.Slot = 0;
+                    attached.Mail = mail;
+
+                    var drop = session.GetCollection<UserDrop>().CreateNewObject();
+                    drop.Account = account;
+                    drop.Item = sword;
+                    drop.Progress = 0.5m;
+                    drop.DropCount = 3;
+
+                    var sale = session.GetCollection<GameStoreSale>().CreateNewObject();
+                    sale.Account = account;
+                    sale.Item = potion;
+                    sale.Count = 10;
+                    sale.Price = 250;
+                    sale.Date = DateTime.UtcNow;
+
+                    var payment = session.GetCollection<GameGoldPayment>().CreateNewObject();
+                    payment.Account = account;
+                    payment.CharacterName = first;
+                    payment.GameGoldAmount = 1000;
+                    payment.Price = 9.99m;
+                    payment.Currency = "USD";
+                    payment.Status = "Completed";
+                    payment.TransactionID = "TEST-" + first;
+                    payment.PaymentDate = "2026-01-01 00:00:00";
+                    payment.RawMessage = "raw=test";
+
+                    var stats = session.GetCollection<UserConquestStats>().CreateNewObject();
+                    stats.Character = characterList.Binding.First(c => c.Account == account && c.CharacterName == first);
+                    stats.CharacterName = first;
+                    stats.CastleName = "Test Castle";
+                    stats.GuildName = "Test Guild";
+                    stats.WarStartDate = DateTime.UtcNow.AddDays(-1);
+                    stats.Level = spec.Characters[0].Level;
+                    stats.Class = spec.Characters[0].Class;
+                    stats.PvPKillCount = 4;
                 }
             }
 

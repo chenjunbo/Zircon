@@ -471,6 +471,38 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(cfgLines.Any(l => l.Contains("Rates.ExperienceRate=50")) && cfgLines.Any(l => l.Contains("System.MasterPassword=(secret)")) && !cfgLines.Any(l => l.Contains(NewMaster)),
             "settings changes are logged, secrets masked");
 
+        // User data (P1-12): the seeder gives every account with characters one record of each kind.
+        Check((await http.GetAsync("api/userdata/mail")).StatusCode == HttpStatusCode.Unauthorized, "/api/userdata requires login");
+        foreach (string kind in new[] { "mail", "drops", "conquest", "payments", "sales" })
+        {
+            var list = await ReadJson(await Get(http, $"api/userdata/{kind}", token));
+            Check(list.GetProperty("total").GetInt32() == 2 && list.GetProperty("items").GetArrayLength() == 2 && list.GetProperty("columns").GetArrayLength() >= 4,
+                $"{kind}: lists both seeded records with column metadata");
+        }
+        Check((await Get(http, "api/userdata/nothing", token)).StatusCode == HttpStatusCode.NotFound, "unknown record kind returns 404");
+        var heroMail = await ReadJson(await Get(http, "api/userdata/mail?q=" + Uri.EscapeDataString(player.Email), token));
+        Check(heroMail.GetProperty("matched").GetInt32() == 1 && heroMail.GetProperty("items")[0].GetProperty("account").GetProperty("name").GetString() == player.Email,
+            "search matches the account e-mail");
+        Check((await ReadJson(await Get(http, "api/userdata/mail?q=Welcome%20Hero", token))).GetProperty("matched").GetInt32() == 1, "search matches the subject");
+        int mailIndex = heroMail.GetProperty("items")[0].GetProperty("index").GetInt32();
+        var mailDetail = await ReadJson(await Get(http, $"api/userdata/mail/{mailIndex}", token));
+        Check(mailDetail.GetProperty("message").GetString() == "Test mail body" && mailDetail.GetProperty("items")[0].GetProperty("name").GetString() == "Test Potion"
+              && mailDetail.GetProperty("items")[0].GetProperty("count").GetInt32() == 7, "mail details show the body and attached items");
+        Check((await Get(http, "api/userdata/mail/999999", token)).StatusCode == HttpStatusCode.NotFound, "missing mail returns 404");
+        var pay = await ReadJson(await Get(http, "api/userdata/payments?q=TEST-Hero", token));
+        var payDetail = await ReadJson(await Get(http, $"api/userdata/payments/{pay.GetProperty("items")[0].GetProperty("index").GetInt32()}", token));
+        Check(pay.GetProperty("items")[0].GetProperty("gameGold").GetInt64() == 1000 && payDetail.GetProperty("raw").GetString() == "raw=test", "payment row and raw message");
+        var conquest = await ReadJson(await Get(http, "api/userdata/conquest?q=Hero", token));
+        Check(conquest.GetProperty("items")[0].GetProperty("character").GetProperty("index").GetInt32() > 0 && conquest.GetProperty("items")[0].GetProperty("pvpKills").GetInt32() == 4
+              && conquest.GetProperty("items")[0].GetProperty("class").GetString() == "Warrior"
+              && (await ReadJson(await Get(http, "api/userdata/conquest?q=Twin", token))).GetProperty("items")[0].GetProperty("class").GetString() == "Assassin",
+            "conquest stats link to the character");
+        var byCount = await ReadJson(await Get(http, "api/userdata/sales?sort=account&desc=false", token));
+        var names = byCount.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("account").GetProperty("name").GetString()).ToList();
+        Check(names.SequenceEqual(names.OrderBy(n => n)) && byCount.GetProperty("sort").GetString() == "account", "sorting by a column works");
+        var udPaged = await ReadJson(await Get(http, "api/userdata/drops?pageSize=1&page=2", token));
+        Check(udPaged.GetProperty("items").GetArrayLength() == 1 && udPaged.GetProperty("page").GetInt32() == 2, "paging works");
+
         // Graceful shutdown
         string usersDb = Path.Combine(server.Folder, "Database", "Users.db");
         DateTime beforeExit = DateTime.UtcNow;

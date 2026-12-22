@@ -202,3 +202,13 @@ button, input, select { font: inherit; }
 .config-input .filter { flex: 0 1 340px; min-width: 0; }
 .field-error { color: var(--bad); font-size: 13px; flex-basis: 100%; }
 @media (max-width: 800px) { .config-layout, .config-row { grid-template-columns: 1fr; } .config-tabs { flex-direction: row; flex-wrap: wrap; position: static; } }
+
+/* user data */
+.seg { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.seg-btn { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 14px; cursor: pointer; font: inherit; color: inherit; }
+.seg-btn[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+.th-sort { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; white-space: nowrap; }
+th.num .th-sort { text-align: right; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover { background: var(--accent-soft); }
+.mail-body { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; font-family: var(--mono); font-size: 13px; max-height: 320px; overflow: auto; }
