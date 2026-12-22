@@ -4321,6 +4321,74 @@ namespace Server.Envir
         /// <summary>The map if it is loaded (no loading); used by the web admin's hot apply (P1-24).</summary>
         public static Map LoadedMap(MapInfo info) => info != null && Maps.TryGetValue(info, out Map map) ? map : null;
 
+        /// <summary>Every loaded copy of a map: the world map and its instance copies (no loading). Hot apply (P1-24).</summary>
+        public static List<Map> LoadedCopies(MapInfo info)
+        {
+            var list = new List<Map>();
+            if (info == null) return list;
+            if (Maps.TryGetValue(info, out Map map)) list.Add(map);
+            foreach (var copies in Instances.Values)
+                foreach (var copy in copies)
+                    if (copy != null && copy.TryGetValue(info, out Map instanceMap)) list.Add(instanceMap);
+            return list;
+        }
+
+        /// <summary>
+        /// Hot apply (P1-24): marks a loaded map's teleport sources and quest areas again from the current rows, the
+        /// same way a lazily loaded map is set up. Nothing on the cells keeps state, so players are not affected.
+        /// </summary>
+        public static void RebuildCellMarkers(Map map)
+        {
+            foreach (Cell cell in map.ValidCells)
+            {
+                cell.Movements = null; // the game tests Movements != null
+                cell.QuestTasks = null;
+            }
+            CreateMovements(map.Instance, map.InstanceSequence, map.Info);
+            CreateQuestRegions(map.Instance, map.InstanceSequence, map.Info);
+        }
+
+        /// <summary>
+        /// Hot apply (P1-24): removes an NPC from every loaded map and spawns it again at its current region, in the
+        /// world map and in each instance copy that had it (when that copy of the new map is loaded). Players talking to
+        /// it get their dialog closed. Returns how many were spawned.
+        /// </summary>
+        public static int RespawnNPC(NPCInfo info)
+        {
+            var copies = new HashSet<(InstanceInfo Instance, byte Sequence)> { (null, 0) };
+            foreach (Map map in Maps.Values.Concat(Instances.Values.SelectMany(c => c).Where(c => c != null).SelectMany(c => c.Values)).ToList())
+                foreach (NPCObject ob in map.NPCs.Where(n => n.NPCInfo == info).ToList())
+                {
+                    foreach (PlayerObject player in Players)
+                        if (player.NPC == ob)
+                        {
+                            player.NPC = null;
+                            player.NPCPage = null;
+                            player.Enqueue(new S.NPCClose());
+                        }
+                    ob.Despawn();
+                    copies.Add((map.Instance, map.InstanceSequence));
+                }
+
+            int spawned = 0;
+            if (info.Region?.Map == null) return 0;
+            foreach (var (instance, sequence) in copies)
+            {
+                Map target = instance == null ? LoadedMap(info.Region.Map)
+                    : Instances.TryGetValue(instance, out var maps) && sequence < maps.Length && maps[sequence] != null && maps[sequence].TryGetValue(info.Region.Map, out Map m) ? m : null;
+                if (target == null) continue;
+                if (info.Region.PointList == null) info.Region.CreatePoints(target.Width);
+                var npc = new NPCObject { NPCInfo = info };
+                if (npc.Spawn(info.Region, instance, sequence) && npc.Node != null)
+                {
+                    npc.AddAllObjects(); // players are already on the map (start-up spawns happen before anyone is there)
+                    spawned++;
+                }
+                else Log($"[NPC] Failed to spawn NPC, Region: {info.Region.ServerDescription}, NPC: {info.NPCName}");
+            }
+            return spawned;
+        }
+
         public static Map GetMap(MapInfo info, InstanceInfo instance = null, byte instanceSequence = 0)
         {
             if (info == null) return null;

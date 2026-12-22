@@ -1363,19 +1363,24 @@ async Task RunGameChecks(TestServer server)
         // Regions on the bot's map (loaded): one used only by spawns (or by nothing), and one a safe zone or NPC uses.
         int botMap = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("mapIndex").GetInt32();
         var mapRegions = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion?pageSize=500&where=Map:{botMap}")).Body.GetProperty("items").EnumerateArray().Select(r => r.GetProperty("index").GetInt32()).ToList();
-        int freeRegion = -1, usedRegion = -1;
+        int freeRegion = -1, usedRegion = -1, arrivalRegion = -1;
         string[] setupUsers = { "SourceMovements", "NPCs", "SafeZones", "BindSafeZones", "QuestTasks" };
-        foreach (int r in mapRegions.Take(80))
+        foreach (int r in mapRegions.Take(120))
         {
             var d = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{r}")).Body;
             if (d.GetProperty("row").GetProperty("RegionType").GetString() == "Area") continue;
-            bool used = d.GetProperty("children").EnumerateArray().Any(c => setupUsers.Contains(c.GetProperty("name").GetString()) && c.GetProperty("count").GetInt32() > 0);
-            if (used && usedRegion < 0) usedRegion = r;
-            if (!used && freeRegion < 0 && (await ItemCall(HttpMethod.Get, $"api/mapview/region/{r}")).Status == HttpStatusCode.OK) freeRegion = r;
-            if (usedRegion >= 0 && freeRegion >= 0) break;
+            var children = d.GetProperty("children").EnumerateArray().Where(c => c.GetProperty("count").GetInt32() > 0).Select(c => c.GetProperty("name").GetString()).ToList();
+            bool used = children.Any(setupUsers.Contains);
+            bool safe = children.Contains("SafeZones") || children.Contains("BindSafeZones");
+            if (safe && usedRegion < 0) usedRegion = r;
+            var drawnRes = await ItemCall(HttpMethod.Get, $"api/mapview/region/{r}");
+            bool drawn = drawnRes.Status == HttpStatusCode.OK;
+            if (!used && freeRegion < 0 && drawn) freeRegion = r;
+            else if (!used && arrivalRegion < 0 && drawn && Convert.FromBase64String(drawnRes.Body.GetProperty("cells").GetString() ?? "").Any(b => b != 0)) arrivalRegion = r;
+            if (usedRegion >= 0 && freeRegion >= 0 && arrivalRegion >= 0) break;
         }
-        Check(freeRegion >= 0 && usedRegion >= 0, $"the bot's map has a spawn-only region (#{freeRegion}) and one a safe zone / NPC / teleport uses (#{usedRegion})");
-        if (freeRegion >= 0 && usedRegion >= 0)
+        Check(freeRegion >= 0 && usedRegion >= 0 && arrivalRegion >= 0, $"the bot's map has spawn-only regions (#{freeRegion}, #{arrivalRegion}) and one a safe zone uses (#{usedRegion})");
+        if (freeRegion >= 0 && usedRegion >= 0 && arrivalRegion >= 0)
         {
             // Redraw the free region as a small square of walkable cells near the bot, then add a spawn there.
             var grid = (await ItemCall(HttpMethod.Get, $"api/mapview/{botMap}")).Body;
@@ -1415,7 +1420,123 @@ async Task RunGameChecks(TestServer server)
             Check(spawned.Count > 0 && spawned.All(m => chosen.Contains((m.GetProperty("x").GetInt32(), m.GetProperty("y").GetInt32()))),
                 "hot apply: spawned monsters stand inside the redrawn region");
 
-            // A region a safe zone / NPC / teleport uses is not redrawn live: listed as needing a restart.
+            // P1-24 step 3: NPCs move, quest areas and teleport sources are marked again, while the world runs.
+            async Task<JsonElement> CellAt(int map, int x, int y) => (await ItemCall(HttpMethod.Get, $"api/mapview/{map}/cell/{x}/{y}")).Body;
+            static int? RefIndex(JsonElement row, string name) => row.GetProperty(name).ValueKind == JsonValueKind.Object ? row.GetProperty(name).GetProperty("index").GetInt32() : null;
+            var regionSet = mapRegions.ToHashSet();
+
+            // An NPC of this map moves into the redrawn region next to the bot: despawned and spawned there.
+            // One every player can see (NPC requirements can hide it, e.g. by level or quest).
+            JsonElement npcRow = default;
+            foreach (var n in (await ItemCall(HttpMethod.Get, "api/db/NPCInfo?pageSize=500")).Body.GetProperty("items").EnumerateArray()
+                         .Where(n => RefIndex(n, "Region") is int rr && regionSet.Contains(rr) && rr != freeRegion).ToList())
+            {
+                var nd = (await ItemCall(HttpMethod.Get, $"api/db/NPCInfo/{n.GetProperty("index").GetInt32()}")).Body;
+                if (nd.GetProperty("children").EnumerateArray().Any(c => c.GetProperty("name").GetString() == "Requirements" && c.GetProperty("count").GetInt32() > 0)) continue;
+                npcRow = n;
+                break;
+            }
+            Check(npcRow.ValueKind == JsonValueKind.Object, "the bot's map has an NPC");
+            if (npcRow.ValueKind == JsonValueKind.Object)
+            {
+                int npcIdx = npcRow.GetProperty("index").GetInt32(), npcHome = RefIndex(npcRow, "Region")!.Value;
+                string npcName = npcRow.GetProperty("NPCName").GetString() ?? "";
+                bot.Drain<S.ObjectNPC>();
+                await ItemCall(HttpMethod.Put, $"api/db/NPCInfo/{npcIdx}", new { values = new Dictionary<string, object> { ["Region"] = freeRegion } });
+                var hotNpc = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+                Check(hotNpc.GetProperty("npcsRespawned").GetInt32() == 1 && hotNpc.GetProperty("restart").GetArrayLength() == 0 && hotNpc.GetProperty("errors").GetArrayLength() == 0,
+                    $"hot apply: moving an NPC to another region respawns it there, no restart ({hotNpc.GetProperty("npcsRespawned").GetInt32()} respawned, {hotNpc.GetProperty("restart").GetArrayLength()} restart)");
+                var npcsLive = (await ItemCall(HttpMethod.Get, $"api/mapview/{botMap}/live")).Body.GetProperty("npcs").EnumerateArray().Where(n => n.GetProperty("name").GetString() == npcName).ToList();
+                Check(npcsLive.Count == 1 && chosen.Contains((npcsLive[0].GetProperty("x").GetInt32(), npcsLive[0].GetProperty("y").GetInt32())),
+                    $"hot apply: the NPC stands in its new region, once ({npcsLive.Count} on the map)");
+                S.ObjectNPC? seen = null;
+                try { seen = await bot.WaitAsync<S.ObjectNPC>(p => p.NPCIndex == npcIdx, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+                Check(seen != null && chosen.Contains((seen.CurrentLocation.X, seen.CurrentLocation.Y)), "hot apply: the online player sees the NPC appear next to them");
+                await ItemCall(HttpMethod.Put, $"api/db/NPCInfo/{npcIdx}", new { values = new Dictionary<string, object> { ["Region"] = npcHome } });
+                var hotBack = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+                npcsLive = (await ItemCall(HttpMethod.Get, $"api/mapview/{botMap}/live")).Body.GetProperty("npcs").EnumerateArray().Where(n => n.GetProperty("name").GetString() == npcName).ToList();
+                Check(hotBack.GetProperty("npcsRespawned").GetInt32() == 1 && npcsLive.Count == 1 && !chosen.Contains((npcsLive[0].GetProperty("x").GetInt32(), npcsLive[0].GetProperty("y").GetInt32())),
+                    "hot apply: moved back, the NPC is at home again");
+            }
+
+            // A quest area set to the redrawn region is marked on its cells; set back, the marks go.
+            var taskRow = (await ItemCall(HttpMethod.Get, "api/db/QuestTask?pageSize=1")).Body.GetProperty("items").EnumerateArray().FirstOrDefault();
+            if (taskRow.ValueKind == JsonValueKind.Object)
+            {
+                int taskIdx = taskRow.GetProperty("index").GetInt32();
+                object taskHome = RefIndex(taskRow, "RegionParameter") is int th ? th : null!;
+                await ItemCall(HttpMethod.Put, $"api/db/QuestTask/{taskIdx}", new { values = new Dictionary<string, object> { ["RegionParameter"] = freeRegion } });
+                var hotTask = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+                var marked = await CellAt(botMap, bx, by);
+                Check(hotTask.GetProperty("mapsRemarked").GetInt32() >= 1 && hotTask.GetProperty("restart").GetArrayLength() == 0 && marked.GetProperty("questTasks").EnumerateArray().Any(t => t.GetInt32() == taskIdx),
+                    $"hot apply: a quest area moved to another region is marked on the running map ({hotTask.GetProperty("mapsRemarked").GetInt32()} map(s) re-marked)");
+                await ItemCall(HttpMethod.Put, $"api/db/QuestTask/{taskIdx}", new { values = new Dictionary<string, object> { ["RegionParameter"] = taskHome } });
+                await ItemCall(HttpMethod.Post, "api/db/save");
+                Check(!(await CellAt(botMap, bx, by)).GetProperty("questTasks").EnumerateArray().Any(t => t.GetInt32() == taskIdx), "hot apply: set back, the quest area marks are gone");
+            }
+            else Console.WriteLine("  (no quest tasks in this data: quest area check skipped)");
+
+            // A teleport with no conditions gets the redrawn region as its source and another region of this map as
+            // its destination; the bot steps onto a neighbouring cell and lands in the destination.
+            var moveRow = (await ItemCall(HttpMethod.Get, "api/db/MovementInfo?pageSize=500")).Body.GetProperty("items").EnumerateArray()
+                .FirstOrDefault(m => RefIndex(m, "SourceRegion") != null && RefIndex(m, "DestinationRegion") != null && RefIndex(m, "NeedItem") == null && RefIndex(m, "NeedSpawn") == null
+                                     && RefIndex(m, "NeedInstance") == null && !m.GetProperty("NeedHole").GetBoolean());
+            Check(moveRow.ValueKind == JsonValueKind.Object, "the data has a teleport without conditions");
+            if (moveRow.ValueKind == JsonValueKind.Object)
+            {
+                int moveIdx = moveRow.GetProperty("index").GetInt32();
+                int moveSrc = RefIndex(moveRow, "SourceRegion")!.Value, moveDst = RefIndex(moveRow, "DestinationRegion")!.Value;
+                var srcMap = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{moveSrc}")).Body.GetProperty("row");
+                byte[] srcCells = Convert.FromBase64String((await ItemCall(HttpMethod.Get, $"api/mapview/region/{moveSrc}")).Body.GetProperty("cells").GetString() ?? "");
+                int srcMapIdx = RefIndex(srcMap, "Map")!.Value;
+                int srcW = (await ItemCall(HttpMethod.Get, $"api/mapview/{srcMapIdx}")).Body.GetProperty("width").GetInt32();
+                int srcBit = Enumerable.Range(0, srcCells.Length * 8).FirstOrDefault(b => (srcCells[b >> 3] & (1 << (b & 7))) != 0, -1);
+                bool srcLoaded = (await CellAt(srcMapIdx, 0, 0)).GetProperty("loaded").GetBoolean();
+                byte[] arrival = Convert.FromBase64String((await ItemCall(HttpMethod.Get, $"api/mapview/region/{arrivalRegion}")).Body.GetProperty("cells").GetString()!);
+
+                await ItemCall(HttpMethod.Put, $"api/db/MovementInfo/{moveIdx}", new { values = new Dictionary<string, object> { ["SourceRegion"] = freeRegion, ["DestinationRegion"] = arrivalRegion } });
+                var hotMove = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+                Check(hotMove.GetProperty("mapsRemarked").GetInt32() >= 1 && hotMove.GetProperty("restart").GetArrayLength() == 0 && hotMove.GetProperty("errors").GetArrayLength() == 0
+                      && (await CellAt(botMap, bx, by)).GetProperty("movements").EnumerateArray().Any(m => m.GetInt32() == moveIdx),
+                    "hot apply: a teleport's new source region is marked on the running map, no restart");
+                if (srcLoaded && srcBit >= 0)
+                    Check(!(await CellAt(srcMapIdx, srcBit % srcW, srcBit / srcW)).GetProperty("movements").EnumerateArray().Any(m => m.GetInt32() == moveIdx),
+                        "hot apply: the teleport's old source cells are cleared");
+
+                // Step onto a free neighbouring cell of the source region.
+                var players0 = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0];
+                int px = players0.GetProperty("x").GetInt32(), py = players0.GetProperty("y").GetInt32();
+                MirDirection? step = null;
+                for (int dir = 0; dir < 8 && step == null; dir++)
+                {
+                    var to = Functions.Move(new System.Drawing.Point(px, py), (MirDirection)dir);
+                    if (!chosen.Contains((to.X, to.Y))) continue;
+                    var c = await CellAt(botMap, to.X, to.Y);
+                    if (c.GetProperty("walkable").GetBoolean() && c.TryGetProperty("objects", out var objs) && (objs.ValueKind == JsonValueKind.Null || objs.GetArrayLength() == 0)) step = (MirDirection)dir;
+                }
+                Check(step != null, "a free cell of the teleport source is next to the bot");
+                if (step != null)
+                {
+                    bot.Send(new C.Move { Direction = step.Value, Distance = 1 });
+                    JsonElement landed = default;
+                    bool inArrival = await WaitUntil(async () =>
+                    {
+                        landed = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0];
+                        int bit = landed.GetProperty("y").GetInt32() * gw + landed.GetProperty("x").GetInt32();
+                        return landed.GetProperty("mapIndex").GetInt32() == botMap && (arrival[bit >> 3] & (1 << (bit & 7))) != 0
+                               && !chosen.Contains((landed.GetProperty("x").GetInt32(), landed.GetProperty("y").GetInt32()));
+                    }, TimeSpan.FromSeconds(10));
+                    Check(inArrival, $"hot apply: the player steps on the moved teleport and lands in its new destination ({landed.GetProperty("x")}, {landed.GetProperty("y")})");
+                }
+
+                await ItemCall(HttpMethod.Put, $"api/db/MovementInfo/{moveIdx}", new { values = new Dictionary<string, object> { ["SourceRegion"] = moveSrc, ["DestinationRegion"] = moveDst } });
+                await ItemCall(HttpMethod.Post, "api/db/save");
+                Check(!(await CellAt(botMap, bx, by)).GetProperty("movements").EnumerateArray().Any(m => m.GetInt32() == moveIdx)
+                      && (!srcLoaded || srcBit < 0 || (await CellAt(srcMapIdx, srcBit % srcW, srcBit / srcW)).GetProperty("movements").EnumerateArray().Any(m => m.GetInt32() == moveIdx)),
+                    "hot apply: set back, the teleport is marked on its old cells again");
+            }
+
+            // A region a safe zone uses is not redrawn live: listed as needing a restart.
             var usedCells = (await ItemCall(HttpMethod.Get, $"api/mapview/region/{usedRegion}")).Body.GetProperty("cells").GetString()!;
             byte[] usedBytes = Convert.FromBase64String(usedCells);
             int firstSet = Enumerable.Range(0, usedBytes.Length * 8).First(b => (usedBytes[b >> 3] & (1 << (b & 7))) != 0);
@@ -1423,7 +1544,7 @@ async Task RunGameChecks(TestServer server)
             await ItemCall(HttpMethod.Put, $"api/mapview/region/{usedRegion}", new { cells = Convert.ToBase64String(usedBytes) });
             var hotUsed = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
             Check(hotUsed.GetProperty("regions").GetInt32() == 0 && hotUsed.GetProperty("restart").EnumerateArray().Any(r => r.GetProperty("type").GetString() == "MapRegion" && r.GetProperty("reason").GetString() == "region_in_use"),
-                "hot apply: a region marked into the map's cells (safe zone, NPC, teleport source) is listed as needing a restart");
+                "hot apply: a region a safe zone uses is listed as needing a restart");
             usedBytes[firstSet >> 3] |= (byte)(1 << (firstSet & 7));
             await ItemCall(HttpMethod.Put, $"api/mapview/region/{usedRegion}", new { cells = Convert.ToBase64String(usedBytes) });
             await ItemCall(HttpMethod.Post, "api/db/save");

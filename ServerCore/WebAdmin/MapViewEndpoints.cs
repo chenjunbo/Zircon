@@ -33,6 +33,7 @@ namespace Server.WebAdmin
             g.MapGet("/region/{region:int}", (int region) => Run(s => GetRegion(s, region)));
             // What is on the map in the running game (P1-24: shows hot-applied spawns). Read on the game thread; no loading.
             g.MapGet("/{map:int}/live", (int map) => GameThread.Run(() => Live(map)));
+            g.MapGet("/{map:int}/cell/{x:int}/{y:int}", (int map, int x, int y) => GameThread.Run(() => CellMarks(map, x, y)));
             g.MapPut("/region/{region:int}", (int region, RegionCellsRequest body, HttpContext c) => Run(s => PutRegion(s, region, body, c)));
         }
 
@@ -82,6 +83,27 @@ namespace Server.WebAdmin
                 }).ToList(),
                 npcs = map.NPCs.Select(n => new { name = n.NPCInfo?.NPCName, x = n.CurrentLocation.X, y = n.CurrentLocation.Y }).ToList(),
                 players = map.Players.Select(p => new { name = p.Name, x = p.CurrentLocation.X, y = p.CurrentLocation.Y }).ToList(),
+            });
+        }
+
+        /// <summary>What the running game has marked on one cell of the world copy of a map: teleport sources, quest areas, safe zone, area regions.</summary>
+        private static IResult CellMarks(int mapIndex, int x, int y)
+        {
+            MapInfo info = SEnvir.MapInfoList?.Binding.FirstOrDefault(m => m.Index == mapIndex);
+            if (info == null) return GameThread.NotFound("Map");
+            Server.Models.Map map = SEnvir.LoadedMap(info);
+            if (map == null) return Results.Ok(new { loaded = false });
+            Server.Models.Cell cell = map.GetCell(x, y);
+            if (cell == null) return Results.Ok(new { loaded = true, walkable = false });
+            return Results.Ok(new
+            {
+                loaded = true,
+                walkable = true,
+                movements = cell.Movements?.Select(m => m.Index).ToList() ?? new List<int>(),
+                questTasks = cell.QuestTasks?.Select(t => t.Index).ToList() ?? new List<int>(),
+                safeZone = cell.SafeZone?.Index,
+                regions = cell.Regions.Select(r => r.Index).ToList(),
+                objects = cell.Objects?.Select(o => new { type = o.Race.ToString(), name = o.Name }).ToList(),
             });
         }
 

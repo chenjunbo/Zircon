@@ -366,7 +366,7 @@ namespace Server.WebAdmin
             return Results.Ok(new
             {
                 status = Status(), version = s.SystemDatabaseVersion,
-                hot = new { worldRunning = hot.WorldRunning, rows = hot.Rows, fields = hot.Fields, inserted = hot.Inserted, playersRefreshed = hot.PlayersRefreshed, regions = hot.Regions, spawnsAdded = hot.SpawnsAdded, applied = hot.Applied, restart = hot.Restart, errors = hot.Errors },
+                hot = new { worldRunning = hot.WorldRunning, rows = hot.Rows, fields = hot.Fields, inserted = hot.Inserted, playersRefreshed = hot.PlayersRefreshed, regions = hot.Regions, spawnsAdded = hot.SpawnsAdded, mapsRemarked = hot.MapsRemarked, npcsRespawned = hot.NPCsRespawned, applied = hot.Applied, restart = hot.Restart, errors = hot.Errors },
             });
         }
     }
