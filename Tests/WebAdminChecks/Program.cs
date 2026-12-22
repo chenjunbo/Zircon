@@ -1704,6 +1704,119 @@ async Task RunGameChecks(TestServer server)
         await ItemCall(HttpMethod.Put, $"api/db/ItemInfo/{anyItemIdx}", new { values = new Dictionary<string, object> { ["Price"] = oldPrice } });
         await ItemCall(HttpMethod.Post, "api/db/save");
     }
+
+    // P2-8: GM commands in game (fork names and Chinese names). An in-game admin logs in with a character name and the
+    // master password. Its account has a second character that is deleted, for @恢复误删.
+    const string GmEmail = "gm@test.local", GmPassword = "GmPass1", GmCharacter = "WebGM", OldCharacter = "WebOld";
+    await using (var reg = await GameBot.ConnectAsync(server.GamePort))
+    {
+        Check(await reg.RegisterAsync(GmEmail, GmPassword) == NewAccountResult.Success && (await reg.LoginAsync(GmEmail, GmPassword)).Result == LoginResult.Success,
+            "GM test account registered");
+        await reg.CreateCharacterAsync(GmCharacter, MirClass.Wizard);
+        var old = await reg.CreateCharacterAsync(OldCharacter, MirClass.Taoist);
+        reg.Send(new C.DeleteCharacter { CharacterIndex = old.Character.CharacterIndex, CheckSum = "" });
+        Check((await reg.WaitAsync<S.DeleteCharacter>()).Result == DeleteCharacterResult.Success, "a second character is deleted");
+    }
+    await using (var gm = await GameBot.ConnectAsync(server.GamePort))
+    {
+        // The registering connection may still be open on the server for a moment: an admin login then gets
+        // AlreadyLoggedIn and the old connection is closed, so try again.
+        var gmLogin = await gm.LoginAsync(GmCharacter, MasterPassword);
+        for (int attempt = 0; attempt < 5 && gmLogin.Result == LoginResult.AlreadyLoggedIn; attempt++)
+        {
+            await Task.Delay(1000);
+            gmLogin = await gm.LoginAsync(GmCharacter, MasterPassword);
+        }
+        int gmIdx = gmLogin.Characters?.FirstOrDefault(c => c.CharacterName == GmCharacter)?.CharacterIndex ?? -1;
+        Check(gmLogin.Result == LoginResult.Success && gmIdx > 0 && (await gm.StartGameAsync(gmIdx)).Result == StartGameResult.Success,
+            $"in-game admin logs in with the character name and the master password ({gmLogin.Result})");
+        async Task<string> Gm(GameBot b, string text)
+        {
+            b.Drain<S.Chat>();
+            b.Send(new C.Chat { Text = text, LinkedItemIndexes = new List<int>() });
+            var lines = new List<string>();
+            try { lines.Add((await b.WaitAsync<S.Chat>(null, TimeSpan.FromSeconds(5))).Text); } catch (TimeoutException) { }
+            await Task.Delay(300);
+            lines.AddRange(b.Drain<S.Chat>().Select(c => c.Text));
+            return string.Join("\n", lines);
+        }
+
+        string stats = await Gm(gm, "@在线统计");
+        Check(stats.Contains("在线角色 1") && stats.Contains("连接"), $"@在线统计: {stats}");
+        string list = await Gm(gm, "@在线角色");
+        Check(list.Contains(GmCharacter), $"@在线角色 lists the online characters: {list}");
+        string info = await Gm(gm, $"@角色信息 {GameCharacter}");
+        Check(info.Contains(GameCharacter) && info.Contains("离线") && info.Contains("账号 " + GameEmail), $"@角色信息 summarises an offline character: {info}");
+        await Gm(gm, "@等级 30");
+        Check(await WaitUntil(async () => (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items").EnumerateArray().Any(p => p.GetProperty("name").GetString() == GmCharacter && p.GetProperty("level").GetInt32() == 30), TimeSpan.FromSeconds(5)),
+            "the Chinese name @等级 runs @LEVEL");
+        string gmToggle = await Gm(gm, "@GM");
+        Check(!gmToggle.Contains("does not exist"), $"the fork's name @GM runs @GAMEMASTER ({gmToggle})");
+        string rebirth = await Gm(gm, "@转生等级 2");
+        Check(rebirth.Contains("转生等级已设为 2"), $"@转生等级: {rebirth}");
+        string help = await Gm(gm, "@命令列表");
+        Check(help.Contains("在线统计") && help.Contains("MOVE(") && help.Contains("地图") && help.Contains("LEVEL("), "@命令列表 lists the commands with their other names");
+
+        // @找怪物: a monster out of view on the GM's map.
+        var gmRow = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GmCharacter);
+        int gmMap = gmRow.GetProperty("mapIndex").GetInt32(), gx = gmRow.GetProperty("x").GetInt32(), gy = gmRow.GetProperty("y").GetInt32();
+        var far = (await ItemCall(HttpMethod.Get, $"api/mapview/{gmMap}/live")).Body.GetProperty("monsters").EnumerateArray()
+            .Where(m => Math.Max(Math.Abs(m.GetProperty("x").GetInt32() - gx), Math.Abs(m.GetProperty("y").GetInt32() - gy)) > 18)
+            .Select(m => m.GetProperty("name").GetString()).FirstOrDefault(n => !string.IsNullOrEmpty(n) && !n.Contains(' '));
+        Check(far != null, "a monster is out of the GM's view");
+        if (far != null)
+        {
+            string found = await Gm(gm, $"@找怪物 {far}");
+            var gmMoved = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GmCharacter);
+            Check(found.Contains("已传送到") && (gmMoved.GetProperty("x").GetInt32() != gx || gmMoved.GetProperty("y").GetInt32() != gy), $"@找怪物 teleports next to it: {found}");
+        }
+        // Spawns refill the map straight away, so count what the command removed.
+        // @找怪物 may have moved the GM to another map: count on the map the GM is on now.
+        int gmMapNow = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GmCharacter).GetProperty("mapIndex").GetInt32();
+        int monstersBefore = (await ItemCall(HttpMethod.Get, $"api/mapview/{gmMapNow}/live")).Body.GetProperty("monsters").GetArrayLength();
+        string cleared = await Gm(gm, "@清理怪物");
+        var removed = System.Text.RegularExpressions.Regex.Match(cleared, @"已清理当前地图 (\d+) 只");
+        Check(removed.Success && int.Parse(removed.Groups[1].Value) > 0 && int.Parse(removed.Groups[1].Value) <= monstersBefore + 100, // a few may spawn between the two calls
+            $"@清理怪物 removes the map's monsters ({cleared}; {monstersBefore} on the map before)");
+        Check((await Gm(gm, "@保存数据库")).Contains("已开始保存"), "@保存数据库 starts a save");
+
+        // Logins: an account ban by seconds, and admin-only login.
+        Check((await Gm(gm, $"@禁止登录 {GmEmail} 60")).Contains("不能封禁自己"), "@禁止登录 refuses the admin's own account");
+        string banned = await Gm(gm, $"@禁止登录 {GameEmail} 60");
+        await using (var p1 = await GameBot.ConnectAsync(server.GamePort))
+            Check(banned.Contains("已禁止") && (await p1.LoginAsync(GameEmail, "BotPass2")).Result == LoginResult.Banned, $"@禁止登录 account 60: the account cannot log in ({banned})");
+        await Gm(gm, $"@禁止登录 {GameEmail} 0");
+        await Gm(gm, "@仅限管理员登录 true");
+        await using (var p2 = await GameBot.ConnectAsync(server.GamePort))
+            Check((await p2.LoginAsync(GameEmail, "BotPass2")).Result != LoginResult.Success, "@仅限管理员登录 true: players cannot log in");
+        await Gm(gm, "@仅限管理员登录 false");
+        await using (var p3 = await GameBot.ConnectAsync(server.GamePort))
+        {
+            Check((await p3.LoginAsync(GameEmail, "BotPass2")).Result == LoginResult.Success, "after @禁止登录 0 and @仅限管理员登录 false the player logs in again");
+        }
+
+        string restored = await Gm(gm, $"@恢复误删 {OldCharacter}");
+        Check(restored.Contains("已恢复角色 " + OldCharacter), $"@恢复误删 restores a deleted character: {restored}");
+        Check((await Gm(gm, $"@恢复误删 {OldCharacter}")).Contains("没有已删除的角色"), "restoring it twice is refused");
+    }
+    await using (var plain = await GameBot.ConnectAsync(server.GamePort))
+    {
+        var pl = await plain.LoginAsync(GameEmail, "BotPass2");
+        for (int attempt = 0; attempt < 5 && pl.Result == LoginResult.AlreadyLoggedIn; attempt++) // the previous connection may still be open
+        {
+            await Task.Delay(1000);
+            pl = await plain.LoginAsync(GameEmail, "BotPass2");
+        }
+        int pIdx = pl.Characters?.FirstOrDefault(c => c.CharacterName == GameCharacter)?.CharacterIndex ?? -1;
+        if (pl.Result == LoginResult.Success && pIdx > 0 && (await plain.StartGameAsync(pIdx)).Result == StartGameResult.Success)
+        {
+            plain.Drain<S.Chat>();
+            plain.Send(new C.Chat { Text = "@在线统计", LinkedItemIndexes = new List<int>() });
+            string reply = (await plain.WaitAsync<S.Chat>(null, TimeSpan.FromSeconds(5))).Text;
+            Check(reply.Contains("does not exist"), $"a player who is not an admin cannot use the admin commands ({reply})");
+        }
+        else Check(false, $"the player enters the game for the permission check ({pl.Result})");
+    }
 }
 
 if (failures > 0)

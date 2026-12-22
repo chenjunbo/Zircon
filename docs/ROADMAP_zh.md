@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 429，其中 124 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 450，其中 145 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 24）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
@@ -306,7 +306,7 @@
 | **P2-5** | 赏金 / 元宝 | `HuntGoldChanged`、`GameGoldChanged`；`SEnvir.cs`、`MapObject.cs`、`PlayerObject.cs` | **上游已有** `CurrencyType.HuntGold` / `GameGold` 多货币系统。只需核对分支特有的获取规则（例如打怪掉赏金） | [ ] |
 | **P2-6** | 账号扩展 / 简易登录 | `AccountExpand`、`LoginSimple`；`SConnection.cs` | 弄清楚含义之后再定 | [ ] |
 | **P2-7** | 武器基础精炼 | `WeaponRefineBase`；`SEnvir.cs`、客户端 `CConnection.cs` | 上游有精炼体系；核对差异 | [ ] |
-| **P2-8** | 中文 GM 命令 | 分支 `PlayerObject.cs` 里约 124 个 `case "..."`；对照 `GM命令使用指南.md` | 上游的 `Envir/Commands/Command/Admin` 有 38 个英文命令。给已有命令加中文别名，缺的补上新命令 | [ ] |
+| **P2-8** | 中文 GM 命令 | 分支 `PlayerObject.cs` 里约 124 个 `case "..."`；对照 `GM命令使用指南.md` | 上游的 `Envir/Commands/Command/Admin` 有 38 个英文命令。给已有命令加中文别名，缺的补上新命令。**第 1 步已做**：别名表 `Commands/CommandAliases.cs`（分支的 `@MAP`、`@GM`、`@FORCEWAR`、`@FORCEENDWAR`、`@GCCOLLECT` 和 40 多个中文名）；11 个新命令（`@在线统计`、`@在线角色`、`@找怪物`、`@角色信息`、`@禁止登录`、`@清理怪物`、`@保存数据库`、`@仅限管理员登录`、`@转生等级`、`@恢复误删`、`@命令列表`），都只给管理员。说明见 `docs/GM_COMMANDS_zh.md`。测试：T-WEB 新增 21 项（Run C：用角色名 + 主密码登录的游戏内管理员机器人逐个执行命令，检查回复和效果；普通玩家用不了管理员命令）。剩下的等「待你决定」第 13 条 | [~] |
 | **P2-9** | Webhook 通知 | 分支 `Server/WebHook/*`（登录结果、在线人数定时上报、阈值告警）；参考 `Webhook通知使用指南.md` | **已移植**：`ServerLibrary/Envir/WebHook.cs`、`[WebHook]` 配置（后台可改，立即生效）、登录事件在 `AdminAuth.cs`；事件和字段与分支一致，间隔改为时长 `WebHookInterval`（最少 10 秒），地址按密码类配置处理。说明见 `docs/WEBHOOK_zh.md`。T-WEB 新增 16 项（本机接收端） | [x] |
 | **P2-10** | 分支服务端的中文配置项（武器重置、黑铁矿纯度、技能最高等级等，见分支 `Program.cs`） | 分支 `Server/Envir/Config.cs` | 逐项对照，上游没有的才移植 | [ ] |
 
@@ -380,6 +380,7 @@
 10. **【待你决定】服务端地图内存（P1-22 后续）**：方案①（碰撞层）已做完，省的是磁盘和读取时间，**内存没变**：全量加载 248 张图仍约 1.5 GB，默认的懒加载（`LazyLoadMaps=True`）启动约 171 MB。要继续省内存，可选：②可走格不再每格建 `Cell` 对象，改成位图，只在格子上有东西（玩家、怪、物品、区域）时才建（改动大，涉及移动、寻路、刷怪、范围技能的所有查格子代码，收益最大）；③懒加载的地图长时间没人就卸载（改动小，要处理地图上的怪和掉落物、定时事件）；④只在后台显示每张图的加载状态和内存（最小改动）。**要做哪几个？**
 11. **【请你实测】客户端自动更新游戏数据（P1-23）**：自动测试用的是协议机器人，真实客户端界面我这边跑不起来。试法：编译 Client，`Zircon.ini` 的 `[Network]` 里设 `UseNetworkConfig=True` 和服务端地址端口，客户端 `Data/System.db` 用一份旧的（比如官方原版），启动后登录框应先显示「正在更新游戏数据」，然后正常加载；`Data/ClientData.version` 会写上服务端的数据版本。进游戏后在后台改一个物品并保存，聊天框应出现「游戏数据已更新到 …，下次登录时生效」。**有问题告诉我现象即可。**
 12. **【待你决定】运行中新增物品、怪物、NPC、地图（P1-24 第 3 步剩下的部分）**：服务端可以直接把新行加到运行中的游戏，但在线玩家的客户端在游戏中不替换数据（P1-23 设计：下次登录才生效），如果这时把新物品发给他、或让他看到新怪物，客户端找不到这条数据，可能显示错乱甚至崩溃。可选：①（建议）新行立即加到服务端，但只对已经拿到新数据的客户端（登录时版本一致的）可见/可获得，其他在线玩家下次登录后才有；②新行等所有在线玩家都重新登录后再生效（简单，但可能等很久）；③客户端在游戏中也热加载新数据（改动大，风险高）；④维持现状：新增这几类需要重启。
+13. **【待你决定】GM 命令的权限分级和剩下的命令（P2-8）**：上游只有一级管理员（用角色名 + 主密码登录游戏），分支有五级（普通玩家、监督者、运营者、管理员、超级管理员），不同级别能用的命令不同。已移植的命令都只给管理员。要不要做分级？可选：①（建议）在账号上加一个「GM 级别」（后台账号页可设置），按分支的分级开放命令，主密码登录仍是最高级；②维持只有一级管理员。另外这几个先没做，需要你确认要不要：`@身份`（在游戏里给账号管理员权限）、`@修改配置`（分支不校验值）、`@修改密码`（后台已能改）。依赖分支专有系统的（怪物攻城、怪物倍率、屏蔽掉落、地图属性、大 BOSS 暴击等）需要先移植那些系统，列在 `docs/GM_COMMANDS_zh.md`。
 
 ---
 
@@ -422,3 +423,4 @@
 | 2026-12-23 | P2-9 | 移植 Webhook 通知：定时在线人数、高/低阈值穿越（只发一次）、后台登录成功/失败（含失败原因，只发给 webhook）；默认关闭；后台配置立即生效；5 秒超时不重试；仪表盘接口显示发送/失败次数；新增 docs/WEBHOOK_zh.md | T-WEB：410（新增 16 项，本机接收端；105 项 Run C）；T-CDATA 24；T-MIRDB 10；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P1-24 第 3 步（一部分） | NPC、传送起点/终点、任务区域改了直接生效（重新标记已加载地图的格子、重生 NPC 并通知附近玩家、关闭正在进行的对话）；新增格子查看接口；新增物品/怪物等列入「待你决定」第 12 条 | T-WEB：423（新增 13 项，118 项 Run C，机器人实际走上改过的传送点并到达新终点）；T-CDATA 24；T-MIRDB 10；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
 | 2026-12-23 | P1-24 第 3 步（安全区） | 安全区改了直接生效：重新标记格子和边框，进出安全区的在线玩家收到通知；安全区表新增行也直接生效 | T-WEB：429（新增 6 项，124 项 Run C）；T-CDATA 24；T-MIRDB 10；Client 编译 0 错误；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |
+| 2026-12-23 | P2-8 第 1 步 | GM 命令别名（分支英文名 + 中文名）和 11 个分支管理员命令；权限分级等列入「待你决定」第 13 条；新增 docs/GM_COMMANDS_zh.md | T-WEB：450（新增 21 项，145 项 Run C）；T-CDATA 24；T-MIRDB 10；T-MAP 13；T-ENC 21；T-DISP 23；T-BUILD 0 错误；T-ITEM 6735；T-LOOT 正常 |

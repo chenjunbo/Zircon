@@ -21,6 +21,7 @@ namespace Server.Envir.Commands
         {
             try
             {
+                commandParts[0] = CommandAliases.Resolve(commandParts[0]); // P2-8: other names (fork, Chinese)
                 string commandIdentifier = commandParts[0].ToUpper();
                 IValidatingCommandHandler matchingHandler = CommandHandlers
                     .Where(handler => handler.IsAllowedByPlayer(player))

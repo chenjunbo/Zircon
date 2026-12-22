@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+
+namespace Server.Envir.Commands
+{
+    /// <summary>
+    /// P2-8: other names for existing commands. The fork's names (@MAP, @GM, @FORCEWAR ...) and Chinese names map to
+    /// the upstream command; the command itself, its parameters and its permission are unchanged.
+    /// See docs/GM_COMMANDS_zh.md.
+    /// </summary>
+    public static class CommandAliases
+    {
+        public static readonly IReadOnlyDictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            // the fork's English names
+            ["MAP"] = "MOVE",
+            ["GM"] = "GAMEMASTER",
+            ["FORCEWAR"] = "STARTCONQUEST",
+            ["FORCEENDWAR"] = "ENDCONQUEST",
+            ["GCCOLLECT"] = "GCOLLECT",
+
+            // admin commands
+            ["地图"] = "MOVE",
+            ["飞到"] = "GOTO",
+            ["召唤"] = "RECALL",
+            ["制造"] = "MAKE",
+            ["等级"] = "LEVEL",
+            ["学技能"] = "GIVESKILLS",
+            ["技能等级"] = "LEVELSKILL",
+            ["武器等级"] = "LEVELWEAPON",
+            ["制作等级"] = "LEVELCRAFTING",
+            ["加属性"] = "ADDSTAT",
+            ["禁言"] = "CHATBAN",
+            ["禁止喊话"] = "GLOBALBAN",
+            ["踢人"] = "KICK",
+            ["封号"] = "BAN",
+            ["清理地图"] = "CLEARMAP",
+            ["清空背包"] = "CLEARBAG",
+            ["刷怪"] = "MONSTER",
+            ["GM状态"] = "GAMEMASTER",
+            ["观察者"] = "OBSERVER",
+            ["无敌"] = "SUPERMAN",
+            ["占领城堡"] = "TAKECASTLE",
+            ["开始攻城"] = "STARTCONQUEST",
+            ["结束攻城"] = "ENDCONQUEST",
+            ["给元宝"] = "GIVEGAMEGOLD",
+            ["扣元宝"] = "TAKEGAMEGOLD",
+            ["给坐骑"] = "GIVEHORSE",
+            ["创建行会"] = "CREATEGUILD",
+            ["清除PK值"] = "REMOVEPKPOINTS",
+            ["去掉称号"] = "REMOVECAPTION",
+            ["伙伴等级"] = "SETCOMPANIONLEVEL",
+            ["伙伴状态"] = "SETCOMPANIONSTAT",
+            ["垃圾回收"] = "GCOLLECT",
+
+            // player commands
+            ["离开行会"] = "LEAVEGUILD",
+            ["允许交易"] = "ALLOWTRADE",
+            ["允许召唤"] = "ALLOWRECALL",
+            ["允许入会"] = "ALLOWGUILD",
+            ["组队召唤"] = "RECALLGROUP",
+            ["掷骰子"] = "ROLL",
+            ["屏蔽私聊"] = "BLOCKWHISPER",
+            ["清空快捷栏"] = "CLEARBELT",
+        };
+
+        /// <summary>The command name to run for what the player typed.</summary>
+        public static string Resolve(string typed) => typed != null && Map.TryGetValue(typed, out string name) ? name : typed;
+    }
+}
