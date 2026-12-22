@@ -38,6 +38,14 @@
   - 人工联调（客户端登录、进地图）仍然需要真实的地图和 System.db。等你拿到数据后放在 `D:\code\ZirconTestData\`（不进 git）。
   - 验收：把 ServerCore 复制到临时目录，生成测试库后启动，日志出现 `Network Started. Listen: 127.0.0.1:7000`。已通过。
 
+- [ ] **P0-4 让真实数据能在上游运行**。你提供的 `System.db`、`Users.db`（2022-06-29）经 `Tools/InspectDatabase` 检查，是**皓石或其他中文分支格式的库**，证据是玩家库里有分支独有的 `AutoFightConfig`（挂机配置），账号上有 `ShengWang`（声望）字段。
+  - 能读：内容数据全部加载成功，包括地图 354、物品 1453、怪物 461、NPC 203、技能 162、掉落 13136、刷怪点 1831、任务 59；账号 2、角色 3、物品 8。
+  - 需要补数据（否则服务器起不来）：库里**没有 `CurrencyInfo`**，而上游要求必须有 Gold 货币。分支的货币是放在账号字段（`AccountInfo.Gold/GameGold/HuntGold`）上的，上游改成了 `CurrencyInfo` 加 `UserCurrency`。
+  - 会丢失的数据：旧事件系统 `EventInfo`、`EventTarget`、`EventAction`（上游已经换成新的事件体系）；`AutoFightConfig`（P2-1 移植挂机时再定格式）；账号上的货币和声望；角色上的 `CanXuanfengZhan`、`CanXuanlonghuansha`、`ShengWang`。
+  - **上游 MirDB 有个 bug**：字段类型变宽时（`MapInfo.Weather` 从 Byte 变成枚举 Int32，`GameGoldPayment.GameGoldAmount` 从 Int32 变成 Int64），`DBObject.Load` 会把值转换成**文件里的类型**再赋值，赋值失败的异常被吞掉，结果值被静默重置为默认值。也就是说所有地图的天气都会丢失。
+  - 待做：(a) 修复 `DBObject.Load` 的类型转换（改为转换成属性的类型，枚举用 `Enum.ToObject`），并补测试；(b) 写一个转换工具 `Tools/ConvertForkDatabase`：建 Gold、GameGold、HuntGold 三种货币，把账号上的货币迁到 `UserCurrency`，转换结果输出到新目录，**不改原文件**；(c) 用转换后的库启动 ServerCore（T-SRV）。
+  - 验收：InspectDatabase 只剩"已知会丢失"的项目；ServerCore 能用转换后的库启动；转换前后内容数据的条数一致。
+
 ---
 
 ## 阶段 1：服务端无头化 + Web 管理后台（替代 `Server` 项目，即 DevExpress 版 WinForms 管理器）
@@ -193,3 +201,4 @@
 | 2026-12-22 | P0-1、P0-2 | 新建 `headless-web-admin` 分支；盘点上游和分支的差异，写出本路线图 | T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
 | 2026-12-22 | P1-1 | 新增 `MainThreadDispatcher` 并接入 `SEnvir.EnvirLoop`（改动 3 行）；新增 `Tests/DispatcherChecks` | T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；**T-SRV 未执行**：缺测试数据（P0-3） |
 | 2026-12-22 | P0-3 | 在网上查找数据来源（上游不公开数据）；新增 `Tools/SeedTestDatabase` 生成最小测试库 | 空库启动会因为找不到 Gold 货币而崩溃（已确认）；生成测试库后 T-SRV 通过，日志出现 `Network Started. Listen: 127.0.0.1:7000` |
+| 2026-12-22 | P0-4（分析） | 新增 `Tools/InspectDatabase`：只读，逐类型逐字段对比文件头和当前代码，并在副本上做一次完整加载。检查了你提供的 System.db 和 Users.db | 能加载；缺 Gold 货币，服务器无法启动；发现 MirDB 在字段类型变宽时会静默丢值；判定为中文分支格式的库 |
