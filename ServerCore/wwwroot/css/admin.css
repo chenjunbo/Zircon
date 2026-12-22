@@ -116,3 +116,12 @@ button, input, select { font: inherit; }
   .nav h2 { display: none; }
   .nav a { border-left: 0; padding: 6px 10px; }
 }
+
+/* Dashboard controls (P1-6) */
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-danger { color: var(--bad); border-color: #e3b9b5; }
+.btn-danger:hover { background: #fbeaea; border-color: var(--bad); }
+.action-result { margin: 12px 0 0; min-height: 21px; color: var(--muted); }
+.action-result.error { color: var(--bad); }
+.section-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 8px 0 8px; }
+.card .value { overflow-wrap: anywhere; }

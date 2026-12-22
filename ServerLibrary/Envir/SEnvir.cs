@@ -1803,11 +1803,27 @@ namespace Server.Envir
             }
         }
 
+        /// <summary>Time the last save was started (in-loop clock), or DateTime.MinValue.</summary>
+        public static DateTime LastSaveTime { get; private set; }
+
+        /// <summary>
+        /// Starts a save now, as the periodic save does. Must run on the environment thread
+        /// (use MainThreadDispatcher). Returns false if a save is already running or nothing is loaded.
+        /// </summary>
+        public static bool SaveNow()
+        {
+            if (Session == null || Saving) return false;
+
+            Save();
+            return true;
+        }
+
         private static void Save()
         {
             if (Session == null) return;
 
             Saving = true;
+            LastSaveTime = Now;
             Session.Save(false);
 
             WebServer.Save();

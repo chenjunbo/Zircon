@@ -95,30 +95,33 @@ namespace Server.WebAdmin
             app.MapGet("/api/health", GetHealth);
 
             AdminAuth.Map(app);
+            DashboardEndpoints.Map(app);
         }
 
         private static async Task<IResult> GetHealth()
         {
             string version = Assembly.GetAssembly(typeof(Config))?.GetName().Version?.ToString();
+            EnvironmentState state = ServerControl.State;
+            string environment = state.ToString().ToLowerInvariant();
 
-            if (!MainThreadDispatcher.IsRunning)
-                return Results.Ok(new { status = "ok", environment = "stopped", players = (int?)null, version });
+            if (state != EnvironmentState.Running)
+                return Results.Ok(new { status = "ok", environment, players = (int?)null, version });
 
             // Round-trips through the game loop, so a reply also proves the loop is responsive.
             Task<int> players = MainThreadDispatcher.InvokeAsync(() => SEnvir.Players.Count);
             Task finished = await Task.WhenAny(players, Task.Delay(TimeSpan.FromSeconds(2)));
 
             if (finished != players)
-                return Results.Json(new { status = "busy", environment = "running", players = (int?)null, version }, statusCode: StatusCodes.Status503ServiceUnavailable);
+                return Results.Json(new { status = "busy", environment, players = (int?)null, version }, statusCode: StatusCodes.Status503ServiceUnavailable);
 
             try
             {
-                return Results.Ok(new { status = "ok", environment = "running", players = (int?)await players, version });
+                return Results.Ok(new { status = "ok", environment, players = (int?)await players, version });
             }
             catch (OperationCanceledException)
             {
                 // The loop stopped while the request was queued.
-                return Results.Ok(new { status = "ok", environment = "stopped", players = (int?)null, version });
+                return Results.Ok(new { status = "ok", environment = ServerControl.State.ToString().ToLowerInvariant(), players = (int?)null, version });
             }
         }
     }

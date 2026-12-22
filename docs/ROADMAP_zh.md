@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed 14 dispatcher checks`（检查数只增不减） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 57，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 77，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -101,7 +101,7 @@
 
 | 任务 | 替代的 DevExpress 视图 | 参考的分支实现 | 状态 |
 |---|---|---|---|
-| **P1-6** 仪表盘：在线人数、启动/停止、内存、存档、强制 GC | `SMain`（UpdateInterface / Start / Stop） | `DashboardEndpoints.cs`、`dashboard.html` | [ ] |
+| **P1-6** 仪表盘：在线人数、启动/停止、内存、存档、强制 GC | `SMain`（UpdateInterface / Start / Stop） | `DashboardEndpoints.cs`、`ServerControl.cs`、`app.js` 仪表盘页 | [x] |
 | **P1-7** 系统日志和聊天日志（实时，SSE 或轮询） | `SystemLogView`、`ChatLogView` | `LogEndpoints.cs`、`logs.html` | [ ] |
 | **P1-8** 账号管理：查询、封禁、改身份、重置密码 | `AccountView` | `AccountEndpoints.cs`、`accounts.html` | [ ] |
 | **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`characters.html` | [ ] |
@@ -109,6 +109,15 @@
 | **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`ConfigService.cs`、`settings.html` | [ ] |
 | **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | — | [ ] |
 | **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+
+> **P1-6 说明**
+> - 接口：`GET /api/dashboard` 返回状态（stopped / starting / running / stopping）和一份在游戏主线程上取得的数据快照（在线、连接、观察者、对象、每秒循环、连接延迟、存档耗时、上次存档、网络流量和速度、已发送邮件），另外包含进程数据（内存占用、托管堆、GC 次数、线程数、CPU 时间、运行时长）。主循环 2 秒内没有响应时，标记 `busy`，只返回进程数据。`POST /api/server/start|stop|save|gc` 分别对应原来的按钮；状态不对时返回 409（`not_stopped` / `not_running` / `already_saving`）。每次操作都会写入日志，记录是谁、用什么身份、从哪个 IP 操作的。
+> - **新增 `ServerCore/ServerControl.cs`，把"停止游戏世界"和"关闭进程"分开**：在后台停止游戏世界后，进程和后台网站都保持运行，可以再次启动；控制台输入 exit、Ctrl+C、**SIGTERM（docker stop / systemd，新增）** 才会关闭整个进程，关闭前会等存档完成。在启动过程中收到关闭请求，会等启动完成后再执行。
+> - `SEnvir.SaveNow()`：手动存档，和定时存档共用同一套逻辑；正在存档时返回 false。新增 `SEnvir.LastSaveTime`。
+> - 前端：仪表盘分为"服务器控制、游戏世界、延迟与存档、网络、进程"几块，每 5 秒刷新一次。停止需要在 5 秒内点两次确认，页面里不弹浏览器对话框。按钮会根据当前状态自动变为可点或不可点。
+> - 注意：MirDB 只有在用户数据有改动时才会重写 Users.db，所以"停止后数据已保存"不能用文件修改时间来测。这项改到 P1-8（账号编辑）里测：改数据 → 停止 → 启动 → 检查数据还在。
+> - 验收：T-WEB 共 77 项（新增 20 项：未登录时拒绝访问、仪表盘数据、存档完成、GC、各种 409、停止后进程不退出、停止时账号登录返回 503 但主密码登录和已有会话仍可用、重新启动后可以正常登录、游戏世界停止时输入 exit 能正常退出）。**用官方数据库和地图人工测试**（Chrome）：6,930 个对象，每秒约 10 万次循环，内存 171 MB；立即存档 → 显示"上次存档"时间；内存回收：托管堆 73 MB → 67 MB，耗时 66 ms；两次点击停止 → 已停止 → 启动 → 正在启动 → 运行中（约 10 秒重新加载全部数据）；服务器日志中 0 个异常，浏览器控制台 0 个错误。人工测试时发现"内存回收"按钮用过后不会恢复可点，已修复。
+
 
 每项的验收：WebAdminChecks 覆盖对应 API（成功路径 + 权限拒绝 + 参数非法）；在浏览器里人工走一遍；T-BUILD、T-ITEM。
 
@@ -237,3 +246,4 @@
 | 2026-12-22 | P1-2 | ServerCore 托管 Kestrel Web 后台，提供 `/api/health`；新增 `[WebAdmin]` 配置；修复 Ctrl+C 不存档和输入关闭时空转两个问题；新增 `exit` 命令；新增 `Tests/WebAdminChecks`（T-WEB） | T-WEB：通过 13 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；T-SRV（官方库加地图）：health 返回 running，局域网地址不可达，exit 后退出码 0 |
 | 2026-12-22 | P1-3 | 后台登录认证：账号和主密码两种登录方式、服务端会话令牌、失败锁定、主密码为默认值时禁止登录；测试库生成器支持创建账号 | T-WEB：通过 40 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
 | 2026-12-22 | P1-4 | Web 前端框架：登录页、后台外壳、仪表盘、中英文切换、令牌自动刷新；严格 CSP 和安全头；SeedTestDatabase 新增 `--admin` 参数 | T-WEB：通过 57 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工走查通过 |
+| 2026-12-22 | P1-6 | 仪表盘指标和服务器控制（启动、停止、立即存档、GC）；ServerControl 把停止游戏世界和关闭进程分开；支持 SIGTERM 正常关闭 | T-WEB：通过 77 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；用官方数据在 Chrome 中人工测试通过 |

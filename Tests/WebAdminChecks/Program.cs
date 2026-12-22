@@ -149,6 +149,56 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var masterMe = await Get(http, "api/auth/me", master.Token);
         Check(masterMe.StatusCode == HttpStatusCode.OK && (await ReadJson(masterMe)).GetProperty("role").GetString() == "Master", "master session is accepted on protected routes");
 
+        // Dashboard and server control (P1-6)
+        Check((await http.GetAsync("api/dashboard")).StatusCode == HttpStatusCode.Unauthorized, "/api/dashboard requires login");
+        Check((await http.PostAsync("api/server/stop", null)).StatusCode == HttpStatusCode.Unauthorized, "/api/server/stop requires login");
+        string token = (await Login(http, admin.Email, admin.Password)).Token!;
+        string usersDbPath = Path.Combine(server.Folder, "Database", "Users.db");
+
+        var dash = await ReadJson(await Get(http, "api/dashboard", token));
+        Check(dash.GetProperty("state").GetString() == "running" && dash.GetProperty("game").GetProperty("players").GetInt32() == 0, "dashboard reports a running world with 0 players");
+        Check(dash.GetProperty("process").GetProperty("workingSetBytes").GetInt64() > 0 && dash.GetProperty("game").GetProperty("loopsPerSecond").ValueKind == JsonValueKind.Number, "dashboard carries process memory and loop figures");
+
+        DateTime beforeSave = DateTime.UtcNow;
+        await Task.Delay(50);
+        var save = await Send(http, HttpMethod.Post, "api/server/save", token);
+        Check(save.StatusCode == HttpStatusCode.Accepted, $"save now returns 202 (got {(int)save.StatusCode})");
+        bool saved = await WaitUntil(async () =>
+        {
+            var g = (await ReadJson(await Get(http, "api/dashboard", token))).GetProperty("game");
+            return !g.GetProperty("saving").GetBoolean() && g.GetProperty("lastSave").ValueKind == JsonValueKind.String;
+        }, TimeSpan.FromSeconds(20));
+        Check(saved && File.GetLastWriteTimeUtc(usersDbPath) > beforeSave, "save completes, dashboard shows the last save, Users.db rewritten");
+
+        var gcResult = await Send(http, HttpMethod.Post, "api/server/gc", token);
+        Check(gcResult.StatusCode == HttpStatusCode.OK && (await ReadJson(gcResult)).GetProperty("elapsedMs").GetInt64() >= 0, "memory collection returns timing and heap sizes");
+
+        var startWhileRunning = await Send(http, HttpMethod.Post, "api/server/start", token);
+        Check(startWhileRunning.StatusCode == HttpStatusCode.Conflict && (await ReadJson(startWhileRunning)).GetProperty("error").GetString() == "not_stopped", "start while running returns 409 not_stopped");
+
+        var stop = await Send(http, HttpMethod.Post, "api/server/stop", token);
+        Check(stop.StatusCode == HttpStatusCode.Accepted, $"stop returns 202 (got {(int)stop.StatusCode})");
+        bool stopped = await WaitUntil(async () => (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString() == "stopped", TimeSpan.FromSeconds(30));
+        Check(stopped, "world reaches the stopped state");
+        Check(!server.HasExited, "process and web admin stay up while the world is stopped");
+        // Note: MirDB rewrites Users.db only when user data changed since the last save, so the file time is not
+        // a valid signal here. A change -> stop -> start -> still-there round trip is added with P1-8 (account edits).
+
+        var stoppedDash = await ReadJson(await Get(http, "api/dashboard", token));
+        Check(stoppedDash.GetProperty("state").GetString() == "stopped" && stoppedDash.GetProperty("game").ValueKind == JsonValueKind.Null, "dashboard reports stopped with no game figures");
+        Check((await Send(http, HttpMethod.Post, "api/server/save", token)).StatusCode == HttpStatusCode.Conflict, "save while stopped returns 409");
+        Check((await Send(http, HttpMethod.Post, "api/server/stop", token)).StatusCode == HttpStatusCode.Conflict, "stop while stopped returns 409");
+        var loginWhileStopped = await Login(http, admin.Email, admin.Password);
+        Check(loginWhileStopped.Status == HttpStatusCode.ServiceUnavailable && loginWhileStopped.Error == "server_stopped", "account login while stopped returns 503 server_stopped");
+        Check((await Master(http, MasterPassword)).Status == HttpStatusCode.OK, "master login still works while stopped");
+        Check((await Get(http, "api/auth/me", token)).StatusCode == HttpStatusCode.OK, "existing admin session stays valid while stopped");
+
+        var restart = await Send(http, HttpMethod.Post, "api/server/start", token);
+        Check(restart.StatusCode == HttpStatusCode.Accepted, $"start returns 202 (got {(int)restart.StatusCode})");
+        bool runningAgain = await WaitUntil(async () => (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString() == "running", TimeSpan.FromSeconds(60));
+        Check(runningAgain, "world runs again after start");
+        Check((await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, "account login works again after restart (data reloaded)");
+
         // Graceful shutdown
         string usersDb = Path.Combine(server.Folder, "Database", "Users.db");
         DateTime beforeExit = DateTime.UtcNow;
@@ -156,6 +206,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var exitedCleanly = await server.ExitAsync();
         Check(exitedCleanly, "console 'exit' stops the server");
         Check(server.ExitCode == 0, $"exit code 0 (got {server.ExitCode})");
+        // Holds because the restart above reloads data and loading marks user objects changed; see the note at the stop check.
         Check(File.Exists(usersDb) && File.GetLastWriteTimeUtc(usersDb) > beforeExit, "Users.db written during shutdown (newer than the exit command)");
         string ini = File.ReadAllText(Path.Combine(server.Folder, "Server.ini"));
         // The test wrote only some keys; MapPath proves the server itself rewrote the file on shutdown.
@@ -194,7 +245,11 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, "", "WebAdm
         await Task.Delay(TimeSpan.FromSeconds(4));
         Check((await Get(http, "api/auth/me", ok.Token)).StatusCode == HttpStatusCode.Unauthorized, "token expires after WebAdminTokenLifetime (3 s)");
 
-        Check(await server.ExitAsync() && server.ExitCode == 0, "second server exits cleanly");
+        // Console exit while the world is stopped ends the process promptly.
+        string bToken = (await Login(http, admin.Email, admin.Password)).Token!;
+        await Send(http, HttpMethod.Post, "api/server/stop", bToken);
+        await WaitUntil(async () => (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString() == "stopped", TimeSpan.FromSeconds(30));
+        Check(await server.ExitAsync() && server.ExitCode == 0, "exit while the world is stopped ends the process cleanly");
     }
     catch (Exception ex)
     {
@@ -236,6 +291,17 @@ static async Task<JsonElement> ReadJson(HttpResponseMessage response)
     try { return JsonDocument.Parse(text).RootElement.Clone(); } catch { return default; }
 }
 
+static async Task<bool> WaitUntil(Func<Task<bool>> condition, TimeSpan timeout)
+{
+    var deadline = DateTime.UtcNow + timeout;
+    while (DateTime.UtcNow < deadline)
+    {
+        try { if (await condition()) return true; } catch { }
+        await Task.Delay(250);
+    }
+    return false;
+}
+
 static Task<HttpResponseMessage> Get(HttpClient http, string path, string token) => Send(http, HttpMethod.Get, path, token);
 
 static Task<HttpResponseMessage> Send(HttpClient http, HttpMethod method, string path, string token)
@@ -262,6 +328,7 @@ sealed class TestServer : IAsyncDisposable
     public bool Started { get; private set; }
     public int ExitCode => _process.HasExited ? _process.ExitCode : -1;
     public bool KeepFolder { get; set; }
+    public bool HasExited => _process.HasExited;
     public HttpClient Http { get; private init; } = null!;
 
     private Process _process = null!;

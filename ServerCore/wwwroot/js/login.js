@@ -42,7 +42,7 @@
     try {
       const health = await Api.get('api/health', { anonymous: true });
       dot.className = 'status-dot ' + (health.environment === 'running' ? 'ok' : 'warn');
-      text.textContent = I18n.t(health.environment === 'running' ? 'status.running' : 'status.stopped');
+      text.textContent = I18n.t('state.' + health.environment);
     } catch {
       dot.className = 'status-dot bad';
       text.textContent = I18n.t('status.offline');
