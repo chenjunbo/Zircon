@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed 14 dispatcher checks`（检查数只增不减） |
-| T-SRV | 构建并启动 `ServerCore`（用一份测试数据库） | 控制台出现启动完成的日志，`Ctrl+C` 后能正常保存退出 |
+| T-SRV | 把 `D:\code\Debug\ServerCore\` 复制到临时目录，用 `Tools/SeedTestDatabase` 生成测试库，然后启动 `ServerCore.exe` | 日志出现 `Network Started` 和 `Loading Time`，无异常（`Ctrl+C` 正常保存退出这一项暂未自动化） |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
 
@@ -32,8 +32,11 @@
 
 - [x] **P0-1** 新建分支 `headless-web-admin`
 - [x] **P0-2** 记录基线：.NET SDK 10.0.402；全量构建 0 错误 / 55 警告；T-ITEM 通过 6735 项；T-LOOT 正常
-- [ ] **P0-3** 准备测试数据：一份可以启动的 `Server.MirDB` 和地图文件，放到 `D:\code\ZirconTestData\`（不进 git）。在本文档记下获取方式。
-  - 验收：用 `ServerCore` 加载这份数据能启动（T-SRV）
+- [x] **P0-3** 准备测试数据。网上查过了：上游 Suprcode/Zircon **不公开**数据库和地图，LOMCN 社区一般从各私服作者那里获取；皓石分支的数据（服务端约 800MB，客户端约 3GB）放在百度网盘和 QQ 群里，见分支的 README。
+  - 自动化测试**不依赖真实数据**：新增 `Tools/SeedTestDatabase`，生成服务器能接受的最小 `Database/System.db`，内容是金币物品，加上 Gold、GameGold、HuntGold 三种货币（`SEnvir.LoadDatabase` 硬性要求库里有 Gold 货币）。
+  - 用法：`dotnet run --project Tools/SeedTestDatabase -- <服务器目录>`。如果目录里已有 System.db，会拒绝覆盖。
+  - 人工联调（客户端登录、进地图）仍然需要真实的地图和 System.db。等你拿到数据后放在 `D:\code\ZirconTestData\`（不进 git）。
+  - 验收：把 ServerCore 复制到临时目录，生成测试库后启动，日志出现 `Network Started. Listen: 127.0.0.1:7000`。已通过。
 
 ---
 
@@ -174,7 +177,8 @@
 
 ## 风险与待决事项
 
-1. **测试数据**（P0-3）：上游仓库不带数据库和地图资源，需要你提供，或者确认从哪里获取。
+1. **测试数据**：自动化测试用 SeedTestDatabase 生成的测试库；联调需要的真实数据需要你从分支的网盘或 QQ 群获取（上游数据格式和分支是否兼容，见 P2 前的评估）。
+6. **Linux 路径**：`Session` 默认路径是 `.\\Database\\`，`Config.MapPath` 是 `.\\Map\\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。
 2. **协议兼容**：阶段 2 会新增协议包，旧客户端将无法连接，需要统一发布新客户端。
 3. **插件破坏性变更**（P3-5）。
 4. **Mac 验证**：我这边只能在 Windows 上测试，Mac 的实机验证需要你来配合。
@@ -188,3 +192,4 @@
 |---|---|---|---|
 | 2026-12-22 | P0-1、P0-2 | 新建 `headless-web-admin` 分支；盘点上游和分支的差异，写出本路线图 | T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
 | 2026-12-22 | P1-1 | 新增 `MainThreadDispatcher` 并接入 `SEnvir.EnvirLoop`（改动 3 行）；新增 `Tests/DispatcherChecks` | T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；**T-SRV 未执行**：缺测试数据（P0-3） |
+| 2026-12-22 | P0-3 | 在网上查找数据来源（上游不公开数据）；新增 `Tools/SeedTestDatabase` 生成最小测试库 | 空库启动会因为找不到 Gold 货币而崩溃（已确认）；生成测试库后 T-SRV 通过，日志出现 `Network Started. Listen: 127.0.0.1:7000` |
