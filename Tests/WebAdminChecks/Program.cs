@@ -471,6 +471,8 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(CfgField(cfg, "RankingTopLimit").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "UserBackupIntervalMinutes").GetProperty("value").GetInt32() == 60,
             "ranking limit off and Users.db backups every 60 minutes by default (upstream)");
         Check(CfgField(cfg, "ItemSummonedMonsterLifetime").GetProperty("value").GetString() == "00:00:00", "item-summoned bosses never expire by default (upstream)");
+        Check(CfgField(cfg, "UnloadIdleMapsMinutes").GetProperty("value").GetInt32() == 0, "idle maps are not unloaded by default (upstream)");
+        Check(await Rejected(new Dictionary<string, object> { ["UnloadIdleMapsMinutes"] = -1 }, "UnloadIdleMapsMinutes"), "a negative idle map time is rejected");
         Check(CfgField(cfg, "DropMinArmourLevel").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "DropMinWeaponLevel").GetProperty("value").GetInt32() == 0
               && CfgField(cfg, "DropCommonPlainItems").GetProperty("value").GetBoolean(), "drop filters are off by default (upstream drops everything)");
         Check(await Rejected(new Dictionary<string, object> { ["DropMinWeaponLevel"] = -3 }, "DropMinWeaponLevel"), "a negative drop level filter is rejected");
@@ -1173,6 +1175,7 @@ async Task RunMapViewChecks(TestServer server, string maps)
 
     var page = await http.GetAsync("js/pages/mapview.js");
     Check(page.StatusCode == HttpStatusCode.OK && (await http.GetStringAsync("app.html")).Contains("js/pages/mapview.js"), "map view page is served and loaded by app.html");
+    Check((await http.GetStringAsync("js/pages/diagnostics.js")).Contains("api/diagnostics/maps"), "the diagnostics page shows map loading and memory");
 }
 
 async Task RunGameChecks(TestServer server)
@@ -1207,6 +1210,22 @@ async Task RunGameChecks(TestServer server)
     Check((await ReadJson(await http.GetAsync("api/health"))).GetProperty("players").GetInt32() == 1, "health reports 1 player online");
     var monitorOn = await PostJson(http, "api/diagnostics/packets/monitor", token, new { enabled = true });
     Check(monitorOn.StatusCode == HttpStatusCode.OK, $"packet monitoring switched on with a player online (got {(int)monitorOn.StatusCode})");
+    // Decision 10 ④: map loading and memory.
+    {
+        var mapsResp = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, "api/diagnostics/maps") { Headers = { Authorization = new("Bearer", token) } });
+        var mapStatus = await ReadJson(mapsResp);
+        var items = mapStatus.GetProperty("items").EnumerateArray().ToList();
+        var loaded = items.Where(i => i.GetProperty("loaded").GetBoolean()).ToList();
+        var withPlayer = loaded.SelectMany(i => i.GetProperty("copies").EnumerateArray()).Where(c => c.GetProperty("players").GetInt32() == 1).ToList();
+        Check(mapsResp.StatusCode == HttpStatusCode.OK && mapStatus.GetProperty("totalMaps").GetInt32() == items.Count && items.Count > 100
+              && mapStatus.GetProperty("lazyLoad").GetBoolean() && loaded.Count >= 1 && loaded.Count < items.Count && mapStatus.GetProperty("loadedMaps").GetInt32() == loaded.Count,
+              $"map status lists every map and which are loaded ({loaded.Count} of {items.Count} loaded with lazy loading)");
+        Check(withPlayer.Count == 1 && withPlayer[0].GetProperty("bytes").GetInt64() > 0 && withPlayer[0].GetProperty("cells").GetInt32() > 0
+              && withPlayer[0].GetProperty("idleMinutes").GetDouble() == 0, "the bot's map shows one player, its walkable cells and a size estimate");
+        Check(items.Where(i => !i.GetProperty("loaded").GetBoolean()).All(i => i.GetProperty("bytes").GetInt64() == 0 && i.GetProperty("copies").GetArrayLength() == 0)
+              && mapStatus.GetProperty("estimatedBytes").GetInt64() == loaded.Sum(i => i.GetProperty("bytes").GetInt64()) && mapStatus.GetProperty("workingSetBytes").GetInt64() > 0,
+              "maps not loaded take no cell memory; the total is the sum of the loaded maps");
+    }
 
     // ---- Online players (P1-10) ----
     async Task<(HttpStatusCode Status, JsonElement Body)> Post(string path, object body)
@@ -1277,6 +1296,49 @@ async Task RunGameChecks(TestServer server)
     Check(tpIndex.Status == HttpStatusCode.OK || tpIndex.Status == HttpStatusCode.Conflict, $"map can be chosen by #index (got {(int)tpIndex.Status})");
     var town = await Post($"api/players/{idx}/teleport", new { town = true });
     Check(town.Status == HttpStatusCode.OK, $"teleport to town (got {(int)town.Status})");
+
+    // Decision 10 ③: the map the bot just left can be unloaded (nothing is lost) and loads again the same; the town map cannot.
+    {
+        async Task<JsonElement> MapItem(string file)
+        {
+            var root = await ReadJson(await Get(http, "api/diagnostics/maps", token));
+            return root.GetProperty("items").EnumerateArray().First(i => string.Equals(i.GetProperty("fileName").GetString(), file, StringComparison.OrdinalIgnoreCase));
+        }
+        async Task<JsonElement?> Copy(string file) =>
+            (await MapItem(file)).GetProperty("copies").EnumerateArray().Where(c => c.GetProperty("instance").ValueKind == JsonValueKind.Null).Cast<JsonElement?>().FirstOrDefault();
+        // Find a map with monsters: visit maps that are not loaded yet until one has some, then leave it.
+        string left = moved?.GetProperty("mapFile").GetString() ?? "";
+        var notLoaded = (await ReadJson(await Get(http, "api/diagnostics/maps", token))).GetProperty("items").EnumerateArray()
+            .Where(i => !i.GetProperty("loaded").GetBoolean()).Select(i => i.GetProperty("fileName").GetString()!).Take(30).ToList();
+        foreach (string file in notLoaded)
+        {
+            if ((await Post($"api/players/{idx}/teleport", new { map = file })).Status != HttpStatusCode.OK) continue;
+            await Task.Delay(1500);
+            if ((await Copy(file))?.GetProperty("monsters").GetInt32() > 0) { left = file; break; }
+        }
+        await Post($"api/players/{idx}/teleport", new { town = true });
+        int leftIndex = (await MapItem(left)).GetProperty("index").GetInt32();
+        string townFile = (await Me()).GetProperty("mapFile").GetString()!;
+        int townIndex = (await MapItem(townFile)).GetProperty("index").GetInt32();
+        var townCopy = await Copy(townFile);
+        var keepTown = await Post($"api/diagnostics/maps/{townIndex}/unload", new { });
+        Check(townCopy?.GetProperty("unloadBlocker").GetString() == "players" && keepTown.Status == HttpStatusCode.Conflict && keepTown.Body.GetProperty("reason").GetString() == "players",
+              $"the map with the bot on it cannot be unloaded (got {(int)keepTown.Status})");
+        await Task.Delay(1500); // spawns fill once a second after a map loads
+        var before = await Copy(left);
+        string blocker = before?.GetProperty("unloadBlocker").GetString() ?? "(none)";
+        var unload = await Post($"api/diagnostics/maps/{leftIndex}/unload", new { });
+        Check(before != null && unload.Status == HttpStatusCode.OK && await Copy(left) == null, $"the map the bot left ({left}) is unloaded on request (blocker {blocker}, got {(int)unload.Status})");
+        Check((await Post($"api/diagnostics/maps/{leftIndex}/unload", new { })).Status == HttpStatusCode.Conflict, "unloading a map that is not loaded is refused");
+        var back = await Post($"api/players/{idx}/teleport", new { map = left });
+        await Task.Delay(1500);
+        var after = await Copy(left);
+        Check(back.Status == HttpStatusCode.OK && after != null && before != null && before.Value.GetProperty("monsters").GetInt32() > 0 && after.Value.GetProperty("npcs").GetInt32() == before.Value.GetProperty("npcs").GetInt32()
+              && after.Value.GetProperty("monsters").GetInt32() == before.Value.GetProperty("monsters").GetInt32() && after.Value.GetProperty("cells").GetInt32() == before.Value.GetProperty("cells").GetInt32(),
+              $"the map loads again when the bot returns, with the same NPCs ({after?.GetProperty("npcs")}) and monsters ({after?.GetProperty("monsters")} / {before?.GetProperty("monsters")})");
+        bot.Drain<S.MapChanged>();
+        Check((await Post($"api/players/{idx}/teleport", new { town = true })).Status == HttpStatusCode.OK, "the bot goes back to town");
+    }
 
     // Level change while online goes through LevelUp and reaches the client.
     var lv = await Post($"api/characters/{idx}/level", new { level = 22 });

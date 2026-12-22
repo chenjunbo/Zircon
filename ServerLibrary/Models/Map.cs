@@ -82,6 +82,17 @@ namespace Server.Models
             for (int i = 0; i < OrderedObjects.Length; i++)
                 OrderedObjects[i] = new HashSet<MapObject>();
         }
+        /// <summary>
+        /// Decision 10 ④: a rough size of the map's cell data in bytes (the cell grid, cell objects and the per-column object sets;
+        /// not the objects standing on it). Cheap: no walk over the cells.
+        /// </summary>
+        public long EstimatedBytes()
+        {
+            if (Cells == null) return 0;
+            const int reference = 8, cellObject = 16 + 8 + 6 * reference, hashSet = 64;
+            return 24 + (long)Width * Height * reference + (long)ValidCells.Capacity * reference + (long)ValidCells.Count * cellObject + (long)Width * hashSet;
+        }
+
         public void Setup()
         {
             CreateGuards();
@@ -382,6 +393,24 @@ namespace Server.Models
             LastCheck = SEnvir.Now;
         }
 
+        /// <summary>How many monsters this spawn keeps alive (the dungeon multiplier applies to non-bosses).</summary>
+        public int TargetCount()
+        {
+            if (Info.Monster.IsBoss || CurrentMap.Info.Dungeon == null) return Info.Count;
+            return (int)Math.Ceiling(Math.Clamp(Info.Count * CurrentMap.Info.Dungeon.SpawnMultiplier, 0M, int.MaxValue));
+        }
+
+        /// <summary>
+        /// Decision 10 ③: whether the map could be unloaded and loaded again without changing this spawn. A loaded map starts
+        /// its normal spawns full and its event and time-of-day spawns empty, so the spawn must be in that state now.
+        /// </summary>
+        public bool SameAfterReload()
+        {
+            if (CurrentMap.RespawnIndex != Info.RespawnIndex) return true; // never spawns here
+            if (Info.EventSpawn || Info.Delay >= 1000000) return AliveCount == 0;
+            return AliveCount >= TargetCount();
+        }
+
         public void DoSpawn(bool eventSpawn)
         {
             if (CurrentMap.RespawnIndex != Info.RespawnIndex) return;
@@ -412,13 +441,7 @@ namespace Server.Models
                 }
             }
 
-            int spawnCount = Info.Count;
-
-            if (!Info.Monster.IsBoss && CurrentMap.Info.Dungeon != null)
-            {
-                decimal spawnMultiplier = CurrentMap.Info.Dungeon.SpawnMultiplier;
-                spawnCount = (int)Math.Ceiling(Math.Clamp(Info.Count * spawnMultiplier, 0M, int.MaxValue));
-            }
+            int spawnCount = TargetCount();
 
             for (int i = AliveCount; i < spawnCount; i++)
             {

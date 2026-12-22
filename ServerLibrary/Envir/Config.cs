@@ -36,6 +36,9 @@ namespace Server.Envir
         public static bool TestServer { get; set; } = false;
         public static string StarterGuildName { get; set; } = "Starter Guild";
         public static bool LazyLoadMaps { get; set; } = true;
+        /// <summary>Decision 10 ③: with lazy loading, a world map nobody has been on for this many minutes is unloaded when that loses
+        /// nothing (see <see cref="SEnvir.CanUnloadMap"/>); it loads again when needed. 0: never (upstream).</summary>
+        public static int UnloadIdleMapsMinutes { get; set; } = 0;
         public static DateTime EasterEventEnd { get; set; } = new DateTime(2018, 04, 09, 00, 00, 00, DateTimeKind.Utc);
         public static DateTime HalloweenEventEnd { get; set; } = new DateTime(2018, 11, 07, 00, 00, 00, DateTimeKind.Utc);
         public static DateTime ChristmasEventEnd { get; set; } = new DateTime(2019, 01, 03, 00, 00, 00, DateTimeKind.Utc);

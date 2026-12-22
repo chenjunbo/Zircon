@@ -1631,6 +1631,8 @@ namespace Server.Envir
                         foreach (SpawnInfo spawn in Spawns)
                             spawn.DoSpawn(false);
 
+                        UnloadIdleMaps();
+
                         for (int i = ConquestWars.Count - 1; i >= 0; i--)
                             ConquestWars[i].Process();
 
@@ -4319,6 +4321,69 @@ namespace Server.Envir
                 : $"{map.Info.Description} [{map.Instance.Name}:{map.InstanceSequence}:{map.Info.FileName}]";
 
             Log($"Map loaded: {scope}");
+        }
+
+        private static DateTime NextIdleMapCheck;
+
+        /// <summary>Decision 10 ③: unloads world maps that have been empty for <see cref="Config.UnloadIdleMapsMinutes"/> (checked once a minute).</summary>
+        private static void UnloadIdleMaps()
+        {
+            if (!Config.LazyLoadMaps || Config.UnloadIdleMapsMinutes <= 0 || Now < NextIdleMapCheck) return;
+            NextIdleMapCheck = Now.AddMinutes(1);
+
+            foreach (Map map in Maps.Values.ToList())
+                if (Now - map.LastPlayer >= TimeSpan.FromMinutes(Config.UnloadIdleMapsMinutes) && CanUnloadMap(map, out _))
+                    UnloadMap(map);
+        }
+
+        /// <summary>
+        /// Decision 10 ③: whether a loaded world map can be dropped and loaded again later without losing anything. Everything on it
+        /// must be recreated by loading: its NPCs, guards, safe zone borders and spawned monsters, every spawn in the state a fresh load
+        /// gives (<see cref="SpawnInfo.SameAfterReload"/>: a killed boss waiting to respawn keeps the map). Players, pets, items on the
+        /// ground, summoned monsters, other spells and castle maps keep it loaded.
+        /// </summary>
+        public static bool CanUnloadMap(Map map, out string reason)
+        {
+            reason = null;
+            if (map == null || map.Instance != null || !Maps.TryGetValue(map.Info, out Map loaded) || loaded != map) { reason = "not a loaded world map"; return false; }
+            if (map.Players.Count > 0) { reason = "players"; return false; }
+            if (map.Info.Castles.Count > 0 || ConquestWars.Any(w => w.Map == map)) { reason = "castle"; return false; }
+
+            foreach (MapObject ob in map.Objects)
+            {
+                switch (ob)
+                {
+                    case NPCObject:
+                        continue;
+                    case SpellObject spell when spell.Effect == SpellEffect.SafeZone:
+                        continue;
+                    case MonsterObject mob when mob.PetOwner == null && mob.Master == null
+                                                && (mob.SpawnInfo?.CurrentMap == map || mob.SpawnInfo == null && map.Info.Guards.Any(g => g.Monster == mob.MonsterInfo)):
+                        continue;
+                    default:
+                        reason = ob.Race.ToString().ToLowerInvariant();
+                        return false;
+                }
+            }
+
+            foreach (SpawnInfo spawn in Spawns)
+                if (spawn.CurrentMap == map && !spawn.SameAfterReload()) { reason = "respawn pending"; return false; }
+
+            return true;
+        }
+
+        /// <summary>Decision 10 ③: drops a world map (call <see cref="CanUnloadMap"/> first). <see cref="GetMap"/> loads it again.</summary>
+        public static void UnloadMap(Map map)
+        {
+            lock (MapLoadLock)
+            {
+                Spawns.RemoveAll(s => s.CurrentMap == map);
+                for (int i = map.Objects.Count - 1; i >= 0; i--)
+                    map.Objects[i].Despawn();
+                Maps.Remove(map.Info);
+            }
+
+            Log($"Map unloaded: {map.Info.Description} [{map.Info.FileName}]");
         }
 
         /// <summary>The map if it is loaded (no loading); used by the web admin's hot apply (P1-24).</summary>
