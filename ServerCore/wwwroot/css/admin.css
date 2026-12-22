@@ -125,3 +125,22 @@ button, input, select { font: inherit; }
 .action-result.error { color: var(--bad); }
 .section-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 8px 0 8px; }
 .card .value { overflow-wrap: anywhere; }
+
+/* Logs (P1-7) */
+.content .tabs { margin-bottom: 16px; }
+.content .tab { flex: 0 0 auto; padding: 0 18px; }
+.filter {
+  height: 34px; min-width: 240px; padding: 0 10px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit;
+}
+.filter:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.check { display: inline-flex; align-items: center; color: var(--muted); }
+.log-info { margin: 12px 0 8px; color: var(--muted); font-size: 12px; }
+.log {
+  list-style: none; margin: 0; padding: 8px 0; height: 60vh; overflow: auto;
+  border: 1px solid var(--border); border-radius: var(--radius); background: #fbfbfc;
+  font-family: var(--mono); font-size: 12px; line-height: 1.6;
+}
+.log li { display: flex; gap: 12px; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log li:hover { background: #f1f2f5; }
+.log time { flex: 0 0 auto; color: var(--muted); }

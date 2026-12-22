@@ -19,8 +19,8 @@
 | T-BUILD | `dotnet build "Zircon Server.sln" -c Debug` | 0 个错误；警告数不超过基线（55 个） |
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
-| T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed 14 dispatcher checks`（检查数只增不减） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 77，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 87，分两次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -102,13 +102,22 @@
 | 任务 | 替代的 DevExpress 视图 | 参考的分支实现 | 状态 |
 |---|---|---|---|
 | **P1-6** 仪表盘：在线人数、启动/停止、内存、存档、强制 GC | `SMain`（UpdateInterface / Start / Stop） | `DashboardEndpoints.cs`、`ServerControl.cs`、`app.js` 仪表盘页 | [x] |
-| **P1-7** 系统日志和聊天日志（实时，SSE 或轮询） | `SystemLogView`、`ChatLogView` | `LogEndpoints.cs`、`logs.html` | [ ] |
+| **P1-7** 系统日志和聊天日志（实时，SSE 或轮询） | `SystemLogView`、`ChatLogView` | `LogBuffer.cs`、`LogEndpoints.cs`、`js/pages/logs.js` | [x] |
 | **P1-8** 账号管理：查询、封禁、改身份、重置密码 | `AccountView` | `AccountEndpoints.cs`、`accounts.html` | [ ] |
 | **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`characters.html` | [ ] |
 | **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`players.html` | [ ] |
 | **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`ConfigService.cs`、`settings.html` | [ ] |
 | **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | — | [ ] |
 | **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+
+> **P1-7 说明**
+> - 新增 `ServerLibrary/Envir/LogBuffer.cs`：带序号的环形缓冲区。`SEnvir.SystemLog` 和 `SEnvir.ChatLog` 各保留最近 5000 条。多个读者可以各自读取"某个序号之后"的内容，互不影响（原来的 `DisplayLogs` 队列，取走一条就少一条）。时间统一用 UTC，由浏览器换算成本地时间显示。
+> - 接口 `GET /api/logs/system|chat?after=序号&limit=条数`：返回 `entries`、`last`、`missed`（读得太慢、已被覆盖的条数）、`more`（还有没读完的）。前端每 2 秒轮询一次。不用 SSE，因为浏览器的 EventSource 不能带 Authorization 头。
+> - **顺带修复上游的 3 个问题**：①控制台模式（ServerCore）下 `SEnvir.Log` 只输出到控制台，**从来不写 Logs.txt**，现在会写了；②`".\\Logs.txt"` 在 Linux 上会变成文件名的一部分，已改为 `Logs.txt` 和 `Chat Logs.txt`；③日志线程每 10 秒写一次，停服时最后几秒的日志会丢，现在环境停止时会补写一次（加了锁，防止和日志线程同时写）。另外，控制台模式下不再往没人读的 `DisplayChatLogs` 里写。
+> - 前端：`js/ui.js` 存放公共函数和页面注册表；每个页面一个文件，放在 `js/pages/`；页面切换时，外壳会统一清理该页的定时器（`ctx.every`）。日志页面有系统日志和聊天日志两个页签，支持筛选、暂停/继续、清空显示（只清空本页，不影响服务器上的日志）、自动滚动到最新；每个页签最多保留 2000 行；被覆盖丢失的行数会提示用户去看日志文件。
+> - 验收：T-DISP 新增 9 项 LogBuffer 检查（空读取、读取最新、按 limit 截取、增量读取、追上后返回空、覆盖后统计丢失条数、limit 上限、8 线程共 4 万次并发写入的序号唯一）。T-WEB 新增 10 项（需要登录、包含启动和后台操作的日志、带序号和时区、追上后为空、新日志在下次轮询出现、limit、聊天接口、错误参数返回 400、控制台模式写 Logs.txt 并包含关服前最后几行、没有 `.\` 开头的文件名），共 87 项。**用官方数据在 Chrome 中人工测试**：日志页面显示启动日志，时间为本地时间；用 curl 制造一次登录失败，2 秒内出现在页面上；筛选 "Web Admin" 后显示 3/7 行；切换到聊天页签显示 0 行（没有玩家在线）；仪表盘在代码拆分后仍然正常；浏览器控制台没有错误；关服后 Logs.txt 最后一行是 "Network Stopped."。
+> - 还没测：聊天日志里出现真实聊天内容。需要客户端登录游戏才能测（P0-5 剩余部分），等客户端联调时一起测。
+
 
 > **P1-6 说明**
 > - 接口：`GET /api/dashboard` 返回状态（stopped / starting / running / stopping）和一份在游戏主线程上取得的数据快照（在线、连接、观察者、对象、每秒循环、连接延迟、存档耗时、上次存档、网络流量和速度、已发送邮件），另外包含进程数据（内存占用、托管堆、GC 次数、线程数、CPU 时间、运行时长）。主循环 2 秒内没有响应时，标记 `busy`，只返回进程数据。`POST /api/server/start|stop|save|gc` 分别对应原来的按钮；状态不对时返回 409（`not_stopped` / `not_running` / `already_saving`）。每次操作都会写入日志，记录是谁、用什么身份、从哪个 IP 操作的。
@@ -229,7 +238,7 @@
 3. **插件破坏性变更**（P3-5）。
 4. **Mac 验证**：我这边只能在 Windows 上测试，Mac 的实机验证需要你来配合。
 5. **IME**（P4-3）：中文输入法是跨平台客户端里最容易出问题的一项，计划尽早做一个原型来验证。
-6. **Linux 路径**：`Session` 默认路径是 `.\Database\`，`Config.MapPath` 是 `.\Map\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。
+6. **Linux 路径**：`Session` 默认路径是 `.\Database\`，`Config.MapPath` 是 `.\Map\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。（`Logs.txt` 和 `Chat Logs.txt` 的路径已在 P1-7 修复。）
 
 ---
 
@@ -247,3 +256,4 @@
 | 2026-12-22 | P1-3 | 后台登录认证：账号和主密码两种登录方式、服务端会话令牌、失败锁定、主密码为默认值时禁止登录；测试库生成器支持创建账号 | T-WEB：通过 40 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
 | 2026-12-22 | P1-4 | Web 前端框架：登录页、后台外壳、仪表盘、中英文切换、令牌自动刷新；严格 CSP 和安全头；SeedTestDatabase 新增 `--admin` 参数 | T-WEB：通过 57 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工走查通过 |
 | 2026-12-22 | P1-6 | 仪表盘指标和服务器控制（启动、停止、立即存档、GC）；ServerControl 把停止游戏世界和关闭进程分开；支持 SIGTERM 正常关闭 | T-WEB：通过 77 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；用官方数据在 Chrome 中人工测试通过 |
+| 2026-12-22 | P1-7 | 系统日志和聊天日志：LogBuffer 环形缓冲区、轮询接口、日志页面；前端拆成 ui.js 加 pages/；修复控制台模式不写 Logs.txt、Linux 日志路径、停服时丢日志 | T-WEB：通过 87 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；用官方数据在 Chrome 中人工测试通过 |

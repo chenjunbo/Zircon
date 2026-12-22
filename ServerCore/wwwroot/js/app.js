@@ -15,7 +15,7 @@
       { id: 'players', label: 'nav.players', task: 'P1-10' },
       { id: 'accounts', label: 'nav.accounts', task: 'P1-8' },
       { id: 'characters', label: 'nav.characters', task: 'P1-9' },
-      { id: 'logs', label: 'nav.logs', task: 'P1-7' },
+      { id: 'logs', label: 'nav.logs' },
       { id: 'userdata', label: 'nav.userdata', task: 'P1-12' },
     ] },
     { group: 'nav.content', pages: [
@@ -32,21 +32,14 @@
     ] },
   ];
 
-  const PAGES = {
-    dashboard: { render: renderDashboard },
-  };
+  Ui.page('dashboard', renderDashboard);
+  const PAGES = Ui.pages;
+  const { el, bytes, number, duration } = Ui;
 
   const nav = document.getElementById('nav');
   const content = document.getElementById('content');
-  let pageTimer = null;
+  let pageTimers = [];
   let lastHealth = null;
-
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   function buildNav() {
     nav.textContent = '';
@@ -69,7 +62,8 @@
   }
 
   function route() {
-    if (pageTimer) { clearInterval(pageTimer); pageTimer = null; }
+    for (const t of pageTimers) clearInterval(t);
+    pageTimers = [];
     const id = (location.hash.match(/^#\/([\w-]+)/) || [])[1] || 'dashboard';
     const page = findPage(id) || findPage('dashboard');
     nav.querySelectorAll('a').forEach(a => {
@@ -79,7 +73,8 @@
     });
     content.textContent = '';
     const impl = PAGES[page.id];
-    if (impl) impl.render(content);
+    const ctx = { every(fn, ms) { pageTimers.push(setInterval(fn, ms)); }, refreshHealth: () => loadHealth() };
+    if (impl) impl.render(content, ctx);
     else renderTodo(content, page);
     document.title = I18n.t(page.label) + ' · ' + I18n.t('app.title');
   }
@@ -100,28 +95,9 @@
     return { node: c, value: v };
   }
 
-  function bytes(n) {
-    if (n == null) return '–';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let i = 0, v = n;
-    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-    return (i === 0 ? v : v.toFixed(1)) + ' ' + units[i];
-  }
-
-  function number(n) { return n == null ? '–' : Number(n).toLocaleString(); }
-
-  function duration(fromIso) {
-    if (!fromIso) return '–';
-    let s = Math.max(0, Math.floor((Date.now() - new Date(fromIso).getTime()) / 1000));
-    const d = Math.floor(s / 86400); s -= d * 86400;
-    const h = Math.floor(s / 3600); s -= h * 3600;
-    const m = Math.floor(s / 60);
-    return (d ? d + 'd ' : '') + (d || h ? h + 'h ' : '') + m + 'm';
-  }
-
   function stateText(state) { return I18n.t('state.' + (state || 'offline')); }
 
-  function renderDashboard(root) {
+  function renderDashboard(root, ctx) {
     root.appendChild(el('h1', null, I18n.t('dash.title')));
 
     // Controls
@@ -252,7 +228,7 @@
     });
 
     refresh();
-    pageTimer = setInterval(refresh, 5000);
+    ctx.every(refresh, 5000);
   }
 
   function statusText(health) {

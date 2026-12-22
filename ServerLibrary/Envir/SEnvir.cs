@@ -38,31 +38,39 @@ namespace Server.Envir
         public static ConcurrentQueue<string> Logs = [];
         public static bool UseLogConsole = false;
 
+        /// <summary>Recent system log lines for the web admin (time is UTC).</summary>
+        public static readonly LogBuffer SystemLog = new LogBuffer(5000);
+        /// <summary>Recent chat lines for the web admin (time is UTC).</summary>
+        public static readonly LogBuffer ChatLog = new LogBuffer(5000);
+
         public static void Log(string log, bool hardLog = true)
         {
-            log = string.Format("[{0:F}]: {1}", Time.Now, log);
+            DateTime now = Time.Now;
+            SystemLog.Add(now, log);
+
+            log = string.Format("[{0:F}]: {1}", now, log);
 
             if (UseLogConsole)
-            {
                 Console.WriteLine(log);
-            }
-            else
-            {
-                if (DisplayLogs.Count < 100)
-                    DisplayLogs.Enqueue(log);
+            else if (DisplayLogs.Count < 100)
+                DisplayLogs.Enqueue(log);
 
-                if (hardLog && Logs.Count < 1000)
-                    Logs.Enqueue(log);
-            }
+            // Written to Logs.txt in console mode too (it used to be console-only there).
+            if (hardLog && Logs.Count < 1000)
+                Logs.Enqueue(log);
         }
 
         public static ConcurrentQueue<string> DisplayChatLogs = new ConcurrentQueue<string>();
         public static ConcurrentQueue<string> ChatLogs = new ConcurrentQueue<string>();
         public static void LogChat(string log)
         {
-            log = string.Format("[{0:F}]: {1}", Time.Now, log);
+            DateTime now = Time.Now;
+            ChatLog.Add(now, log);
 
-            if (DisplayChatLogs.Count < 500)
+            log = string.Format("[{0:F}]: {1}", now, log);
+
+            // Only the desktop server reads this queue.
+            if (!UseLogConsole && DisplayChatLogs.Count < 500)
                 DisplayChatLogs.Enqueue(log);
 
             if (ChatLogs.Count < 1000)
@@ -1373,6 +1381,9 @@ namespace Server.Envir
             GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
             GC.WaitForPendingFinalizers();
 
+            // The log writer thread stops with the loop; flush what it has not written yet.
+            try { WriteLogs(); } catch (Exception ex) { Console.WriteLine(ex.Message); }
+
             EnvirThread = null;
         }
 
@@ -1857,10 +1868,17 @@ namespace Server.Envir
                 NextLogTime = Now.AddSeconds(10);
             }
         }
+        private static readonly object WriteLogsLock = new object();
         private static void WriteLogs()
         {
-            var logPath = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".\\Logs.txt"));
-            var chatLogPath = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".\\Chat Logs.txt"));
+            lock (WriteLogsLock)
+                WriteLogsCore();
+        }
+        private static void WriteLogsCore()
+        {
+            // No ".\\" prefix: on Linux/macOS that became part of the file name.
+            var logPath = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Logs.txt"));
+            var chatLogPath = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Chat Logs.txt"));
 
             List<string> lines = new List<string>();
             while (!Logs.IsEmpty)

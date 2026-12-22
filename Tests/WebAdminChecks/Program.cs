@@ -199,6 +199,26 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(runningAgain, "world runs again after start");
         Check((await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, "account login works again after restart (data reloaded)");
 
+        // Logs (P1-7)
+        Check((await http.GetAsync("api/logs/system")).StatusCode == HttpStatusCode.Unauthorized, "/api/logs/system requires login");
+        var sys1 = await ReadJson(await Get(http, "api/logs/system?limit=1000", token));
+        var sysTexts = sys1.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").ToList();
+        Check(sysTexts.Any(t => t.Contains("Web admin started")) && sysTexts.Any(t => t.Contains("Environment stop requested")), "system log holds startup and web admin action lines");
+        var firstEntry = sys1.GetProperty("entries")[0];
+        Check(firstEntry.GetProperty("seq").GetInt64() > 0 && firstEntry.GetProperty("time").GetDateTime().Kind != DateTimeKind.Unspecified, "log entries carry a sequence and a zoned timestamp");
+        long sysLast = sys1.GetProperty("last").GetInt64();
+        var caughtUp = await ReadJson(await Get(http, $"api/logs/system?after={sysLast}", token));
+        Check(caughtUp.GetProperty("entries").GetArrayLength() == 0 && caughtUp.GetProperty("last").GetInt64() == sysLast, "polling after the last sequence returns nothing new");
+        await Master(http, MasterPassword); // writes "[Web Admin] Master login, ..." (admin2 is locked out earlier)
+        var newer = await ReadJson(await Get(http, $"api/logs/system?after={sysLast}", token));
+        var newerTexts = newer.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").ToList();
+        Check(newerTexts.Any(t => t.Contains("[Web Admin] Master login")) && newer.GetProperty("last").GetInt64() > sysLast, "new lines appear on the next poll");
+        var limited = await ReadJson(await Get(http, "api/logs/system?limit=2", token));
+        Check(limited.GetProperty("entries").GetArrayLength() == 2 && limited.GetProperty("entries")[1].GetProperty("seq").GetInt64() == limited.GetProperty("last").GetInt64(), "limit returns the newest lines");
+        var chat = await Get(http, "api/logs/chat", token);
+        Check(chat.StatusCode == HttpStatusCode.OK && (await ReadJson(chat)).GetProperty("entries").ValueKind == JsonValueKind.Array, "chat log endpoint answers (empty without players)");
+        Check((await Get(http, "api/logs/system?after=abc", token)).StatusCode == HttpStatusCode.BadRequest, "malformed ?after is rejected with 400");
+
         // Graceful shutdown
         string usersDb = Path.Combine(server.Folder, "Database", "Users.db");
         DateTime beforeExit = DateTime.UtcNow;
@@ -210,6 +230,9 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(File.Exists(usersDb) && File.GetLastWriteTimeUtc(usersDb) > beforeExit, "Users.db written during shutdown (newer than the exit command)");
         string ini = File.ReadAllText(Path.Combine(server.Folder, "Server.ini"));
         // The test wrote only some keys; MapPath proves the server itself rewrote the file on shutdown.
+        string logFile = Path.Combine(server.Folder, "Logs.txt");
+        Check(File.Exists(logFile) && File.ReadAllText(logFile).Contains("Shutdown requested from console"), "Logs.txt is written in console mode, including the final lines before exit");
+        Check(!Directory.EnumerateFiles(server.Folder).Any(f => Path.GetFileName(f).StartsWith(".\\")), "no file names with a literal .\\ prefix");
         Check(ini.Contains("MapPath=") && ini.Contains("[WebAdmin]") && ini.Contains($"WebAdminPort={server.WebPort}"), "Server.ini rewritten on shutdown, including the [WebAdmin] section");
 
         bool reachable;

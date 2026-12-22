@@ -114,6 +114,32 @@ Check(cancelled + ran == pendingAtStop.Length, "every pending task settles at st
 Check(!MainThreadDispatcher.IsRunning, "dispatcher unbound after loop exit");
 Check(await Throws<InvalidOperationException>(() => MainThreadDispatcher.InvokeAsync(() => { })), "invoke after stop is rejected");
 
+// LogBuffer (P1-7): sequence-numbered ring buffer read by the web admin log pages.
+{
+    var buf = new LogBuffer(5);
+    var empty = buf.Read(-1, 10, out long last0, out long missed0);
+    Check(empty.Count == 0 && last0 == 0 && missed0 == 0, "log buffer: empty read");
+
+    for (int i = 1; i <= 3; i++) buf.Add(DateTime.UtcNow, "line " + i);
+    var all = buf.Read(-1, 10, out long last1, out _);
+    Check(all.Count == 3 && all[0].Seq == 1 && all[2].Text == "line 3" && last1 == 3, "log buffer: newest read returns entries oldest first");
+    Check(buf.Read(-1, 2, out _, out _).Select(e => e.Seq).SequenceEqual(new long[] { 2, 3 }), "log buffer: newest read honours the limit (keeps the newest)");
+    Check(buf.Read(1, 10, out _, out _).Select(e => e.Seq).SequenceEqual(new long[] { 2, 3 }), "log buffer: read after seq returns only newer entries");
+    Check(buf.Read(3, 10, out long last2, out long m2).Count == 0 && last2 == 3 && m2 == 0, "log buffer: caught-up reader gets nothing");
+
+    for (int i = 4; i <= 9; i++) buf.Add(DateTime.UtcNow, "line " + i); // 9 written, capacity 5 keeps 5..9
+    var wrapped = buf.Read(1, 10, out long last3, out long missed3);
+    Check(wrapped.Select(e => e.Seq).SequenceEqual(new long[] { 5, 6, 7, 8, 9 }) && last3 == 9 && missed3 == 3, "log buffer: overwritten entries are reported as missed (2..4)");
+    Check(buf.Read(7, 1, out _, out _).Single().Seq == 8, "log buffer: limit applies from the oldest unread entry");
+    Check(buf.Read(-1, 100, out _, out _).Count == 5, "log buffer: limit is clamped to capacity");
+
+    // Concurrent writers: every sequence is unique and the newest entries are retained.
+    var big = new LogBuffer(1000);
+    Parallel.For(0, 8, w => { for (int i = 0; i < 5000; i++) big.Add(DateTime.UtcNow, $"{w}:{i}"); });
+    var tail = big.Read(-1, 1000, out long bigLast, out _);
+    Check(bigLast == 40000 && tail.Count == 1000 && tail.Select(e => e.Seq).Distinct().Count() == 1000 && tail[0].Seq == 39001, "log buffer: 40000 concurrent adds keep unique sequences and the newest 1000");
+}
+
 if (failures > 0)
 {
     Console.Error.WriteLine($"{failures} of {checks} dispatcher checks failed.");
