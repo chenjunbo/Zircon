@@ -251,6 +251,18 @@ namespace MirDB
             if (commit)
                 Commit(SystemVersionPending, UsersChangesPending);
         }
+        /// <summary>
+        /// Rewrites every database file of this session's mode, changed or not, using the current
+        /// <see cref="Library.Encryption"/> key. Used to encrypt, decrypt or re-key a database:
+        /// <see cref="Save"/> skips files without changes, so it cannot do that.
+        /// </summary>
+        public void RewriteAll()
+        {
+            // Collections outside the mode are read-only and skip themselves; their file is not written either.
+            Parallel.ForEach(Collections, x => x.Value.SaveObjects());
+            Commit((Mode & SessionMode.System) == SessionMode.System, (Mode & SessionMode.Users) == SessionMode.Users);
+        }
+
         public void Commit()
         {
             if ((Mode & SessionMode.System) == SessionMode.System && string.IsNullOrWhiteSpace(SystemDatabaseVersion))

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Server.Envir;
 
 namespace Server
@@ -47,6 +47,21 @@ namespace Server
                 _stopRequested = false;
                 SEnvir.StartServer();
                 EnvironmentStartedUtc = DateTime.UtcNow;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Runs <paramref name="work"/> while the environment is stopped, holding the start gate so it cannot start meanwhile
+        /// (e.g. while the database files are rewritten).
+        /// </summary>
+        /// <returns>False, without running it, if the environment is not stopped.</returns>
+        public static bool RunWhileStopped(Action work)
+        {
+            lock (Gate)
+            {
+                if (ShutdownRequested || SEnvir.EnvirThread != null) return false;
+                work();
                 return true;
             }
         }

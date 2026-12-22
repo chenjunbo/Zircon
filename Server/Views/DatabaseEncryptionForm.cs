@@ -39,22 +39,29 @@ namespace Server.Views
                 return;
             }
 
+            // Session.Save skips unchanged files, so it left System.db unencrypted; DatabaseEncryption rewrites every
+            // file, checks the result and restores a backup on failure. The game world must not be running.
+            if (SEnvir.EnvirThread != null)
+            {
+                AlertControl.Show(this, "Encryption", "Stop the server before changing database encryption.", false);
+                return;
+            }
+
+            byte[] oldKey = Config.EncryptionEnabled ? SEnvir.CryptoKey : null;
+            byte[] newKey = chkEnabled.Checked ? Convert.FromBase64String(txtEncryptionKey.Text) : null;
+            try
+            {
+                DatabaseEncryption.Rewrite(oldKey, newKey);
+            }
+            catch (Exception ex)
+            {
+                AlertControl.Show(this, "Encryption", "Rewriting the database failed; the previous files were restored. " + ex.Message, false);
+                return;
+            }
+
             Config.EncryptionEnabled = chkEnabled.Checked;
             Config.EncryptionKey = txtEncryptionKey.Text;
-
-            var session = new Session(SessionMode.Both)
-            {
-                BackUpDelay = 60
-            };
-
-            session.Initialize(
-                Assembly.GetAssembly(typeof(ItemInfo)),
-                Assembly.GetAssembly(typeof(AccountInfo))
-            );
-
-            Library.Encryption.SetKey(Config.EncryptionEnabled ? Convert.FromBase64String(Config.EncryptionKey) : null);
-
-            session.Save(true);
+            SEnvir.CryptoKey = newKey;
 
             this.Close();
         }

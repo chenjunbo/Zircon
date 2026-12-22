@@ -34,7 +34,7 @@
       dirtyInfo.textContent = dirty.size ? t('cfg.dirty', { n: dirty.size }) : '';
       for (const b of tabs.children) {
         const sec = data.sections.find(s => s.name === b.dataset.section);
-        b.classList.toggle('changed', sec.fields.some(f => dirty.has(f.name)));
+        if (sec) b.classList.toggle('changed', sec.fields.some(f => dirty.has(f.name)));
       }
     }
 
@@ -71,7 +71,54 @@
       updateBar();
     }
 
+    const ENC = '__encryption';
+
+    async function renderEncryption() {
+      body.textContent = '';
+      body.appendChild(el('h2', null, t('enc.title')));
+      body.appendChild(el('p', 'muted', t('enc.intro')));
+      const info = el('dl', 'kv');
+      const res = el('p', 'action-result');
+      body.append(info, res);
+      let st;
+      try { st = await Api.get('api/encryption'); } catch (err) { res.classList.add('error'); res.textContent = Api.errorText(err); return; }
+      if (active !== ENC) return;
+      const fileText = v => t('enc.file.' + v);
+      for (const [k, v] of [['enc.state', st.enabled ? t('enc.on') : t('enc.off')], ['enc.fingerprint', st.fingerprint || '–'],
+        ['enc.systemFile', fileText(st.system)], ['enc.usersFile', fileText(st.users)]]) info.append(el('dt', null, t(k)), el('dd', null, v));
+
+      const actions = el('div', 'toolbar');
+      const run = async (payload, okKey) => {
+        for (const b of actions.querySelectorAll('button')) b.disabled = true;
+        res.classList.remove('error'); res.textContent = t('enc.working');
+        try {
+          const r = await Api.post('api/encryption', payload);
+          await renderEncryption();
+          body.querySelector('.action-result').textContent = t(okKey) + ' ' + t('enc.backup', { path: r.backup });
+        } catch (err) {
+          res.classList.add('error'); res.textContent = Api.errorText(err);
+          for (const b of actions.querySelectorAll('button')) b.disabled = false;
+        }
+      };
+      if (!st.worldStopped) body.appendChild(el('p', 'action-result error', t('enc.stopFirst')));
+      if (!st.enabled) {
+        const on = button(t('enc.enable'), 'btn btn-primary');
+        on.addEventListener('click', () => run({ enabled: true }, 'enc.enabledOk'));
+        actions.appendChild(on);
+      } else {
+        const rekey = button(t('enc.rekey'));
+        rekey.addEventListener('click', () => run({ enabled: true, newKey: true }, 'enc.rekeyOk'));
+        const off = button(t('enc.disable'), 'btn btn-danger');
+        off.addEventListener('click', () => run({ enabled: false }, 'enc.disabledOk'));
+        actions.append(rekey, off);
+      }
+      for (const b of actions.querySelectorAll('button')) b.disabled = !st.worldStopped;
+      body.insertBefore(actions, res);
+      body.appendChild(el('p', 'muted small', t('enc.note')));
+    }
+
     function renderSection() {
+      if (active === ENC) { renderEncryption(); return; }
       body.textContent = '';
       const sec = data.sections.find(s => s.name === active);
       body.appendChild(el('h2', null, label('cfgs.', sec.name)));
@@ -107,6 +154,11 @@
         b.addEventListener('click', () => { active = s.name; renderTabs(); renderSection(); });
         tabs.appendChild(b);
       }
+      const eb = button(t('enc.title'), 'config-tab');
+      eb.dataset.section = ENC;
+      eb.setAttribute('aria-current', active === ENC ? 'true' : 'false');
+      eb.addEventListener('click', () => { active = ENC; renderTabs(); renderSection(); });
+      tabs.appendChild(eb);
       updateBar();
     }
 
@@ -114,7 +166,7 @@
       try {
         data = await Api.get('api/config');
         intro.textContent = t('cfg.intro', { file: data.file });
-        if (!active || !data.sections.some(s => s.name === active)) active = data.sections[0].name;
+        if (!active || (active !== ENC && !data.sections.some(s => s.name === active))) active = data.sections[0].name;
         renderTabs(); renderSection();
       } catch (err) { intro.textContent = Api.errorText(err); }
     }

@@ -102,6 +102,7 @@ namespace Server.WebAdmin
             PlayerEndpoints.Map(app);
             ConfigEndpoints.Map(app);
             UserDataEndpoints.Map(app);
+            EncryptionEndpoints.Map(app);
         }
 
         private static async Task<IResult> GetHealth()

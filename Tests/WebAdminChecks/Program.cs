@@ -503,6 +503,68 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var udPaged = await ReadJson(await Get(http, "api/userdata/drops?pageSize=1&page=2", token));
         Check(udPaged.GetProperty("items").GetArrayLength() == 1 && udPaged.GetProperty("page").GetInt32() == 2, "paging works");
 
+        // Database encryption (P1-13)
+        async Task<HttpResponseMessage> PostEnc(object body) => await PostJson(http, "api/encryption", token, body);
+        async Task<bool> WaitState(string state, int seconds) =>
+            await WaitUntil(async () => (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString() == state, TimeSpan.FromSeconds(seconds));
+        string dbFolder = Path.Combine(server.Folder, "Database");
+        Check((await http.GetAsync("api/encryption")).StatusCode == HttpStatusCode.Unauthorized, "/api/encryption requires login");
+        var enc0 = await ReadJson(await Get(http, "api/encryption", token));
+        Check(!enc0.GetProperty("enabled").GetBoolean() && enc0.GetProperty("system").GetString() == "plain" && enc0.GetProperty("users").GetString() == "plain",
+            "encryption status: off, both files plain");
+        var encRunning = await PostEnc(new { enabled = true });
+        Check(encRunning.StatusCode == HttpStatusCode.Conflict && (await ReadJson(encRunning)).GetProperty("error").GetString() == "not_stopped", "changing encryption while the world runs returns 409");
+        await Send(http, HttpMethod.Post, "api/server/stop", token);
+        Check(await WaitState("stopped", 30), "world stopped for the encryption change");
+        Check((await PostEnc(new { enabled = true, key = "bm90LWEta2V5" })).StatusCode == HttpStatusCode.BadRequest, "a key that is not 32 bytes is rejected");
+        var encOn = await PostEnc(new { enabled = true });
+        var encOnBody = await ReadJson(encOn);
+        Check(encOn.StatusCode == HttpStatusCode.OK && encOnBody.GetProperty("status").GetProperty("system").GetString() == "encrypted"
+              && encOnBody.GetProperty("status").GetProperty("users").GetString() == "encrypted", "enabling encrypts System.db and Users.db");
+        Check(Directory.Exists(encOnBody.GetProperty("backup").GetString()) && !encOnBody.GetRawText().Contains("EncryptionKey"), "a backup is made; the key is not returned");
+        string fp1 = encOnBody.GetProperty("status").GetProperty("fingerprint").GetString()!;
+        string iniEnc = File.ReadAllText(Path.Combine(server.Folder, "Server.ini"));
+        string keyLine = iniEnc.Split('\n').Select(l => l.Trim()).First(l => l.StartsWith("EncryptionKey="));
+        Check(iniEnc.Contains("EncryptionEnabled=True") && keyLine.Length > "EncryptionKey=".Length + 40, "Server.ini holds the new setting and key");
+        Check((await PostEnc(new { enabled = true })).StatusCode == HttpStatusCode.Conflict, "enabling again changes nothing (409)");
+        Check(!(await ReadJson(await Get(http, "api/config", token))).GetRawText().Contains(keyLine.Substring("EncryptionKey=".Length)), "the settings page does not reveal the key either");
+
+        await Send(http, HttpMethod.Post, "api/server/start", token);
+        Check(await WaitState("running", 60) && (await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, "the world starts on the encrypted database and logins work");
+
+        // A database the configured key cannot read: the world refuses to start, the process stays up.
+        await Send(http, HttpMethod.Post, "api/server/stop", token);
+        await WaitState("stopped", 30);
+        string usersPath = Path.Combine(dbFolder, "Users.db");
+        byte[] goodUsers = File.ReadAllBytes(usersPath);
+        string tmp = Path.Combine(Path.GetTempPath(), "ZirconEncTamper-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+        File.Copy(Path.Combine(dbFolder, "System.db"), Path.Combine(tmp, "System.db"));
+        File.Copy(usersPath, Path.Combine(tmp, "Users.db"));
+        Server.Envir.DatabaseEncryption.Rewrite(Convert.FromBase64String(keyLine.Substring("EncryptionKey=".Length)), Server.Envir.DatabaseEncryption.NewKey(), tmp);
+        Library.Encryption.SetKey(null);
+        File.Copy(Path.Combine(tmp, "Users.db"), usersPath, true);
+        Directory.Delete(tmp, true);
+        Check(!File.ReadAllBytes(usersPath).SequenceEqual(goodUsers), "test setup: Users.db re-encrypted with another key");
+        await Send(http, HttpMethod.Post, "api/server/start", token);
+        await Task.Delay(3000);
+        var badLog = await ReadJson(await Get(http, "api/logs/system?limit=50", token));
+        Check((await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString() == "stopped" && !server.HasExited
+              && badLog.GetProperty("entries").EnumerateArray().Any(e => (e.GetProperty("text").GetString() ?? "").Contains("cannot be read with the configured key")),
+            "a database the key cannot read is refused at start; the process stays up and logs why");
+        File.WriteAllBytes(usersPath, goodUsers);
+
+        var rekey = await ReadJson(await PostEnc(new { enabled = true, newKey = true }));
+        Check(rekey.GetProperty("status").GetProperty("fingerprint").GetString() != fp1, "re-keying gives a new key fingerprint");
+        var encOff = await ReadJson(await PostEnc(new { enabled = false }));
+        Check(!encOff.GetProperty("status").GetProperty("enabled").GetBoolean() && encOff.GetProperty("status").GetProperty("system").GetString() == "plain"
+              && encOff.GetProperty("status").GetProperty("users").GetString() == "plain", "disabling stores both files plain again");
+        await Send(http, HttpMethod.Post, "api/server/start", token);
+        Check(await WaitState("running", 60) && (await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, "the world runs again on the plain database");
+        var encLog = await ReadJson(await Get(http, "api/logs/system?limit=300", token));
+        var encLines = encLog.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").Where(l => l.Contains("Database encryption")).ToList();
+        Check(encLines.Count >= 3 && !encLines.Any(l => l.Contains(keyLine.Substring("EncryptionKey=".Length))), "encryption changes are logged without the key");
+
         // Graceful shutdown
         string usersDb = Path.Combine(server.Folder, "Database", "Users.db");
         DateTime beforeExit = DateTime.UtcNow;

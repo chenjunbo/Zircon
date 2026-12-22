@@ -20,7 +20,8 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 231，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 248，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -109,7 +110,21 @@
 | **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`js/pages/players.js`、`Tests/WebAdminChecks/GameBot.cs` | [x] |
 | **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`js/pages/config.js` | [x] |
 | **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | `UserDataEndpoints.cs`、`js/pages/userdata.js` | [x] |
-| **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+| **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | `ServerLibrary/Envir/DatabaseEncryption.cs`、`EncryptionEndpoints.cs`、配置页的「数据库加密」 | [x] |
+
+> **P1-13 说明**
+> - 接口：`GET /api/encryption` 返回是否开启、密钥指纹（SHA-256 的前 8 位十六进制）、两个库文件当前是加密、明文还是不存在。`POST /api/encryption {enabled, key?, newKey?}` 可以开启、关闭或更换密钥，**必须先停止游戏世界**（否则返回 409 not_stopped）。修改期间持有启动锁（`ServerControl.RunWhileStopped`），世界不能同时启动。**密钥从不返回**，只保存在 Server.ini 里。日志记录操作内容和指纹。
+> - 流程（`DatabaseEncryption.Rewrite`，Web 和旧的 WinForms 窗口共用）：先确认旧密钥能读出每个文件的文件头 → 备份到 `Database/EncryptionBackup-<时间>/` → 读入 → 用新密钥**重写全部文件**（新增 `Session.RewriteAll`）→ 重新读一遍，核对记录数和文件格式 → 任何一步失败都恢复备份和原密钥。
+> - **修掉的问题**（都有测试覆盖）：
+>   1. **原来的加密窗口只会加密 Users.db，System.db 仍是明文**：它调用的 `Session.Save` 会跳过没有改动的文件。已用测试复现。
+>   2. **AES 用错密钥并不会报错，而是读出乱码**：重写会把乱码写回去、毁掉数据库；**服务器启动时也一样**，下次存档会覆盖 Users.db。新增 `Encryption.CurrentKeyReads`：解密第一个数据块，检查文件头是否合法。重写之前、加载数据库之前都会先检查。
+>   3. `Encryption.GetReader` 判断"文件已加密但没有密钥"并报错时，**没有关闭已经打开的文件**，导致文件一直被锁。
+>   4. MirDB 的文件路径是用"目录 + System.db"直接拼出来的，目录末尾没有斜杠时，会读到空库、把文件写到别处。现在统一补上斜杠，并检查确实读到了 System.db。
+>   5. 环境线程**启动失败**（例如数据库读不出来）时，不再让整个进程崩溃，而是记录日志、回到"已停止"状态，Web 后台保持可用。
+> - 前端：配置页左侧最后一项是「数据库加密」，显示状态、指纹、两个文件的状态，有开启、换密钥、关闭三个按钮。游戏世界运行时按钮不可用，并提示先停止。
+> - 测试：新增 T-ENC 共 21 项；T-WEB 新增 17 项，覆盖运行中被拒、非法密钥、开启后两个文件都加密、生成备份、ini 写入、不回显密钥、加密库能正常启动和登录、**用读不出的库启动会被拒绝但进程不退出**、换密钥、关闭、日志里不出现密钥。Chrome 人工测试：开启 → 显示已加密和指纹 → 关闭 → 明文；启动世界后数据完整。
+> - **安全提醒**（已写在页面上）：上游会在每个客户端连接时把这个密钥发过去（`S.Connected.DatabaseKey`，客户端要用它读 System.db），所以这个加密只能防止直接复制数据库文件，**不能当作真正的机密**。Users.db 用的是同一把密钥。以后可以考虑 Users.db 单独用一把密钥，或者只加密 System.db，放到阶段 2 再评估（见风险第 9 条）。
+
 
 > **P1-12 说明**
 > - 接口：`GET /api/userdata/{mail|drops|conquest|payments|sales}?q=&sort=&desc=&page=&pageSize=` 是一个通用的只读列表。服务端同时返回列定义（键和类型），前端据此画表格。支持按任意列排序。搜索会匹配所有文本列，以及账号邮箱、角色名。`GET /api/userdata/mail/{编号}` 返回邮件正文和附件，`GET /api/userdata/payments/{编号}` 返回 PayPal 的原始通知内容。
@@ -292,6 +307,8 @@
 5. **IME**（P4-3）：中文输入法是跨平台客户端里最容易出问题的一项，计划尽早做一个原型来验证。
 6. **Linux 路径**：`Session` 默认路径是 `.\Database\`，`Config.MapPath` 是 `.\Map\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。（`Logs.txt` 和 `Chat Logs.txt` 的路径已在 P1-7 修复。）
 7. **角色名不支持中文**：上游 `Globals.CharacterReg` 是 `^[A-Za-z0-9]{3,15}$`，中文名会建角色失败（P1-10 测试中发现）。面向中文玩家需要放开，但要同时考虑长度、易混字符、客户端显示等问题。在阶段 2 移植分支功能时处理（分支里怎么做的要先查清楚）。
+8. **【待你决定】用户数据是否允许直接修改**（2026-12-22 记录）：原来桌面版的用户数据表格（邮件、掉落进度、攻城统计、元宝充值、商城销售）可以直接修改；Web 版（P1-12）目前做成了**只读**，因为这些是玩家的历史记录，随手修改容易导致数据对不上。需要补发物品时，可以用「在线玩家 → 发放物品」（P1-10），以后也可以用 P1-14 的通用编辑器。**如果你需要在用户数据页直接修改，告诉我，再加上编辑功能。** 做 P1-14 时会再问一次。
+9. **数据库加密强度**（P1-13 发现）：服务器会把数据库密钥发给每个连接的客户端，而 Users.db 用的也是这把密钥。如果要真正保护玩家数据，Users.db 需要单独用一把只有服务器知道的密钥（需要改 MirDB 和协议），在阶段 2 评估。
 
 ---
 
@@ -315,3 +332,4 @@
 | 2026-12-22 | P1-10 | 在线玩家：列表、传送（死亡时回城复活）、发物品和货币、私信、全服公告、地图和物品自动补全；协议级测试机器人 GameBot 和 Run C（官方数据）；`--bot` 人工测试模式；修复地图文件名是数字时的匹配错误；记录中文角色名问题和客户端 System.db 问题 | T-WEB：通过 186 项（Run C 48 项）；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试和回城复活脚本验证通过 |
 | 2026-12-22 | P1-11 | 服务器配置：全部 126 个字段按分区编辑；整批校验、在游戏线程上生效、立即写入 ini；标出需要重启的项；密钥不回显；修改主密码后其他主密码会话失效 | T-WEB：通过 216 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-12 | 用户数据：邮件、掉落进度、攻城统计、元宝充值、商城销售的只读列表和详情；账号页支持用地址直接打开详情；种子工具生成这些记录 | T-WEB：通过 231 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
+| 2026-12-22 | P1-13 | 数据库加密：开启、关闭、换密钥（停服、备份、全部重写、校验、失败恢复）；修复原来的窗口漏加密 System.db、错误密钥读出乱码、文件锁泄漏、MirDB 路径拼接、启动失败导致进程崩溃；新增 T-ENC；按用户要求记录用户数据只读的待决事项 | T-ENC：通过 21 项；T-WEB：通过 248 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |

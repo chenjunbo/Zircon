@@ -401,7 +401,21 @@ namespace Server.Envir
         {
             if (Started || EnvirThread != null) return;
 
-            EnvirThread = new Thread(() => EnvirLoop()) { IsBackground = true };
+            EnvirThread = new Thread(() =>
+            {
+                try
+                {
+                    EnvirLoop();
+                }
+                catch (Exception ex) when (!Started)
+                {
+                    // Failed while starting (e.g. the database cannot be read): report it and stay stopped instead of
+                    // taking the whole process down, so a host such as the web admin can still show what happened.
+                    Log($"Environment failed to start: {ex.Message}");
+                    WriteLogs();
+                    EnvirThread = null;
+                }
+            }) { IsBackground = true };
             EnvirThread.Start();
         }
 
@@ -446,6 +460,14 @@ namespace Server.Envir
         private static void LoadDatabase()
         {
             Random = new Random();
+
+            // A wrong AES key does not fail on its own: it reads garbage, which the next save would write over Users.db.
+            foreach (string file in new[] { "System.db", "Users.db" })
+            {
+                string path = Path.Combine(DatabaseEncryption.DefaultRoot, file);
+                if (File.Exists(path) && !Library.Encryption.CurrentKeyReads(path))
+                    throw new ApplicationException($"{file} is encrypted and cannot be read with the configured key ([System] EncryptionEnabled / EncryptionKey).");
+            }
 
             Session = new Session(SessionMode.Users)
             {
