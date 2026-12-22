@@ -1,7 +1,9 @@
 ﻿using Library;
 using Server.Envir;
+using Server.WebAdmin;
 using System;
 using System.Reflection;
+using System.Threading;
 
 namespace Server
 {
@@ -33,18 +35,52 @@ namespace Server
 
             Console.CancelKeyPress += Console_CancelKeyPress;
 
-            // We check EnvirThread why when SEnvir is full stoped, set this to null...
-            while (SEnvir.EnvirThread != null)
+            try
             {
-                var command = Console.ReadLine();
-
+                WebAdminHost.Start();
             }
+            catch (Exception ex)
+            {
+                SEnvir.Log($"Web admin failed to start: {ex.Message}");
+            }
+
+            // Console commands are read on a background thread so the main thread can notice shutdown
+            // even while ReadLine is blocked, and so a closed/redirected stdin (Docker, services) cannot spin.
+            new Thread(ReadConsoleCommands) { IsBackground = true, Name = "ConsoleInput" }.Start();
+
+            // EnvirThread is set to null once SEnvir has fully stopped (after saving).
+            while (SEnvir.EnvirThread != null)
+                Thread.Sleep(100);
+
+            WebAdminHost.Stop();
 
             ConfigReader.Save(typeof(Config).Assembly);
         }
 
+        private static void ReadConsoleCommands()
+        {
+            while (true)
+            {
+                string command = Console.ReadLine();
+
+                if (command == null) return; // stdin closed: stop listening, keep the server running.
+
+                switch (command.Trim().ToLowerInvariant())
+                {
+                    case "exit":
+                    case "quit":
+                    case "stop":
+                        SEnvir.Log("Shutdown requested from console.");
+                        SEnvir.Started = false;
+                        return;
+                }
+            }
+        }
+
         private static void Console_CancelKeyPress(object sender, ConsoleCancelEventArgs e)
         {
+            // Keep the process alive so the environment loop can save before exiting.
+            e.Cancel = true;
             SEnvir.Started = false;
         }
     }

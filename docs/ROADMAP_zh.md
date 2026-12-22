@@ -20,11 +20,12 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed 14 dispatcher checks`（检查数只增不减） |
-| T-SRV | 把 `D:\code\Debug\ServerCore\` 复制到临时目录，用 `Tools/SeedTestDatabase` 生成测试库，然后启动 `ServerCore.exe` | 日志出现 `Network Started` 和 `Loading Time`，无异常（`Ctrl+C` 正常保存退出这一项暂未自动化） |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 13）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
 
-阶段 1 起会新增测试项目 `Tests/WebAdminChecks`，用来自动验收 Web API，并加入回归基线。
+`Tests/WebAdminChecks` 已经加入回归基线（T-WEB），Web 后台的每个接口完成时，都要在这里补上对应的检查。
 
 ---
 
@@ -73,9 +74,12 @@
   - 实现约定：服务器没运行时调用会被拒绝（`InvalidOperationException`），不会在调用方线程上偷偷执行；在游戏主线程内部调用时直接同步执行（避免死锁）；每帧只处理本帧开始前已入队的任务，防止 Web 请求把主循环拖住。
   - 原因：分支的 Web 后台直接在 HTTP 线程里改游戏对象，有竞态风险。这里规定：**所有写操作必须通过 Invoke 交给游戏主线程执行**。
   - 验收：`Tests/DispatcherChecks`（T-DISP）共 14 项：16 线程 × 1000 次并发调用结果正确、都在循环线程上执行、返回值和异常能传回调用方、出异常后循环继续、嵌套调用不死锁、忙碌帧之后排队的任务能完成、在其他线程调用 ProcessQueue 会被拒绝、停止时待执行任务都有结果；T-BUILD、T-ITEM、T-LOOT
-- [ ] **P1-2 ServerCore 托管 Web**：`ServerCore` 改用 `Microsoft.NET.Sdk.Web`（或者引用 ASP.NET Core 的 FrameworkReference）；新增 `ServerCore/WebAdmin/`，在里面用 Kestrel 启动，端口配置写在 `Config`（`WebAdminPort`，默认 7080）。
-  - 和现有的 `ServerLibrary/Envir/WebServer.cs`（HttpListener，用于账号激活和支付回调）共存。端口要分开，或者把这部分迁移成 Kestrel 路由（迁移的话另开任务 P1-2b 评估）。
-  - 验收：启动后 `GET /api/health` 返回 200；T-SRV
+- [x] **P1-2 ServerCore 托管 Web**：`ServerCore.csproj` 加了 `FrameworkReference Microsoft.AspNetCore.App`；新增 `ServerCore/WebAdmin/WebAdminHost.cs`，用 Kestrel 加 Minimal API；提供 `GET /api/health`，它会经过 MainThreadDispatcher 到游戏主线程读取在线人数，2 秒没回应就返回 503 busy。
+  - 新配置分区 `[WebAdmin]`（在 `ServerLibrary/Envir/Config.cs`）：`EnableWebAdmin=True`、`WebAdminBindAddress=127.0.0.1`、`WebAdminPort=7080`。**默认只监听本机**，Docker 部署时改成 0.0.0.0（P1-20）；在 P1-3 的登录认证做完之前，不要对外开放。
+  - 和旧的 `WebServer.cs` 并存：它默认关闭，用的是 80 端口，和 7080 不冲突。是否合并留到 P1-2b 再评估。
+  - 顺带修了上游 ServerCore 的两个缺陷：(1) Ctrl+C 时没有设置 `e.Cancel = true`，进程会被直接杀掉、**来不及存档**；(2) 输入被重定向或关闭时（Docker、服务模式），`Console.ReadLine()` 一直返回 null，主循环空转占满 CPU。现在改为后台线程读命令；新增 `exit`、`quit`、`stop` 命令用于正常关服。
+  - `Tools/SeedTestDatabase` 的生成逻辑拆到了 `Seed.cs`，供测试共用。
+  - 验收：T-WEB 共 13 项全部通过，包括：health 返回 200 且在线人数是经过游戏主线程读到的；未知路由返回 404；50 个并发请求都成功；绑定 127.0.0.1 时局域网地址访问不到；`exit` 正常关服，退出码 0；Users.db 已保存；Server.ini 在关服时重写并带上 [WebAdmin] 分区；关服后 Web 端口已关闭。T-SRV（官方库加地图）人工验证通过。**Ctrl+C 存档没有做自动化测试**（Windows 上不好用程序发 Ctrl+C），代码改动只有一行 `e.Cancel = true`。
 - [ ] **P1-3 认证**：JWT 登录，参考分支的 `Server/WebApi/Auth/JwtHelper.cs` 和 `AuthEndpoints.cs`。管理员身份来自上游的 `AccountInfo.Identity`；首次启动的初始化管理员流程参考分支的 `init-admin`。
   - 验收：未登录访问受保护接口返回 401；身份等级不足返回 403；token 过期后可以刷新
 - [ ] **P1-4 前端框架**：`ServerCore/wwwroot/`，静态 HTML + JS，参考分支 `wwwroot` 的布局（`api.js`、`auth.js`、主题），中英文双语。
@@ -219,3 +223,4 @@
 | 2026-12-22 | P0-4（分析） | 新增 `Tools/InspectDatabase`：只读，逐类型逐字段对比文件头和当前代码，并在副本上做一次完整加载。检查了你提供的 System.db 和 Users.db | 能加载；缺 Gold 货币，服务器无法启动；发现 MirDB 在字段类型变宽时会静默丢值；判定为中文分支格式的库 |
 | 2026-12-22 | P0-5 | 在 LOMCN 找到官方数据（需要登录）；下载官方 Database 20251014 并解压，Client.7z 正在下载；分支库挪到 `ZirconTestData\fork-db-2022\` | InspectDatabase：兼容；T-SRV（官方库、无地图）：启动成功 |
 | 2026-12-22 | P0-5 | 下载并解压 Client.7z（含地图）；安装 7-Zip；写好测试用的 Server.ini | 校验通过；T-SRV（官方库加地图）：地图相关错误从约 1900 行降到 0；全量加载地图无报错 |
+| 2026-12-22 | P1-2 | ServerCore 托管 Kestrel Web 后台，提供 `/api/health`；新增 `[WebAdmin]` 配置；修复 Ctrl+C 不存档和输入关闭时空转两个问题；新增 `exit` 命令；新增 `Tests/WebAdminChecks`（T-WEB） | T-WEB：通过 13 项；T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；T-SRV（官方库加地图）：health 返回 running，局域网地址不可达，exit 后退出码 0 |

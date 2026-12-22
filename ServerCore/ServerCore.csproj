@@ -15,6 +15,10 @@
     <PackageReference Include="autofac" Version="8.1.1" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Web admin (Kestrel + minimal APIs) hosted inside the console server. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\LibraryCore\LibraryCore.csproj" />
     <ProjectReference Include="..\ServerLibrary\ServerLibrary.csproj" />
   </ItemGroup>

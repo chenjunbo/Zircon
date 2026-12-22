@@ -156,6 +156,12 @@ namespace Server.Envir
         public static int FishPointFailureRewardMin { get; set; } = 0;
         public static int FishPointFailureRewardMax { get; set; } = 5;
 
+        [ConfigSection("WebAdmin")]
+        public static bool EnableWebAdmin { get; set; } = true;
+        /// <summary>Address the admin site listens on. Loopback by default; set 0.0.0.0 (e.g. in Docker) to expose it.</summary>
+        public static string WebAdminBindAddress { get; set; } = "127.0.0.1";
+        public static ushort WebAdminPort { get; set; } = 7080;
+
         public static void LoadVersion()
         {
             try
