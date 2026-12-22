@@ -299,8 +299,8 @@
 
 | 任务 | 功能 | 分支参考源码 | 上游现状 | 状态 |
 |---|---|---|---|---|
-| **P2-1** | 挂机 / 自动打怪：挂机配置、技能配置、切换寻怪模式、挂机时长 | 服务端 `Server/Envir/SConnection.cs`、`Server/Models/PlayerObject.cs`；客户端 `Scenes/Views/BigPatchDialog.cs`、`Envir/CConnection.cs`、`Models/UserObject.cs`、`Scenes/GameScene.cs`（相关包：AutoFightConfChanged、SkillConfig、Qiehuanxunzhaoguaiwumoshi、AutoTimeChanged） | 无。可以复用上游的 **AutoPath**（`Models/AutoPath`）来寻路 | [ ] |
-| **P2-2** | 拾取过滤 | `SConnection.cs`（PktFilterItem、PickUpA/C/S）；客户端 `BigPatchDialog.cs` | 只有组队拾取筛选（GroupLoot），没有个人拾取过滤 | [ ] |
+| **P2-1** | 挂机 / 自动打怪：挂机配置、技能配置、切换寻怪模式、挂机时长 | 服务端 `Server/Envir/SConnection.cs`、`Server/Models/PlayerObject.cs`；客户端 `Scenes/Views/BigPatchDialog.cs`、`Envir/CConnection.cs`、`Models/UserObject.cs`、`Scenes/GameScene.cs`（相关包：AutoFightConfChanged、SkillConfig、Qiehuanxunzhaoguaiwumoshi、AutoTimeChanged） | 无。可以复用上游的 **AutoPath**（`Models/AutoPath`）来寻路 （**查清楚了**：在分支「辅助」窗口里，移植范围见「待你决定」第 18 条） | [ ] |
+| **P2-2** | 拾取过滤 | `SConnection.cs`（PktFilterItem、PickUpA/C/S）；客户端 `BigPatchDialog.cs` | 只有组队拾取筛选（GroupLoot），没有个人拾取过滤 （**查清楚了**：在分支「辅助」窗口里，移植范围见「待你决定」第 18 条） | [ ] |
 | **P2-3** | 背包 / 仓库整理 | `SortBagItem`、`SortStorageItem`；客户端 `InventoryDialog.cs`、`StorageDialog.cs` | **上游已有 `C.ItemSort`**（背包、仓库、零件仓库）。核对结果：上游先合并没满的堆叠（分支不合并），再按 类型 → 名称 → 数量 排；分支按 类型 → 数据库顺序（一般是从低级到高级）→ 强化等级 → 附加属性数 → 耐久 排，零件按要合成的物品归在一起。已加配置 `ItemSortByDatabaseOrder`（默认关 = 上游排法；开 = 分支排法，堆叠照样合并），配置页可改、立即生效。默认用哪个见「待你决定」第 14 条。测试：T-WEB 新增 2 项（Run C：管理员机器人造出名称顺序和数据库顺序相反的两种药水，两种排法各整理一次，检查顺序和堆叠合并） | [x] |
 | **P2-4** | 客户端文件校验 / 自动更新 | `CheckClientHash`、`CheckClientDb`、`UpgradeClient`；服务端 `SConnection.cs`；客户端 `CEnvir.cs`、`LoginScene.cs`；启动器 `CConnection.cs`、`CEnvir.cs` | 上游 Launcher 通过 HTTP 补丁清单更新（`PatchManager` 负责生成）。**先决定保留哪种机制**，倾向于保留上游的 HTTP 方式，只补一个"服务端强制校验客户端版本"的功能 | [ ] |
 | **P2-5** | 赏金 / 元宝 | `HuntGoldChanged`、`GameGoldChanged`；`SEnvir.cs`、`MapObject.cs`、`PlayerObject.cs` | **上游已有** `CurrencyType.HuntGold` / `GameGold` 多货币系统。只需核对分支特有的获取规则（例如打怪掉赏金）。**核对结果：获取规则和上游完全一样**（每分钟攒 1 点可用赏金、上限 15，打怪时取走 1 点；在攻城地图上每分钟直接加 1 赏金；充值时推荐人得十分之一赏金），不用改。分支多的只有 3 个 GM 命令，已补上：`@REMOVEGAMEGOLD`（`@撤销充值`，扣回元宝和推荐人的分成）、`@REFUNDGAMEGOLD`（`@退还元宝`）、`@REFUNDHUNTGOLD`（`@退还赏金`），数量必须大于 0（分支不检查）。测试：T-WEB 新增 3 项（Run C：管理员机器人执行这几个命令，检查收到的货币变化） | [x] |
@@ -385,6 +385,7 @@
 15. **【待你决定】按品质限制武器最高精炼等级（P2-7 剩下的部分）**：分支里普通品质的武器最高只能到 14 级、高级 17 级、极品 20 级（可配置），上游所有武器都能到最高级。要做的话服务端和客户端都要改（客户端要知道上限，才能正确显示等级和「Max」、预测升级），需要加一个新数据包（放在编号最后，不影响已有数据包）。可选：①（建议）做，默认关闭（=上游，所有品质都能到最高级），开了才按品质限制；②不做。
 16. **【待你决定】新启动器要不要先登录（P2-6 → P3-1）**：分支的启动器在启动游戏前就用账号密码登录游戏服务器，显示角色列表，然后再开客户端；上游启动器只负责更新文件，账号在客户端里登录。可选：①（建议）新启动器只负责更新，和上游一样，登录留在客户端（简单，不用新的登录数据包）；②照分支做，启动器先登录（要加登录数据包，并把登录状态交给客户端）。
 17. **【待你决定】补丁管理工具的最终形式（P3-3）**：已经去掉 DevExpress，现在是普通 Windows 窗口程序。可选：①（建议）再加命令行模式（`PatchManager --client <目录> --upload ...`），方便在 Linux/Mac 和自动化脚本里生成、上传补丁，窗口版保留；②做进 Web 后台（在后台页面上传、生成补丁清单，需要把客户端文件放到服务器上）；③维持现在的窗口程序。
+18. **【待你决定】分支的「辅助」窗口要移植多少（P2-1 挂机、P2-2 拾取过滤）**：这两项都在分支客户端的 `BigPatchDialog.cs`（4685 行）里，同一个窗口还有：自动技能、自动练技能、自动喊话/自动回复、天气效果、屏蔽 NPC/怪物白字、挂机统计（每分钟经验/金币/赏金/杀怪）、便签、来消息提示音。分支的拾取过滤是**客户端自己决定捡哪些物品**，再用 `PickUpS` 把物品位置发给服务端；宠物拾取过滤用 `PktFilterItem` 发文本。上游只有「高亮物品名」（`FilterDropDialog`，10 个名字）和自动喝药（`AutoPotionDialog`）。可选：①（建议）分几步做：先做**服务端的个人拾取过滤**（按物品类型/品质/名字，存在角色上，服务端捡东西时检查，客户端只发设置，不让客户端指定捡哪个），再做挂机（服务端挂机，客户端只发开关和技能设置），其余小功能（喊话、天气、屏蔽白字、统计）按需挑；②整个窗口照分支移植（工作量最大，拾取逻辑留在客户端）；③不做。
 
 ---
 
@@ -437,3 +438,4 @@
 | 2026-12-23 | P3-4 | ImageManager 去掉 DevExpress，改用普通 WinForms 控件 | 编译 0 错误 0 警告；启动冒烟测试窗口正常 |
 | 2026-12-23 | P3-3 第 1 步 | PatchManager 去掉 DevExpress，改用普通 WinForms 控件；最终形式列入「待你决定」第 17 条 | 编译 0 错误 0 警告；启动冒烟测试窗口正常 |
 | 2026-12-23 | 待你决定第 7 条 | 查清分支的角色名规则（允许汉字、长度 2～8），写入选项 | 只改文档 |
+| 2026-12-23 | P2-1/P2-2 调查 | 分支挂机和拾取过滤都在客户端 BigPatchDialog（4685 行）里；移植范围列入「待你决定」第 18 条 | 只改文档 |
