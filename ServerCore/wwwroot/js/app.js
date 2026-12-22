@@ -27,7 +27,7 @@
       { id: 'economy', label: 'nav.economy', task: 'P1-15' },
     ] },
     { group: 'nav.system', pages: [
-      { id: 'config', label: 'nav.config', task: 'P1-11' },
+      { id: 'config', label: 'nav.config' },
       { id: 'diagnostics', label: 'nav.diagnostics', task: 'P1-17' },
     ] },
   ];

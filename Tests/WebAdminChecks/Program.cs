@@ -388,6 +388,89 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(chat.StatusCode == HttpStatusCode.OK && (await ReadJson(chat)).GetProperty("entries").ValueKind == JsonValueKind.Array, "chat log endpoint answers (empty without players)");
         Check((await Get(http, "api/logs/system?after=abc", token)).StatusCode == HttpStatusCode.BadRequest, "malformed ?after is rejected with 400");
 
+        // Settings (P1-11)
+        Check((await http.GetAsync("api/config")).StatusCode == HttpStatusCode.Unauthorized, "/api/config requires login");
+        var cfg = await ReadJson(await Get(http, "api/config", token));
+        JsonElement CfgField(JsonElement doc, string name) => doc.GetProperty("sections").EnumerateArray()
+            .SelectMany(sec => sec.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("name").GetString() == name);
+        int sectionCount = cfg.GetProperty("sections").GetArrayLength();
+        int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
+        Check(sectionCount == 11 && fieldCount >= 120, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        Check(CfgField(cfg, "WebAdminPort").GetProperty("value").GetInt32() == server.WebPort && CfgField(cfg, "WebAdminPort").GetProperty("restart").GetString() == "process",
+            "settings show current values and which need a process restart");
+        var mpField = CfgField(cfg, "MasterPassword");
+        Check(mpField.GetProperty("value").ValueKind == JsonValueKind.Null && mpField.GetProperty("set").GetBoolean() && !cfg.GetRawText().Contains(MasterPassword),
+            "secrets are never returned, only whether they are set");
+        Check(CfgField(cfg, "EncryptionEnabled").GetProperty("readOnly").GetBoolean() && CfgField(cfg, "IPAddress").GetProperty("restart").GetString() == "world",
+            "encryption is read-only here; network address needs a world restart");
+        Check(CfgField(cfg, "ShoutDelay").GetProperty("value").GetString() == "00:00:10" && CfgField(cfg, "ReleaseDate").GetProperty("value").GetString() == "2017-12-22T18:00:00",
+            "durations and dates use invariant formats");
+
+        async Task<HttpResponseMessage> PutConfig(string tk, object values)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Put, "api/config") { Content = JsonContent.Create(new { values }) };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tk);
+            return await http.SendAsync(request);
+        }
+        async Task<bool> Rejected(object values, string field)
+        {
+            var r = await PutConfig(token, values);
+            return r.StatusCode == HttpStatusCode.BadRequest && (await ReadJson(r)).GetProperty("fields").TryGetProperty(field, out _);
+        }
+        Check(await Rejected(new Dictionary<string, object> { ["ExperienceRate"] = "lots" }, "ExperienceRate"), "a number given as text is rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["NoSuchSetting"] = 1 }, "NoSuchSetting"), "an unknown setting is rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["MaxLevel"] = 0 }, "MaxLevel"), "MaxLevel 0 is rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["Port"] = 0 }, "Port") && await Rejected(new Dictionary<string, object> { ["Port"] = 70000 }, "Port"), "ports outside 1-65535 are rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["IPAddress"] = "not-an-ip" }, "IPAddress"), "a bad IP address is rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["ShoutDelay"] = "soon" }, "ShoutDelay") && await Rejected(new Dictionary<string, object> { ["DBSaveDelay"] = "00:00:01" }, "DBSaveDelay"),
+            "bad or too short durations are rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["StarterGuildName"] = "a\r\n[System]\r\nMasterPassword=x" }, "StarterGuildName"), "line breaks are rejected (no INI injection)");
+        Check(await Rejected(new Dictionary<string, object> { ["EncryptionEnabled"] = true }, "EncryptionEnabled"), "encryption cannot be switched here");
+        Check(await Rejected(new Dictionary<string, object> { ["FishPointSuccessRewardMin"] = 9, ["FishPointSuccessRewardMax"] = 3 }, "FishPointSuccessRewardMin"), "min above max is rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["MasterPassword"] = "short" }, "MasterPassword"), "a short master password is rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["ExperienceRate"] = 50, ["MaxLevel"] = 0 }, "MaxLevel")
+              && CfgField(await ReadJson(await Get(http, "api/config", token)), "ExperienceRate").GetProperty("value").GetInt32() == 0,
+            "one bad value rejects the whole change (nothing applied)");
+
+        var cfgSaved = await PutConfig(token, new Dictionary<string, object>
+            { ["ExperienceRate"] = 50, ["ShoutDelay"] = "00:00:30", ["AllowNewAccount"] = false, ["ReleaseDate"] = "2020-01-02T03:04:05", ["MaxCurse"] = -5 });
+        var savedBody = await ReadJson(cfgSaved);
+        Check(cfgSaved.StatusCode == HttpStatusCode.OK && savedBody.GetProperty("changed").GetArrayLength() == 5 && savedBody.GetProperty("restart").ValueKind == JsonValueKind.Null,
+            "valid values are applied (5 changed, no restart needed)");
+        var cfg2 = await ReadJson(await Get(http, "api/config", token));
+        Check(CfgField(cfg2, "ExperienceRate").GetProperty("value").GetInt32() == 50 && CfgField(cfg2, "ShoutDelay").GetProperty("value").GetString() == "00:00:30"
+              && !CfgField(cfg2, "AllowNewAccount").GetProperty("value").GetBoolean() && CfgField(cfg2, "ReleaseDate").GetProperty("value").GetString() == "2020-01-02T03:04:05",
+            "the new values are live");
+        string iniNow = File.ReadAllText(Path.Combine(server.Folder, "Server.ini"));
+        Check(iniNow.Contains("ExperienceRate=50") && iniNow.Contains("AllowNewAccount=False") && iniNow.Contains("MaxCurse=-5"), "Server.ini is written at once");
+        var same = await ReadJson(await PutConfig(token, new Dictionary<string, object> { ["ExperienceRate"] = 50 }));
+        Check(same.GetProperty("changed").GetArrayLength() == 0, "saving an unchanged value changes nothing");
+        var world = await ReadJson(await PutConfig(token, new Dictionary<string, object> { ["StarterGuildName"] = "Newbies" }));
+        Check(world.GetProperty("restart").GetString() == "world", "changing a start-up setting reports that a world restart is needed");
+        var proc = await ReadJson(await PutConfig(token, new Dictionary<string, object> { ["WebAdminBindAddress"] = "0.0.0.0" }));
+        Check(proc.GetProperty("restart").GetString() == "process", "changing the web admin address reports that a process restart is needed");
+        await PutConfig(token, new Dictionary<string, object> { ["WebAdminBindAddress"] = "127.0.0.1", ["AllowNewAccount"] = true });
+
+        // master password: other master sessions end; master cannot lock itself out
+        string mt = (await Master(http, MasterPassword)).Token!;
+        Check(await Rejected2(mt), "a master session cannot turn off master password login");
+        async Task<bool> Rejected2(string tk)
+        {
+            var r = await PutConfig(tk, new Dictionary<string, object> { ["WebAdminAllowMasterPassword"] = false });
+            return r.StatusCode == HttpStatusCode.BadRequest;
+        }
+        const string NewMaster = "Another-Master-Password-77";
+        Check((await PutConfig(token, new Dictionary<string, object> { ["MasterPassword"] = NewMaster })).StatusCode == HttpStatusCode.OK, "admin changes the master password");
+        Check((await Get(http, "api/config", mt)).StatusCode == HttpStatusCode.Unauthorized, "existing master sessions are signed out");
+        Check((await Master(http, MasterPassword)).Status == HttpStatusCode.Unauthorized && (await Master(http, NewMaster)).Status == HttpStatusCode.OK,
+            "old master password refused, new one accepted");
+        Check(File.ReadAllText(Path.Combine(server.Folder, "Server.ini")).Contains("MasterPassword=" + NewMaster), "new master password saved to Server.ini");
+        await PutConfig(token, new Dictionary<string, object> { ["MasterPassword"] = MasterPassword });
+        var cfgLog = await ReadJson(await Get(http, "api/logs/system?limit=200", token));
+        var cfgLines = cfgLog.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").Where(l => l.Contains("Settings changed")).ToList();
+        Check(cfgLines.Any(l => l.Contains("Rates.ExperienceRate=50")) && cfgLines.Any(l => l.Contains("System.MasterPassword=(secret)")) && !cfgLines.Any(l => l.Contains(NewMaster)),
+            "settings changes are logged, secrets masked");
+
         // Graceful shutdown
         string usersDb = Path.Combine(server.Folder, "Database", "Users.db");
         DateTime beforeExit = DateTime.UtcNow;
@@ -403,6 +486,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(File.Exists(logFile) && File.ReadAllText(logFile).Contains("Shutdown requested from console"), "Logs.txt is written in console mode, including the final lines before exit");
         Check(!Directory.EnumerateFiles(server.Folder).Any(f => Path.GetFileName(f).StartsWith(".\\")), "no file names with a literal .\\ prefix");
         Check(ini.Contains("MapPath=") && ini.Contains("[WebAdmin]") && ini.Contains($"WebAdminPort={server.WebPort}"), "Server.ini rewritten on shutdown, including the [WebAdmin] section");
+        Check(ini.Contains("ExperienceRate=50") && ini.Contains("StarterGuildName=Newbies") && ini.Contains("WebAdminBindAddress=127.0.0.1"), "settings changed on the web survive shutdown");
 
         bool reachable;
         try { await http.GetAsync("api/health").WaitAsync(TimeSpan.FromSeconds(3)); reachable = true; }

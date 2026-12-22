@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 186，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 216，其中 48 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -60,7 +60,7 @@
     - 帖子里的 `RequireActivation` 在上游已经没有了：从本机 IP 注册的账号会自动激活（`SEnvir.IsServerMachineIPAddress`），本地测试不用配置。
   - 已验证：配置地图后重跑 T-SRV，"守卫生成失败"和"传送点起点无效"都从约 1900 行降到 0；全量加载地图没有任何报错。
   - **已自动化（P1-10）**：`Tests/WebAdminChecks` 的 Run C 用官方库加地图启动服务器，再用协议级测试机器人 `GameBot` 完成注册 → 登录 → 建角色 → 进入游戏（比奇城），说明服务端的登录流程完全可用。剩下的只是真实客户端（图形界面）这一侧。
-  - 待做（人工联调）：运行 Launcher 把 2019 年的客户端数据补丁到最新 → 客户端 `Data/System.db` 换成官方库 → 本地注册、登录、进游戏。幻影船区域、熔岩巢穴区域的 Index 配置等用 Web 后台（P1-11）时再填。
+  - 待做（人工联调）：运行 Launcher 把 2019 年的客户端数据补丁到最新 → 客户端 `Data/System.db` 换成官方库 → 本地注册、登录、进游戏。幻影船区域、熔岩巢穴区域的 Index 配置现在可以在 Web 后台的「服务器配置 → 怪物」里填写（P1-11 已完成）。
 - [ ] **P0-6 修复 MirDB 字段类型变宽时静默丢值的问题**（见 P0-4 的分析），补测试，并在提交说明里写明它是上游 bug。
 
 ---
@@ -107,9 +107,17 @@
 | **P1-8** 账号管理：查询、封禁、改身份、重置密码 | `AccountView` | `GameThread.cs`、`AccountEndpoints.cs`、`js/pages/accounts.js` | [x] |
 | **P1-9** 角色管理：查询、改等级、背包/仓库查看、恢复删除的角色 | `CharacterView` | `CharacterEndpoints.cs`、`js/pages/characters.js` | [x] |
 | **P1-10** 在线玩家：踢人、传送、发物品、禁言 | — | `PlayerEndpoints.cs`、`js/pages/players.js`、`Tests/WebAdminChecks/GameBot.cs` | [x] |
-| **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`ConfigService.cs`、`settings.html` | [ ] |
+| **P1-11** 服务器配置（`Config` 的全部字段，按分区编辑并保存） | `ConfigView` | `ConfigEndpoints.cs`、`js/pages/config.js` | [x] |
 | **P1-12** 用户数据：邮件、掉落记录、攻城统计、元宝支付记录 | `UserMailView`、`UserDropView`、`UserConquestStatsView`、`GameGoldPaymentView`、`GameStoreSaleView` | — | [ ] |
 | **P1-13** 数据库加密设置 | `DatabaseEncryptionForm` | — | [ ] |
+
+> **P1-11 说明**
+> - 接口：`GET /api/config` 通过反射列出 `Config` 的全部 11 个分区、126 个字段，和 ConfigReader 读写 ini 的规则一致。每个字段带类型、当前值、最小值，以及是否需要重启：标 world 的在仪表盘停止再启动游戏世界即可生效，例如网络地址、端口、地图目录、按需加载、网页服务；标 process 的要重启整个程序，即 Web 后台的开关、地址和端口。`PUT /api/config {values:{名称:值}}` **一次提交、全部校验、要么全部生效要么都不生效**：类型；端口 1–65535；IP 格式；时长格式和最小值（例如存档间隔至少 30 秒）；整数不能为负，MaxLevel 等至少为 1，MaxCurse 必须 ≤ 0；钓鱼奖励的最小值不能大于最大值；字符串不能含换行，防止注入 ini。值在游戏线程上修改，然后立即写入 Server.ini。只有真正变化的项会被应用并写日志。修改倍率会通知游戏重新计算服务器 Buff（和原来的 ConfigView 一样）；修改版本文件会重新计算校验值。
+> - 安全：主密码、同步密钥、邮箱密码、加密密钥**从不返回**，只告诉前端是否已设置，可以写入新值，日志里显示为 `(secret)`。修改主密码后，其他主密码会话会全部退出。用主密码登录时不能关闭"允许主密码登录"，防止把自己锁在外面。数据库加密的两个字段在这里只读，留给 P1-13 做专门的流程。
+> - 前端：左侧是分区，右侧是字段，字段名用中文显示，下面附上原始键名。有未保存的修改时，对应的分区和行会加标记。保存后提示是否需要重启。字段错误显示在对应输入框下面。
+> - 测试：T-WEB 新增 30 项，包括各种非法值、一个错误让整批都不生效、写入后立即生效并写入 ini、修改主密码后旧会话失效、旧密码被拒、新密码可用、日志中隐藏密钥、关服后修改仍然保留。Chrome 人工测试（官方数据）：经验加成改成 100 后保存，ini 和日志都正确；IP 填 abc 被拒，并在字段下方显示错误；撤销功能正常；控制台没有错误。
+> - 注意：修改 `wwwroot` 之后要**重新构建 ServerCore** 才会复制到输出目录（人工测试时踩过这个坑）。
+
 
 > **P1-10 说明**
 > - 接口：`GET /api/players`（在线列表：角色、账号、职业、等级、地图和文件名、坐标、IP、是否死亡、GM、观看人数、在线时长，以及各阶段的连接数），`POST /api/players/{角色编号}/teleport`（`map` 可以填文件名、地图名或 `#编号`，可以带 x、y；**先按文件名匹配**，因为比奇城的文件名就是 `0`；坐标越界返回 400，墙格返回 409 blocked；不填坐标就随机选一个可走的格子；`town:true` 回城，**死亡时就回城复活**），`…/give`（和 @make 一样：货币直接进钱包，其他物品按堆叠数量放进背包，背包满了就部分发放，并返回实际发了多少；默认带 GM 标记），`…/message`（以 GMWhisperIn 类型发送，前面加 `[GM]`），`POST /api/players/announce`（全服公告，发给游戏中和观看中的连接），`GET /api/lookup/maps|items`（表单的自动补全）。踢下线、改等级复用 `/api/characters`，禁言复用 `/api/accounts`。文本去掉控制字符，最长 200 个字符。每次操作都写日志。
@@ -297,3 +305,4 @@
 | 2026-12-22 | P1-8 | 账号管理：查询、筛选、详情、封号/禁言、身份、重置密码、踢下线；新增 GameThread 帮助类；修复种子工具的时区问题；新增 P1-22 地图资源优化待办 | T-WEB：通过 120 项（包含持久化验证）；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-9 | 角色管理：搜索、装备/背包/仓库/技能、改等级、软删除和恢复（检查名字和数量上限）、踢下线；种子工具支持创建角色 | T-WEB：通过 138 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-10 | 在线玩家：列表、传送（死亡时回城复活）、发物品和货币、私信、全服公告、地图和物品自动补全；协议级测试机器人 GameBot 和 Run C（官方数据）；`--bot` 人工测试模式；修复地图文件名是数字时的匹配错误；记录中文角色名问题和客户端 System.db 问题 | T-WEB：通过 186 项（Run C 48 项）；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试和回城复活脚本验证通过 |
+| 2026-12-22 | P1-11 | 服务器配置：全部 126 个字段按分区编辑；整批校验、在游戏线程上生效、立即写入 ini；标出需要重启的项；密钥不回显；修改主密码后其他主密码会话失效 | T-WEB：通过 216 项；T-DISP：通过 23 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；Chrome 人工测试通过 |

@@ -73,6 +73,14 @@ namespace Server.WebAdmin
                     _sessions.TryRemove(pair.Key, out _);
         }
 
+        /// <summary>Signs out every session of a role except <paramref name="keepToken"/> (e.g. after the master password changed).</summary>
+        public void RevokeRole(AdminRole role, string keepToken = null)
+        {
+            foreach (var pair in _sessions)
+                if (pair.Value.Role == role && pair.Key != keepToken)
+                    _sessions.TryRemove(pair.Key, out _);
+        }
+
         private void RemoveExpired()
         {
             DateTime now = _utcNow();
