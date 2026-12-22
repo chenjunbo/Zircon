@@ -81,7 +81,24 @@
     return I18n.t('error.generic', { code: err.status });
   }
 
+  // Decision 17: a file as the raw request body (no form parsing on the server).
+  async function upload(path, file) {
+    const s = session();
+    const headers = { 'Accept': 'application/json', 'Content-Type': 'application/octet-stream' };
+    if (s) headers['Authorization'] = 'Bearer ' + s.token;
+    let response;
+    try { response = await fetch(path, { method: 'PUT', headers, body: file, cache: 'no-store' }); }
+    catch (e) { throw new ApiError(0, { error: 'network' }); }
+    const text = await response.text();
+    let data = null;
+    if (text) { try { data = JSON.parse(text); } catch { data = null; } }
+    if (response.status === 401 && s) { clear(); location.replace('index.html?reason=expired'); }
+    if (!response.ok) throw new ApiError(response.status, data);
+    return data;
+  }
+
   window.Api = {
+    upload,
     session, save, clear, logout, errorText, scheduleRefresh, ApiError,
     get: (path, options) => request('GET', path, undefined, options),
     post: (path, body, options) => request('POST', path, body, options),

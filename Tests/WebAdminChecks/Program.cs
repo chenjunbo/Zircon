@@ -399,7 +399,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             .SelectMany(sec => sec.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("name").GetString() == name);
         int sectionCount = cfg.GetProperty("sections").GetArrayLength();
         int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
-        Check(sectionCount == 12 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        Check(sectionCount == 13 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
         Check(CfgField(cfg, "WebAdminPort").GetProperty("value").GetInt32() == server.WebPort && CfgField(cfg, "WebAdminPort").GetProperty("restart").GetString() == "process",
             "settings show current values and which need a process restart");
         var mpField = CfgField(cfg, "MasterPassword");
@@ -1080,6 +1080,7 @@ else
         Check(server.Started, "server starts on the official database with real maps");
         await RunGameChecks(server);
         await RunMapViewChecks(server, mapDir);
+        await RunPatchChecks(server);
     }
     catch (Exception ex)
     {
@@ -1094,6 +1095,80 @@ else
 }
 
 // P1-18: map view (walkable grid from the real map files) and repainting a MapRegion through the editor.
+// Decision 17 ②: client files uploaded to the server, the Launcher patch built in the background and served at /patch/.
+async Task RunPatchChecks(TestServer server)
+{
+    var http = server.Http;
+    string token = (await Master(http, MasterPassword)).Token!;
+    string client = Path.Combine(server.Folder, "PatchClient"), output = Path.Combine(server.Folder, "PatchOut");
+    Directory.CreateDirectory(client);
+    async Task<(HttpStatusCode Status, JsonElement Body)> Call(HttpMethod method, string path, HttpContent? content = null)
+    {
+        var request = new HttpRequestMessage(method, path) { Content = content };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await http.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, string.IsNullOrEmpty(text) ? default : JsonDocument.Parse(text).RootElement.Clone());
+    }
+    Task<(HttpStatusCode Status, JsonElement Body)> Upload(string path, byte[] bytes) =>
+        Call(HttpMethod.Put, "api/patch/files?path=" + Uri.EscapeDataString(path), new ByteArrayContent(bytes));
+    async Task<JsonElement> Built()
+    {
+        for (int i = 0; i < 100; i++)
+        {
+            var st = (await Call(HttpMethod.Get, "api/patch")).Body;
+            if (st.GetProperty("running").ValueKind == JsonValueKind.Null && st.GetProperty("last").ValueKind == JsonValueKind.Object) return st;
+            await Task.Delay(200);
+        }
+        return default;
+    }
+
+    Check((await http.GetAsync("api/patch")).StatusCode == HttpStatusCode.Unauthorized, "the patch page API needs a sign-in");
+    Check((await Call(HttpMethod.Post, "api/patch/build")).Status == HttpStatusCode.Conflict, "building without a client folder is refused");
+    var cfg = await Call(HttpMethod.Put, "api/config", JsonContent.Create(new { values = new Dictionary<string, object> { ["PatchClientFolder"] = client, ["PatchOutputFolder"] = output } }));
+    Check(cfg.Status == HttpStatusCode.OK, "the client and output folders are set in the server settings");
+
+    var exe = new byte[300_000]; new Random(3).NextBytes(exe);
+    var lib = Enumerable.Repeat((byte)7, 200_000).ToArray();
+    var up1 = await Upload("Zircon.exe", exe);
+    var up2 = await Upload("Data/Interface.Zl", lib);
+    Check(up1.Status == HttpStatusCode.OK && up2.Status == HttpStatusCode.OK && up2.Body.GetProperty("name").GetString() == @"Data\Interface.Zl"
+          && File.ReadAllBytes(Path.Combine(client, "Data", "Interface.Zl")).SequenceEqual(lib), "files upload into the client folder, also into a subfolder");
+    Check((await Upload("../escape.txt", new byte[] { 1 })).Status == HttpStatusCode.BadRequest && (await Upload("Data/../../x", new byte[] { 1 })).Status == HttpStatusCode.BadRequest
+          && !File.Exists(Path.Combine(server.Folder, "escape.txt")), "upload paths outside the client folder are refused");
+    var list = (await Call(HttpMethod.Get, "api/patch/files")).Body;
+    Check(list.GetProperty("total").GetInt32() == 2, "the client files are listed");
+
+    var start = await Call(HttpMethod.Post, "api/patch/build");
+    var done = await Built();
+    Check(start.Status == HttpStatusCode.Accepted && done.ValueKind == JsonValueKind.Object && done.GetProperty("last").GetProperty("error").ValueKind == JsonValueKind.Null
+          && done.GetProperty("last").GetProperty("changed").GetArrayLength() == 2 && done.GetProperty("list").GetProperty("files").GetInt32() == 2,
+          "the patch is built in the background: 2 files compressed, the list has 2 files");
+
+    Check((await http.GetAsync("patch/PList.Bin")).StatusCode == HttpStatusCode.NotFound, "the patch is not served while PatchServeHttp is off (upstream)");
+    await Call(HttpMethod.Put, "api/config", JsonContent.Create(new { values = new Dictionary<string, object> { ["PatchServeHttp"] = true } }));
+    var plist = await http.GetAsync("patch/PList.Bin");
+    var served = PatchBuilder.ReadList(new MemoryStream(await plist.Content.ReadAsByteArrayAsync()));
+    var gz = await http.GetByteArrayAsync("patch/" + PatchBuilder.WebName(@"Data\Interface.Zl"));
+    using (var unzip = new System.IO.Compression.GZipStream(new MemoryStream(gz), System.IO.Compression.CompressionMode.Decompress))
+    using (var ms = new MemoryStream())
+    {
+        unzip.CopyTo(ms);
+        Check(plist.StatusCode == HttpStatusCode.OK && served.Count == 2 && ms.ToArray().SequenceEqual(lib),
+              "with PatchServeHttp on, a Launcher gets PList.Bin and the .gz files from /patch/ without signing in (no restart)");
+    }
+    Check((await http.GetAsync("patch/..%2FServer.ini")).StatusCode == HttpStatusCode.NotFound && (await http.GetAsync("patch/PList.Bin.tmp")).StatusCode == HttpStatusCode.NotFound,
+          "only the patch files are served, nothing outside the output folder");
+
+    Check((await Call(HttpMethod.Post, "api/patch/files/delete", JsonContent.Create(new { path = "Zircon.exe" }))).Status == HttpStatusCode.OK, "a client file can be deleted");
+    await Call(HttpMethod.Post, "api/patch/build");
+    done = await Built();
+    Check(done.GetProperty("last").GetProperty("changed").GetArrayLength() == 0 && done.GetProperty("last").GetProperty("removed").EnumerateArray().Select(e => e.GetString()).SequenceEqual(new[] { "Zircon.exe" }),
+          "building again compresses nothing unchanged and drops the deleted file from the list");
+    Check((await http.GetStringAsync("app.html")).Contains("js/pages/patch.js"), "the client patch page is loaded by app.html");
+    await Call(HttpMethod.Put, "api/config", JsonContent.Create(new { values = new Dictionary<string, object> { ["PatchServeHttp"] = false, ["PatchClientFolder"] = "" } }));
+}
+
 async Task RunMapViewChecks(TestServer server, string maps)
 {
     var http = server.Http;

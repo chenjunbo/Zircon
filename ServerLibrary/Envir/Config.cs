@@ -206,6 +206,14 @@ namespace Server.Envir
         public static int FishPointFailureRewardMin { get; set; } = 0;
         public static int FishPointFailureRewardMax { get; set; } = 5;
 
+        [ConfigSection("Patch")]
+        /// <summary>Decision 17: the clean client on this server, which the web admin builds the Launcher's patch from. Empty: not used.</summary>
+        public static string PatchClientFolder { get; set; } = "";
+        /// <summary>Where the patch is written (PList.Bin and the .gz files): put it on the patch web site, or serve it from here.</summary>
+        public static string PatchOutputFolder { get; set; } = @".\Patch\";
+        /// <summary>Serve the patch folder without signing in at http://(web admin address)/patch/ for the Launcher's Host. Off: upstream.</summary>
+        public static bool PatchServeHttp { get; set; } = false;
+
         [ConfigSection("WebAdmin")]
         public static bool EnableWebAdmin { get; set; } = true;
         /// <summary>Address the admin site listens on. Loopback by default; set 0.0.0.0 (e.g. in Docker) to expose it.</summary>
