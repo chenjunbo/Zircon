@@ -28,7 +28,7 @@ namespace Server.WebAdmin
         /// <summary>Tables the world turns into runtime objects when a map is set up.</summary>
         private static readonly HashSet<Type> StartupTypes = new()
         {
-            typeof(SafeZoneInfo), typeof(GuardInfo), typeof(CastleInfo), typeof(CastleFlagInfo),
+            typeof(GuardInfo), typeof(CastleInfo), typeof(CastleFlagInfo),
             typeof(CastleGateInfo), typeof(CastleGuardInfo), typeof(MineInfo),
         };
 
@@ -41,6 +41,7 @@ namespace Server.WebAdmin
         {
             typeof(ItemInfoStat), typeof(MonsterInfoStat), typeof(DropInfo), typeof(MapInfoStat), typeof(SetInfoStat),
             typeof(InstanceInfoStat), typeof(FameInfoStat), typeof(RespawnInfo),
+            typeof(SafeZoneInfo), // server-only (not in the client package); its map's safe zones are marked again
         };
 
         public sealed record Pending(string Type, string Reason, int Count, List<string> Examples);
@@ -57,6 +58,8 @@ namespace Server.WebAdmin
             public int SpawnsAdded { get; set; }
             public int MapsRemarked { get; set; }
             public int NPCsRespawned { get; set; }
+            public int SafeZoneMaps { get; set; }
+            public int PlayersSafeZoneChanged { get; set; }
             public List<Applied> Applied { get; } = new();
             public List<Pending> Restart { get; } = new();
             public List<string> Errors { get; } = new();
@@ -76,6 +79,7 @@ namespace Server.WebAdmin
             var regionCells = new List<(MapRegion Source, MapRegion Target)>();
             var markerMaps = new HashSet<MapInfo>();   // maps whose teleport sources / quest areas are marked again
             var npcsToRespawn = new HashSet<NPCInfo>();
+            var safeZoneMaps = new HashSet<MapInfo>(); // maps whose safe zones are marked again
             var insertedRows = new List<DBObject>();
 
             // New rows first (references between them are set in the field pass below). The live collection hands out
@@ -127,7 +131,8 @@ namespace Server.WebAdmin
                         // Step 3: teleport sources/destinations, quest areas and NPC places are marked again / respawned below.
                         bool remark = (type == typeof(MovementInfo) && (f.Name == nameof(MovementInfo.SourceRegion) || f.Name == nameof(MovementInfo.DestinationRegion)))
                             || (type == typeof(QuestTask) && f.Name == nameof(QuestTask.RegionParameter))
-                            || (type == typeof(NPCInfo) && f.Name == nameof(NPCInfo.Region));
+                            || (type == typeof(NPCInfo) && f.Name == nameof(NPCInfo.Region))
+                            || type == typeof(SafeZoneInfo);
                         if (StartupTypes.Contains(type) || f.Kind == "other" || (f.Kind == "ref" && f.RefType == typeof(MapRegion) && !respawnMove && !remark)
                             || (type == typeof(MapInfo) && f.Name == nameof(MapInfo.FileName))
                             || (type == typeof(MapRegion) && (f.Name == nameof(MapRegion.Map) || f.Name == nameof(MapRegion.RegionType))))
@@ -140,6 +145,13 @@ namespace Server.WebAdmin
                         if (remark)
                         {
                             if (target is NPCInfo npc) npcsToRespawn.Add(npc);
+                            else if (target is SafeZoneInfo zone)
+                            {
+                                // Any change (region, bind region, border ...): mark the old and new maps again.
+                                safeZoneMaps.Add(zone.Region?.Map);
+                                if (f.Name == nameof(SafeZoneInfo.Region)) safeZoneMaps.Add((want as MapRegion)?.Map);
+                                zone.ValidBindPoints.Clear();
+                            }
                             else
                             {
                                 if (type == typeof(MovementInfo)) markerMaps.Add(((MovementInfo)target).SourceRegion?.Map);
@@ -157,6 +169,8 @@ namespace Server.WebAdmin
                             var region = (MapRegion)target;
                             regionCells.Add(((MapRegion)source, region));
                             if (region.SourceMovements.Count > 0 || region.QuestTasks.Count > 0) markerMaps.Add(region.Map);
+                            if (region.SafeZones.Count > 0) safeZoneMaps.Add(region.Map);
+                            foreach (SafeZoneInfo zone in region.BindSafeZones) zone.ValidBindPoints.Clear(); // rebuilt when next needed
                             foreach (NPCInfo npc in region.NPCs) npcsToRespawn.Add(npc);
                         }
                         else NeedsRestart("region_in_use", source);
@@ -205,6 +219,13 @@ namespace Server.WebAdmin
                 {
                     try { SEnvir.RebuildCellMarkers(map); report.MapsRemarked++; }
                     catch (Exception ex) { report.Errors.Add($"re-mark {info.Description}: {ex.Message}"); }
+                }
+            safeZoneMaps.Remove(null);
+            foreach (MapInfo info in safeZoneMaps)
+                foreach (Map map in SEnvir.LoadedCopies(info))
+                {
+                    try { report.PlayersSafeZoneChanged += SEnvir.RebuildSafeZones(map); report.SafeZoneMaps++; }
+                    catch (Exception ex) { report.Errors.Add($"safe zones {info.Description}: {ex.Message}"); }
                 }
             foreach (NPCInfo npc in npcsToRespawn)
             {
@@ -276,20 +297,19 @@ namespace Server.WebAdmin
         }
 
         /// <summary>
-        /// A region's cells can change in the running game when only spawns, teleports, quest areas and NPCs use it:
-        /// spawns and arrivals pick a cell from the region's list each time; teleport sources and quest areas are marked
-        /// on the map's cells again, NPCs are respawned. Safe zones, area regions, castles and other users mark the map
-        /// once when it is set up (still a restart).
+        /// A region's cells can change in the running game when only spawns, teleports, quest areas, NPCs and safe zones
+        /// use it: spawns and arrivals pick a cell from the region's list each time; teleport sources, quest areas and
+        /// safe zones are marked on the map's cells again, NPCs are respawned. Area regions, castles, guards, mines and
+        /// other users mark the map once when it is set up (still a restart).
         /// </summary>
         private static bool RegionCellsLive(MapRegion region, Session live)
         {
             if (region.RegionType == RegionType.Area) return false;
-            if (region.SafeZones.Count > 0 || region.BindSafeZones.Count > 0) return false; // safe zone cells and borders: still a restart
             if (region.Index == Config.MysteryShipRegionIndex || region.Index == Config.LairRegionIndex) return false;
             foreach (Type type in DbEditor.Types.Values)
             {
                 // spawns and teleport arrivals pick a cell each time; teleport sources, quest areas and NPCs are redone after the change
-                if (type == typeof(RespawnInfo) || type == typeof(MovementInfo) || type == typeof(QuestTask) || type == typeof(NPCInfo)) continue;
+                if (type == typeof(RespawnInfo) || type == typeof(MovementInfo) || type == typeof(QuestTask) || type == typeof(NPCInfo) || type == typeof(SafeZoneInfo)) continue;
                 var refs = DbEditor.Fields(type).Where(f => f.Kind == "ref" && f.RefType == typeof(MapRegion)).ToList();
                 if (refs.Count == 0) continue;
                 foreach (DBObject ob in DbEditor.Objects(live, type))

@@ -4349,6 +4349,35 @@ namespace Server.Envir
         }
 
         /// <summary>
+        /// Hot apply (P1-24): marks a loaded map's safe zones again: clears every cell's safe zone and the border
+        /// effects, marks the zones from the current rows, then tells players whose cell changed between safe and not
+        /// safe (as walking in or out does) and updates monsters. Bind points are rebuilt when next needed.
+        /// </summary>
+        public static int RebuildSafeZones(Map map)
+        {
+            foreach (Cell cell in map.ValidCells) cell.SafeZone = null;
+            foreach (SpellObject border in map.Objects.OfType<SpellObject>().Where(o => o.Effect == SpellEffect.SafeZone && o.Owner == null).ToList())
+                border.Despawn();
+            map.HasSafeZone = false;
+            CreateSafeZones(map.Instance, map.InstanceSequence, map.Info);
+
+            int changed = 0;
+            foreach (MapObject ob in map.Objects.ToList())
+            {
+                bool safe = ob.CurrentCell?.SafeZone != null;
+                if (ob.InSafeZone == safe) continue;
+                ob.InSafeZone = safe;
+                if (ob is PlayerObject player && player.Spawned)
+                {
+                    player.Enqueue(new S.SafeZoneChanged { InSafeZone = safe });
+                    player.PauseBuffs();
+                    changed++;
+                }
+            }
+            return changed;
+        }
+
+        /// <summary>
         /// Hot apply (P1-24): removes an NPC from every loaded map and spawns it again at its current region, in the
         /// world map and in each instance copy that had it (when that copy of the new map is loaded). Players talking to
         /// it get their dialog closed. Returns how many were spawned.

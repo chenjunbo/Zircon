@@ -1379,7 +1379,18 @@ async Task RunGameChecks(TestServer server)
             else if (!used && arrivalRegion < 0 && drawn && Convert.FromBase64String(drawnRes.Body.GetProperty("cells").GetString() ?? "").Any(b => b != 0)) arrivalRegion = r;
             if (usedRegion >= 0 && freeRegion >= 0 && arrivalRegion >= 0) break;
         }
-        Check(freeRegion >= 0 && usedRegion >= 0 && arrivalRegion >= 0, $"the bot's map has spawn-only regions (#{freeRegion}, #{arrivalRegion}) and one a safe zone uses (#{usedRegion})");
+        // Area regions and castle regions are marked into the map when it is set up: still a restart. Any map will do.
+        int areaRegion = -1;
+        for (int pg = 1; pg <= 20 && areaRegion < 0; pg++)
+        {
+            var items = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion?pageSize=500&page={pg}")).Body.GetProperty("items");
+            if (items.GetArrayLength() == 0) break;
+            areaRegion = items.EnumerateArray().Where(r => r.GetProperty("RegionType").GetString() == "Area").Select(r => r.GetProperty("index").GetInt32()).DefaultIfEmpty(-1).First();
+        }
+        if (areaRegion < 0)
+            areaRegion = (await ItemCall(HttpMethod.Get, "api/db/CastleInfo?pageSize=50")).Body.GetProperty("items").EnumerateArray()
+                .Select(c => c.GetProperty("CastleRegion")).Where(r => r.ValueKind == JsonValueKind.Object).Select(r => r.GetProperty("index").GetInt32()).DefaultIfEmpty(-1).First();
+        Check(freeRegion >= 0 && usedRegion >= 0 && arrivalRegion >= 0, $"the bot's map has spawn-only regions (#{freeRegion}, #{arrivalRegion}) and a safe zone region (#{usedRegion})");
         if (freeRegion >= 0 && usedRegion >= 0 && arrivalRegion >= 0)
         {
             // Redraw the free region as a small square of walkable cells near the bot, then add a spawn there.
@@ -1536,7 +1547,49 @@ async Task RunGameChecks(TestServer server)
                     "hot apply: set back, the teleport is marked on its old cells again");
             }
 
-            // A region a safe zone uses is not redrawn live: listed as needing a restart.
+            // A safe zone of this map moves to the region the bot now stands in: the bot is told it is in a safe zone,
+            // the cells are marked; moved back, it is told it left.
+            var zoneRow = (await ItemCall(HttpMethod.Get, "api/db/SafeZoneInfo?pageSize=500")).Body.GetProperty("items").EnumerateArray()
+                .FirstOrDefault(z => RefIndex(z, "Region") is int zr && regionSet.Contains(zr) && zr != arrivalRegion);
+            var botNow = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0];
+            int sx = botNow.GetProperty("x").GetInt32(), sy = botNow.GetProperty("y").GetInt32();
+            var cellNow = await CellAt(botMap, sx, sy);
+            byte[] arrivalBits = Convert.FromBase64String((await ItemCall(HttpMethod.Get, $"api/mapview/region/{arrivalRegion}")).Body.GetProperty("cells").GetString()!);
+            int sbit = sy * gw + sx;
+            bool botInArrival = (arrivalBits[sbit >> 3] & (1 << (sbit & 7))) != 0;
+            Check(zoneRow.ValueKind == JsonValueKind.Object && botInArrival && cellNow.GetProperty("safeZone").ValueKind == JsonValueKind.Null,
+                "the bot's map has a safe zone, and the bot stands outside it in another region");
+            if (zoneRow.ValueKind == JsonValueKind.Object && botInArrival && cellNow.GetProperty("safeZone").ValueKind == JsonValueKind.Null)
+            {
+                int zoneIdx = zoneRow.GetProperty("index").GetInt32(), zoneHome = RefIndex(zoneRow, "Region")!.Value;
+                byte[] homeBits = Convert.FromBase64String((await ItemCall(HttpMethod.Get, $"api/mapview/region/{zoneHome}")).Body.GetProperty("cells").GetString() ?? "");
+                int homeBit = Enumerable.Range(0, homeBits.Length * 8).FirstOrDefault(b => (homeBits[b >> 3] & (1 << (b & 7))) != 0 && (arrivalBits[b >> 3] & (1 << (b & 7))) == 0, -1);
+                bot.Drain<S.SafeZoneChanged>();
+                await ItemCall(HttpMethod.Put, $"api/db/SafeZoneInfo/{zoneIdx}", new { values = new Dictionary<string, object> { ["Region"] = arrivalRegion } });
+                var hotZone = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
+                Check(hotZone.GetProperty("safeZoneMaps").GetInt32() >= 1 && hotZone.GetProperty("playersSafeZoneChanged").GetInt32() == 1 && hotZone.GetProperty("restart").GetArrayLength() == 0
+                      && hotZone.GetProperty("errors").GetArrayLength() == 0,
+                    $"hot apply: a safe zone moved to another region is marked again on the running map, no restart ({hotZone.GetProperty("playersSafeZoneChanged").GetInt32()} player(s) affected)");
+                S.SafeZoneChanged? entered = null;
+                try { entered = await bot.WaitAsync<S.SafeZoneChanged>(null, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+                Check(entered?.InSafeZone == true && (await CellAt(botMap, sx, sy)).GetProperty("safeZone").GetInt32() == zoneIdx,
+                    "hot apply: the player standing in the new safe zone is told they are in a safe zone");
+                if (homeBit >= 0)
+                    Check((await CellAt(botMap, homeBit % gw, homeBit / gw)).GetProperty("safeZone").ValueKind == JsonValueKind.Null, "hot apply: the safe zone's old cells are no longer safe");
+                await ItemCall(HttpMethod.Put, $"api/db/SafeZoneInfo/{zoneIdx}", new { values = new Dictionary<string, object> { ["Region"] = zoneHome } });
+                await ItemCall(HttpMethod.Post, "api/db/save");
+                S.SafeZoneChanged? left = null;
+                try { left = await bot.WaitAsync<S.SafeZoneChanged>(null, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+                Check(left?.InSafeZone == false && (await CellAt(botMap, sx, sy)).GetProperty("safeZone").ValueKind == JsonValueKind.Null
+                      && (homeBit < 0 || (await CellAt(botMap, homeBit % gw, homeBit / gw)).GetProperty("safeZone").GetInt32() == zoneIdx),
+                    "hot apply: moved back, the player is told they left and the old cells are safe again");
+            }
+
+            // An Area region is marked into the cells when the map is set up: redrawing it is listed as needing a restart.
+            Check(areaRegion >= 0, $"the data has an Area or castle region (#{areaRegion})");
+            if (areaRegion >= 0)
+            {
+            usedRegion = areaRegion;
             var usedCells = (await ItemCall(HttpMethod.Get, $"api/mapview/region/{usedRegion}")).Body.GetProperty("cells").GetString()!;
             byte[] usedBytes = Convert.FromBase64String(usedCells);
             int firstSet = Enumerable.Range(0, usedBytes.Length * 8).First(b => (usedBytes[b >> 3] & (1 << (b & 7))) != 0);
@@ -1544,10 +1597,11 @@ async Task RunGameChecks(TestServer server)
             await ItemCall(HttpMethod.Put, $"api/mapview/region/{usedRegion}", new { cells = Convert.ToBase64String(usedBytes) });
             var hotUsed = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("hot");
             Check(hotUsed.GetProperty("regions").GetInt32() == 0 && hotUsed.GetProperty("restart").EnumerateArray().Any(r => r.GetProperty("type").GetString() == "MapRegion" && r.GetProperty("reason").GetString() == "region_in_use"),
-                "hot apply: a region a safe zone uses is listed as needing a restart");
+                "hot apply: redrawing an Area or castle region is listed as needing a restart");
             usedBytes[firstSet >> 3] |= (byte)(1 << (firstSet & 7));
             await ItemCall(HttpMethod.Put, $"api/mapview/region/{usedRegion}", new { cells = Convert.ToBase64String(usedBytes) });
             await ItemCall(HttpMethod.Post, "api/db/save");
+            }
             // Turn the test spawn off again (deleting needs a stopped world).
             await ItemCall(HttpMethod.Put, $"api/db/RespawnInfo/{spawnIdx}", new { values = new Dictionary<string, object> { ["Count"] = 0 } });
             await ItemCall(HttpMethod.Post, "api/db/save");
