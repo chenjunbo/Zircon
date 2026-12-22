@@ -246,7 +246,11 @@
 
 ### 1D. 部署与替换
 
-- [ ] **P1-20 Docker**：`ServerCore/Dockerfile` 和 `docker-compose.yml`，参考分支 `zircon-legend-server/Dockerfile`。不从 GitHub release 拉包，改成多阶段构建。数据卷挂载 `datas`、`Map`。
+- [x] **P1-20 Docker**：`ServerCore/Dockerfile` 和 `docker-compose.yml`，参考分支 `zircon-legend-server/Dockerfile`。不从 GitHub release 拉包，改成多阶段构建。数据卷挂载 `datas`、`Map`。
+  - 完成说明：`ServerCore/Dockerfile`（sdk:10.0 构建 → aspnet:10.0 运行，非 root 用户）、`ServerCore/docker-entrypoint.sh`、`docker/docker-compose.yml`、`.dockerignore`，使用说明 `docs/DOCKER_zh.md`。程序在 `/zircon`，要保留的数据都通过符号链接放进数据卷 `/zircon/data`（Database、Backup、Server.ini、日志、Translations、Config），地图单独挂只读卷 `/zircon/Map`；换新镜像不影响数据。首次启动自动生成适合容器的 Server.ini（监听 0.0.0.0，主密码取环境变量 `ZIRCON_MASTER_PASSWORD`）。
+  - Linux 路径：代码里 `.\Database\`、`.\Map\`、`.\Server.ini`、`Backup\System\` 等 Windows 写法在 Linux 上会变成带反斜杠的文件名。字面量统一改成 `/`（Windows 也认），用户在 Server.ini 里填的路径（MapPath、VersionPath、ClientPath，以及会话根目录）用新的 `Library.PathUtil.Native` 在使用时转换。客户端的 `Libraries.cs` 也是反斜杠，留给阶段 2（macOS 客户端）。
+  - 验收（Docker Desktop / WSL2 实测）：镜像构建成功；用官方 System.db 和 248 张地图启动成功；宿主机访问 Web 后台 `/api/health` 正常；通过 Web 后台改配置，写回了数据卷里的 Server.ini；机器人从宿主机连进容器，注册、（后台手动激活后）登录、建角色、进游戏，在线列表显示在比奇城；`docker stop` 发 SIGTERM，1 秒内存档退出，Users.db 落盘，重启容器后角色还在；容器里没有带反斜杠的文件名。Windows 上全部回归测试照常通过。
+  - 说明：从容器外连接的 IP 不算本机，新账号需要邮件激活或在后台手动激活（原有逻辑，未改）。
   - 验收：Linux 容器（WSL2 / Docker Desktop）启动成功，Web 后台能访问，客户端能连上
 - [ ] **P1-21 下线 `Server` 项目**：确认 1B 和 1C 全部完成之后，从 sln 移除 `Server`（WinForms + DevExpress）。`PluginCore` 的处置放到阶段 3。
   - 验收：sln 里不再有 `Server` 项目；T-BUILD；把运营操作手册更新到 `docs/SERVER_RUNTIME.md`
@@ -365,3 +369,4 @@
 | 2026-12-22 | P1-16 | JSON 导出（整表/选中行）和导入（按标识更新或新增，失败整体回滚）；修复转换器静态缓存记住旧会话的问题 | T-WEB：通过 299 项（新增 9 项往返检查：导出→导入→再导出完全一致）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（错误文件提示、正确文件导入） |
 | 2026-12-22 | P1-17 | 诊断页：数据包统计（开关/清零/排序）、用户数据孤儿行扫描和清理；OrphanDiagnostic 移入 ServerLibrary；记录用户对风险 #8、P1-22/23/24 的决定，新增 P1-25 | T-WEB：通过 308 项（50 项 Run C）；T-ENC：21；T-DISP：23；T-BUILD：0 错误 / 55 警告；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过 |
 | 2026-12-22 | P1-19 | System.db 分发：复制到客户端、推送到远程服务器；接收端拒绝弱/默认 SyncKey，定长比较 | T-WEB：通过 318 项（50 项 Run C，新增 10 项含端到端推送）；T-ENC：21；T-DISP：23；T-BUILD：0 错误；T-ITEM：6735；T-LOOT：正常；Chrome 人工测试通过（错误提示） |
+| 2026-12-22 | P1-20 | Docker 多阶段镜像、compose、入口脚本、部署文档；服务端路径改为跨平台写法（PathUtil.Native） | Docker Desktop 实测：官方数据启动、Web 后台、配置写回、机器人进游戏、SIGTERM 存档、重启后数据保留；Windows：T-WEB 318、T-ENC 21、T-DISP 23、T-BUILD 0 错误、T-ITEM 6735、T-LOOT 正常 |

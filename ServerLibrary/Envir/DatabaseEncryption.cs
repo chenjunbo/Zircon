@@ -16,7 +16,7 @@ namespace Server.Envir
     {
         public const int KeyLength = 32;
 
-        public static string DefaultRoot => Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @".\Database\"));
+        public static string DefaultRoot => Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Database/"));
 
         public static byte[] ParseKey(string base64)
         {

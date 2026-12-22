@@ -21,3 +21,7 @@ licenses.licx
 /.rules
 /knowledge
 /AGENTS.md
+
+# Docker run data (see docker/docker-compose.yml)
+docker/data/
+docker/Map/

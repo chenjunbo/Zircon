@@ -59,6 +59,7 @@ namespace Library
 
         public static string AdjustPath(string originalPath, Assembly assembly)
         {
+            if (Path.DirectorySeparatorChar != '\\' && originalPath != null) originalPath = originalPath.Replace('\\', '/'); // see PathUtil.Native (this file is also linked into Launcher)
             var subFolder = GetSubFolder(assembly);
 
             if (!string.IsNullOrEmpty(subFolder))

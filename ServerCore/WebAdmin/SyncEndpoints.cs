@@ -28,16 +28,18 @@ namespace Server.WebAdmin
             g.MapPost("/remote", (Delegate)((HttpContext c) => Remote(c)));
         }
 
+        private static string ClientPath => Library.PathUtil.Native(Config.ClientPath);
+
         public static object Status()
         {
             var file = new FileInfo(SystemDbPath);
-            string clientData = string.IsNullOrWhiteSpace(Config.ClientPath) ? null : Path.Combine(Config.ClientPath, "Data");
+            string clientData = string.IsNullOrWhiteSpace(Config.ClientPath) ? null : Path.Combine(ClientPath, "Data");
             return new
             {
                 systemDb = file.Exists ? new { size = file.Length, modified = file.LastWriteTimeUtc } : null,
                 editorDirty = DbEditor.Dirty,
                 clientPath = Config.ClientPath,
-                clientPathExists = !string.IsNullOrWhiteSpace(Config.ClientPath) && Directory.Exists(Config.ClientPath),
+                clientPathExists = !string.IsNullOrWhiteSpace(Config.ClientPath) && Directory.Exists(ClientPath),
                 clientCopy = clientData != null && File.Exists(Path.Combine(clientData, "System.db"))
                     ? new { modified = File.GetLastWriteTimeUtc(Path.Combine(clientData, "System.db")) } : null,
                 remote = Config.SyncRemotePreffix,
@@ -67,10 +69,10 @@ namespace Server.WebAdmin
         private static IResult Local(HttpContext c)
         {
             if (CheckSource() is IResult notReady) return notReady;
-            if (string.IsNullOrWhiteSpace(Config.ClientPath) || !Directory.Exists(Config.ClientPath))
+            if (string.IsNullOrWhiteSpace(Config.ClientPath) || !Directory.Exists(ClientPath))
                 return NotReady("no_client_path", "Set [System] ClientPath to the client folder first.");
 
-            string dataPath = Path.Combine(Config.ClientPath, "Data");
+            string dataPath = Path.Combine(ClientPath, "Data");
             Directory.CreateDirectory(dataPath);
             string target = Path.Combine(dataPath, "System.db");
             string temp = target + ".tmp";

@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 
 namespace Server.Envir
 {
-    [ConfigPath(@".\Server.ini")]
+    [ConfigPath("./Server.ini")]
     public static class Config
     {
         [ConfigSection("Network")]
@@ -20,9 +20,9 @@ namespace Server.Envir
 
         [ConfigSection("System")]
         public static bool CheckVersion { get; set; } = true;
-        public static string VersionPath { get; set; } = @".\Zircon.dll";
+        public static string VersionPath { get; set; } = "./Zircon.dll";
 
-        public static string MapPath { get; set; } = @".\Map\";
+        public static string MapPath { get; set; } = "./Map/";
         public static byte[] ClientHash;
         public static string MasterPassword { get; set; } = @"REDACTED";
         public static string SyncKey { get; set; } = "REDACTED";
@@ -178,8 +178,9 @@ namespace Server.Envir
         {
             try
             {
-                if (File.Exists(VersionPath))
-                    using (FileStream stream = File.OpenRead(VersionPath))
+                string versionPath = Library.PathUtil.Native(VersionPath);
+                if (File.Exists(versionPath))
+                    using (FileStream stream = File.OpenRead(versionPath))
                     using (SHA256 sha256 = SHA256.Create())
                     {
                         ClientHash = sha256.ComputeHash(stream);

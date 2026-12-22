@@ -1,0 +1,22 @@
+# Zircon server in Docker. Run from this folder:  docker compose up -d --build
+# Put the game database in ./data/Database/System.db (Users.db is created on first start) and the server maps in ./Map/.
+services:
+  zircon:
+    build:
+      context: ..
+      dockerfile: ServerCore/Dockerfile
+    image: zircon-server:latest
+    container_name: zircon
+    restart: unless-stopped
+    environment:
+      # Only used when ./data/Server.ini does not exist yet: the web admin master password (at least 8 characters).
+      ZIRCON_MASTER_PASSWORD: ${ZIRCON_MASTER_PASSWORD:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "7000:7000"   # game
+      - "7080:7080"   # web admin: keep it private (firewall, VPN or a reverse proxy with HTTPS)
+    volumes:
+      - ./data:/zircon/data
+      - ./Map:/zircon/Map:ro
+    stop_grace_period: 60s   # time to save the database on docker stop
+    stdin_open: true          # lets "docker attach" send console commands (exit, save, ...)

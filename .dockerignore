@@ -1,0 +1,20 @@
+# Only the server sources are needed to build the container image.
+**/bin/
+**/obj/
+.git/
+Client/
+Components/
+ImageManager/
+LibraryEditor/
+PatchManager/
+Patcher/
+PluginCore/
+PluginStandalone/
+RenderingCore/
+Launcher/
+Server/
+Tests/
+Tools/
+docs/
+docker/data/
+docker/Map/
