@@ -355,7 +355,7 @@ namespace Client.Envir.Translations
         public override string NewCharacterArmourColorLabel { get; set; } = "Armour Colour:";
         public override string NewCharacterPreviewLabel { get; set; } = "Preview";
         public override string NewCharacterCharacterNameLabel { get; set; } = "Name:";
-        public override string NewCharacterCharacterNameHelpHint { get; set; } = "Character Name.\nAccepted characters: a-z A-Z 0-9.\nLength: between {0} and {1} characters.\nCan use previous names on same account.";
+        public override string NewCharacterCharacterNameHelpHint { get; set; } = "Character Name.\nAccepted characters: a-z A-Z 0-9, between {0} and {1} characters;\nor with Chinese characters, between 2 and 8.\nCan use previous names on same account.";
 
         public override string SelectNameLabel { get; set; } = "Name";
         public override string SelectClassLabel { get; set; } = "Class";

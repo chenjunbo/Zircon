@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 472，其中 154 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 485，其中 167 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 13）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 24）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
@@ -373,7 +373,7 @@
 4. **Mac 验证**：我这边只能在 Windows 上测试，Mac 的实机验证需要你来配合。
 5. **IME**（P4-3）：中文输入法是跨平台客户端里最容易出问题的一项，计划尽早做一个原型来验证。
 6. **【已处理，P1-20】Linux 路径**：`Session` 默认路径是 `.\Database\`，`Config.MapPath` 是 `.\Map\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。（`Logs.txt` 和 `Chat Logs.txt` 的路径已在 P1-7 修复。）
-7. **角色名不支持中文**：上游 `Globals.CharacterReg` 是 `^[A-Za-z0-9]{3,15}$`，中文名会建角色失败（P1-10 测试中发现）。面向中文玩家需要放开，但要同时考虑长度、易混字符、客户端显示等问题。在阶段 2 移植分支功能时处理（分支里怎么做的要先查清楚）。**【已决定 2026-12-23】方案①：英文数字 3～15，含汉字 2～8，已有名字都合法。**（原：待你决定，已查清分支做法）分支改成 `^([A-Za-z0-9]|[\u4e00-\u9fa5]){2,8}$`：允许常用汉字，长度 2～8（上游 3～15）。这条规则在客户端和服务端共用的 `LibraryCore/Globals.cs` 里，客户端创建角色、改名、加好友、写信、拉黑时都用它检查，所以要发新客户端。可选：①（建议）英文数字照旧 3～15，含汉字的名字 2～8（`^(?:[A-Za-z0-9]{3,15}|[A-Za-z0-9\u4e00-\u9fa5]{2,8})$`），已有角色名都还合法；②完全照分支：所有名字 2～8（已有超过 8 个字母的英文名改名时会不合法）；③维持只允许英文数字。
+7. **角色名不支持中文**：上游 `Globals.CharacterReg` 是 `^[A-Za-z0-9]{3,15}$`，中文名会建角色失败（P1-10 测试中发现）。面向中文玩家需要放开，但要同时考虑长度、易混字符、客户端显示等问题。在阶段 2 移植分支功能时处理（分支里怎么做的要先查清楚）。**【已决定 2026-12-23】方案①：英文数字 3～15，含汉字 2～8，已有名字都合法。****已做**：`Globals.CharacterReg` 改为 `^(?:[A-Za-z0-9]{3,15}|(?=.*[\u4e00-\u9fa5])[A-Za-z0-9\u4e00-\u9fa5]{2,8})$`（新常量 `MinChineseNameLength`/`MaxChineseNameLength`），客户端的提示文字（中英文、改名窗口）一起改了；要发新客户端。（原：待你决定，已查清分支做法）分支改成 `^([A-Za-z0-9]|[\u4e00-\u9fa5]){2,8}$`：允许常用汉字，长度 2～8（上游 3～15）。这条规则在客户端和服务端共用的 `LibraryCore/Globals.cs` 里，客户端创建角色、改名、加好友、写信、拉黑时都用它检查，所以要发新客户端。可选：①（建议）英文数字照旧 3～15，含汉字的名字 2～8（`^(?:[A-Za-z0-9]{3,15}|[A-Za-z0-9\u4e00-\u9fa5]{2,8})$`），已有角色名都还合法；②完全照分支：所有名字 2～8（已有超过 8 个字母的英文名改名时会不合法）；③维持只允许英文数字。
 8. **【已决定 2026-12-22：允许】用户数据是否允许直接修改**（用户回复：用户数据允许直接修改，**包括玩家身上装备的属性也可以随意增删改**。待做任务 P1-25。以下为原记录）（2026-12-22 记录）：原来桌面版的用户数据表格（邮件、掉落进度、攻城统计、元宝充值、商城销售）可以直接修改；Web 版（P1-12）目前做成了**只读**，因为这些是玩家的历史记录，随手修改容易导致数据对不上。需要补发物品时，可以用「在线玩家 → 发放物品」（P1-10），以后也可以用 P1-14 的通用编辑器。**如果你需要在用户数据页直接修改，告诉我，再加上编辑功能。** 做 P1-14 时会再问一次。
 9. **数据库加密强度**（P1-13 发现）：服务器会把数据库密钥发给每个连接的客户端，而 Users.db 用的也是这把密钥。如果要真正保护玩家数据，Users.db 需要单独用一把只有服务器知道的密钥（需要改 MirDB 和协议），在阶段 2 评估。
 
@@ -447,3 +447,4 @@
 | 2026-12-23 | P2-10 第 4 批 | 掉落过滤：`DropMinArmourLevel`、`DropMinWeaponLevel`、`DropCommonPlainItems`（默认等于上游）；分支另外两处写死的掉落改动列明未移植 | T-WEB：471（新增 3 项）；T-ITEM 6735；T-LOOT 正常；T-BUILD 0 错误；掉落是随机的，游戏内效果没有自动测试 |
 | 2026-12-23 | P2-10 第 5 批 | `WelcomeMessagesFile`：欢迎语文件，改文件不用重启 | T-WEB：472（新增 1 项，154 项 Run C：玩家机器人进游戏收到文件里的两行，空行跳过）；T-BUILD 0 错误 |
 | 2026-12-23 | 决定 | 用户决定「待你决定」7、10、12～19（见各条【已决定 2026-12-23】）；13 里三个命令待确认，11 待用户实测 | 只改文档 |
+| 2026-12-23 | 决定 7 | 角色名支持中文：英文数字 3～15，含汉字 2～8；客户端提示文字 | T-WEB：485（新增 13 项：机器人用 8 个名字建角色，合法的建好再删掉，不合法的回 BadCharacterName）；T-BUILD 0 错误；Client 编译 0 错误 |

@@ -524,7 +524,7 @@ namespace Client.Scenes.Views
                 Visible = false,
                 Parent = this,
                 Text = "[?]",
-                Hint = $"Character Name.\nAccepted characters: a-z A-Z 0-9.\nLength: between {Globals.MinCharacterNameLength} and {Globals.MaxCharacterNameLength} characters.\nCan use previous names on same account.",
+                Hint = $"Character Name.\nAccepted characters: a-z A-Z 0-9, between {Globals.MinCharacterNameLength} and {Globals.MaxCharacterNameLength} characters;\nor with Chinese characters, between {Globals.MinChineseNameLength} and {Globals.MaxChineseNameLength}.\nCan use previous names on same account.",
             };
             CharacterNameHelpLabel.Location = new Point(CharacterNameTextBox.Location.X + CharacterNameTextBox.Size.Width + 2, (CharacterNameTextBox.Size.Height - CharacterNameHelpLabel.Size.Height) / 2 + CharacterNameTextBox.Location.Y);
 

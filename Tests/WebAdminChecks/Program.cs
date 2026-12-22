@@ -1188,6 +1188,19 @@ async Task RunGameChecks(TestServer server)
     var created = await bot.CreateCharacterAsync(GameCharacter, MirClass.Warrior);
     Check(created.Result == NewCharacterResult.Success, $"bot creates a character (got {created.Result})");
     if (created.Result != NewCharacterResult.Success) return;
+    // Decision 7: letters and digits 3-15, or a name with Chinese characters 2-8.
+    foreach (var (name, ok) in new[] { ("测试", true), ("测试角色ab12", true), ("测试角色ab123", false), ("测试角色测试角色", true), ("测试角色测试角色测", false), ("测", false), ("ab", false),
+                                       ("测试_1", false), ("Abcdefghijklmn1", true) })
+    {
+        var made = await bot.CreateCharacterAsync(name, MirClass.Wizard);
+        Check((made.Result == NewCharacterResult.Success) == ok && (ok || made.Result == NewCharacterResult.BadCharacterName),
+              $"character name '{name}' is {(ok ? "accepted" : "refused")} (got {made.Result})");
+        if (made.Result == NewCharacterResult.Success)
+        {
+            bot.Send(new C.DeleteCharacter { CharacterIndex = made.Character.CharacterIndex, CheckSum = "" });
+            Check((await bot.WaitAsync<S.DeleteCharacter>()).Result == DeleteCharacterResult.Success, $"the test character '{name}' is deleted again");
+        }
+    }
     var start = await bot.StartGameAsync(created.Character.CharacterIndex);
     Check(start.Result == StartGameResult.Success, $"bot enters the game (got {start.Result} {start.Message})");
     if (start.Result != StartGameResult.Success) return;

@@ -42,7 +42,9 @@ namespace Library
 
         public static readonly Regex EMailRegex = new Regex(@"\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*", RegexOptions.Compiled);
         public static readonly Regex PasswordRegex = new Regex(@"^[\S]{" + MinPasswordLength + "," + MaxPasswordLength + "}$", RegexOptions.Compiled);
-        public static readonly Regex CharacterReg = new Regex(@"^[A-Za-z0-9]{" + MinCharacterNameLength + "," + MaxCharacterNameLength + @"}$", RegexOptions.Compiled);
+        /// <summary>Letters and digits, MinCharacterNameLength-MaxCharacterNameLength long; or a name with common Chinese characters
+        /// (CJK U+4E00-U+9FA5, letters and digits may be mixed in), MinChineseNameLength-MaxChineseNameLength long (decision 7).</summary>
+        public static readonly Regex CharacterReg = new Regex(@"^(?:[A-Za-z0-9]{" + MinCharacterNameLength + "," + MaxCharacterNameLength + @"}|(?=.*[\u4e00-\u9fa5])[A-Za-z0-9\u4e00-\u9fa5]{" + MinChineseNameLength + "," + MaxChineseNameLength + @"})$", RegexOptions.Compiled);
         public static readonly Regex GuildNameRegex = new Regex(@"^[A-Za-z0-9]{" + MinGuildNameLength + "," + MaxGuildNameLength + "}$", RegexOptions.Compiled);
         public static readonly Regex GuildTaxReg = new Regex(@"^(0|[1-9][0-9]?|100)$", RegexOptions.Compiled);
         public static readonly Regex CaptionReg = new Regex(@"^[A-Za-z0-9]{" + MinCaptionLength + "," + MaxCaptionLength + @"}$", RegexOptions.Compiled);
@@ -76,6 +78,8 @@ namespace Library
 
             MinCharacterNameLength = 3,
             MaxCharacterNameLength = 15,
+            MinChineseNameLength = 2,
+            MaxChineseNameLength = 8,
             MaxCharacterCount = 4,
 
             MinGuildNameLength = 2,
