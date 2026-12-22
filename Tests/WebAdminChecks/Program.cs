@@ -471,6 +471,12 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(CfgField(cfg, "RankingTopLimit").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "UserBackupIntervalMinutes").GetProperty("value").GetInt32() == 60,
             "ranking limit off and Users.db backups every 60 minutes by default (upstream)");
         Check(CfgField(cfg, "ItemSummonedMonsterLifetime").GetProperty("value").GetString() == "00:00:00", "item-summoned bosses never expire by default (upstream)");
+        Check(CfgField(cfg, "DropMinArmourLevel").GetProperty("value").GetInt32() == 0 && CfgField(cfg, "DropMinWeaponLevel").GetProperty("value").GetInt32() == 0
+              && CfgField(cfg, "DropCommonPlainItems").GetProperty("value").GetBoolean(), "drop filters are off by default (upstream drops everything)");
+        Check(await Rejected(new Dictionary<string, object> { ["DropMinWeaponLevel"] = -3 }, "DropMinWeaponLevel"), "a negative drop level filter is rejected");
+        var dropOk = await PutConfig(token, new Dictionary<string, object> { ["DropMinArmourLevel"] = 20, ["DropCommonPlainItems"] = false });
+        Check(dropOk.StatusCode == HttpStatusCode.OK && (await ReadJson(dropOk)).GetProperty("restart").ValueKind == JsonValueKind.Null, "drop filters apply without a restart");
+        await PutConfig(token, new Dictionary<string, object> { ["DropMinArmourLevel"] = 0, ["DropCommonPlainItems"] = true });
         Check(await Rejected(new Dictionary<string, object> { ["UserBackupIntervalMinutes"] = 0 }, "UserBackupIntervalMinutes") && await Rejected(new Dictionary<string, object> { ["RankingTopLimit"] = -1 }, "RankingTopLimit"),
             "a backup interval of 0 and a negative ranking limit are rejected");
 

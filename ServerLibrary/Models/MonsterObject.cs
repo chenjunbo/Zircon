@@ -2871,6 +2871,26 @@ namespace Server.Models
             Drop(owner, players, rate, null);
         }
 
+        /// <summary>P2-10: common low-level gear the server is set not to drop.</summary>
+        public static bool IsLowGear(ItemInfo info)
+        {
+            if (info.Rarity != Rarity.Common || info.RequiredType != RequiredType.Level) return false;
+            switch (info.ItemType)
+            {
+                case ItemType.Armour:
+                case ItemType.Helmet:
+                case ItemType.Shoes:
+                case ItemType.Ring:
+                case ItemType.Bracelet:
+                case ItemType.Necklace:
+                    return Config.DropMinArmourLevel > 0 && info.RequiredAmount < Config.DropMinArmourLevel;
+                case ItemType.Weapon:
+                    return Config.DropMinWeaponLevel > 0 && info.RequiredAmount < Config.DropMinWeaponLevel;
+                default:
+                    return false;
+            }
+        }
+
         public virtual void Drop(PlayerObject owner, int players, decimal rate, HashSet<AccountInfo> eligibleAccounts)
         {
             if (!CanDropRewards) return;
@@ -2899,6 +2919,9 @@ namespace Server.Models
                     && drop.Item.Rarity == Rarity.Common && drop.Item.Price < Config.MinCommonPotionDropPrice) continue;
 
                 if (drop.EasterEvent && !EasterEventMob) continue;
+
+                // P2-10: plain common items of type Nothing.
+                if (!Config.DropCommonPlainItems && drop.Item.ItemType == ItemType.Nothing && drop.Item.Rarity == Rarity.Common && drop.Item.ItemEffect == ItemEffect.None) continue;
 
                 long amount = Math.Max(1, drop.Amount / 2 + SEnvir.Random.Next(drop.Amount));
 
@@ -3024,6 +3047,12 @@ namespace Server.Models
                     amount -= item.Count;
 
                     item.SetTemporary(true); //REMOVE ON Gain
+
+                    if (item.AddedStats.Count == 0 && IsLowGear(item.Info)) // P2-10
+                    {
+                        item.Delete();
+                        continue;
+                    }
 
                     if (NeedHarvest)
                     {

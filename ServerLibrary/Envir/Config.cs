@@ -133,6 +133,12 @@ namespace Server.Envir
         public static int MinCommonPotionDropPrice { get; set; } = 0;
         /// <summary>P2-10 (fork 道具呼唤的怪物存活分钟): a boss summoned by an item (MapSummoning) despawns after this long. 0: it stays (upstream).</summary>
         public static TimeSpan ItemSummonedMonsterLifetime { get; set; } = TimeSpan.Zero;
+        /// <summary>P2-10 (fork DropLowestEquipmentsExcludeWeapon / DropLowestWeapon): common armour, helmets, shoes and jewellery
+        /// (or weapons) without added stats that need a level below this are not dropped. 0: off.</summary>
+        public static int DropMinArmourLevel { get; set; } = 0;
+        public static int DropMinWeaponLevel { get; set; } = 0;
+        /// <summary>P2-10 (fork DropNothingTypeCommonItem): drop common items of type Nothing that have no effect (true: upstream).</summary>
+        public static bool DropCommonPlainItems { get; set; } = true;
         public static TimeSpan HarvestDuration { get; set; } = TimeSpan.FromMinutes(5);
         public static int MysteryShipRegionIndex { get; set; } = 0;
         public static int LairRegionIndex { get; set; } = 0;
