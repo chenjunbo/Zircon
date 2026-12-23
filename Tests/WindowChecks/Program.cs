@@ -2,6 +2,7 @@
 // pipelines drawing into it (read back from the back buffer), and its event loop (closing, queued calls, events).
 using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Shared.Rendering;
@@ -44,6 +45,14 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
     Check(sdlDisplays.Length == winDisplays.Length && sdlDisplays.All(d => winDisplays.Any(w => w.Bounds == d.Bounds)),
         $"SDL reports the same displays as Windows ({string.Join(", ", sdlDisplays.Select(d => d.ToString()))})");
     Check(sdlDisplays.Count(d => d.Primary) == 1 && winDisplays.First(w => w.Primary).Bounds == sdlDisplays.First(d => d.Primary).Bounds, "and the same primary display");
+    // P4-7: off Windows the resolution list and the desktop size come from SDL: compare them with Windows' own here.
+    DisplayScreen sdlPrimary = sdlDisplays.First(d => d.Primary), winPrimary = winDisplays.First(w => w.Primary);
+    List<Size> sdlModes = SdlRenderWindow.DisplayModes(sdlPrimary);
+    IReadOnlyList<Size> winModes = RenderingPipelineManager.GetSelectedDisplayModes();
+    Check(SdlRenderWindow.DisplayIndex(sdlPrimary) >= 0 && SdlRenderWindow.DesktopSize(sdlPrimary) == RenderingPipelineManager.GetSelectedDesktopSize(),
+        $"SDL's desktop size for the primary display equals Windows' ({SdlRenderWindow.DesktopSize(sdlPrimary).Width}x{SdlRenderWindow.DesktopSize(sdlPrimary).Height})");
+    Check(sdlModes.Count > 0 && sdlModes.Contains(SdlRenderWindow.DesktopSize(sdlPrimary)) && sdlModes.All(m => winModes.Contains(m)),
+        $"SDL's display modes ({sdlModes.Count}) include the desktop size and are all modes Windows lists ({winModes.Count})");
 
     // Drawing: each Silk pipeline into the SDL window; clear to a colour and read the back buffer.
     foreach (string pipeline in new[] { RenderingPipelineIds.SilkDXD3D11, RenderingPipelineIds.SilkVulkan })

@@ -32,6 +32,10 @@ namespace Shared.Rendering
             if (screen == null)
                 return false;
 
+            // P4-7: off Windows the display keeps its mode; full screen is the window covering the display.
+            if (!OperatingSystem.IsWindows())
+                return true;
+
             string deviceName = screen.DeviceName;
 
             if (IsActive(screen, size))
@@ -56,7 +60,7 @@ namespace Shared.Rendering
 
         public void Restore()
         {
-            if (!_changed)
+            if (!_changed || !OperatingSystem.IsWindows())
                 return;
 
             ChangeDisplaySettingsEx(_deviceName, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
@@ -75,7 +79,7 @@ namespace Shared.Rendering
 
         public static Rectangle GetBounds(string deviceName, Rectangle fallbackBounds)
         {
-            if (string.IsNullOrWhiteSpace(deviceName))
+            if (string.IsNullOrWhiteSpace(deviceName) || !OperatingSystem.IsWindows())
                 return fallbackBounds;
 
             DevMode mode = CreateDevMode();
@@ -91,6 +95,12 @@ namespace Shared.Rendering
             if (screen == null)
                 return Size.Empty;
 
+            if (!OperatingSystem.IsWindows())
+            {
+                Size desktop = SdlRenderWindow.DesktopSize(screen);
+                return desktop.IsEmpty ? screen.Bounds.Size : desktop;
+            }
+
             DevMode mode = CreateDevMode();
             if (!string.IsNullOrWhiteSpace(screen.DeviceName) && EnumDisplaySettings(screen.DeviceName, EnumRegistrySettings, ref mode) && mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0)
                 return new Size((int)mode.dmPelsWidth, (int)mode.dmPelsHeight);
@@ -104,6 +114,9 @@ namespace Shared.Rendering
             List<Size> sizes = new List<Size>();
             if (screen == null || string.IsNullOrWhiteSpace(screen.DeviceName))
                 return sizes;
+
+            if (!OperatingSystem.IsWindows())
+                return SdlRenderWindow.DisplayModes(screen);
 
             for (int modeIndex = 0; ; modeIndex++)
             {
@@ -134,7 +147,13 @@ namespace Shared.Rendering
         {
             List<Size> sizes = new List<Size>();
 
-            if (screen != null)
+            if (screen != null && !OperatingSystem.IsWindows())
+            {
+                foreach (Size size in SdlRenderWindow.DisplayModes(screen))
+                    if (size.Width >= minimumSize.Width && size.Height >= minimumSize.Height && !sizes.Contains(size))
+                        sizes.Add(size);
+            }
+            else if (screen != null)
             {
                 for (int modeIndex = 0; ; modeIndex++)
                 {

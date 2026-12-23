@@ -32,6 +32,10 @@ namespace Client
             Client.Platform.PlatformServices.OwnTextEditor = Client.Platform.PlatformServices.ParseOwnTextEditor(Config.TextInput);
 #if WINDOWS
             Client.Platform.PlatformServices.Clipboard = new Client.Platform.WinFormsClipboard();
+#else
+            // P4-7: the font stand-in's line height from Skia (as text is laid out), not an estimate.
+            System.Drawing.Font.HeightProvider = (font, pixels) =>
+                (int)Math.Ceiling(Client.Platform.SkiaText.LineMetrics(Client.Platform.MirFontSpec.From(font)).LineHeight);
 #endif
 
             if (Config.SentryEnabled && !string.IsNullOrEmpty(Config.SentryDSN))

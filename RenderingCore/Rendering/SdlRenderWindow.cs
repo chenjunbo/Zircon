@@ -258,6 +258,40 @@ namespace Shared.Rendering
             return result.ToArray();
         }
 
+        /// <summary>The SDL display index of a display listed by <see cref="Displays"/> ("index:name"); -1 when it is not one.</summary>
+        public static int DisplayIndex(DisplayScreen screen)
+        {
+            string name = screen?.DeviceName;
+            int colon = name?.IndexOf(':') ?? -1;
+            return colon > 0 && int.TryParse(name.AsSpan(0, colon), out int index) ? index : -1;
+        }
+
+        /// <summary>P4-7: the display modes SDL reports for a display (pixels), for the resolution list off Windows.</summary>
+        public static List<Size> DisplayModes(DisplayScreen screen)
+        {
+            var sizes = new List<Size>();
+            int index = DisplayIndex(screen);
+            if (index < 0 || Sdl.WasInit(Sdl.InitVideo) == 0) return sizes;
+            int count = Sdl.GetNumDisplayModes(index);
+            for (int i = 0; i < count; i++)
+            {
+                DisplayMode mode;
+                if (Sdl.GetDisplayMode(index, i, &mode) != 0) continue;
+                Size size = new Size(mode.W, mode.H);
+                if (size.Width > 0 && size.Height > 0 && !sizes.Contains(size)) sizes.Add(size);
+            }
+            return sizes;
+        }
+
+        /// <summary>P4-7: the display's desktop mode as SDL reports it (pixels); empty when unknown.</summary>
+        public static Size DesktopSize(DisplayScreen screen)
+        {
+            int index = DisplayIndex(screen);
+            if (index < 0 || Sdl.WasInit(Sdl.InitVideo) == 0) return Size.Empty;
+            DisplayMode mode;
+            return Sdl.GetDesktopDisplayMode(index, &mode) == 0 ? new Size(mode.W, mode.H) : Size.Empty;
+        }
+
         public void Dispose()
         {
             if (_window == null) return;
