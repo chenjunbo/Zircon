@@ -1063,7 +1063,7 @@ namespace Client.Envir
             {
                 Audio = Client.Platform.AudioSettings.Parse(Config.AudioEngine) == Client.Platform.AudioEngine.OpenAL
                     ? new Client.Platform.OpenALAudio()
-                    : new Client.Platform.DirectSoundAudio(CEnvir.Target.Handle);
+                    : new Client.Platform.DirectSoundAudio(CEnvir.Target.NativeHandle);
                 Audio.PlayInBackground = Config.SoundInBackground;
                 AdjustVolume();
             }

@@ -252,6 +252,17 @@ foreach (TextEngine engine in new[] { TextEngine.Gdi, TextEngine.Skia })
 }
 MirText.Engine = TextEngine.Gdi;
 
+// P4-5: the window's input goes through GameInput, whichever window it comes from.
+one.SetFocus(); one.TextBox.Text = "ab"; one.TextBox.SelectionStart = 2;
+GameInput.KeyPress(new KeyPressEventArgs('c'));
+var gameKey = new KeyEventArgs(MirKeys.Left);
+GameInput.KeyDown(gameKey);
+Check(one.TextBox.Text == "abc" && one.TextBox.SelectionStart == 2 && gameKey.Handled, "GameInput sends the window's keys to the focused text box");
+GameInput.KeyUp(new KeyEventArgs(MirKeys.Left));
+MouseEventArgs scene2 = GameInput.ToScene(new MouseEventArgs(MirMouseButtons.Left, 1, 1023, 767, 0), new Size(2048, 1536), 2F);
+Check(scene2.X == 511 && scene2.Y == 383 && scene2.Button == MirMouseButtons.Left, $"GameInput maps window pixels to the scene ({scene2.X},{scene2.Y} for 1023,767 at 2x)");
+Check(GameInput.CloseRequested(), "closing outside the game needs no confirmation");
+
 // Focus moves the IME on and off with the box.
 DXTextBox.ActiveTextBox = null;
 Check(DXTextBox.ActiveTextBox == null, "focus leaves the box");

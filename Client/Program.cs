@@ -59,14 +59,15 @@ namespace Client
 
             CEnvir.Init(args);
 
-            CEnvir.Target = new TargetForm();
-            Client.Platform.PlatformServices.Window = CEnvir.Target;
+            TargetForm form = new TargetForm();
+            CEnvir.Target = form;
+            Client.Platform.PlatformServices.Window = form;
             Client.Platform.PlatformServices.DoubleClickTime = SystemInformation.DoubleClickTime;
             string requestedPipelineId = RenderingPipelineManager.NormalizePipelineId(Config.RenderingPipeline);
             if (!string.Equals(Config.RenderingPipeline, requestedPipelineId, StringComparison.OrdinalIgnoreCase))
                 Config.RenderingPipeline = requestedPipelineId;
 
-            string activePipelineId = RenderingPipelineManager.InitializeWithFallback(requestedPipelineId, new RenderingPipelineContext(CEnvir.Target, CreateRenderingHostSettings()));
+            string activePipelineId = RenderingPipelineManager.InitializeWithFallback(requestedPipelineId, new RenderingPipelineContext(form, CreateRenderingHostSettings(form)));
             if (!string.Equals(Config.RenderingPipeline, activePipelineId, StringComparison.OrdinalIgnoreCase))
                 Config.RenderingPipeline = activePipelineId;
             DXSoundManager.Create();
@@ -81,14 +82,14 @@ namespace Client
             DXSoundManager.Unload();
         }
 
-        private static RenderingHostSettings CreateRenderingHostSettings()
+        private static RenderingHostSettings CreateRenderingHostSettings(TargetForm form)
         {
             return new RenderingHostSettings
             {
                 Now = () => CEnvir.Now,
                 SaveException = CEnvir.SaveException,
                 InvalidateRenderCaches = InvalidateRenderCaches,
-                RecreateRenderTarget = CEnvir.Target.RecreateRenderTarget,
+                RecreateRenderTarget = form.RecreateRenderTarget,
                 FullScreenChanged = fullScreen =>
                 {
                     if (DXConfigWindow.ActiveConfig?.FullScreenCheckBox != null)

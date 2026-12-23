@@ -322,6 +322,9 @@ namespace Client.Controls
             Editable = true;
         }
 
+        /// <summary>The WinForms game window the native box lives in (the native box needs one).</summary>
+        private static TargetForm NativeForm => CEnvir.Target as TargetForm;
+
         private void CreateNativeBox()
         {
             Native = new MirTextBox(this)
@@ -329,7 +332,7 @@ namespace Client.Controls
                 Visible = false,
                 BorderStyle = BorderStyle.None,
                 AutoSize = false,
-                Parent = CEnvir.Target,
+                Parent = NativeForm,
                 BackColor = Color.Black,
                 ForeColor = Color.White,
             };
@@ -484,7 +487,7 @@ namespace Client.Controls
         {
             if (_own != null)
             {
-                if (CEnvir.Target != null && CEnvir.Target.ActiveControl != null) CEnvir.Target.ActiveControl = null;
+                if (NativeForm != null && NativeForm.ActiveControl != null) NativeForm.ActiveControl = null;
                 OwnActivated();
                 return;
             }
@@ -494,8 +497,8 @@ namespace Client.Controls
 
             SynchronizeNativeBounds();
 
-            if (Native.Visible && CEnvir.Target.ActiveControl != Native)
-                CEnvir.Target.ActiveControl = Native;
+            if (Native.Visible && NativeForm.ActiveControl != Native)
+                NativeForm.ActiveControl = Native;
         }
         public virtual void OnDeactivated()
         {
@@ -513,7 +516,7 @@ namespace Client.Controls
 
             Native.Visible = false;
             SynchronizeNativeBounds();
-            CEnvir.Target.ActiveControl = null;
+            NativeForm.ActiveControl = null;
         }
 
         public override void OnMouseEnter()
@@ -568,7 +571,7 @@ namespace Client.Controls
             base.OnMouseMove(e);
 
             if (_own != null) { OwnMouseMove(e); return; }
-            if (CEnvir.Target.ActiveControl == Native) return;
+            if (NativeForm.ActiveControl == Native) return;
 
             int location = NativeMouseLocation(e);
 

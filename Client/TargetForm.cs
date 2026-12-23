@@ -106,7 +106,7 @@ namespace Client
             if (screen == null)
                 return 1F;
 
-            TargetForm target = CEnvir.Target;
+            TargetForm target = CEnvir.Target as TargetForm;
             if (target?.IsHandleCreated == true &&
                 string.Equals(DisplayScreen.FromHandle(target.Handle).DeviceName, screen.DeviceName, StringComparison.OrdinalIgnoreCase))
             {
@@ -139,20 +139,6 @@ namespace Client
             return 1F;
         }
 
-        private MouseEventArgs ToLogicalMouseEventArgs(MouseEventArgs e)
-        {
-            Size logicalSize = DXControl.ActiveScene?.Size ?? Config.GameSize;
-            float scaleX = ClientSize.Width > 0 ? logicalSize.Width / (float)ClientSize.Width : 1F / WindowScale;
-            float scaleY = ClientSize.Height > 0 ? logicalSize.Height / (float)ClientSize.Height : 1F / WindowScale;
-
-            return new MouseEventArgs(
-                e.Button,
-                e.Clicks,
-                (int)Math.Floor(e.X * scaleX),
-                (int)Math.Floor(e.Y * scaleY),
-                e.Delta);
-        }
-
         protected override bool IsInputKey(WF.Keys winKeyData)
         {
             Keys keyData = WinFormsInput.ToMir(winKeyData);
@@ -175,236 +161,61 @@ namespace Client
 
         protected override void OnDeactivate(EventArgs e)
         {
-            if (GameScene.Game != null)
-                GameScene.Game.MapControl.MapButtons = MirMouseButtons.None;
-
-            CEnvir.Shift = false;
-            CEnvir.Alt = false;
-            CEnvir.Ctrl = false;
-
-            DXSoundManager.Audio?.SetWindowFocused(false);
+            GameInput.Deactivated();
         }
 
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
-            DXSoundManager.Audio?.SetWindowFocused(true);
+            GameInput.Activated();
         }
 
         protected override void OnMouseMove(WF.MouseEventArgs winArgs)
         {
-            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
             if (Config.ClipMouse && Focused)
                 Cursor.Clip = RectangleToScreen(ClientRectangle);
             else
                 Cursor.Clip = Rectangle.Empty;
 
-            e = ToLogicalMouseEventArgs(e);
-            if (DXControl.ActiveScene is GameScene game)
-                e = game.ToUIMouseEventArgs(e);
-            CEnvir.MouseLocation = e.Location;
-
-            try
-            {
-                DXControl.ActiveScene?.OnMouseMove(e);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
+            GameInput.MouseMove(WinFormsInput.ToMir(winArgs), ClientSize, WindowScale);
         }
 
-        protected override void OnMouseDown(WF.MouseEventArgs winArgs)
-        {
-            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
-            if (GameScene.Game != null && e.Button == MirMouseButtons.Right && (GameScene.Game.SelectedCell != null || GameScene.Game.CurrencyPickedUp != null))
-            {
-                GameScene.Game.SelectedCell = null;
-                GameScene.Game.CurrencyPickedUp = null;
-                return;
-            }
-
-            try
-            {
-                e = ToLogicalMouseEventArgs(e);
-                if (DXControl.ActiveScene is GameScene game)
-                    e = game.ToUIMouseEventArgs(e);
-                DXControl.ActiveScene?.OnMouseDown(e);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
-        }
-
-        protected override void OnMouseUp(WF.MouseEventArgs winArgs)
-        {
-            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
-
-            if (GameScene.Game != null)
-                GameScene.Game.MapControl.MapButtons &= ~e.Button;
-
-            try
-            {
-                e = ToLogicalMouseEventArgs(e);
-                if (DXControl.ActiveScene is GameScene game)
-                    e = game.ToUIMouseEventArgs(e);
-                DXControl.ActiveScene?.OnMouseUp(e);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
-        }
-
-        protected override void OnMouseClick(WF.MouseEventArgs winArgs)
-        {
-            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
-            try
-            {
-                e = ToLogicalMouseEventArgs(e);
-                if (DXControl.ActiveScene is GameScene game)
-                    e = game.ToUIMouseEventArgs(e);
-                DXControl.ActiveScene?.OnMouseClick(e);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
-        }
-
-        protected override void OnMouseDoubleClick(WF.MouseEventArgs winArgs)
-        {
-            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
-            try
-            {
-                e = ToLogicalMouseEventArgs(e);
-                if (DXControl.ActiveScene is GameScene game)
-                    e = game.ToUIMouseEventArgs(e);
-                DXControl.ActiveScene?.OnMouseClick(e);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
-        }
-
-        protected override void OnMouseWheel(WF.MouseEventArgs winArgs)
-        {
-            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
-            try
-            {
-                e = ToLogicalMouseEventArgs(e);
-                if (DXControl.ActiveScene is GameScene game)
-                    e = game.ToUIMouseEventArgs(e);
-                DXControl.ActiveScene?.OnMouseWheel(e);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
-        }
+        protected override void OnMouseDown(WF.MouseEventArgs winArgs) => GameInput.MouseDown(WinFormsInput.ToMir(winArgs), ClientSize, WindowScale);
+        protected override void OnMouseUp(WF.MouseEventArgs winArgs) => GameInput.MouseUp(WinFormsInput.ToMir(winArgs), ClientSize, WindowScale);
+        protected override void OnMouseClick(WF.MouseEventArgs winArgs) => GameInput.MouseClick(WinFormsInput.ToMir(winArgs), ClientSize, WindowScale);
+        protected override void OnMouseDoubleClick(WF.MouseEventArgs winArgs) => GameInput.MouseClick(WinFormsInput.ToMir(winArgs), ClientSize, WindowScale);
+        protected override void OnMouseWheel(WF.MouseEventArgs winArgs) => GameInput.MouseWheel(WinFormsInput.ToMir(winArgs), ClientSize, WindowScale);
 
         protected override void OnKeyDown(WF.KeyEventArgs winArgs)
         {
             base.OnKeyDown(winArgs);
             KeyEventArgs e = WinFormsInput.ToMir(winArgs);
-
-            CEnvir.Shift = e.Shift;
-            CEnvir.Alt = e.Alt;
-            CEnvir.Ctrl = e.Control;
-
-            try
-            {
-                if (e.Alt && e.KeyCode == Keys.Enter)
-                {
-                    RenderingPipelineManager.ToggleFullScreen();
-                    return;
-                }
-
-                if (DXTextBox.ActiveTextBox is { UsesOwnEditor: true } box)
-                {
-                    box.OwnKeyDown(e);
-                    e.Handled = true;
-                    WinFormsInput.CopyBack(e, winArgs);
-                    return;
-                }
-
-                DXControl.ActiveScene?.OnKeyDown(e);
-                e.Handled = true;
-                WinFormsInput.CopyBack(e, winArgs);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
+            GameInput.KeyDown(e);
+            WinFormsInput.CopyBack(e, winArgs);
         }
 
         protected override void OnKeyUp(WF.KeyEventArgs winArgs)
         {
             KeyEventArgs e = WinFormsInput.ToMir(winArgs);
-            CEnvir.Shift = e.Shift;
-            CEnvir.Alt = e.Alt;
-            CEnvir.Ctrl = e.Control;
-
-            if (e.KeyCode == Keys.Pause || e.KeyCode == Keys.PrintScreen)
-                CreateScreenShot();
-
-            try
-            {
-                if (DXTextBox.ActiveTextBox is { UsesOwnEditor: true } box)
-                {
-                    box.OwnKeyUp(e);
-                    e.Handled = true;
-                    WinFormsInput.CopyBack(e, winArgs);
-                    return;
-                }
-
-                DXControl.ActiveScene?.OnKeyUp(e);
-                e.Handled = true;
-                WinFormsInput.CopyBack(e, winArgs);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
+            GameInput.KeyUp(e);
+            WinFormsInput.CopyBack(e, winArgs);
         }
 
         protected override void OnKeyPress(WF.KeyPressEventArgs winArgs)
         {
             KeyPressEventArgs e = WinFormsInput.ToMir(winArgs);
-            try
-            {
-                if (DXTextBox.ActiveTextBox is { UsesOwnEditor: true } box)
-                {
-                    box.OwnKeyPress(e);
-                    e.Handled = true;
-                    WinFormsInput.CopyBack(e, winArgs);
-                    return;
-                }
-
-                DXControl.ActiveScene?.OnKeyPress(e);
-                e.Handled = true;
-                WinFormsInput.CopyBack(e, winArgs);
-            }
-            catch (Exception ex)
-            {
-                CEnvir.SaveException(ex);
-            }
+            GameInput.KeyPress(e);
+            WinFormsInput.CopyBack(e, winArgs);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            try
-            {
-                if (GameScene.Game != null && !GameScene.Game.ExitBox.Exiting)
-                {
-                    GameScene.Game.ExitBox.Visible = true;
-                    e.Cancel = true;
-                }
-            }
-            catch { }
+            if (!GameInput.CloseRequested())
+                e.Cancel = true;
         }
+
+        IntPtr IGameWindow.NativeHandle => Handle;
+        Bitmap IGameWindow.CaptureImage() => GetImage();
 
         string IGameWindow.Title { get => Text; set => Text = value; }
 
@@ -474,41 +285,6 @@ namespace Client
         public void Center()
         {
             CenterToScreen();
-        }
-
-        public static void CreateScreenShot()
-        {
-            Bitmap image = CEnvir.Target.GetImage();
-
-            using (Graphics graphics = Graphics.FromImage(image))
-            {
-                string text = $"Date: {CEnvir.Now.ToShortDateString()}{Environment.NewLine}";
-                text += $"Time: {CEnvir.Now.TimeOfDay:hh\\:mm\\:ss}{Environment.NewLine}";
-                if (GameScene.Game != null)
-                    text += $"Player: {MapObject.User.Name}{Environment.NewLine}";
-
-                using (Font font = new Font(Config.FontName, CEnvir.FontSize(8F) * CEnvir.Target.TextRasterScale))
-                {
-                    graphics.DrawString(text, font, Brushes.Black, 3, 33);
-                    graphics.DrawString(text, font, Brushes.Black, 4, 32);
-                    graphics.DrawString(text, font, Brushes.Black, 5, 33);
-                    graphics.DrawString(text, font, Brushes.Black, 4, 34);
-                    graphics.DrawString(text, font, Brushes.White, 4, 33);
-                }
-            }
-
-            string path = Path.Combine(Application.StartupPath, @"Screenshots\");
-            if (!Directory.Exists(path))
-                Directory.CreateDirectory(path);
-
-            int count = Directory.GetFiles(path, "*.png").Length;
-            string fileName = $"Image {count}.png";
-
-            image.Save(Path.Combine(path, fileName), ImageFormat.Png);
-            image.Dispose();
-
-            if (GameScene.Game != null)
-                GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.ScreenshotSaved, fileName), MessageType.System);
         }
 
         #region ScreenCapture

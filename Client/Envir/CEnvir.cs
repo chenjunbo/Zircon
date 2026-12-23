@@ -25,7 +25,8 @@ namespace Client.Envir
 {
     public static class CEnvir
     {
-        public static TargetForm Target;
+        /// <summary>The game window (P4-5: TargetForm, or the SDL window).</summary>
+        public static Client.Platform.IGameWindow Target;
         public static Random Random = new Random();
 
         private static DateTime _FPSTime;
@@ -1079,7 +1080,7 @@ namespace Client.Envir
                 const string LogPath = @".\Errors\";
 
                 LastError = ex;
-                string state = $"State = {Target?.DisplayRectangle}";
+                string state = $"State = {(Target == null ? "" : new System.Drawing.Rectangle(System.Drawing.Point.Empty, Target.ClientSize).ToString())}";
 
                 if (!Directory.Exists(LogPath))
                     Directory.CreateDirectory(LogPath);
