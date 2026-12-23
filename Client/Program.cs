@@ -59,15 +59,35 @@ namespace Client
 
             CEnvir.Init(args);
 
-            TargetForm form = new TargetForm();
-            CEnvir.Target = form;
-            Client.Platform.PlatformServices.Window = form;
+            TargetForm form = null;
+            Shared.Rendering.SdlRenderWindow sdlWindow = null;
+            RenderingPipelineContext context;
+            if (Client.Platform.PlatformServices.ParseSdlWindow(Config.Window))
+            {
+                // P4-5: the SDL window. The client's own text boxes (the native ones need a WinForms form) and SDL's clipboard.
+                sdlWindow = new Shared.Rendering.SdlRenderWindow(Globals.ClientName, new System.Drawing.Size(1024, 768));
+                var game = new Client.Platform.SdlGameWindow(sdlWindow);
+                CEnvir.Target = game;
+                Client.Platform.PlatformServices.Window = game;
+                Client.Platform.PlatformServices.Clipboard = game;
+                Client.Platform.PlatformServices.OwnTextEditor = true;
+                if (!OperatingSystem.IsWindows())
+                    Shared.Rendering.DisplayScreen.Provider = Shared.Rendering.SdlRenderWindow.Displays;
+                context = new RenderingPipelineContext(sdlWindow, CreateRenderingHostSettings(null));
+            }
+            else
+            {
+                form = new TargetForm();
+                CEnvir.Target = form;
+                Client.Platform.PlatformServices.Window = form;
+                context = new RenderingPipelineContext(form, CreateRenderingHostSettings(form));
+            }
             Client.Platform.PlatformServices.DoubleClickTime = SystemInformation.DoubleClickTime;
             string requestedPipelineId = RenderingPipelineManager.NormalizePipelineId(Config.RenderingPipeline);
             if (!string.Equals(Config.RenderingPipeline, requestedPipelineId, StringComparison.OrdinalIgnoreCase))
                 Config.RenderingPipeline = requestedPipelineId;
 
-            string activePipelineId = RenderingPipelineManager.InitializeWithFallback(requestedPipelineId, new RenderingPipelineContext(form, CreateRenderingHostSettings(form)));
+            string activePipelineId = RenderingPipelineManager.InitializeWithFallback(requestedPipelineId, context);
             if (!string.Equals(Config.RenderingPipeline, activePipelineId, StringComparison.OrdinalIgnoreCase))
                 Config.RenderingPipeline = activePipelineId;
             DXSoundManager.Create();
@@ -80,6 +100,7 @@ namespace Client
             CEnvir.Unload();
             RenderingPipelineManager.Shutdown();
             DXSoundManager.Unload();
+            sdlWindow?.Dispose();
         }
 
         private static RenderingHostSettings CreateRenderingHostSettings(TargetForm form)
@@ -89,7 +110,7 @@ namespace Client
                 Now = () => CEnvir.Now,
                 SaveException = CEnvir.SaveException,
                 InvalidateRenderCaches = InvalidateRenderCaches,
-                RecreateRenderTarget = form.RecreateRenderTarget,
+                RecreateRenderTarget = form != null ? form.RecreateRenderTarget : null,
                 FullScreenChanged = fullScreen =>
                 {
                     if (DXConfigWindow.ActiveConfig?.FullScreenCheckBox != null)

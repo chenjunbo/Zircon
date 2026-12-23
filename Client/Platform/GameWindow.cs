@@ -57,6 +57,10 @@ namespace Client.Platform
         public static bool ParseOwnTextEditor(string value) =>
             !System.OperatingSystem.IsWindows() || string.Equals(value?.Trim(), "Own", System.StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>P4-5: Config [Graphics] Window: "SDL" uses the SDL window; off Windows it is always SDL.</summary>
+        public static bool ParseSdlWindow(string value) =>
+            !System.OperatingSystem.IsWindows() || string.Equals(value?.Trim(), "SDL", System.StringComparison.OrdinalIgnoreCase);
+
         /// <summary>Two clicks closer than this (ms) are a double click; the Windows build reads the system setting.</summary>
         public static int DoubleClickTime { get; set; } = 500;
 

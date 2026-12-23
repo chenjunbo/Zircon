@@ -1,0 +1,437 @@
+using Client.Controls;
+using Client.Envir;
+using Client.Scenes;
+using Shared.Rendering;
+using Silk.NET.SDL;
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using Point = System.Drawing.Point;
+using Rectangle = System.Drawing.Rectangle;
+using Size = System.Drawing.Size;
+
+namespace Client.Platform
+{
+    /// <summary>
+    /// P4-5: the game window on SDL (Config [Graphics] Window=SDL; the only window off Windows). Turns SDL's keyboard,
+    /// mouse, text input (IME) and focus events into the game's input, through the same GameInput as TargetForm, so the
+    /// game sees the same events in the same order: KeyDown, then KeyPress (characters), then KeyUp; MouseDown, then
+    /// MouseClick (or a double click), then MouseUp.
+    /// </summary>
+    public sealed unsafe class SdlGameWindow : IGameWindow, IClipboardText
+    {
+        private readonly SdlRenderWindow _window;
+        private readonly Dictionary<MirCursor, IntPtr> _cursors = new();
+        private bool _textInput;
+        private bool _suppressText;
+        private Point _mouse;
+        private bool _focused = true;
+
+        private static Sdl Sdl => SdlRenderWindow.Sdl;
+
+        public SdlGameWindow(SdlRenderWindow window)
+        {
+            _window = window ?? throw new ArgumentNullException(nameof(window));
+            _window.EventReceived += OnEvent;
+            _window.CloseRequested = GameInput.CloseRequested;
+            // The game's keys are keys until a text box asks for text (StartTextInput).
+            Sdl.StopTextInput();
+        }
+
+        public SdlRenderWindow RenderWindow => _window;
+
+        public string Title { get => _window.Title; set => _window.Title = value; }
+        public Size ClientSize => _window.ClientSize;
+        public void Close() => _window.Close();
+        public IntPtr NativeHandle => _window.Handle;
+
+        public float WindowScale
+        {
+            get
+            {
+                if (Config.FullScreen || Config.Borderless)
+                    return 1F;
+
+                if (Config.WindowScalePercent is >= 100 and <= 300)
+                    return Config.WindowScalePercent / 100F;
+
+                return Math.Max(1F, WindowDpi() / 96F);
+            }
+        }
+
+        public float UIScale => DXControl.ActiveScene is GameScene
+            ? Math.Clamp(Config.UIScalePercent / 100F, 1F, 3F)
+            : 1F;
+
+        public float TextRasterScale => WindowScale * UIScale;
+
+        private float WindowDpi()
+        {
+            if (OperatingSystem.IsWindows() && _window.Handle != IntPtr.Zero)
+            {
+                try
+                {
+                    uint dpi = GetDpiForWindow(_window.Handle);
+                    if (dpi > 0) return dpi;
+                }
+                catch (EntryPointNotFoundException) { }
+            }
+
+            float ddpi, hdpi, vdpi;
+            int display = Sdl.GetWindowDisplayIndex(_window.Native);
+            return display >= 0 && Sdl.GetDisplayDPI(display, &ddpi, &hdpi, &vdpi) == 0 && hdpi > 0 ? hdpi : 96F;
+        }
+
+        public void SetLogicalClientSize(Size size)
+        {
+            _window.ClientSize = new Size(
+                Math.Max(1, (int)Math.Round(size.Width * WindowScale)),
+                Math.Max(1, (int)Math.Round(size.Height * WindowScale)));
+        }
+
+        public void ApplyWindowScale()
+        {
+            Size logicalSize = DXControl.ActiveScene?.Size ?? Config.GameSize;
+            RenderingPipelineManager.SetResolution(logicalSize);
+            Program.InvalidateUiRenderCaches();
+        }
+
+        public void ApplyUIScale(float previousScale)
+        {
+            if (DXControl.ActiveScene is GameScene game)
+                game.UIScaleChanged(previousScale);
+
+            Program.InvalidateUiRenderCaches();
+        }
+
+        public void SuspendLayout() { }
+        public void ResumeLayout() { }
+
+        #region Text input (IME)
+
+        public void StartTextInput()
+        {
+            if (_textInput) return;
+            Sdl.StartTextInput();
+            _textInput = true;
+        }
+
+        public void StopTextInput()
+        {
+            if (!_textInput) return;
+            Sdl.StopTextInput();
+            _textInput = false;
+        }
+
+        public void SetTextInputArea(Rectangle area)
+        {
+            var rect = new Silk.NET.Maths.Rectangle<int>(area.X, area.Y, Math.Max(1, area.Width), Math.Max(1, area.Height));
+            Sdl.SetTextInputRect(&rect);
+        }
+
+        #endregion
+
+        public void ShowCursor(MirCursor cursor, bool persistent)
+        {
+            if (!_cursors.TryGetValue(cursor, out IntPtr handle))
+            {
+                SystemCursor id = cursor switch
+                {
+                    MirCursor.IBeam => SystemCursor.SystemCursorIbeam,
+                    MirCursor.SizeNS => SystemCursor.SystemCursorSizens,
+                    MirCursor.SizeWE => SystemCursor.SystemCursorSizewe,
+                    MirCursor.SizeNWSE => SystemCursor.SystemCursorSizenwse,
+                    MirCursor.SizeNESW => SystemCursor.SystemCursorSizenesw,
+                    _ => SystemCursor.SystemCursorArrow,
+                };
+                handle = (IntPtr)Sdl.CreateSystemCursor(id);
+                _cursors[cursor] = handle;
+            }
+
+            if (handle != IntPtr.Zero)
+                Sdl.SetCursor((Cursor*)handle);
+        }
+
+        #region Clipboard
+
+        public string GetText()
+        {
+            if (Sdl.HasClipboardText() != SdlBool.True) return "";
+            byte* text = Sdl.GetClipboardText();
+            if (text == null) return "";
+            string value = Marshal.PtrToStringUTF8((IntPtr)text) ?? "";
+            Sdl.Free(text);
+            return value;
+        }
+
+        public void SetText(string text)
+        {
+            if (!string.IsNullOrEmpty(text)) Sdl.SetClipboardText(text);
+        }
+
+        #endregion
+
+        public Bitmap CaptureImage()
+        {
+            if (!OperatingSystem.IsWindows() || _window.Handle == IntPtr.Zero) return null;
+
+            Size size = _window.ClientSize;
+            IntPtr source = GetDC(_window.Handle);
+            IntPtr target = CreateCompatibleDC(source);
+            IntPtr bitmap = CreateCompatibleBitmap(source, size.Width, size.Height);
+            try
+            {
+                if (bitmap == IntPtr.Zero) return null;
+                IntPtr old = SelectObject(target, bitmap);
+                BitBlt(target, 0, 0, size.Width, size.Height, source, 0, 0, 0xCC0020);
+                SelectObject(target, old);
+                return Image.FromHbitmap(bitmap);
+            }
+            finally
+            {
+                if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
+                DeleteDC(target);
+                ReleaseDC(_window.Handle, source);
+            }
+        }
+
+        #region Events
+
+        private void OnEvent(ref Event e)
+        {
+            switch ((EventType)e.Type)
+            {
+                case EventType.Keydown:
+                    OnKeyDown(e.Key);
+                    break;
+                case EventType.Keyup:
+                    OnKeyUp(e.Key);
+                    break;
+                case EventType.Textinput:
+                    OnText(e.Text);
+                    break;
+                case EventType.Mousemotion:
+                    _mouse = new Point(e.Motion.X, e.Motion.Y);
+                    if (Config.ClipMouse && _focused) Sdl.SetWindowGrab(_window.Native, SdlBool.True);
+                    else Sdl.SetWindowGrab(_window.Native, SdlBool.False);
+                    GameInput.MouseMove(new MouseEventArgs(ButtonsFromState(e.Motion.State), 0, e.Motion.X, e.Motion.Y, 0), ClientSize, WindowScale);
+                    break;
+                case EventType.Mousebuttondown:
+                {
+                    _mouse = new Point(e.Button.X, e.Button.Y);
+                    MirMouseButtons button = ToMir(e.Button.Button);
+                    GameInput.MouseDown(new MouseEventArgs(button, Math.Max(1, (int)e.Button.Clicks), e.Button.X, e.Button.Y, 0), ClientSize, WindowScale);
+                    break;
+                }
+                case EventType.Mousebuttonup:
+                {
+                    _mouse = new Point(e.Button.X, e.Button.Y);
+                    MirMouseButtons button = ToMir(e.Button.Button);
+                    // As WinForms: the click (or double click) comes before the button-up.
+                    int clicks = Math.Max(1, (int)e.Button.Clicks);
+                    GameInput.MouseClick(new MouseEventArgs(button, clicks >= 2 ? 2 : 1, e.Button.X, e.Button.Y, 0), ClientSize, WindowScale);
+                    GameInput.MouseUp(new MouseEventArgs(button, 1, e.Button.X, e.Button.Y, 0), ClientSize, WindowScale);
+                    break;
+                }
+                case EventType.Mousewheel:
+                {
+                    int notches = e.Wheel.Y;
+                    if (e.Wheel.Direction == 1) notches = -notches; // flipped (natural scrolling)
+                    if (notches != 0)
+                        GameInput.MouseWheel(new MouseEventArgs(MirMouseButtons.None, 0, _mouse.X, _mouse.Y, notches * PlatformServices.WheelDelta), ClientSize, WindowScale);
+                    break;
+                }
+                case EventType.Windowevent:
+                    switch ((WindowEventID)e.Window.Event)
+                    {
+                        case WindowEventID.FocusGained:
+                            _focused = true;
+                            GameInput.Activated();
+                            break;
+                        case WindowEventID.FocusLost:
+                            _focused = false;
+                            Sdl.SetWindowGrab(_window.Native, SdlBool.False);
+                            GameInput.Deactivated();
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void OnKeyDown(KeyboardEvent key)
+        {
+            MirKeys code = ToMir(key.Keysym.Scancode);
+            if (code == MirKeys.None) return;
+
+            var e = new KeyEventArgs(code | Modifiers(key.Keysym.Mod));
+            GameInput.KeyDown(e);
+            _suppressText = e.SuppressKeyPress;
+            if (e.SuppressKeyPress) return;
+
+            // Characters SDL does not send as text: control characters always, printable ones while no text box asks for text.
+            char c = ControlChar(code, e.Control, e.Alt);
+            if (c == '\0' && !_textInput && !e.Control && !e.Alt) c = PrintableChar(key.Keysym.Sym, e.Shift, (key.Keysym.Mod & (ushort)Keymod.Caps) != 0);
+            if (c != '\0')
+                GameInput.KeyPress(new KeyPressEventArgs(c));
+        }
+
+        private void OnKeyUp(KeyboardEvent key)
+        {
+            MirKeys code = ToMir(key.Keysym.Scancode);
+            if (code == MirKeys.None) return;
+            GameInput.KeyUp(new KeyEventArgs(code | Modifiers(key.Keysym.Mod)));
+        }
+
+        private void OnText(TextInputEvent text)
+        {
+            if (_suppressText)
+            {
+                _suppressText = false;
+                return;
+            }
+
+            string value = Marshal.PtrToStringUTF8((IntPtr)text.Text) ?? "";
+            foreach (char c in value)
+                GameInput.KeyPress(new KeyPressEventArgs(c));
+        }
+
+        #endregion
+
+        #region Key and button mapping
+
+        public static MirKeys Modifiers(ushort mod)
+        {
+            MirKeys keys = MirKeys.None;
+            if ((mod & (ushort)Keymod.Shift) != 0) keys |= MirKeys.Shift;
+            if ((mod & (ushort)Keymod.Ctrl) != 0) keys |= MirKeys.Control;
+            if ((mod & (ushort)Keymod.Alt) != 0) keys |= MirKeys.Alt;
+            return keys;
+        }
+
+        public static MirMouseButtons ToMir(byte button) => button switch
+        {
+            1 => MirMouseButtons.Left,
+            2 => MirMouseButtons.Middle,
+            3 => MirMouseButtons.Right,
+            4 => MirMouseButtons.XButton1,
+            5 => MirMouseButtons.XButton2,
+            _ => MirMouseButtons.None,
+        };
+
+        public static MirMouseButtons ButtonsFromState(uint state)
+        {
+            MirMouseButtons buttons = MirMouseButtons.None;
+            if ((state & 1) != 0) buttons |= MirMouseButtons.Left;
+            if ((state & 2) != 0) buttons |= MirMouseButtons.Middle;
+            if ((state & 4) != 0) buttons |= MirMouseButtons.Right;
+            if ((state & 8) != 0) buttons |= MirMouseButtons.XButton1;
+            if ((state & 16) != 0) buttons |= MirMouseButtons.XButton2;
+            return buttons;
+        }
+
+        /// <summary>A key's position (SDL scancode, as on a US keyboard) as the Windows key code the game binds keys by.</summary>
+        public static MirKeys ToMir(Scancode scancode)
+        {
+            int s = (int)scancode;
+            if (s >= 4 && s <= 29) return MirKeys.A + (s - 4);
+            if (s >= 30 && s <= 38) return MirKeys.D1 + (s - 30);
+            if (s == 39) return MirKeys.D0;
+            if (s >= 58 && s <= 69) return MirKeys.F1 + (s - 58);
+            if (s >= 89 && s <= 97) return MirKeys.NumPad1 + (s - 89);
+            return s switch
+            {
+                40 => MirKeys.Enter,
+                41 => MirKeys.Escape,
+                42 => MirKeys.Back,
+                43 => MirKeys.Tab,
+                44 => MirKeys.Space,
+                45 => MirKeys.OemMinus,
+                46 => MirKeys.Oemplus,
+                47 => MirKeys.OemOpenBrackets,
+                48 => MirKeys.Oem6,
+                49 => MirKeys.Oem5,
+                51 => MirKeys.Oem1,
+                52 => MirKeys.Oem7,
+                53 => MirKeys.Oemtilde,
+                54 => MirKeys.Oemcomma,
+                55 => MirKeys.OemPeriod,
+                56 => MirKeys.OemQuestion,
+                57 => MirKeys.CapsLock,
+                70 => MirKeys.PrintScreen,
+                71 => MirKeys.Scroll,
+                72 => MirKeys.Pause,
+                73 => MirKeys.Insert,
+                74 => MirKeys.Home,
+                75 => MirKeys.PageUp,
+                76 => MirKeys.Delete,
+                77 => MirKeys.End,
+                78 => MirKeys.Next,
+                79 => MirKeys.Right,
+                80 => MirKeys.Left,
+                81 => MirKeys.Down,
+                82 => MirKeys.Up,
+                83 => MirKeys.NumLock,
+                84 => MirKeys.Divide,
+                85 => MirKeys.Multiply,
+                86 => MirKeys.Subtract,
+                87 => MirKeys.Add,
+                88 => MirKeys.Enter,
+                98 => MirKeys.NumPad0,
+                99 => MirKeys.Decimal,
+                101 => MirKeys.Apps,
+                224 or 228 => MirKeys.ControlKey,
+                225 or 229 => MirKeys.ShiftKey,
+                226 or 230 => MirKeys.Menu,
+                227 => MirKeys.LWin,
+                231 => MirKeys.RWin,
+                _ => MirKeys.None,
+            };
+        }
+
+        /// <summary>The control character WinForms sends for a key (Backspace, Enter, Escape, Tab, Ctrl+letter), or '\0'.</summary>
+        public static char ControlChar(MirKeys key, bool control, bool alt)
+        {
+            if (alt) return '\0';
+            switch (key)
+            {
+                case MirKeys.Back: return control ? (char)127 : '\b';
+                case MirKeys.Enter: return control ? '\n' : '\r';
+                case MirKeys.Escape: return (char)27;
+                case MirKeys.Tab: return control ? '\0' : '\t';
+            }
+            if (control && key >= MirKeys.A && key <= MirKeys.Z) return (char)(key - MirKeys.A + 1);
+            return '\0';
+        }
+
+        private const string ShiftedDigits = ")!@#$%^&*(";
+
+        /// <summary>The character a printable key types (US layout for shifted symbols), when SDL is not sending text.</summary>
+        public static char PrintableChar(int sym, bool shift, bool caps)
+        {
+            if (sym >= 'a' && sym <= 'z') return (char)(shift ^ caps ? sym - 32 : sym);
+            if (sym >= '0' && sym <= '9') return shift ? ShiftedDigits[sym - '0'] : (char)sym;
+            if (sym == ' ') return ' ';
+            if (sym < 32 || sym > 126) return '\0';
+            if (!shift) return (char)sym;
+            return (char)sym switch
+            {
+                '-' => '_', '=' => '+', '[' => '{', ']' => '}', '\\' => '|', ';' => ':', '\'' => '"', '`' => '~', ',' => '<', '.' => '>', '/' => '?',
+                _ => (char)sym,
+            };
+        }
+
+        #endregion
+
+        [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr handle);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr handle, IntPtr dc);
+        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int width, int height);
+        [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr dc, int x, int y, int width, int height, IntPtr source, int sx, int sy, int rop);
+        [DllImport("gdi32.dll")] private static extern int DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] private static extern int DeleteObject(IntPtr obj);
+    }
+}

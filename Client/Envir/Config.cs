@@ -43,6 +43,8 @@ namespace Client.Envir
         public static string TextEngine { get; set; } = "GDI";
         /// <summary>P4-3: Native (WinForms text box, Windows) or Own (the client's editor, any OS; always used off Windows).</summary>
         public static string TextInput { get; set; } = "Native";
+        /// <summary>P4-5: WinForms (the game window as before, Windows) or SDL (any OS; always used off Windows).</summary>
+        public static string Window { get; set; } = "WinForms";
         public static string MapPath { get; set; } = @".\Map\";
         public static bool ClipMouse { get; set; } = false;
         public static bool DebugLabel { get; set; } = false;

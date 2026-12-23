@@ -130,6 +130,132 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
     Check(asked == 2 && frames == 4, $"closing asks first; refused it keeps running, allowed it ends the loop ({asked} asks, {frames} frames)");
 }
 
+// ---------------- Part 2: the client's SDL game window turns SDL events into the game's input ----------------
+Library.ConfigReader.ConfigObjects[typeof(Client.Envir.Translations.EnglishMessages)] = new Client.Envir.Translations.EnglishMessages();
+Library.ConfigReader.ConfigObjects[typeof(Client.Envir.Translations.ChineseMessages)] = new Client.Envir.Translations.ChineseMessages();
+Client.Envir.Config.WindowScalePercent = Client.Envir.Config.UIScalePercent = 100;
+using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden: true))
+{
+    var game = new Client.Platform.SdlGameWindow(sdl);
+    Client.Envir.CEnvir.Target = game;
+    Client.Platform.PlatformServices.Window = game;
+    Client.Platform.PlatformServices.OwnTextEditor = true;
+    Client.Platform.PlatformServices.Clipboard = game;
+    using var session2 = R.CreateSession(RenderingPipelineIds.SilkDXD3D11, new RenderingPipelineContext(sdl, new RenderingHostSettings
+    {
+        GameSize = new Size(1024, 768),
+        GetActiveSceneSize = () => new Size(1024, 768),
+        GetMonitorScale = _ => 1F,
+        VSync = false,
+        SaveException = ex => throw new Exception("Render failed", ex),
+    }));
+    Size desktop = DisplayScreen.PrimaryScreen.Bounds.Size;
+    Check(R.GetSupportedResolutions().Contains(desktop) && R.GetSupportedResolutions().Max(r => (long)r.Width * r.Height) >= (long)desktop.Width * desktop.Height,
+        $"the game resolutions go up to the display's own size ({desktop}; offered: {string.Join(", ", R.GetSupportedResolutions().Select(r => $"{r.Width}x{r.Height}"))})");
+    using var scene = new RecordingScene(new Size(1024, 768));
+    Client.Controls.DXControl.ActiveScene = scene;
+    Client.Envir.CEnvir.Now = DateTime.Now;
+
+    void Push(Event e) { unsafe { SdlRenderWindow.Sdl.PushEvent(&e); } }
+    void Key(EventType type, Scancode code, Keymod mod = Keymod.None, KeyCode sym = KeyCode.KUnknown)
+    {
+        Event e = default;
+        e.Type = (uint)type;
+        e.Key.WindowID = sdl.WindowId;
+        e.Key.Keysym.Scancode = code;
+        e.Key.Keysym.Sym = (int)sym;
+        e.Key.Keysym.Mod = (ushort)mod;
+        Push(e);
+    }
+    void Text(string value)
+    {
+        Event e = default;
+        e.Type = (uint)EventType.Textinput;
+        e.Text.WindowID = sdl.WindowId;
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(value);
+        unsafe { for (int i = 0; i < bytes.Length; i++) e.Text.Text[i] = bytes[i]; e.Text.Text[bytes.Length] = 0; }
+        Push(e);
+    }
+    void Button(EventType type, byte button, int x, int y, byte clicks = 1)
+    {
+        Event e = default;
+        e.Type = (uint)type;
+        e.Button.WindowID = sdl.WindowId;
+        e.Button.Button = button; e.Button.Clicks = clicks; e.Button.X = x; e.Button.Y = y;
+        e.Button.State = (byte)(type == EventType.Mousebuttondown ? 1 : 0);
+        Push(e);
+    }
+    void Pump() { sdl.PumpEvents(); }
+
+    scene.Log.Clear();
+    Key(EventType.Keydown, Scancode.ScancodeA, Keymod.Lshift, KeyCode.KA);
+    Key(EventType.Keyup, Scancode.ScancodeA, Keymod.Lshift, KeyCode.KA);
+    Pump();
+    Check(string.Join(" | ", scene.Log) == "down A, Shift | press A | up A, Shift", $"a key gives KeyDown, KeyPress, KeyUp as in WinForms ({string.Join(" | ", scene.Log)})");
+
+    scene.Log.Clear();
+    Key(EventType.Keydown, Scancode.ScancodeF5, sym: KeyCode.KF5);
+    Key(EventType.Keydown, Scancode.ScancodeBackspace, sym: KeyCode.KBackspace);
+    Key(EventType.Keydown, Scancode.ScancodeC, Keymod.Lctrl, KeyCode.KC);
+    Key(EventType.Keydown, Scancode.ScancodeReturn, sym: KeyCode.KReturn);
+    Key(EventType.Keydown, Scancode.Scancode1, Keymod.Lshift, KeyCode.K1);
+    Pump();
+    Check(string.Join(" | ", scene.Log) == "down F5 | down Back | press \\b | down C, Control | press \\u0003 | down Enter | press \\r | down D1, Shift | press !",
+        $"function keys give no character; Backspace, Ctrl+C, Enter and Shift+1 give WinForms' characters ({string.Join(" | ", scene.Log)})");
+
+    // Every key the game can bind maps to the same Windows key code WinForms gives.
+    bool allMapped = Enumerable.Range(4, 26).All(sc => Client.Platform.SdlGameWindow.ToMir((Scancode)sc) == Client.Platform.MirKeys.A + (sc - 4))
+        && Client.Platform.SdlGameWindow.ToMir(Scancode.ScancodeKP7) == Client.Platform.MirKeys.NumPad7
+        && Client.Platform.SdlGameWindow.ToMir(Scancode.ScancodeGrave) == Client.Platform.MirKeys.Oemtilde
+        && Client.Platform.SdlGameWindow.ToMir(Scancode.ScancodeF12) == Client.Platform.MirKeys.F12
+        && Client.Platform.SdlGameWindow.ToMir(Scancode.ScancodeRshift) == Client.Platform.MirKeys.ShiftKey;
+    Check(allMapped, "SDL keys map to the Windows key codes the key bindings use (letters, keypad, ~, F12, right Shift)");
+
+    // Mouse: down, then click, then up (as WinForms); a double click; the wheel; moves with buttons held.
+    scene.Log.Clear();
+    Button(EventType.Mousebuttondown, 1, 300, 200);
+    Button(EventType.Mousebuttonup, 1, 300, 200);
+    Button(EventType.Mousebuttondown, 1, 300, 200, 2);
+    Button(EventType.Mousebuttonup, 1, 300, 200, 2);
+    Button(EventType.Mousebuttondown, 3, 10, 20);
+    Button(EventType.Mousebuttonup, 3, 10, 20);
+    Pump();
+    Check(string.Join(" | ", scene.Log) == "mdown Left 1 300,200 | click Left 1 300,200 | mup Left 300,200 | mdown Left 2 300,200 | click Left 2 300,200 | mup Left 300,200 | mdown Right 1 10,20 | click Right 1 10,20 | mup Right 10,20",
+        $"mouse buttons in WinForms' order, with double clicks ({string.Join(" | ", scene.Log)})");
+    scene.Log.Clear();
+    Event motion = default; motion.Type = (uint)EventType.Mousemotion; motion.Motion.WindowID = sdl.WindowId; motion.Motion.X = 400; motion.Motion.Y = 300; motion.Motion.State = 1; Push(motion);
+    Event wheel = default; wheel.Type = (uint)EventType.Mousewheel; wheel.Wheel.WindowID = sdl.WindowId; wheel.Wheel.Y = 1; Push(wheel);
+    wheel.Wheel.Y = -2; Push(wheel);
+    Pump();
+    Check(string.Join(" | ", scene.Log) == "move Left 400,300 | wheel 120 400,300 | wheel -240 400,300", $"moves carry the held buttons; the wheel gives 120 a notch at the mouse ({string.Join(" | ", scene.Log)})");
+
+    // Focus: losing it releases the modifier keys.
+    Client.Envir.CEnvir.Ctrl = true;
+    Event focus = default; focus.Type = (uint)EventType.Windowevent; focus.Window.WindowID = sdl.WindowId; focus.Window.Event = (byte)WindowEventID.FocusLost; Push(focus);
+    Pump();
+    Check(!Client.Envir.CEnvir.Ctrl, "losing focus releases Ctrl/Shift/Alt (as TargetForm)");
+
+    // A text box: the IME's committed text arrives as SDL text; keys type through it, not twice.
+    var box = new Client.Controls.DXTextBox { Parent = scene, Location = new Point(100, 100), Size = new Size(300, 20), IsVisible = true };
+    box.SetFocus();
+    Text("中文");
+    Key(EventType.Keydown, Scancode.ScancodeA, sym: KeyCode.KA);
+    Text("a");
+    Key(EventType.Keydown, Scancode.ScancodeBackspace, sym: KeyCode.KBackspace);
+    Pump();
+    Check(box.TextBox.Text == "中文", $"a text box takes the IME's text and SDL's typed text once; Backspace deletes ({box.TextBox.Text})");
+    Client.Controls.DXTextBox.ActiveTextBox = null;
+    box.Dispose();
+
+    // Clipboard through SDL (the user's clipboard is put back afterwards).
+    string saved = game.GetText();
+    game.SetText("剪贴板 test");
+    Check(game.GetText() == "剪贴板 test", "the SDL clipboard holds Chinese text");
+    if (!string.IsNullOrEmpty(saved)) game.SetText(saved);
+
+    Check(game.WindowScale >= 1F && game.NativeHandle == sdl.Handle, $"window scale from the display DPI ({game.WindowScale}) and the HWND for DirectSound");
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} window checks." : $"{failures} of {checks} window checks failed.");
 return failures == 0 ? 0 : 1;
 
@@ -145,4 +271,19 @@ static (byte[] Pixels, Size Size) ReadBackBuffer()
     for (int y = 0; y < size.Height; y++)
         Marshal.Copy(data.DataPointer + y * data.Pitch, result, y * size.Width * 4, size.Width * 4);
     return (result, size);
+}
+
+sealed class RecordingScene : Client.Controls.DXScene
+{
+    public readonly System.Collections.Generic.List<string> Log = new();
+    public RecordingScene(Size size) : base(size, false) { }
+    static string K(Client.Platform.MirKeyEventArgs e) => e.KeyCode + (e.Modifiers == 0 ? "" : ", " + e.Modifiers);
+    public override void OnKeyDown(Client.Platform.MirKeyEventArgs e) { Log.Add("down " + K(e)); base.OnKeyDown(e); }
+    public override void OnKeyUp(Client.Platform.MirKeyEventArgs e) { Log.Add("up " + K(e)); base.OnKeyUp(e); }
+    public override void OnKeyPress(Client.Platform.MirKeyPressEventArgs e) { Log.Add("press " + (char.IsControl(e.KeyChar) ? (e.KeyChar == '\b' ? "\\b" : e.KeyChar == '\r' ? "\\r" : $"\\u{(int)e.KeyChar:x4}") : e.KeyChar.ToString())); base.OnKeyPress(e); }
+    public override void OnMouseDown(Client.Platform.MirMouseEventArgs e) { Log.Add($"mdown {e.Button} {e.Clicks} {e.X},{e.Y}"); }
+    public override void OnMouseUp(Client.Platform.MirMouseEventArgs e) { Log.Add($"mup {e.Button} {e.X},{e.Y}"); }
+    public override void OnMouseClick(Client.Platform.MirMouseEventArgs e) { Log.Add($"click {e.Button} {e.Clicks} {e.X},{e.Y}"); }
+    public override void OnMouseMove(Client.Platform.MirMouseEventArgs e) { Log.Add($"move {e.Button} {e.X},{e.Y}"); }
+    public override void OnMouseWheel(Client.Platform.MirMouseEventArgs e) { Log.Add($"wheel {e.Delta} {e.X},{e.Y}"); }
 }
