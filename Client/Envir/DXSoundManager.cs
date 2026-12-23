@@ -1061,9 +1061,14 @@ namespace Client.Envir
         {
             try
             {
+#if WINDOWS
                 Audio = Client.Platform.AudioSettings.Parse(Config.AudioEngine) == Client.Platform.AudioEngine.OpenAL
                     ? new Client.Platform.OpenALAudio()
                     : new Client.Platform.DirectSoundAudio(CEnvir.Target.NativeHandle);
+#else
+                // P4-7: DirectSound is Windows only.
+                Audio = new Client.Platform.OpenALAudio();
+#endif
                 Audio.PlayInBackground = Config.SoundInBackground;
                 AdjustVolume();
             }

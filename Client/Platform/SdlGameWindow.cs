@@ -174,6 +174,7 @@ namespace Client.Platform
 
         #endregion
 
+#if WINDOWS
         public Bitmap CaptureImage()
         {
             if (!OperatingSystem.IsWindows() || _window.Handle == IntPtr.Zero) return null;
@@ -197,6 +198,7 @@ namespace Client.Platform
                 ReleaseDC(_window.Handle, source);
             }
         }
+#endif
 
         #region Events
 

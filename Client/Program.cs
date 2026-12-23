@@ -9,7 +9,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+#if WINDOWS
 using System.Windows.Forms;
+#endif
 
 namespace Client
 {
@@ -21,12 +23,16 @@ namespace Client
         [STAThread]
         static void Main(string[] args)
         {
+#if WINDOWS
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+#endif
             ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
             Config.FontName = Client.Platform.DefaultFont.Pick(Config.FontName, Config.Language, Client.Platform.DefaultFont.InstalledFamilies());
             Client.Platform.MirText.Engine = Client.Platform.MirText.Parse(Config.TextEngine);
             Client.Platform.PlatformServices.OwnTextEditor = Client.Platform.PlatformServices.ParseOwnTextEditor(Config.TextInput);
+#if WINDOWS
             Client.Platform.PlatformServices.Clipboard = new Client.Platform.WinFormsClipboard();
+#endif
 
             if (Config.SentryEnabled && !string.IsNullOrEmpty(Config.SentryDSN))
             {
@@ -43,8 +49,10 @@ namespace Client
 
         static void Init(string[] args)
         {
+#if WINDOWS
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+#endif
 
             MirLibrary.GetNow = () => CEnvir.Now;
             MirLibrary.GetCacheDuration = () => Config.CacheDuration;
@@ -60,10 +68,12 @@ namespace Client
 
             CEnvir.Init(args);
 
-            TargetForm form = null;
             Shared.Rendering.SdlRenderWindow sdlWindow = null;
             RenderingPipelineContext context;
+#if WINDOWS
+            TargetForm form = null;
             if (Client.Platform.PlatformServices.ParseSdlWindow(Config.Window))
+#endif
             {
                 // P4-5: the SDL window. The client's own text boxes (the native ones need a WinForms form) and SDL's clipboard.
                 // P4-6: with Vulkan the window makes the surface itself (the only way off Windows: Metal through MoltenVK, X11/Wayland).
@@ -75,10 +85,13 @@ namespace Client
                 Client.Platform.PlatformServices.Window = game;
                 Client.Platform.PlatformServices.Clipboard = game;
                 Client.Platform.PlatformServices.OwnTextEditor = true;
+#if WINDOWS
                 if (!OperatingSystem.IsWindows())
+#endif
                     Shared.Rendering.DisplayScreen.Provider = Shared.Rendering.SdlRenderWindow.Displays;
                 context = new RenderingPipelineContext(sdlWindow, CreateRenderingHostSettings(null));
             }
+#if WINDOWS
             else
             {
                 form = new TargetForm();
@@ -87,6 +100,7 @@ namespace Client
                 context = new RenderingPipelineContext(form, CreateRenderingHostSettings(form));
             }
             Client.Platform.PlatformServices.DoubleClickTime = SystemInformation.DoubleClickTime;
+#endif
             string requestedPipelineId = RenderingPipelineManager.NormalizePipelineId(Config.RenderingPipeline);
             if (!string.Equals(Config.RenderingPipeline, requestedPipelineId, StringComparison.OrdinalIgnoreCase))
                 Config.RenderingPipeline = requestedPipelineId;
@@ -107,14 +121,25 @@ namespace Client
             sdlWindow?.Dispose();
         }
 
+#if WINDOWS
         private static RenderingHostSettings CreateRenderingHostSettings(TargetForm form)
+#else
+        private static RenderingHostSettings CreateRenderingHostSettings(object form)
+#endif
         {
             return new RenderingHostSettings
             {
                 Now = () => CEnvir.Now,
                 SaveException = CEnvir.SaveException,
                 InvalidateRenderCaches = InvalidateRenderCaches,
+#if WINDOWS
                 RecreateRenderTarget = form != null ? form.RecreateRenderTarget : null,
+                GetMonitorScale = TargetForm.GetMonitorScale,
+#else
+                // P4-7: the SDL window's scale (its display's DPI, or the configured one), and Skia measures text.
+                GetMonitorScale = screen => CEnvir.Target?.WindowScale ?? 1F,
+                MeasureText = (text, font, box, format) => Client.Platform.MirText.MeasureText(text, font, box ?? System.Drawing.Size.Empty, (Client.Platform.MirTextFormat)(int)format),
+#endif
                 FullScreenChanged = fullScreen =>
                 {
                     CEnvir.ApplyFullScreenGameSize();
@@ -128,7 +153,6 @@ namespace Client
                 GetWindowScale = () => CEnvir.Target?.WindowScale ?? 1F,
                 GetUIScale = () => CEnvir.Target?.UIScale ?? 1F,
                 GetTextRasterScale = () => CEnvir.Target?.TextRasterScale ?? 1F,
-                GetMonitorScale = TargetForm.GetMonitorScale,
                 GetDefaultMonitor = () => Config.DefaultMonitor,
                 SetDefaultMonitor = value => Config.DefaultMonitor = value,
                 GetRenderingPipeline = () => Config.RenderingPipeline,

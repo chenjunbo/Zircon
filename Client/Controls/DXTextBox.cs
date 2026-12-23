@@ -2,9 +2,11 @@ using Client.Envir;
 using Shared.Rendering;
 using System;
 using System.Drawing;
+#if WINDOWS
 using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
+#endif
+using System.Runtime.InteropServices;
 using Font = System.Drawing.Font;
 
 //Cleaned
@@ -49,8 +51,10 @@ namespace Client.Controls
                     if (!_own.Multiline && Font != null)
                         value.Height = Math.Max(1, (int)Math.Ceiling(OwnLineHeight() / (CEnvir.Target?.TextRasterScale ?? 1F)));
                 }
+#if WINDOWS
                 else if (Native != null && !Native.Multiline)
                     value.Height = Math.Max(1, (int)Math.Ceiling(Native.PreferredHeight / (CEnvir.Target?.TextRasterScale ?? 1F)));
+#endif
                 base.Size = value;
             }
         }
@@ -102,7 +106,9 @@ namespace Client.Controls
         {
             FontChanged?.Invoke(this, EventArgs.Empty);
 
+#if WINDOWS
             UpdateNativeFont();
+#endif
             if (_own != null) OwnLayoutChanged();
             Size = Size;
         }
@@ -155,7 +161,9 @@ namespace Client.Controls
             MaxLengthChanged?.Invoke(this, EventArgs.Empty);
 
             if (_own != null) _own.MaxLength = MaxLength;
+#if WINDOWS
             else Native.MaxLength = MaxLength;
+#endif
         }
 
         #endregion
@@ -182,7 +190,9 @@ namespace Client.Controls
             PasswordChanged?.Invoke(this, EventArgs.Empty);
 
             if (_own != null) { _own.Password = Password; OwnLayoutChanged(); }
+#if WINDOWS
             else Native.UseSystemPasswordChar = Password;
+#endif
         }
 
         #endregion
@@ -208,7 +218,9 @@ namespace Client.Controls
         {
             ReadOnlyChanged?.Invoke(this, EventArgs.Empty);
             if (_own != null) { _own.ReadOnly = ReadOnly; OwnRedraw(); }
+#if WINDOWS
             else Native.ReadOnly = ReadOnly;
+#endif
         }
 
         #endregion
@@ -219,6 +231,7 @@ namespace Client.Controls
         public Client.Platform.ITextInput TextBox => _input;
         private Client.Platform.ITextInput _input;
 
+#if WINDOWS
         /// <summary>The native WinForms box (Windows).</summary>
         private MirTextBox Native
         {
@@ -234,11 +247,14 @@ namespace Client.Controls
             }
         }
         private MirTextBox _TextBox;
+#endif
+#if WINDOWS
         public event EventHandler<EventArgs> TextBoxChanged;
         public virtual void OnTextBoxChanged(MirTextBox oValue, MirTextBox nValue)
         {
             TextBoxChanged?.Invoke(this, EventArgs.Empty);
         }
+#endif
 
         #endregion
 
@@ -247,33 +263,41 @@ namespace Client.Controls
             base.OnBackColourChanged(oValue, nValue);
 
             if (_own != null) OwnRedraw();
+#if WINDOWS
             else if (Native != null) Native.BackColor = BackColour;
+#endif
         }
         public override void OnForeColourChanged(Color oValue, Color nValue)
         {
             base.OnForeColourChanged(oValue, nValue);
 
             if (_own != null) OwnRedraw();
+#if WINDOWS
             if (Native == null) return;
 
             Native.ForeColor = ForeColour;
+#endif
         }
         public override void OnDisplayAreaChanged(Rectangle oValue, Rectangle nValue)
         {
             base.OnDisplayAreaChanged(oValue, nValue);
 
+#if WINDOWS
             if (Native == null || !Native.Visible) return;
 
             SynchronizeNativeBounds();
+#endif
         }
         public override void OnSizeChanged(Size oValue, Size nValue)
         {
             base.OnSizeChanged(oValue, nValue);
 
             if (_own != null) OwnLayoutChanged();
+#if WINDOWS
             if (Native == null) return;
 
             SynchronizeNativeBounds();
+#endif
         }
         public override void OnIsVisibleChanged(bool oValue, bool nValue)
         {
@@ -309,10 +333,15 @@ namespace Client.Controls
         {
             DrawTexture = true;
 
+#if WINDOWS
             if (Client.Platform.PlatformServices.OwnTextEditor)
                 CreateOwnEditor();
             else
                 CreateNativeBox();
+#else
+            // P4-7: off Windows there is no native box: always the client's own editor.
+            CreateOwnEditor();
+#endif
 
             Border = true;
             BorderColour = Constants.PrimaryColour;
@@ -322,6 +351,7 @@ namespace Client.Controls
             Editable = true;
         }
 
+#if WINDOWS
         /// <summary>The WinForms game window the native box lives in (the native box needs one).</summary>
         private static TargetForm NativeForm => CEnvir.Target as TargetForm;
 
@@ -374,13 +404,17 @@ namespace Client.Controls
             Native.LostFocus += (o, e) => InputLostFocus?.Invoke(this, e);
         }
 
+#endif
         #region Methods
 
         private RenderTexture _textBoxTextureHandle;
+#if WINDOWS
         private Font _nativeFont;
         private Font _nativeSourceFont;
         private float _nativeFontScale;
+#endif
 
+#if WINDOWS
         private void UpdateNativeFont()
         {
             if (Native == null || Font == null) return;
@@ -444,6 +478,7 @@ namespace Client.Controls
 
             return (x & 0xffff) | (y & 0xffff) << 16;
         }
+#endif
 
         protected override void CreateTexture()
         {
@@ -453,6 +488,7 @@ namespace Client.Controls
                 return;
             }
 
+#if WINDOWS
             SynchronizeNativeBounds();
             if (!ControlTexture.IsValid || Native.Size != TextureSize)
             {
@@ -469,6 +505,7 @@ namespace Client.Controls
             {
                 Native.DrawToBitmap(image, new Rectangle(Point.Empty, TextureSize));
             }
+#endif
 
             TextureValid = true;
             ExpireTime = CEnvir.Now + Config.CacheDuration;
@@ -487,11 +524,14 @@ namespace Client.Controls
         {
             if (_own != null)
             {
+#if WINDOWS
                 if (NativeForm != null && NativeForm.ActiveControl != null) NativeForm.ActiveControl = null;
+#endif
                 OwnActivated();
                 return;
             }
 
+#if WINDOWS
             if (Native.Visible != Editable)
                 Native.Visible = Editable;
 
@@ -499,6 +539,7 @@ namespace Client.Controls
 
             if (Native.Visible && NativeForm.ActiveControl != Native)
                 NativeForm.ActiveControl = Native;
+#endif
         }
         public virtual void OnDeactivated()
         {
@@ -508,6 +549,7 @@ namespace Client.Controls
                 return;
             }
 
+#if WINDOWS
             if (Native.Visible)
             {
                 TextureValid = false;
@@ -517,6 +559,7 @@ namespace Client.Controls
             Native.Visible = false;
             SynchronizeNativeBounds();
             NativeForm.ActiveControl = null;
+#endif
         }
 
         public override void OnMouseEnter()
@@ -552,6 +595,7 @@ namespace Client.Controls
             base.OnMouseDown(e);
 
             if (_own != null) { OwnMouseDown(e); return; }
+#if WINDOWS
             if (!Native.Visible) return;
 
             int location = NativeMouseLocation(e);
@@ -565,24 +609,28 @@ namespace Client.Controls
                     SendMessage(Native.Handle, 0xA4, e.Clicks, location);
                     break;
             }
+#endif
         }
         public override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
 
             if (_own != null) { OwnMouseMove(e); return; }
+#if WINDOWS
             if (NativeForm.ActiveControl == Native) return;
 
             int location = NativeMouseLocation(e);
 
 
             SendMessage(Native.Handle, 0x200, e.Clicks, location);
+#endif
         }
         public override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
 
             if (_own != null) { OwnMouseUp(e); return; }
+#if WINDOWS
             if (!Native.Visible) return;
 
 
@@ -597,6 +645,7 @@ namespace Client.Controls
                     SendMessage(Native.Handle, 0xA5, e.Clicks, location);
                     break;
             }
+#endif
         }
 
         public override void OnMouseWheel(MouseEventArgs e)
@@ -699,11 +748,13 @@ namespace Client.Controls
 
         protected override void DrawControl()
         {
+#if WINDOWS
             if (_own == null)
             {
                 SynchronizeNativeBounds();
                 if (Native.Visible) return;
             }
+#endif
             if (!DrawTexture)
             {
                 return;
@@ -753,16 +804,20 @@ namespace Client.Controls
                 _Password = false;
                 _ReadOnly = false;
 
+#if WINDOWS
                 if (_TextBox != null)
                 {
                     if (!_TextBox.IsDisposed)
                         _TextBox.Dispose();
                     _TextBox = null;
                 }
+#endif
+#if WINDOWS
                 _nativeFont?.Dispose();
                 _nativeFont = null;
-                DisposeOwnEditor();
                 _nativeSourceFont = null;
+#endif
+                DisposeOwnEditor();
 
                 Button = MouseButtons.None;
                 ClickTime = DateTime.MinValue;
@@ -774,13 +829,16 @@ namespace Client.Controls
                 MaxLengthChanged = null;
                 PasswordChanged = null;
                 ReadOnlyChanged = null;
+#if WINDOWS
                 TextBoxChanged = null;
+#endif
             }
 
             if (_ActiveTextBox == this) _ActiveTextBox = null;
         }
         #endregion
 
+#if WINDOWS
         /// <summary>ITextInput over the native box.</summary>
         private sealed class NativeTextInput : Client.Platform.ITextInput
         {
@@ -1018,5 +1076,6 @@ namespace Client.Controls
 
             #endregion
         }
+#endif
     }
 }

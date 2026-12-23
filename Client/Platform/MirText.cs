@@ -1,9 +1,11 @@
 using System;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using SkiaSharp;
+#if WINDOWS
+using System.Drawing.Imaging;
 using WF = System.Windows.Forms;
+#endif
 
 namespace Client.Platform
 {
@@ -41,8 +43,9 @@ namespace Client.Platform
             return TextEngine.Gdi;
         }
 
-        public static WF.TextFormatFlags ToWinForms(this MirTextFormat format) => (WF.TextFormatFlags)(int)format;
+        public static System.Windows.Forms.TextFormatFlags ToWinForms(this MirTextFormat format) => (System.Windows.Forms.TextFormatFlags)(int)format;
 
+#if WINDOWS
         public static void DrawText(IDeviceContext dc, string text, Font font, Rectangle bounds, Color foreColor, MirTextFormat format) =>
             WF.TextRenderer.DrawText(dc, text, font, bounds, foreColor, format.ToWinForms());
 
@@ -53,6 +56,11 @@ namespace Client.Platform
             Engine == TextEngine.Skia
                 ? SkiaText.MeasureText(text, font, proposedSize, format)
                 : WF.TextRenderer.MeasureText(text, font, proposedSize, format.ToWinForms());
+#else
+        // P4-7: no GDI off Windows: Skia measures and draws.
+        public static Size MeasureText(string text, Font font, Size proposedSize, MirTextFormat format) =>
+            SkiaText.MeasureText(text, font, proposedSize, format);
+#endif
 
         /// <summary>Measures as the text is drawn (one line, default layout).</summary>
         public static Size MeasurePipeline(string text, Font font) =>
@@ -71,8 +79,13 @@ namespace Client.Platform
         /// <paramref name="clear"/>. Dispose it to finish drawing.
         /// </summary>
         public static ITextCanvas OpenCanvas(IntPtr pixels, int width, int height, int pitch, Color clear) =>
+#if WINDOWS
             Engine == TextEngine.Skia ? new SkiaCanvas(pixels, width, height, pitch, clear) : new GdiCanvas(pixels, width, height, pitch, clear);
+#else
+            new SkiaCanvas(pixels, width, height, pitch, clear);
+#endif
 
+#if WINDOWS
         private sealed class GdiCanvas : ITextCanvas
         {
             private readonly Bitmap _image;
@@ -148,6 +161,7 @@ namespace Client.Platform
                 _image.Dispose();
             }
         }
+#endif
 
         /// <summary>Draws on a premultiplied Skia surface, then writes straight-alpha BGRA into the buffer.</summary>
         private sealed class SkiaCanvas : ITextCanvas

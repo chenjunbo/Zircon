@@ -1,13 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows8.0</TargetFramework>
+    <!-- P4-7: the Windows build is unchanged; net10.0 is the macOS / Linux build (Silk pipelines, SDL window, OpenAL, Skia text). -->
+    <TargetFrameworks>net10.0-windows8.0;net10.0</TargetFrameworks>
     <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
     <OutputType>WinExe</OutputType>
     <AssemblyName>Zircon</AssemblyName>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-    <UseWindowsForms>true</UseWindowsForms>
-    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
-	<SupportedOSPlatformAttribute>windows</SupportedOSPlatformAttribute>
    <EnableUnsafeBinaryFormatterSerialization>true</EnableUnsafeBinaryFormatterSerialization>
   </PropertyGroup>
   <ItemGroup>
@@ -19,7 +17,8 @@
   <PropertyGroup>  
    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>  
 </PropertyGroup> 
-  <PropertyGroup>
+  <!-- The Windows build keeps its folders (..\..\Debug\Client, obj\Debug); the portable one gets its own (net10.0 below them). -->
+  <PropertyGroup Condition="'$(TargetFramework)' != 'net10.0'">
 	<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 	<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
   </PropertyGroup>
@@ -39,6 +38,19 @@
   <PropertyGroup>
     <ApplicationIcon>Zircon.ico</ApplicationIcon>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows8.0'">
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
+    <SupportedOSPlatformAttribute>windows</SupportedOSPlatformAttribute>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <OutputPath>..\..\Debug\ClientPortable\</OutputPath>
+  </PropertyGroup>
+  <!-- Windows only: the WinForms window and its resources, the WinForms input glue, DirectSound. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <EmbeddedResource Remove="**\*.resx" />
+    <Compile Remove="TargetForm*.cs;Properties\Resources.Designer.cs;Properties\Settings.Designer.cs;Platform\WinFormsInput.cs;Platform\DirectSoundAudio.cs" />
+  </ItemGroup>
   <PropertyGroup>
     <AssemblyOriginatorKeyFile>
     </AssemblyOriginatorKeyFile>

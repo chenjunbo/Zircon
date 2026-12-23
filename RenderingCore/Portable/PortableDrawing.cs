@@ -16,6 +16,18 @@ namespace System.Drawing
         Strikeout = 8
     }
 
+    public struct CharacterRange : IEquatable<CharacterRange>
+    {
+        public CharacterRange(int first, int length) { First = first; Length = length; }
+        public int First { get; set; }
+        public int Length { get; set; }
+        public bool Equals(CharacterRange other) => First == other.First && Length == other.Length;
+        public override bool Equals(object obj) => obj is CharacterRange other && Equals(other);
+        public override int GetHashCode() => HashCode.Combine(First, Length);
+        public static bool operator ==(CharacterRange a, CharacterRange b) => a.Equals(b);
+        public static bool operator !=(CharacterRange a, CharacterRange b) => !a.Equals(b);
+    }
+
     public enum GraphicsUnit
     {
         World = 0,

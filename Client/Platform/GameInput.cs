@@ -217,6 +217,10 @@ namespace Client.Platform
 
         public static void CreateScreenShot()
         {
+#if !WINDOWS
+            // P4-7: screenshots capture the Win32 window; on macOS / Linux they come later (read back the frame).
+        }
+#else
             Bitmap image = CEnvir.Target?.CaptureImage();
             if (image == null) return;
 
@@ -250,5 +254,6 @@ namespace Client.Platform
             if (GameScene.Game != null)
                 GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.ScreenshotSaved, fileName), MessageType.System);
         }
+#endif
     }
 }

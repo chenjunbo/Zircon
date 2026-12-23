@@ -18,7 +18,7 @@ Run from the repository root:
 
 ```powershell
 dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj -c Release
-dotnet build Client/Client.csproj --no-restore -p:OutDir=artifacts/loot-build/
+dotnet build Client/Client.csproj -f net10.0-windows8.0 --no-restore -p:OutDir=artifacts/loot-build/
 ```
 
 The executable links the production bucket, pile and label-cache code. It checks ordered equivalence to the previous row scan over 200 changing scenes, empty/reset boundaries, deterministic selection after representative removal and zero-allocation selection across 8,000 drops, and 10,000 reference-counted label allocation/release cycles. Labels are headless substitutes: GPU disposal and visual layout still require the live checks below.

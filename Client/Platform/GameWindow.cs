@@ -98,7 +98,9 @@ namespace Client.Platform
         /// <summary>P4-5: the window's Win32 handle (HWND), IntPtr.Zero when it is not a Win32 window.</summary>
         System.IntPtr NativeHandle { get; }
         /// <summary>The window's picture (screenshots); null when the window cannot be captured.</summary>
+#if WINDOWS
         Bitmap CaptureImage();
+#endif
         /// <summary>Shows <paramref name="cursor"/>: until the mouse moves on (<paramref name="persistent"/> false) or until changed.</summary>
         void ShowCursor(MirCursor cursor, bool persistent);
     }
