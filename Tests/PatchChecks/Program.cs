@@ -178,6 +178,18 @@ async Task LauncherChecks()
     var down = await new PatchUpdater { ClientFolder = game, Host = "http://patch.test/missing/", Handler = handler }.RunAsync(false);
     Check(!down.Ok && down.Error.StartsWith("The patch list could not be downloaded"), $"no list on the site: an error, nothing changed ({down.Error})");
 
+    // P4-8: Linux / macOS details (the rules; permissions themselves can only be set on those systems).
+    Check(PatchUpdater.LooksExecutable("Zircon") && PatchUpdater.LooksExecutable("Launcher") && PatchUpdater.LooksExecutable("Zircon.app\\Contents\\MacOS\\Zircon")
+          && PatchUpdater.LooksExecutable("libSkiaSharp.dylib") && PatchUpdater.LooksExecutable("runtimes\\linux-x64\\native\\libSkiaSharp.so") && PatchUpdater.LooksExecutable("start.sh")
+          && !PatchUpdater.LooksExecutable("Data\\Interface.Zl") && !PatchUpdater.LooksExecutable("Zircon.dll") && !PatchUpdater.LooksExecutable("Map\\0") && !PatchUpdater.LooksExecutable("Zircon.app\\Contents\\Info.plist"),
+          "new files that look like programs (apphost, inside .app/Contents/MacOS, .dylib/.so/.sh) are made executable, data files are not");
+    string sep = Path.DirectorySeparatorChar.ToString();
+    string macBase = Path.GetFullPath(Path.Combine(work, "Games", "Zircon Launcher.app", "Contents", "MacOS")) + sep;
+    Check(PatchUpdater.ClientFolderFor(macBase, "") == Path.GetFullPath(Path.Combine(work, "Games")) + sep
+          && PatchUpdater.ClientFolderFor(game, "") == Path.GetFullPath(game) + sep
+          && PatchUpdater.ClientFolderFor(game, "client") == Path.GetFullPath(Path.Combine(game, "client")),
+          "inside a macOS app the client folder is the one holding the app; ClientFolder is relative to the launcher");
+
     // The launcher's own command line (no window) against a real local web server.
     string launcher = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "Debug", "Client", "Launcher.dll"));
     var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop();

@@ -35,11 +35,16 @@ namespace Launcher
                 Console.Error.WriteLine("--host needs an http:// or https:// address");
                 return 2;
             }
-            Directory.SetCurrentDirectory(ClientFolder);
             // ConfigReader reads Launcher.ini next to the program; another folder's own file is read here.
             if (f >= 0) LoadPatcherSettings(Path.Combine(ClientFolder, "Launcher.ini"));
-            else ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
-            if (host != null) Config.Host = host;
+            else
+            {
+                ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
+                ClientFolder = PatchUpdater.ClientFolderFor(AppContext.BaseDirectory, Config.ClientFolder);
+                Directory.CreateDirectory(ClientFolder);
+            }
+            Directory.SetCurrentDirectory(ClientFolder);
+            if (host != null) { Config.Host = host; Config.MacHost = Config.LinuxHost = ""; }
             PatchUpdater.CleanUp(ClientFolder);
 
             if (args.Contains("--update"))
@@ -72,6 +77,8 @@ namespace Launcher
                     case "UseLogin": Config.UseLogin = bool.TryParse(value, out bool b) && b; break;
                     case "Username": Config.Username = value; break;
                     case "Password": Config.Password = value; break;
+                    case "MacHost": Config.MacHost = value; break;
+                    case "LinuxHost": Config.LinuxHost = value; break;
                 }
             }
         }
@@ -81,7 +88,7 @@ namespace Launcher
         public static PatchUpdater NewUpdater() => new PatchUpdater
         {
             ClientFolder = ClientFolder,
-            Host = Config.Host,
+            Host = Config.HostForThisSystem,
             Username = Config.UseLogin ? Config.Username : null,
             Password = Config.UseLogin ? Config.Password : null,
         };
@@ -101,8 +108,10 @@ namespace Launcher
 
         public static string GameFile()
         {
-            string name = string.IsNullOrWhiteSpace(Config.ClientFileName) ? (OperatingSystem.IsWindows() ? "Zircon.exe" : "Zircon") : Config.ClientFileName.Trim();
-            return Path.Combine(ClientFolder, name);
+            if (!string.IsNullOrWhiteSpace(Config.ClientFileName)) return Path.Combine(ClientFolder, Config.ClientFileName.Trim());
+            if (OperatingSystem.IsWindows()) return Path.Combine(ClientFolder, "Zircon.exe");
+            if (OperatingSystem.IsMacOS() && Directory.Exists(Path.Combine(ClientFolder, "Zircon.app"))) return Path.Combine(ClientFolder, "Zircon.app");
+            return Path.Combine(ClientFolder, "Zircon");
         }
     }
 }

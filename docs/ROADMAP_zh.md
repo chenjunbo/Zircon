@@ -22,7 +22,7 @@
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
 | T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 588，其中 253 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
-| T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 30）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
+| T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 32）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
@@ -366,7 +366,7 @@
 - [ ] **P4-6 RenderingCore 的 Vulkan 后端跨平台化**（从 Silk 窗口创建 surface）
 - [ ] **P4-7 macOS 构建**：`osx-arm64` / `osx-x64` 发布、打包 MoltenVK、做成 .app，签名问题在这一步说明
   - 验收：在 Mac 上实际登录并进入游戏（需要你提供 Mac 测试机，或者由你来测）
-- [ ] **P4-8 Launcher（P3-1 的 Avalonia 版）支持 Mac 补丁更新**
+- [~] **P4-8 Launcher（P3-1 的 Avalonia 版）支持 Mac 补丁更新**（2026-12-23 已做能在 Windows 上做的部分：`Launcher.ini` 新增 `MacHost` / `LinuxHost`（Mac/Linux 客户端文件和 Windows 不同，用各自的补丁站，空 = 用 Host）和 `[Launcher] ClientFolder`；启动器放在 macOS 的 .app 里时，更新 .app 所在的文件夹，不往 app 包里写文件（会破坏签名）；补丁清单不带文件权限，所以 Linux/Mac 上替换的文件保留原权限，新文件里像程序的（顶层无扩展名、`.app/Contents/MacOS/` 下、`.dylib`/`.so`/`.sh`）设成 755；Mac 上默认启动 `Zircon.app`（用 `open`）。`dotnet publish -r osx-arm64 / osx-x64 / linux-x64` 都能发布。**剩下**：要等 P4-7 有 Mac 客户端后，在 Mac 上实测一次）
 
 ---
 
@@ -469,3 +469,4 @@
 | 2026-12-23 | 和旧服务端逐项对照后补缺 | 地图画面底图（服务端解码 .Zl，`WebAdminClientPath`）；内容编辑器引用选择框「隐藏已被其他行用作这一项的」（`lookup?unusedBy=表.字段`，传送表的起点/终点区域，对应旧窗口 Hide Used Sources/Destinations）；仪表盘加「本轮处理的对象」（旧状态栏 Process Count） | T-WEB：575（新增 12 项：未设客户端文件夹时说明原因、设置后可画、PNG 尺寸和 3:2、地表 98% 有画面、物体层不同、大图限制、需要登录、地砖像素和独立解码的 DXT1 颜色一致、页面有底图选项；unusedBy 去掉已用区域、错误字段 400；编辑器和仪表盘有对应代码）；服务端 sln 0 错误 |
 | 2026-12-23 | P3-5、P1-21 | 插件改成无界面接口（网页「插件」页、编辑器行操作、命令行 PluginStandalone、示例插件）；删除旧 DevExpress `Server` 项目，文档改指向网页后台 | T-PLUGIN：15（新增：只找 Plugin.*.dll、加载和初始化、坏文件报告、参数按类型检查和默认值、必填、失败和崩溃变成消息、插件文件夹；命令行 list、全局操作读官方数据、不加 --save 不写、加 --save 写入、缺行/错行 2、失败 1、未知插件命令目录 2）；T-WEB：588（新增 13 项插件：加载 5 个操作、行操作带表名、带参数执行、默认值、类型错误 400、读编辑器数据、失败和崩溃 422、行操作要表和行、必填、改行后编辑器未保存、未知 404、要登录、页面已加载；挂机测试被传送到安全区时重新传送，修正不稳定）；T-CDATA 29、T-ITEM 6735、T-MIRDB 10、T-MAP 14、T-PATCH 10；sln 0 错误 |
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
+| 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |

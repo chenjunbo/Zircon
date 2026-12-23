@@ -186,8 +186,11 @@ namespace Library
                         sum = await md5.ComputeHashAsync(s, cancel);
                     if (!Same(sum, file.CheckSum)) { File.Delete(temp); throw new InvalidDataException("the unpacked file does not match its checksum"); }
 
-                    // Keep the permissions of the file being replaced (the executable bit on Linux / macOS).
-                    UnixFileMode? mode = !OperatingSystem.IsWindows() && File.Exists(local) ? File.GetUnixFileMode(local) : null;
+                    // Keep the permissions of the file being replaced (the executable bit on Linux / macOS); the patch list
+                    // has no permissions, so a new file that looks like a program is made executable (P4-8).
+                    UnixFileMode? mode = OperatingSystem.IsWindows() ? null
+                        : File.Exists(local) ? File.GetUnixFileMode(local)
+                        : LooksExecutable(file.FileName) ? (UnixFileMode)0b111_101_101 /* 755 */ : null;
                     try
                     {
                         File.Move(temp, local, overwrite: true);
@@ -225,6 +228,38 @@ namespace Library
 
             Report(result.Failed.Count == 0 ? "Complete" : $"Complete, {result.Failed.Count} file(s) failed");
             return result;
+        }
+
+        /// <summary>
+        /// The folder to update: <paramref name="setting"/> when set (relative to the launcher), else the launcher's folder,
+        /// or the folder holding the app when the launcher runs inside a macOS <c>.app</c> bundle.
+        /// </summary>
+        public static string ClientFolderFor(string baseDirectory, string setting)
+        {
+            if (!string.IsNullOrWhiteSpace(setting)) return Path.GetFullPath(Path.Combine(baseDirectory, setting.Trim()));
+            string dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory));
+            int app = dir.Replace('\\', '/').LastIndexOf(".app/Contents/MacOS", StringComparison.OrdinalIgnoreCase);
+            if (app >= 0)
+            {
+                string bundle = dir.Substring(0, app + ".app".Length);
+                return Path.GetDirectoryName(bundle) + Path.DirectorySeparatorChar;
+            }
+            return dir + Path.DirectorySeparatorChar;
+        }
+
+        /// <summary>
+        /// A file in the patch that should be executable on Linux / macOS when it is new: the program inside a macOS app
+        /// (<c>.app/Contents/MacOS/</c>), a shell script, a native library, or a name without an extension in the client's
+        /// top folder (an apphost such as <c>Zircon</c> or <c>Launcher</c>).
+        /// </summary>
+        public static bool LooksExecutable(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName)) return false;
+            string name = fileName.Replace('\\', '/');
+            if (name.Contains(".app/Contents/MacOS/", StringComparison.OrdinalIgnoreCase)) return true;
+            string ext = Path.GetExtension(name).ToLowerInvariant();
+            if (ext is ".sh" or ".dylib" or ".so" || name.Contains(".so.", StringComparison.Ordinal)) return true;
+            return ext.Length == 0 && !name.Contains('/');
         }
 
         private static bool Same(byte[] a, byte[] b) => a != null && b != null && a.Length == b.Length && a.AsSpan().SequenceEqual(b);
