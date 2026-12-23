@@ -2295,6 +2295,37 @@ async Task RunGameChecks(TestServer server)
         string restored = await Gm(gm, $"@恢复误删 {OldCharacter}");
         Check(restored.Contains("已恢复角色 " + OldCharacter), $"@恢复误删 restores a deleted character: {restored}");
         Check((await Gm(gm, $"@恢复误删 {OldCharacter}")).Contains("没有已删除的角色"), "restoring it twice is refused");
+
+        // @身份 / @修改密码 / @修改配置 (decision 13, added 2026-12-23). The GM signed in with the master password (超级管理员).
+        int AccountLevel(JsonElement a) => a.GetProperty("account").GetProperty("gmLevel").GetInt32();
+        string gmSetLevel = await Gm(gm, $"@身份 {GameEmail} 运营者");
+        Check(gmSetLevel.Contains("已设为 运营者") && AccountLevel((await ItemCall(HttpMethod.Get, $"api/accounts/{accountIdx}")).Body) == 2, $"@身份 sets an account's GM level ({gmSetLevel})");
+        Check((await Gm(gm, $"@身份 {GameEmail} 2")).Contains("已设为 运营者") && (await Gm(gm, $"@身份 {GameEmail} true")).Contains("已设为 管理员"), "@身份 takes a number or true/false too");
+        Check((await Gm(gm, $"@身份 {GameEmail} 超级管理员")).Contains("只能设置比自己低"), "@身份 cannot give the GM's own level");
+        Check((await Gm(gm, $"@身份 {GmEmail} 0")).Contains("不能修改自己"), "@身份 cannot change the GM's own account");
+        Check((await Gm(gm, $"@身份 {GameEmail} 国王")).Contains("级别不正确"), "@身份 rejects an unknown level");
+        await Gm(gm, $"@管理 {GameEmail} 普通玩家");
+        Check(AccountLevel((await ItemCall(HttpMethod.Get, $"api/accounts/{accountIdx}")).Body) == 0, "@管理 is the fork's other name for @身份");
+
+        Check((await Gm(gm, $"@修改密码 {GameEmail} ab")).Contains("密码要"), "@修改密码 checks the password rules");
+        string pw = await Gm(gm, $"@修改密码 {GameEmail} BotPass7");
+        await using (var pw1 = await GameBot.ConnectAsync(server.GamePort))
+            Check(pw.Contains("密码已修改") && (await pw1.LoginAsync(GameEmail, "BotPass7")).Result == LoginResult.Success, $"@修改密码 sets another account's password ({pw})");
+        await Task.Delay(500);
+        await Gm(gm, $"@修改密码 {GameEmail} BotPass2");
+        var chatLog = (await ItemCall(HttpMethod.Get, "api/logs/chat?limit=200")).Body.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").ToList();
+        Check(chatLog.Any(t => t.Contains($"@修改密码 {GameEmail} ******")) && !chatLog.Any(t => t.Contains("BotPass7")), "the chat log keeps @修改密码 without the password");
+
+        string cfgSet = await Gm(gm, "@修改配置 rankingtoplimit 7");
+        var cfgNow = (await ItemCall(HttpMethod.Get, "api/config")).Body.GetRawText();
+        Check(cfgSet.Contains("RankingTopLimit 已设为 7") && cfgNow.Contains("\"RankingTopLimit\"") && File.ReadAllText(Path.Combine(server.Folder, "Server.ini")).Contains("RankingTopLimit=7"),
+              $"@修改配置 changes a setting and saves Server.ini ({cfgSet})");
+        Check((await Gm(gm, "@修改配置 RankingTopLimit -3")).Contains("没有修改"), "@修改配置 uses the settings page checks (no negative value)");
+        Check((await Gm(gm, "@修改配置 AllowLogin maybe")).Contains("没有修改"), "@修改配置 rejects a value of the wrong type");
+        Check((await Gm(gm, "@修改配置 MasterPassword Abcdefgh9")).Contains("只能在网页后台") && (await Gm(gm, "@修改配置 WebAdminPort 1")).Contains("只能在网页后台"),
+              "@修改配置 leaves secrets and web admin settings to the web admin");
+        Check((await Gm(gm, "@修改配置 NoSuchSetting 1")).Contains("没有这个配置"), "@修改配置 names an unknown setting");
+        await Gm(gm, "@修改配置 RankingTopLimit 0");
     }
     // P2-10 WelcomeMessagesFile: each line is announced when the player enters the game.
     string welcomeFile = Path.Combine(Path.GetTempPath(), $"zircon-welcome-{Guid.NewGuid():N}.txt");
@@ -2340,6 +2371,14 @@ async Task RunGameChecks(TestServer server)
             await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/flags", new { gmLevel = 2 });
             clear = await Say("@清理怪物");
             Check(!clear.Contains("需要") && !clear.Contains("does not exist"), $"运营者 may use @清理怪物 ({clear})");
+            // 运营者: may change passwords of lower accounts and their own, not of a 运营者 or higher; may not use @身份.
+            var gmAccount = (await ItemCall(HttpMethod.Get, $"api/accounts?q={GmEmail}")).Body.GetProperty("items")[0];
+            int gmAccountIdx = gmAccount.GetProperty("index").GetInt32();
+            await ItemCall(HttpMethod.Post, $"api/accounts/{gmAccountIdx}/flags", new { gmLevel = 2 });
+            Check((await Say($"@修改密码 {GmEmail} Other123")).Contains("只能修改自己或级别比自己低"), "a 运营者 cannot change the password of another 运营者");
+            await ItemCall(HttpMethod.Post, $"api/accounts/{gmAccountIdx}/flags", new { gmLevel = 0 });
+            Check((await Say($"@身份 {GmEmail} 1")).Contains("需要管理员级别"), "@身份 needs 管理员");
+            Check((await Say($"@修改密码 {GameEmail} BotPass2")).Contains("密码已修改") && (await Say("@在线统计")).Length > 0, "a GM may change their own password and stays online");
             await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/flags", new { gmLevel = 0 });
             Check((await Say("@在线统计")).Contains("does not exist"), "back to 普通玩家: no admin commands");
 

@@ -44,6 +44,7 @@ namespace Server
                 Encryption.SetKey(SEnvir.CryptoKey);
 
             SEnvir.UseLogConsole = true;
+            Server.Envir.Commands.CommandHooks.ConfigEditor = WebAdmin.ConfigEndpoints.ChangeFromGame; // @修改配置
             ServerControl.StartEnvironment();
 
             Console.CancelKeyPress += Console_CancelKeyPress;

@@ -1549,7 +1549,7 @@ namespace Server.Models
         public void Chat(string text, List<int> linkedItemIndexes = null)
         {
             if (string.IsNullOrEmpty(text)) return;
-            SEnvir.LogChat($"{Name}: {text}");
+            SEnvir.LogChat($"{Name}: {(text.StartsWith("@") ? Envir.Commands.Command.Admin.ChangePassword.Redact(text) : text)}");
 
             //Item Links
 

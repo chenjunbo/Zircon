@@ -238,16 +238,7 @@ namespace Server.WebAdmin
                 else parsed[f] = value;
             }
 
-            // Pairs that must stay ordered, checked against the values after the change.
-            object After(string name) => parsed.FirstOrDefault(p => p.Key.Name == name).Value ?? byName[name].Property.GetValue(null);
-            if ((int)After(nameof(Config.FishPointSuccessRewardMin)) > (int)After(nameof(Config.FishPointSuccessRewardMax)))
-                errors[nameof(Config.FishPointSuccessRewardMin)] = "must not be above FishPointSuccessRewardMax";
-            if ((int)After(nameof(Config.FishPointFailureRewardMin)) > (int)After(nameof(Config.FishPointFailureRewardMax)))
-                errors[nameof(Config.FishPointFailureRewardMin)] = "must not be above FishPointFailureRewardMax";
-            if ((int)After(nameof(Config.MineOrePurityMin)) > (int)After(nameof(Config.MineOrePurityMax)) && (int)After(nameof(Config.MineOrePurityMax)) > 0)
-                errors[nameof(Config.MineOrePurityMin)] = "must not be above MineOrePurityMax";
-            foreach (string name in new[] { nameof(Config.UnloadIdleMapsMinutes), nameof(Config.AutoHuntSearchRange), nameof(Config.DropMinArmourLevel), nameof(Config.DropMinWeaponLevel), nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.WeaponRefineCap), nameof(Config.WeaponRefineCapRarityStep), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
-                if ((int)After(name) < 0) errors[name] = "must not be negative (0 turns it off)";
+            CheckRules(parsed, errors);
 
             var current = (AdminSession)context.Items[AdminTokenHandler.TokenItem];
             if (current?.Role == AdminRole.Master && parsed.Any(p => p.Key.Name == nameof(Config.WebAdminAllowMasterPassword) && (bool)p.Value == false))
@@ -262,42 +253,99 @@ namespace Server.WebAdmin
             if (changes.Count == 0)
                 return Results.Ok(new { changed = Array.Empty<string>(), restart = (string)null });
 
-            void Apply()
-            {
-                foreach (var (f, value) in changes) f.Property.SetValue(null, value);
-                if (changes.Any(c => Rates.Contains(c.Key.Name)) && SEnvir.Started) SEnvir.ServerBuffChanged = true;
-                if (changes.Any(c => c.Key.Name is nameof(Config.WeaponRefineCap) or nameof(Config.WeaponRefineCapRarityStep)) && SEnvir.Started)
-                    SEnvir.BroadcastWeaponRefineLimit(); // decision 15
-                if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoPickup)) && SEnvir.Started)
-                    SEnvir.BroadcastPickupFilters(); // decision 18
-                if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoHunt)) && SEnvir.Started)
-                    SEnvir.BroadcastAutoHunt(); // decision 18
-            }
-
             if (state == EnvironmentState.Running)
             {
-                IResult result = await GameThread.Run(() => { Apply(); return Results.Ok(); });
+                IResult result = await GameThread.Run(() => { ApplyChanges(changes); return Results.Ok(); });
                 if (result is not Microsoft.AspNetCore.Http.HttpResults.Ok) return result;
             }
-            else Apply();
-
-            if (changes.Any(c => c.Key.Name == nameof(Config.VersionPath) || c.Key.Name == nameof(Config.CheckVersion)))
-                Config.LoadVersion();
-
-            lock (SaveLock)
-                ConfigReader.Save(typeof(Config).Assembly);
+            else ApplyChanges(changes);
+            SaveAfter(changes);
 
             if (changes.Any(c => c.Key.Name == nameof(Config.MasterPassword) || c.Key.Name == nameof(Config.WebAdminAllowMasterPassword)))
                 AdminAuth.Sessions.RevokeRole(AdminRole.Master, current?.Token);
 
             var names = changes.Select(c => c.Key.Name).ToList();
-            string restart = names.Any(NeedsProcessRestart.Contains) ? "process" : names.Any(NeedsWorldRestart.Contains) ? "world" : null;
-            string described = string.Join(", ", changes.Select(c => Secrets.Contains(c.Key.Name)
-                ? $"{c.Key.Section}.{c.Key.Name}=(secret)"
-                : $"{c.Key.Section}.{c.Key.Name}={ToJson(c.Value)}"));
-            SEnvir.Log($"[Web Admin] Settings changed: {described}; by {GameThread.Who(context)}");
+            string restart = RestartFor(names);
+            SEnvir.Log($"[Web Admin] Settings changed: {Described(changes)}; by {GameThread.Who(context)}");
 
             return Results.Ok(new { changed = names, restart });
+        }
+
+        private static string RestartFor(List<string> names) =>
+            names.Any(NeedsProcessRestart.Contains) ? "process" : names.Any(NeedsWorldRestart.Contains) ? "world" : null;
+
+        private static string Described(List<KeyValuePair<Field, object>> changes) => string.Join(", ", changes.Select(c => Secrets.Contains(c.Key.Name)
+            ? $"{c.Key.Section}.{c.Key.Name}=(secret)"
+            : $"{c.Key.Section}.{c.Key.Name}={ToJson(c.Value)}"));
+
+        /// <summary>Sets the values on the game thread (or with the world stopped) and tells online clients what they show.</summary>
+        private static void ApplyChanges(List<KeyValuePair<Field, object>> changes)
+        {
+            foreach (var (f, value) in changes) f.Property.SetValue(null, value);
+            if (changes.Any(c => Rates.Contains(c.Key.Name)) && SEnvir.Started) SEnvir.ServerBuffChanged = true;
+            if (changes.Any(c => c.Key.Name is nameof(Config.WeaponRefineCap) or nameof(Config.WeaponRefineCapRarityStep)) && SEnvir.Started)
+                SEnvir.BroadcastWeaponRefineLimit(); // decision 15
+            if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoPickup)) && SEnvir.Started)
+                SEnvir.BroadcastPickupFilters(); // decision 18
+            if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoHunt)) && SEnvir.Started)
+                SEnvir.BroadcastAutoHunt(); // decision 18
+        }
+
+        private static void SaveAfter(List<KeyValuePair<Field, object>> changes)
+        {
+            if (changes.Any(c => c.Key.Name == nameof(Config.VersionPath) || c.Key.Name == nameof(Config.CheckVersion)))
+                Config.LoadVersion();
+            lock (SaveLock)
+                ConfigReader.Save(typeof(Config).Assembly);
+        }
+
+        /// <summary>
+        /// @修改配置 (P2-8, decision 13): one setting changed from the game, on the game thread, with the same checks as the
+        /// settings page and saved to Server.ini. Secrets, encryption, network and web admin settings are left to the web admin.
+        /// Returns the message for the game master.
+        /// </summary>
+        public static string ChangeFromGame(string name, string text, string who)
+        {
+            Field f = Fields.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (f == null) return $"没有这个配置：{name}";
+            if (Secrets.Contains(f.Name) || ReadOnly.Contains(f.Name) || NeedsProcessRestart.Contains(f.Name) || NeedsWorldRestart.Contains(f.Name)
+                || f.Name.StartsWith("WebAdmin", StringComparison.Ordinal) || f.Name.StartsWith("Sync", StringComparison.Ordinal))
+                return $"{f.Name} 只能在网页后台的服务器设置里修改";
+
+            Type t = f.Property.PropertyType;
+            JsonElement json;
+            if (t == typeof(bool)) json = bool.TryParse(text, out bool b) ? JsonSerializer.SerializeToElement(b) : JsonSerializer.SerializeToElement(text);
+            else if (t == typeof(int) || t == typeof(ushort)) json = long.TryParse(text, out long n) ? JsonSerializer.SerializeToElement(n) : JsonSerializer.SerializeToElement(text);
+            else json = JsonSerializer.SerializeToElement(text);
+
+            string error = Parse(f, json, out object value);
+            var parsed = new Dictionary<Field, object>();
+            var errors = new Dictionary<string, string>();
+            if (error == null) { parsed[f] = value; CheckRules(parsed, errors); }
+            else errors[f.Name] = error;
+            if (errors.Count > 0) return $"{f.Name} 没有修改：" + string.Join("; ", errors.Select(e => $"{e.Key} {e.Value}"));
+
+            if (Equals(f.Property.GetValue(null), value)) return $"{f.Name} 已经是 {ToJson(value)}";
+            var changes = parsed.ToList();
+            ApplyChanges(changes);
+            SaveAfter(changes);
+            SEnvir.Log($"[GM] Settings changed: {Described(changes)}; by {who}");
+            return $"{f.Name} 已设为 {ToJson(value)}，已保存到 Server.ini";
+        }
+
+        /// <summary>Pairs that must stay ordered and values that must not be negative, checked against the values after the change.</summary>
+        private static void CheckRules(Dictionary<Field, object> parsed, Dictionary<string, string> errors)
+        {
+            var byName = Fields.ToDictionary(f => f.Name, StringComparer.Ordinal);
+            object After(string name) => parsed.FirstOrDefault(p => p.Key.Name == name).Value ?? byName[name].Property.GetValue(null);
+            if ((int)After(nameof(Config.FishPointSuccessRewardMin)) > (int)After(nameof(Config.FishPointSuccessRewardMax)))
+                errors[nameof(Config.FishPointSuccessRewardMin)] = "must not be above FishPointSuccessRewardMax";
+            if ((int)After(nameof(Config.FishPointFailureRewardMin)) > (int)After(nameof(Config.FishPointFailureRewardMax)))
+                errors[nameof(Config.FishPointFailureRewardMin)] = "must not be above FishPointFailureRewardMax";
+            if ((int)After(nameof(Config.MineOrePurityMin)) > (int)After(nameof(Config.MineOrePurityMax)) && (int)After(nameof(Config.MineOrePurityMax)) > 0)
+                errors[nameof(Config.MineOrePurityMin)] = "must not be above MineOrePurityMax";
+            foreach (string name in new[] { nameof(Config.UnloadIdleMapsMinutes), nameof(Config.AutoHuntSearchRange), nameof(Config.DropMinArmourLevel), nameof(Config.DropMinWeaponLevel), nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.WeaponRefineCap), nameof(Config.WeaponRefineCapRarityStep), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
+                if ((int)After(name) < 0) errors[name] = "must not be negative (0 turns it off)";
         }
     }
 }

@@ -38,6 +38,7 @@ namespace Server.Envir.Commands
             ["找怪物"] = GMLevel.Supervisor,
             ["角色信息"] = GMLevel.Supervisor,
             ["命令列表"] = GMLevel.Supervisor,
+            ["修改密码"] = GMLevel.Supervisor, // only accounts below the GM's own level, or their own
             // fork: 运营者
             ["清理怪物"] = GMLevel.Operator,
         };
@@ -48,9 +49,39 @@ namespace Server.Envir.Commands
         public static GMLevel Of(AccountInfo account) =>
             account == null ? GMLevel.None : account.TempAdmin ? GMLevel.SuperAdmin : account.GMLevel;
 
+        /// <summary>
+        /// How well an account is protected from other game masters: its GM level, and at least 管理员 for accounts with
+        /// web admin rights (<see cref="AccountInfo.Admin"/>). A GM may only change accounts below their own level.
+        /// </summary>
+        public static GMLevel Rank(AccountInfo account)
+        {
+            GMLevel level = Of(account);
+            return account != null && account.Admin && level < GMLevel.Admin ? GMLevel.Admin : level;
+        }
+
+        /// <summary>A level typed in a command: 0–4, the Chinese name, the English name, or true/false (管理员 / 普通玩家).</summary>
+        public static bool TryParse(string text, out GMLevel level)
+        {
+            level = GMLevel.None;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            text = text.Trim();
+            if (bool.TryParse(text, out bool admin)) { level = admin ? GMLevel.Admin : GMLevel.None; return true; }
+            if (int.TryParse(text, out int n)) { if (n < 0 || n > (int)GMLevel.SuperAdmin) return false; level = (GMLevel)n; return true; }
+            foreach (GMLevel l in Enum.GetValues<GMLevel>())
+                if (Name(l) == text || string.Equals(l.ToString(), text, StringComparison.OrdinalIgnoreCase)) { level = l; return true; }
+            return false;
+        }
+
         public static string Name(GMLevel level) => level switch
         {
             GMLevel.Supervisor => "监督者", GMLevel.Operator => "运营者", GMLevel.Admin => "管理员", GMLevel.SuperAdmin => "超级管理员", _ => "普通玩家",
         };
+    }
+
+    /// <summary>What the host (ServerCore) lends to commands.</summary>
+    public static class CommandHooks
+    {
+        /// <summary>@修改配置: (setting, value, who) → message for the GM. Null when the host has no settings editor.</summary>
+        public static Func<string, string, string, string> ConfigEditor;
     }
 }

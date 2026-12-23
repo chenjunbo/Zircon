@@ -55,6 +55,7 @@ namespace Server.Envir.Commands
             ["伙伴等级"] = "SETCOMPANIONLEVEL",
             ["伙伴状态"] = "SETCOMPANIONSTAT",
             ["垃圾回收"] = "GCOLLECT",
+            ["管理"] = "身份", // the fork's other name
 
             // player commands
             ["离开行会"] = "LEAVEGUILD",

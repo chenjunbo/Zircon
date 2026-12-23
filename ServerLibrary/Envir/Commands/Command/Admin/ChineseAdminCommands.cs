@@ -211,6 +211,86 @@ namespace Server.Envir.Commands.Command.Admin
         }
     }
 
+    /// <summary>
+    /// @身份 账号 级别 — sets an account's GM level (0–4, 普通玩家/监督者/运营者/管理员/超级管理员, or true/false).
+    /// Only for accounts below the GM's own level, and only to a level below it; takes effect at once.
+    /// </summary>
+    class SetGMLevel : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "身份";
+        public override int PARAMS_LENGTH => 3;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH) ThrowNewInvalidParametersException();
+            AccountInfo account = Say.Account(vals[1]) ?? throw new UserCommandException($"没有这个账号：{vals[1]}");
+            if (!CommandLevels.TryParse(vals[2], out GMLevel level))
+                throw new UserCommandException($"级别不正确：{vals[2]}（可用 0–4、普通玩家、监督者、运营者、管理员、超级管理员）");
+            GMLevel mine = CommandLevels.Of(player.Character.Account);
+            if (account == player.Character.Account) throw new UserCommandException("不能修改自己的身份");
+            if (CommandLevels.Rank(account) >= mine) throw new UserCommandException("只能修改级别比自己低的账号");
+            if (level >= mine) throw new UserCommandException($"只能设置比自己低的级别（你是{CommandLevels.Name(mine)}）");
+
+            account.GMLevel = level;
+            Say.To(player, $"{account.EMailAddress} 的身份已设为 {CommandLevels.Name(level)}");
+            account.Connection?.ReceiveChat($"你的身份已改为 [{CommandLevels.Name(level)}]", MessageType.System);
+            SEnvir.Log($"[GM] {player.Name} @身份 {account.EMailAddress} {level}");
+        }
+    }
+
+    /// <summary>
+    /// @修改密码 账号 新密码 — sets the password of the GM's own account or of an account below their level. Another
+    /// account that is online is disconnected. The chat log keeps the line without the password.
+    /// </summary>
+    class ChangePassword : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "修改密码";
+        public override int PARAMS_LENGTH => 3;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length != PARAMS_LENGTH) throw new UserCommandException("用法：@修改密码 账号 新密码（密码不能有空格）");
+            AccountInfo account = Say.Account(vals[1]) ?? throw new UserCommandException($"没有这个账号：{vals[1]}");
+            bool self = account == player.Character.Account;
+            if (!self && CommandLevels.Rank(account) >= CommandLevels.Of(player.Character.Account))
+                throw new UserCommandException("只能修改自己或级别比自己低的账号的密码");
+            if (!Globals.PasswordRegex.IsMatch(vals[2]))
+                throw new UserCommandException($"密码要 {Globals.MinPasswordLength}–{Globals.MaxPasswordLength} 个字符，不能有空格");
+
+            account.Password = SEnvir.CreateHash(vals[2]);
+            account.WrongPasswordCount = 0;
+            bool kicked = !self && account.Connection != null;
+            if (kicked) account.Connection.SendDisconnect(new G.Disconnect { Reason = DisconnectReason.AnotherUserPassword });
+            Say.To(player, $"{account.EMailAddress} 的密码已修改{(kicked ? "，这个账号已被断开" : "")}");
+            SEnvir.Log($"[GM] {player.Name} @修改密码 {account.EMailAddress}{(kicked ? "; disconnected" : "")}");
+        }
+
+        /// <summary>The chat log line for this command, without the password.</summary>
+        public static string Redact(string text)
+        {
+            string[] parts = text.Substring(1).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return text;
+            string name = CommandAliases.Map.TryGetValue(parts[0], out string real) ? real : parts[0];
+            if (name != "修改密码") return text;
+            return parts.Length > 1 ? $"@{parts[0]} {parts[1]} ******" : text;
+        }
+    }
+
+    /// <summary>
+    /// @修改配置 名称 值 — changes one server setting with the checks of the web admin settings page and saves Server.ini.
+    /// Secrets, encryption, network and web admin settings can only be changed in the web admin.
+    /// </summary>
+    class EditConfig : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "修改配置";
+        public override int PARAMS_LENGTH => 3;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH) ThrowNewInvalidParametersException();
+            var editor = CommandHooks.ConfigEditor;
+            if (editor == null) throw new UserCommandException("这个服务端不能在游戏里修改配置");
+            Say.To(player, editor(vals[1], string.Join(" ", vals.Skip(2)), $"{player.Name} ({player.Character.Account.EMailAddress})"));
+        }
+    }
+
     /// <summary>@命令列表 — the commands this player may use, with their other names.</summary>
     class CommandList : AbstractCommand<IAdminCommand>
     {
