@@ -1818,6 +1818,8 @@ async Task RunGameChecks(TestServer server)
               && (await Post($"api/players/{pi}/buffs/remove", new { type = "Defiance" })).Status == HttpStatusCode.NotFound
               && (await Post($"api/players/{pi}/buffs", new { type = "ItemBuff", minutes = 5 })).Status == HttpStatusCode.BadRequest
               && (await Post($"api/players/{pi}/buffs", new { type = "Fame", minutes = 5 })).Status == HttpStatusCode.BadRequest
+              && (await Post($"api/players/{pi}/buffs", new { type = "Server", minutes = 5 })).Status == HttpStatusCode.BadRequest
+              && (await Post($"api/players/{pi}/buffs/remove", new { type = "Server" })).Status == HttpStatusCode.BadRequest
               && (await Post($"api/players/{pi}/buffs", new { type = "Nope", minutes = 5 })).Status == HttpStatusCode.BadRequest
               && (await Post($"api/players/{pi}/buffs", new { type = "Defiance", minutes = 5, stats = new Dictionary<string, int> { ["Nope"] = 1 } })).Status == HttpStatusCode.BadRequest,
             "remove the buff; removing again is 404; unknown buff types and stats, and buffs the game manages (item, fame), are refused");
@@ -2239,7 +2241,7 @@ async Task RunGameChecks(TestServer server)
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MaxViewRange"] = 18 } });
             // Even so a pack sometimes takes the level-1 bot below 50% first: a sturdy buff and a heal (both web admin
             // actions, P5-5) keep the check about walking and attacking.
-            await Post($"api/players/{idx}/buffs", new { type = "Developer", minutes = 10, stats = new Dictionary<string, int> { ["Health"] = 5000, ["MinAC"] = 200, ["MaxAC"] = 200, ["MinMR"] = 200, ["MaxMR"] = 200 } });
+            await Post($"api/players/{idx}/buffs", new { type = "Resilience", minutes = 10, stats = new Dictionary<string, int> { ["Health"] = 5000, ["MinAC"] = 200, ["MaxAC"] = 200, ["MinMR"] = 200, ["MaxMR"] = 200 } });
             await Post($"api/players/{idx}/revive", new { });
             bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>();
             bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
@@ -2277,7 +2279,7 @@ async Task RunGameChecks(TestServer server)
             bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 30 });
             await Task.Delay(500);
             bot.Drain<S.ZZAutoHunt>();
-            await Post($"api/players/{idx}/buffs/remove", new { type = "Developer" });
+            await Post($"api/players/{idx}/buffs/remove", new { type = "Resilience" });
         }
 
         bot.Drain<S.MapChanged>();

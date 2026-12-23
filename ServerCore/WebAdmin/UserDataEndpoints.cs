@@ -176,16 +176,16 @@ namespace Server.WebAdmin
             return Fields(kindName, index);
         });
 
-        private static string Short(object v) { string s = v?.ToString() ?? "null"; return s.Length > 40 ? s[..40] + "…" : s; }
+        private static string Short(object v) { string s = GameThread.OneLine(v?.ToString()) ?? "null"; return s.Length > 40 ? s[..40] + "…" : s; }
 
         private static IResult Delete(string kindName, int index, HttpContext c) => WithRecord(kindName, index, (kind, ob) =>
         {
-            string label = SearchText(kind.Row(ob)).FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? "";
+            string label = GameThread.OneLine(SearchText(kind.Row(ob)).FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? "");
             if (ob is MailInfo mail)
             {
                 // Attached items go with the mail (the game only lets players delete mail without items).
                 int items = mail.Items.Count;
-                foreach (UserItem item in mail.Items.ToList()) item.Delete();
+                foreach (UserItem item in mail.Items.ToList()) ItemEndpoints.DeleteWithGems(item);
                 PlayerObject player = mail.Account?.Connection?.Player;
                 mail.Delete();
                 player?.Enqueue(new S.MailDelete { Index = index, ObserverPacket = true });

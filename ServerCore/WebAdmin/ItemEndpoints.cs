@@ -61,6 +61,10 @@ namespace Server.WebAdmin
             if (item.Account?.Connection?.Player is PlayerObject sp)
                 return item.Slot >= Globals.PartsStorageOffset ? new Live(sp, GridType.PartsStorage, item.Slot - Globals.PartsStorageOffset) : new Live(sp, GridType.Storage, item.Slot);
             if (item.Companion?.Account?.Connection?.Player != null || item.Mail?.Account?.Connection?.Player != null) blocked = true;
+            // Guild storage is shown to every online member; a set gem counts in its item's stats and tooltip: the web
+            // cannot update those clients, so these wait until nobody who sees them is in the game.
+            if (item.Guild != null && item.Guild.Members.Any(m => m.Account?.Connection?.Player != null)) blocked = true;
+            if (item.Socket?.Item is UserItem parent && (Locate(parent, out bool parentBlocked) != null || parentBlocked)) blocked = true;
             return null;
         }
 
@@ -68,7 +72,7 @@ namespace Server.WebAdmin
         /// P5-6: deletes an item. An online owner's client loses it from the bag, equipment or storage at once (stats and
         /// looks are recalculated); items on the market, in a refine, in mail or a companion of an online player are refused.
         /// </summary>
-        private static void DeleteWithGems(UserItem item)
+        internal static void DeleteWithGems(UserItem item)
         {
             foreach (UserItem gem in item.Sockets.Select(s => s.Gem).Where(g => g != null).ToList()) gem.Delete();
             item.Delete();
@@ -167,6 +171,8 @@ namespace Server.WebAdmin
             if (values == null || values.Count == 0) return GameThread.Invalid("Nothing to change.");
             Live live = Locate(item, out bool blocked);
             if (blocked) return OwnerOnline("This item");
+            // A listed item is what buyers pay for: it is changed only after the listing is taken down.
+            if (item.Auction != null) return GameThread.Error(StatusCodes.Status409Conflict, "on_market", "The item is listed on the market; take the listing down first.");
             string offline = values.Keys.FirstOrDefault(k => OfflineOnly.Contains(k) && live != null);
             if (offline != null) return OwnerOnline(offline);
 
@@ -271,6 +277,8 @@ namespace Server.WebAdmin
             if (item == null) return GameThread.NotFound("Item");
             Live live = Locate(item, out bool blocked);
             if (blocked) return OwnerOnline("This item");
+            // A listed item is what buyers pay for: it is changed only after the listing is taken down.
+            if (item.Auction != null) return GameThread.Error(StatusCodes.Status409Conflict, "on_market", "The item is listed on the market; take the listing down first.");
             string error = ParseStat(body, out Stat stat, out StatSource source);
             if (error != null) return GameThread.Invalid(error);
             if (body.Amount is not int amount || amount == 0) return GameThread.Invalid("Amount must be a non-zero whole number.");
@@ -288,6 +296,8 @@ namespace Server.WebAdmin
             if (s == null) return GameThread.NotFound("Stat");
             Live live = Locate(item, out bool blocked);
             if (blocked) return OwnerOnline("This item");
+            // A listed item is what buyers pay for: it is changed only after the listing is taken down.
+            if (item.Auction != null) return GameThread.Error(StatusCodes.Status409Conflict, "on_market", "The item is listed on the market; take the listing down first.");
             string error = ParseStat(new StatRequest(body?.Stat ?? s.Stat.ToString(), body?.Amount, body?.Source ?? s.StatSource.ToString()), out Stat stat, out StatSource source);
             if (error != null) return GameThread.Invalid(error);
             int amount = body?.Amount ?? s.Amount;
@@ -304,6 +314,8 @@ namespace Server.WebAdmin
             if (s == null) return GameThread.NotFound("Stat");
             Live live = Locate(item, out bool blocked);
             if (blocked) return OwnerOnline("This item");
+            // A listed item is what buyers pay for: it is changed only after the listing is taken down.
+            if (item.Auction != null) return GameThread.Error(StatusCodes.Status409Conflict, "on_market", "The item is listed on the market; take the listing down first.");
             string what = $"removed stat {s.Stat} {s.Amount} ({s.StatSource})";
             s.Delete();
             return StatsChanged(item, live, what, c);

@@ -384,7 +384,7 @@ namespace Server.WebAdmin
             Library.SystemModels.CastleInfo castle = g.Castle;
             bool hadCastle = castle != null;
             g.Castle = null;
-            foreach (UserItem item in g.Items.Where(i => i != null).ToList()) { item.Guild = null; item.Delete(); }
+            foreach (UserItem item in g.Items.Where(i => i != null).ToList()) { item.Guild = null; ItemEndpoints.DeleteWithGems(item); }
             g.Delete();
             if (hadCastle)
             {

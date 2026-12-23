@@ -95,7 +95,7 @@
     [/^That companion level does not exist in the game data\.$/, '游戏数据里没有这个伙伴等级。'],
     [/^Amount must be a whole number from 1 to (\d+)\.$/, '数量必须是 1 到 $1 的整数。'],
     [/^The gem is set in an item; delete that item instead\.$/, '这颗宝石镶在物品上，要删就删那件物品。'],
-    [/^That buff type is managed by the game.*$/, '这种状态由游戏自己管理（需要物品、声望、行会、城堡或地图数据），这里不能添加。'],
+    [/^That buff type is managed by the game.*cannot be (added|removed) here\.$/, (m, w) => '这种状态由游戏自己管理（服务器倍率、GM、物品、声望、行会、城堡、地图等），这里不能' + (w === 'added' ? '添加' : '去掉') + '。'],
     [/^Kind must be world, player or monster\.$/, '类型只能是世界、玩家或怪物事件。'],
     [/^Player is required for player and monster events\.$/, '玩家事件和怪物事件要指定一个在线玩家。'],
     [/^The companion name must be letters and digits \(as when adopting\)\.$/, '伙伴名字只能是字母和数字（和领养时一样）。'],

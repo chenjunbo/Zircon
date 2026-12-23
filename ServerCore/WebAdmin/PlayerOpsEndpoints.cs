@@ -22,15 +22,15 @@ namespace Server.WebAdmin
         public record CurrencyRequest(string Currency, long? Add, long? Set);
         public record PkRequest(int Points);
         /// <summary>
-        /// Buff types that carry nothing but stats. The others are kept by the game itself and need data a web buff
-        /// would not have (an item index, a fame row, a guild or castle, a map effect): the server and the client look
-        /// those up and would throw on a made-up one.
+        /// Buff types the web can add and remove: skill buffs that carry stats. The others are kept by the game itself:
+        /// some need data a web buff would not have (an item index, a fame row, a guild or castle, a map effect) and the
+        /// server and client throw on a made-up one; Server, Veteran and Developer are the game's own rate, veteran and
+        /// GM buffs, which one of the same type would replace; Endurance gives full poison and push immunity.
         /// </summary>
         public static readonly BuffType[] AddableBuffs =
         {
-            BuffType.Server, BuffType.Developer, BuffType.Veteran, BuffType.Defiance, BuffType.Might, BuffType.Endurance,
-            BuffType.MagicResistance, BuffType.Resilience, BuffType.ElementalSuperiority, BuffType.BloodLust,
-            BuffType.StrengthOfFaith, BuffType.LifeSteal, BuffType.Evasion, BuffType.RagingWind,
+            BuffType.Defiance, BuffType.Might, BuffType.MagicResistance, BuffType.Resilience, BuffType.ElementalSuperiority,
+            BuffType.BloodLust, BuffType.StrengthOfFaith, BuffType.LifeSteal, BuffType.Evasion, BuffType.RagingWind,
         };
 
         public record BuffRequest(string Type, double Minutes, Dictionary<string, int> Stats);
@@ -141,7 +141,7 @@ namespace Server.WebAdmin
             if (player == null) return GameThread.NotFound("Online player");
             if (body == null || !Enum.TryParse(body.Type, true, out BuffType type) || !Enum.IsDefined(type)) return GameThread.Invalid("Unknown buff type.");
             if (type == BuffType.PKPoint) return GameThread.Invalid("Set PK points with the PK action.");
-            if (!AddableBuffs.Contains(type)) return GameThread.Invalid("That buff type is managed by the game (it needs an item, fame, guild, castle or map); it cannot be added here.");
+            if (!AddableBuffs.Contains(type)) return GameThread.Invalid("That buff type is managed by the game (rates, GM, items, fame, guild, castle or map); it cannot be added here.");
             if (body.Minutes <= 0 || body.Minutes > MaxBuffMinutes) return GameThread.Invalid($"Minutes must be above 0 and at most {MaxBuffMinutes}.");
             var stats = new Stats();
             foreach (var kv in body.Stats ?? new Dictionary<string, int>())
@@ -160,6 +160,7 @@ namespace Server.WebAdmin
             PlayerObject player = Find(index);
             if (player == null) return GameThread.NotFound("Online player");
             if (body == null || !Enum.TryParse(body.Type, true, out BuffType type)) return GameThread.Invalid("Unknown buff type.");
+            if (!AddableBuffs.Contains(type)) return GameThread.Invalid("That buff type is managed by the game (rates, GM, items, fame, guild, castle or map); it cannot be removed here.");
             if (!player.Buffs.Any(b => b.Type == type)) return GameThread.NotFound("Buff");
             player.BuffRemove(type);
             SEnvir.Log($"[Web Admin] Removed buff {type} from {player.Name}; by {GameThread.Who(context)}");
