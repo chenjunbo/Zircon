@@ -10,7 +10,6 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Linq;
 using System.Reflection;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -127,7 +126,7 @@ namespace Client.Scenes.Views
                 Size = new Size(180, 20),
                 Location = new Point(label.Location.X + label.Size.Width + 5, label.Location.Y),
             };
-            DungeonNameBox.TextBox.KeyPress += TextBox_KeyPress;
+            DungeonNameBox.InputKeyPress += TextBox_KeyPress;
 
 
 

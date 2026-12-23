@@ -57,6 +57,8 @@ namespace Client
             CEnvir.Init(args);
 
             CEnvir.Target = new TargetForm();
+            Client.Platform.PlatformServices.Window = CEnvir.Target;
+            Client.Platform.PlatformServices.DoubleClickTime = SystemInformation.DoubleClickTime;
             string requestedPipelineId = RenderingPipelineManager.NormalizePipelineId(Config.RenderingPipeline);
             if (!string.Equals(Config.RenderingPipeline, requestedPipelineId, StringComparison.OrdinalIgnoreCase))
                 Config.RenderingPipeline = requestedPipelineId;

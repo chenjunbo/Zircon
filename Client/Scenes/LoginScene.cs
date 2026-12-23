@@ -8,7 +8,6 @@ using System;
 using System.Drawing;
 using System.Net.Sockets;
 using System.Threading;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 using Font = System.Drawing.Font;
 
@@ -73,7 +72,7 @@ namespace Client.Scenes
             {
                 ConnectionBox = new DXMessageBox(message, CEnvir.Language.LoginConnectionAttemptCaption, DXMessageBoxButtons.Cancel);
                 ConnectionBox.Disposing += (o, e1) => ConnectionBox = null;
-                ConnectionBox.CancelButton.MouseClick += (o, e1) => CEnvir.Target.Close();
+                ConnectionBox.CancelButton.MouseClick += (o, e1) => Client.Platform.PlatformServices.Window.Close();
                 ConnectionBox.CloseButton.Visible = false;
 
                 ConnectionBox.Modal = false;
@@ -296,7 +295,7 @@ namespace Client.Scenes
                     ConnectionBox = new DXMessageBox(message, CEnvir.Language.LoginLoadingCaption, DXMessageBoxButtons.Cancel);
 
                     ConnectionBox.Disposing += (o, e1) => ConnectionBox = null;
-                    ConnectionBox.CancelButton.MouseClick += (o, e1) => CEnvir.Target.Close();
+                    ConnectionBox.CancelButton.MouseClick += (o, e1) => Client.Platform.PlatformServices.Window.Close();
                     ConnectionBox.CloseButton.Visible = false;
                     ConnectionBox.Modal = false;
 
@@ -775,10 +774,10 @@ namespace Client.Scenes
                     BackColour = Constants.WindowBackColour,
                 };
                 EMailTextBox.SetFocus();
-                EMailTextBox.TextBox.TextChanged += EMailTextBox_TextChanged;
-                EMailTextBox.TextBox.GotFocus += (o, e) => EMailHelpLabel.Visible = true;
-                EMailTextBox.TextBox.LostFocus += (o, e) => EMailHelpLabel.Visible = false;
-                EMailTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                EMailTextBox.InputTextChanged += EMailTextBox_TextChanged;
+                EMailTextBox.InputGotFocus += (o, e) => EMailHelpLabel.Visible = true;
+                EMailTextBox.InputLostFocus += (o, e) => EMailHelpLabel.Visible = false;
+                EMailTextBox.InputKeyPress += TextBox_KeyPress;
 
                 PasswordTextBox = new DXTextBox
                 {
@@ -790,10 +789,10 @@ namespace Client.Scenes
                     BackColour = Constants.WindowBackColour,
                     Password = true,
                 };
-                PasswordTextBox.TextBox.TextChanged += PasswordTextBox_TextChanged;
-                PasswordTextBox.TextBox.GotFocus += (o, e) => PasswordHelpLabel.Visible = true;
-                PasswordTextBox.TextBox.LostFocus += (o, e) => PasswordHelpLabel.Visible = false;
-                PasswordTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                PasswordTextBox.InputTextChanged += PasswordTextBox_TextChanged;
+                PasswordTextBox.InputGotFocus += (o, e) => PasswordHelpLabel.Visible = true;
+                PasswordTextBox.InputLostFocus += (o, e) => PasswordHelpLabel.Visible = false;
+                PasswordTextBox.InputKeyPress += TextBox_KeyPress;
 
                 EMailHelpLabel = new DXLabel
                 {
@@ -833,7 +832,7 @@ namespace Client.Scenes
                     Label = { Text = CEnvir.Language.LoginDialogExitButtonLabel },
                     Enabled = true,
                 };
-                ExitButton.MouseClick += (o, e) => CEnvir.Target.Close();
+                ExitButton.MouseClick += (o, e) => Client.Platform.PlatformServices.Window.Close();
 
                 RankingButton = new DXButton
                 {
@@ -1356,10 +1355,10 @@ namespace Client.Scenes
                     Size = new Size(180, 20),
                 };
                 EMailTextBox.SetFocus();
-                EMailTextBox.TextBox.TextChanged += EMailTextBox_TextChanged;
-                EMailTextBox.TextBox.GotFocus += (o, e) => EMailHelpLabel.Visible = true;
-                EMailTextBox.TextBox.LostFocus += (o, e) => EMailHelpLabel.Visible = false;
-                EMailTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                EMailTextBox.InputTextChanged += EMailTextBox_TextChanged;
+                EMailTextBox.InputGotFocus += (o, e) => EMailHelpLabel.Visible = true;
+                EMailTextBox.InputLostFocus += (o, e) => EMailHelpLabel.Visible = false;
+                EMailTextBox.InputKeyPress += TextBox_KeyPress;
 
                 Password1TextBox = new DXTextBox
                 {
@@ -1369,10 +1368,10 @@ namespace Client.Scenes
                     Password = true,
                     Size = new Size(136, 20),
                 };
-                Password1TextBox.TextBox.TextChanged += Password1TextBox_TextChanged;
-                Password1TextBox.TextBox.GotFocus += (o, e) => Password1HelpLabel.Visible = true;
-                Password1TextBox.TextBox.LostFocus += (o, e) => Password1HelpLabel.Visible = false;
-                Password1TextBox.TextBox.KeyPress += TextBox_KeyPress;
+                Password1TextBox.InputTextChanged += Password1TextBox_TextChanged;
+                Password1TextBox.InputGotFocus += (o, e) => Password1HelpLabel.Visible = true;
+                Password1TextBox.InputLostFocus += (o, e) => Password1HelpLabel.Visible = false;
+                Password1TextBox.InputKeyPress += TextBox_KeyPress;
 
                 Password2TextBox = new DXTextBox
                 {
@@ -1382,10 +1381,10 @@ namespace Client.Scenes
                     Password = true,
                     Size = new Size(136, 20),
                 };
-                Password2TextBox.TextBox.TextChanged += Password2TextBox_TextChanged;
-                Password2TextBox.TextBox.GotFocus += (o, e) => Password2HelpLabel.Visible = true;
-                Password2TextBox.TextBox.LostFocus += (o, e) => Password2HelpLabel.Visible = false;
-                Password2TextBox.TextBox.KeyPress += TextBox_KeyPress;
+                Password2TextBox.InputTextChanged += Password2TextBox_TextChanged;
+                Password2TextBox.InputGotFocus += (o, e) => Password2HelpLabel.Visible = true;
+                Password2TextBox.InputLostFocus += (o, e) => Password2HelpLabel.Visible = false;
+                Password2TextBox.InputKeyPress += TextBox_KeyPress;
 
                 RealNameTextBox = new DXTextBox
                 {
@@ -1394,10 +1393,10 @@ namespace Client.Scenes
                     Parent = this,
                     Size = new Size(136, 20),
                 };
-                RealNameTextBox.TextBox.TextChanged += RealNameTextBox_TextChanged;
-                RealNameTextBox.TextBox.GotFocus += (o, e) => RealNameHelpLabel.Visible = true;
-                RealNameTextBox.TextBox.LostFocus += (o, e) => RealNameHelpLabel.Visible = false;
-                RealNameTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                RealNameTextBox.InputTextChanged += RealNameTextBox_TextChanged;
+                RealNameTextBox.InputGotFocus += (o, e) => RealNameHelpLabel.Visible = true;
+                RealNameTextBox.InputLostFocus += (o, e) => RealNameHelpLabel.Visible = false;
+                RealNameTextBox.InputKeyPress += TextBox_KeyPress;
 
 
                 BirthDateTextBox = new DXTextBox
@@ -1407,10 +1406,10 @@ namespace Client.Scenes
                     Parent = this,
                     Size = new Size(136, 20),
                 };
-                BirthDateTextBox.TextBox.TextChanged += BirthDateTextBox_TextChanged;
-                BirthDateTextBox.TextBox.GotFocus += (o, e) => BirthDateHelpLabel.Visible = true;
-                BirthDateTextBox.TextBox.LostFocus += (o, e) => BirthDateHelpLabel.Visible = false;
-                BirthDateTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                BirthDateTextBox.InputTextChanged += BirthDateTextBox_TextChanged;
+                BirthDateTextBox.InputGotFocus += (o, e) => BirthDateHelpLabel.Visible = true;
+                BirthDateTextBox.InputLostFocus += (o, e) => BirthDateHelpLabel.Visible = false;
+                BirthDateTextBox.InputKeyPress += TextBox_KeyPress;
 
 
                 ReferralTextBox = new DXTextBox
@@ -1420,10 +1419,10 @@ namespace Client.Scenes
                     Parent = this,
                     Size = new Size(180, 20),
                 };
-                ReferralTextBox.TextBox.TextChanged += ReferralTextBox_TextChanged;
-                ReferralTextBox.TextBox.GotFocus += (o, e) => ReferralHelpLabel.Visible = true;
-                ReferralTextBox.TextBox.LostFocus += (o, e) => ReferralHelpLabel.Visible = false;
-                ReferralTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                ReferralTextBox.InputTextChanged += ReferralTextBox_TextChanged;
+                ReferralTextBox.InputGotFocus += (o, e) => ReferralHelpLabel.Visible = true;
+                ReferralTextBox.InputLostFocus += (o, e) => ReferralHelpLabel.Visible = false;
+                ReferralTextBox.InputKeyPress += TextBox_KeyPress;
 
                 DXLabel label = new DXLabel
                 {
@@ -1998,10 +1997,10 @@ namespace Client.Scenes
                     Size = new Size(190, 20),
                 };
                 EMailTextBox.SetFocus();
-                EMailTextBox.TextBox.TextChanged += EMailTextBox_TextChanged;
-                EMailTextBox.TextBox.GotFocus += (o, e) => EMailHelpLabel.Visible = true;
-                EMailTextBox.TextBox.LostFocus += (o, e) => EMailHelpLabel.Visible = false;
-                EMailTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                EMailTextBox.InputTextChanged += EMailTextBox_TextChanged;
+                EMailTextBox.InputGotFocus += (o, e) => EMailHelpLabel.Visible = true;
+                EMailTextBox.InputLostFocus += (o, e) => EMailHelpLabel.Visible = false;
+                EMailTextBox.InputKeyPress += TextBox_KeyPress;
 
                 CurrentPasswordTextBox = new DXTextBox
                 {
@@ -2011,10 +2010,10 @@ namespace Client.Scenes
                     Password = true,
                     Size = new Size(136, 20),
                 };
-                CurrentPasswordTextBox.TextBox.TextChanged += CurrentPasswordTextBox_TextChanged;
-                CurrentPasswordTextBox.TextBox.GotFocus += (o, e) => CurrentPasswordHelpLabel.Visible = true;
-                CurrentPasswordTextBox.TextBox.LostFocus += (o, e) => CurrentPasswordHelpLabel.Visible = false;
-                CurrentPasswordTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                CurrentPasswordTextBox.InputTextChanged += CurrentPasswordTextBox_TextChanged;
+                CurrentPasswordTextBox.InputGotFocus += (o, e) => CurrentPasswordHelpLabel.Visible = true;
+                CurrentPasswordTextBox.InputLostFocus += (o, e) => CurrentPasswordHelpLabel.Visible = false;
+                CurrentPasswordTextBox.InputKeyPress += TextBox_KeyPress;
 
                 NewPassword1TextBox = new DXTextBox
                 {
@@ -2024,10 +2023,10 @@ namespace Client.Scenes
                     Password = true,
                     Size = new Size(136, 20),
                 };
-                NewPassword1TextBox.TextBox.TextChanged += NewPassword1TextBox_TextChanged;
-                NewPassword1TextBox.TextBox.GotFocus += (o, e) => NewPassword1HelpLabel.Visible = true;
-                NewPassword1TextBox.TextBox.LostFocus += (o, e) => NewPassword1HelpLabel.Visible = false;
-                NewPassword1TextBox.TextBox.KeyPress += TextBox_KeyPress;
+                NewPassword1TextBox.InputTextChanged += NewPassword1TextBox_TextChanged;
+                NewPassword1TextBox.InputGotFocus += (o, e) => NewPassword1HelpLabel.Visible = true;
+                NewPassword1TextBox.InputLostFocus += (o, e) => NewPassword1HelpLabel.Visible = false;
+                NewPassword1TextBox.InputKeyPress += TextBox_KeyPress;
 
                 NewPassword2TextBox = new DXTextBox
                 {
@@ -2037,10 +2036,10 @@ namespace Client.Scenes
                     Password = true,
                     Size = new Size(136, 20),
                 };
-                NewPassword2TextBox.TextBox.TextChanged += NewPassword2TextBox_TextChanged;
-                NewPassword2TextBox.TextBox.GotFocus += (o, e) => NewPassword2HelpLabel.Visible = true;
-                NewPassword2TextBox.TextBox.LostFocus += (o, e) => NewPassword2HelpLabel.Visible = false;
-                NewPassword2TextBox.TextBox.KeyPress += TextBox_KeyPress;
+                NewPassword2TextBox.InputTextChanged += NewPassword2TextBox_TextChanged;
+                NewPassword2TextBox.InputGotFocus += (o, e) => NewPassword2HelpLabel.Visible = true;
+                NewPassword2TextBox.InputLostFocus += (o, e) => NewPassword2HelpLabel.Visible = false;
+                NewPassword2TextBox.InputKeyPress += TextBox_KeyPress;
 
                 DXLabel label = new DXLabel
                 {
@@ -2433,10 +2432,10 @@ namespace Client.Scenes
                     Size = new Size(190, 20),
                 };
                 EMailTextBox.SetFocus();
-                EMailTextBox.TextBox.TextChanged += EMailTextBox_TextChanged;
-                EMailTextBox.TextBox.GotFocus += (o, e) => EMailHelpLabel.Visible = true;
-                EMailTextBox.TextBox.LostFocus += (o, e) => EMailHelpLabel.Visible = false;
-                EMailTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                EMailTextBox.InputTextChanged += EMailTextBox_TextChanged;
+                EMailTextBox.InputGotFocus += (o, e) => EMailHelpLabel.Visible = true;
+                EMailTextBox.InputLostFocus += (o, e) => EMailHelpLabel.Visible = false;
+                EMailTextBox.InputKeyPress += TextBox_KeyPress;
 
                 DXLabel label = new DXLabel
                 {
@@ -2751,10 +2750,10 @@ namespace Client.Scenes
                     Size = new Size(190, 20),
                 };
                 ResetKeyTextBox.SetFocus();
-                ResetKeyTextBox.TextBox.TextChanged += EMailTextBox_TextChanged;
-                ResetKeyTextBox.TextBox.GotFocus += (o, e) => ResetHelpLabel.Visible = true;
-                ResetKeyTextBox.TextBox.LostFocus += (o, e) => ResetHelpLabel.Visible = false;
-                ResetKeyTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                ResetKeyTextBox.InputTextChanged += EMailTextBox_TextChanged;
+                ResetKeyTextBox.InputGotFocus += (o, e) => ResetHelpLabel.Visible = true;
+                ResetKeyTextBox.InputLostFocus += (o, e) => ResetHelpLabel.Visible = false;
+                ResetKeyTextBox.InputKeyPress += TextBox_KeyPress;
 
                 NewPassword1TextBox = new DXTextBox
                 {
@@ -2764,10 +2763,10 @@ namespace Client.Scenes
                     Password = true,
                     Size = new Size(136, 20),
                 };
-                NewPassword1TextBox.TextBox.TextChanged += NewPassword1TextBox_TextChanged;
-                NewPassword1TextBox.TextBox.GotFocus += (o, e) => NewPassword1HelpLabel.Visible = true;
-                NewPassword1TextBox.TextBox.LostFocus += (o, e) => NewPassword1HelpLabel.Visible = false;
-                NewPassword1TextBox.TextBox.KeyPress += TextBox_KeyPress;
+                NewPassword1TextBox.InputTextChanged += NewPassword1TextBox_TextChanged;
+                NewPassword1TextBox.InputGotFocus += (o, e) => NewPassword1HelpLabel.Visible = true;
+                NewPassword1TextBox.InputLostFocus += (o, e) => NewPassword1HelpLabel.Visible = false;
+                NewPassword1TextBox.InputKeyPress += TextBox_KeyPress;
 
                 NewPassword2TextBox = new DXTextBox
                 {
@@ -2777,10 +2776,10 @@ namespace Client.Scenes
                     Password = true,
                     Size = new Size(136, 20),
                 };
-                NewPassword2TextBox.TextBox.TextChanged += NewPassword2TextBox_TextChanged;
-                NewPassword2TextBox.TextBox.GotFocus += (o, e) => NewPassword2HelpLabel.Visible = true;
-                NewPassword2TextBox.TextBox.LostFocus += (o, e) => NewPassword2HelpLabel.Visible = false;
-                NewPassword2TextBox.TextBox.KeyPress += TextBox_KeyPress;
+                NewPassword2TextBox.InputTextChanged += NewPassword2TextBox_TextChanged;
+                NewPassword2TextBox.InputGotFocus += (o, e) => NewPassword2HelpLabel.Visible = true;
+                NewPassword2TextBox.InputLostFocus += (o, e) => NewPassword2HelpLabel.Visible = false;
+                NewPassword2TextBox.InputKeyPress += TextBox_KeyPress;
 
                 DXLabel label = new DXLabel
                 {
@@ -3118,10 +3117,10 @@ namespace Client.Scenes
                     Size = new Size(190, 20),
                 };
                 ActivationKeyTextBox.SetFocus();
-                ActivationKeyTextBox.TextBox.TextChanged += EMailTextBox_TextChanged;
-                ActivationKeyTextBox.TextBox.GotFocus += (o, e) => ActivationHelpLabel.Visible = true;
-                ActivationKeyTextBox.TextBox.LostFocus += (o, e) => ActivationHelpLabel.Visible = false;
-                ActivationKeyTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                ActivationKeyTextBox.InputTextChanged += EMailTextBox_TextChanged;
+                ActivationKeyTextBox.InputGotFocus += (o, e) => ActivationHelpLabel.Visible = true;
+                ActivationKeyTextBox.InputLostFocus += (o, e) => ActivationHelpLabel.Visible = false;
+                ActivationKeyTextBox.InputKeyPress += TextBox_KeyPress;
 
                 DXLabel label = new DXLabel
                 {
@@ -3386,10 +3385,10 @@ namespace Client.Scenes
                     Size = new Size(190, 20),
                 };
                 EMailTextBox.SetFocus();
-                EMailTextBox.TextBox.TextChanged += EMailTextBox_TextChanged;
-                EMailTextBox.TextBox.GotFocus += (o, e) => EMailHelpLabel.Visible = true;
-                EMailTextBox.TextBox.LostFocus += (o, e) => EMailHelpLabel.Visible = false;
-                EMailTextBox.TextBox.KeyPress += TextBox_KeyPress;
+                EMailTextBox.InputTextChanged += EMailTextBox_TextChanged;
+                EMailTextBox.InputGotFocus += (o, e) => EMailHelpLabel.Visible = true;
+                EMailTextBox.InputLostFocus += (o, e) => EMailHelpLabel.Visible = false;
+                EMailTextBox.InputKeyPress += TextBox_KeyPress;
 
                 DXLabel label = new DXLabel
                 {

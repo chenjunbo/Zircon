@@ -4,7 +4,6 @@ using Client.Models;
 using Library;
 using System;
 using System.Drawing;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -31,7 +30,7 @@ namespace Client.Scenes.Views
         private bool _completed;
         private Size _progressSize;
         private int _healthBarWidth;
-        private Timer _promptTimer, _resultTimer;
+        private Client.Platform.UiTimer _promptTimer, _resultTimer;
         private bool _initialized;
 
         public DXAnimatedControl LassoAnimation;
@@ -48,10 +47,10 @@ namespace Client.Scenes.Views
             PassThrough = true;
             Sort = true;
 
-            _promptTimer = new Timer();
+            _promptTimer = new Client.Platform.UiTimer();
             _promptTimer.Tick += PromptTimer_Tick;
 
-            _resultTimer = new Timer
+            _resultTimer = new Client.Platform.UiTimer
             {
                 Interval = ResultDuration,
             };

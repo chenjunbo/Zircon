@@ -1,7 +1,6 @@
 using Client.Envir;
 using Client.UserModels;
 using System.Drawing;
-using System.Windows.Forms;
 
 namespace Client.Controls
 {
@@ -149,8 +148,8 @@ namespace Client.Controls
                 case DialogAction.None:
                     break;
                 case DialogAction.Close:
-                    box.OKButton.MouseClick += (o, e) => CEnvir.Target.Close();
-                    box.CloseButton.MouseClick += (o, e) => CEnvir.Target.Close();
+                    box.OKButton.MouseClick += (o, e) => Client.Platform.PlatformServices.Window.Close();
+                    box.CloseButton.MouseClick += (o, e) => Client.Platform.PlatformServices.Window.Close();
                     break;
                 case DialogAction.ReturnToLogin:
                     box.OKButton.MouseClick += (o, e) => CEnvir.ReturnToLogin();

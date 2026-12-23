@@ -347,7 +347,7 @@ namespace Client.Scenes.Views
                 Size = new Size(80, 20),
                 Parent = this,
             };
-            NameTextBox.TextBox.TextChanged += (o, e) => Text = NameTextBox.TextBox.Text;
+            NameTextBox.InputTextChanged += (o, e) => Text = NameTextBox.TextBox.Text;
 
             TransparentCheckBox = new DXCheckBox
             {

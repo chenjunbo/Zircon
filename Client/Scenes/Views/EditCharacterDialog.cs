@@ -4,7 +4,6 @@ using Client.UserModels;
 using Library;
 using System;
 using System.Drawing;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -507,10 +506,10 @@ namespace Client.Scenes.Views
                 BorderColour = Constants.PrimaryColour,
                 Size = new Size(155, 20),
             };
-            CharacterNameTextBox.TextBox.TextChanged += CharacterNameTextBox_TextChanged;
-            CharacterNameTextBox.TextBox.GotFocus += (o, e) => CharacterNameHelpLabel.Visible = true;
-            CharacterNameTextBox.TextBox.LostFocus += (o, e) => CharacterNameHelpLabel.Visible = false;
-            CharacterNameTextBox.TextBox.KeyPress += TextBox_KeyPress;
+            CharacterNameTextBox.InputTextChanged += CharacterNameTextBox_TextChanged;
+            CharacterNameTextBox.InputGotFocus += (o, e) => CharacterNameHelpLabel.Visible = true;
+            CharacterNameTextBox.InputLostFocus += (o, e) => CharacterNameHelpLabel.Visible = false;
+            CharacterNameTextBox.InputKeyPress += TextBox_KeyPress;
 
             CharacterNameTextBoxLabel = new DXLabel
             {

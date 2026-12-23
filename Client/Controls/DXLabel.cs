@@ -3,7 +3,6 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
-using System.Windows.Forms;
 using Font = System.Drawing.Font;
 
 namespace Client.Controls
@@ -18,15 +17,15 @@ namespace Client.Controls
                 return Size.Empty;
             }
 
-            Size tempSize = RenderingPipelineManager.MeasureText(text, font);
+            Size tempSize = Client.Platform.MirText.MeasurePipeline(text, font);
 
             // Measure the same pixel font used by the scaled label texture so
             // fractional-DPI hinting cannot clip an automatically sized label.
-            float scale = CEnvir.Target?.TextRasterScale ?? 1F;
+            float scale = Client.Platform.PlatformServices.Window?.TextRasterScale ?? 1F;
             if (scale > 1F)
             {
                 using Font rasterFont = RenderingPipelineManager.CreatePixelFont(font, scale);
-                Size rasterSize = RenderingPipelineManager.MeasureText(text, rasterFont);
+                Size rasterSize = Client.Platform.MirText.MeasurePipeline(text, rasterFont);
                 tempSize.Width = Math.Max(tempSize.Width, (int)Math.Ceiling(rasterSize.Width / scale));
                 tempSize.Height = Math.Max(tempSize.Height, (int)Math.Ceiling(rasterSize.Height / scale));
             }
@@ -43,12 +42,12 @@ namespace Client.Controls
         }
         public static Size GetHeight(DXLabel label, int width)
         {
-            Size tempSize = RenderingPipelineManager.MeasureText(label.Text, label.Font, new Size(width, 2000), label.DrawFormat);
-            float scale = CEnvir.Target?.TextRasterScale ?? 1F;
+            Size tempSize = Client.Platform.MirText.MeasurePipeline(label.Text, label.Font, new Size(width, 2000), label.DrawFormat);
+            float scale = Client.Platform.PlatformServices.Window?.TextRasterScale ?? 1F;
             if (scale > 1F)
             {
                 using Font rasterFont = RenderingPipelineManager.CreatePixelFont(label.Font, scale);
-                Size rasterSize = RenderingPipelineManager.MeasureText(label.Text, rasterFont,
+                Size rasterSize = Client.Platform.MirText.MeasurePipeline(label.Text, rasterFont,
                     new Size(Math.Max(1, (int)Math.Ceiling(width * scale)),
                         Math.Max(1, (int)Math.Ceiling(2000 * scale))), label.DrawFormat);
                 // Wrapping must follow the font actually drawn; the logical font can
@@ -477,7 +476,7 @@ namespace Client.Controls
 
         private RenderTexture _labelTextureHandle;
         private float _rasterScale;
-        private float RasterScale => CEnvir.Target?.TextRasterScale ?? 1F;
+        private float RasterScale => Client.Platform.PlatformServices.Window?.TextRasterScale ?? 1F;
 
         protected override void CreateTexture()
         {
@@ -524,19 +523,19 @@ namespace Client.Controls
                     {
                         TextFormatFlags format = (DrawFormat & ~(TextFormatFlags.WordBreak | TextFormatFlags.WordEllipsis | TextFormatFlags.HorizontalCenter)) |
                                                  TextFormatFlags.Right | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, 0, width - outlineOffset, height), OutlineColour, format);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width - outlineFarOffset, height), OutlineColour, format);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, format);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineFarOffset, width - outlineOffset, height), OutlineColour, format);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width - outlineOffset, height), ForeColour, format);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(0, 0, width - outlineOffset, height), OutlineColour, format);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width - outlineFarOffset, height), OutlineColour, format);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, format);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineFarOffset, width - outlineOffset, height), OutlineColour, format);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width - outlineOffset, height), ForeColour, format);
                     }
                     else
                     {
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, 0, width, height), OutlineColour, DrawFormat);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, DrawFormat);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineFarOffset, outlineOffset, width, height), OutlineColour, DrawFormat);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineFarOffset, width, height), OutlineColour, DrawFormat);
-                        TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineOffset, width, height), ForeColour, DrawFormat);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, 0, width, height), OutlineColour, DrawFormat);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, DrawFormat);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(outlineFarOffset, outlineOffset, width, height), OutlineColour, DrawFormat);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineFarOffset, width, height), OutlineColour, DrawFormat);
+                        Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineOffset, width, height), ForeColour, DrawFormat);
                     }
                 }
                 else
@@ -548,7 +547,7 @@ namespace Client.Controls
                     Rectangle bounds = AlignRight
                         ? new Rectangle(0, 0, width, height)
                         : new Rectangle(outlineOffset, 0, width, height);
-                    TextRenderer.DrawText(graphics, Text, rasterFont, bounds, ForeColour, format);
+                    Client.Platform.MirText.DrawText(graphics, Text, rasterFont, bounds, ForeColour, format);
                 }
             }
             TextureValid = true;
@@ -564,10 +563,10 @@ namespace Client.Controls
 
             if (Outline)
             {
-                TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, 0, width, height), OutlineColour, DrawFormat);
-                TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, DrawFormat);
-                TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineFarOffset, outlineOffset, width, height), OutlineColour, DrawFormat);
-                TextRenderer.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineFarOffset, width, height), OutlineColour, DrawFormat);
+                Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, 0, width, height), OutlineColour, DrawFormat);
+                Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(0, outlineOffset, width, height), OutlineColour, DrawFormat);
+                Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(outlineFarOffset, outlineOffset, width, height), OutlineColour, DrawFormat);
+                Client.Platform.MirText.DrawText(graphics, Text, rasterFont, new Rectangle(outlineOffset, outlineFarOffset, width, height), OutlineColour, DrawFormat);
             }
 
             using (Bitmap textMask = new Bitmap(width, height, PixelFormat.Format32bppArgb))
@@ -580,7 +579,7 @@ namespace Client.Controls
                     ? new Rectangle(outlineOffset, outlineOffset, width, height)
                     : new Rectangle(outlineOffset, 0, width, height);
 
-                TextRenderer.DrawText(maskGraphics, Text, rasterFont, textBounds, Color.White, DrawFormat);
+                Client.Platform.MirText.DrawText(maskGraphics, Text, rasterFont, textBounds, Color.White, DrawFormat);
                 ApplyGradientToMask(textMask, topColour, bottomColour);
 
                 graphics.DrawImageUnscaled(textMask, 0, 0);

@@ -8,7 +8,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -1806,7 +1805,7 @@ namespace Client.Scenes.Views
                 Location = new Point(10, 401),
                 Size = new Size(140, 20),
             };
-            SearchTextBox.TextBox.TextChanged += (o, e) =>
+            SearchTextBox.InputTextChanged += (o, e) =>
             {
                 SearchText = SearchTextBox.TextBox.Text;
 

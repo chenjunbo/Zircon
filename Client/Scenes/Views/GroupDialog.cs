@@ -6,7 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -389,7 +388,7 @@ namespace Client.Scenes.Views
                     ConfirmButton = { Enabled = false },
                     Modal = true
                 };
-                window.ValueTextBox.TextBox.TextChanged += (o1, e1) =>
+                window.ValueTextBox.InputTextChanged += (o1, e1) =>
                 {
                     window.ConfirmButton.Enabled = Globals.CharacterReg.IsMatch(window.ValueTextBox.TextBox.Text);
                 };
@@ -434,7 +433,7 @@ namespace Client.Scenes.Views
                     EnableButton = { Enabled = false },
                     Modal = true
                 };
-                window.NameTextBox.TextBox.TextChanged += (o1, e1) =>
+                window.NameTextBox.InputTextChanged += (o1, e1) =>
                 {
                     var length = window.NameTextBox.TextBox.Text.Length;
 
@@ -1224,8 +1223,8 @@ namespace Client.Scenes.Views
                 KeepFocus = true,
             };
             NameTextBox.SetFocus();
-            NameTextBox.TextBox.TextChanged += TextBox_TextChanged;
-            NameTextBox.TextBox.KeyPress += (o, e) => OnKeyPress(e);
+            NameTextBox.InputTextChanged += TextBox_TextChanged;
+            NameTextBox.InputKeyPress += (o, e) => OnKeyPress(e);
 
             TypeComboBox = new DXComboBox
             {

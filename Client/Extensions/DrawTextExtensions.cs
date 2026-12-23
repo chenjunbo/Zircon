@@ -4,7 +4,6 @@ using Shared.Rendering;
 using System;
 using System.Drawing;
 using System.Text.RegularExpressions;
-using System.Windows.Forms;
 
 namespace Client.Extensions
 {
@@ -42,13 +41,13 @@ namespace Client.Extensions
         {
             List<ButtonInfo> regions = new List<ButtonInfo>();
 
-            float rasterScale = Math.Max(1F, CEnvir.Target?.TextRasterScale ?? 1F);
+            float rasterScale = Math.Max(1F, Client.Platform.PlatformServices.Window?.TextRasterScale ?? 1F);
             using Font rasterFont = RenderingPipelineManager.CreatePixelFont(font, rasterScale);
             Size measureBounds = new Size(
                 Math.Max(1, (int)Math.Ceiling(width * rasterScale)),
                 Math.Max(1, (int)Math.Ceiling(9999 * rasterScale)));
 
-            Size Measure(string value) => RenderingPipelineManager.MeasureText(value, rasterFont, measureBounds, flags);
+            Size Measure(string value) => Client.Platform.MirText.MeasurePipeline(value, rasterFont, measureBounds, flags);
             int ToLogicalPosition(int value) => (int)Math.Round(value / rasterScale, MidpointRounding.AwayFromZero);
             int ToLogicalLength(int value) => (int)Math.Ceiling(value / rasterScale);
 

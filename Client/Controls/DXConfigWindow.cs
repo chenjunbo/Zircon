@@ -7,7 +7,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Controls
@@ -365,7 +364,7 @@ namespace Client.Controls
 
                     if (!Config.FullScreen)
                     {
-                        CEnvir.Target.SetLogicalClientSize(Config.GameSize);
+                        Client.Platform.PlatformServices.Window.SetLogicalClientSize(Config.GameSize);
                         RenderingPipelineManager.CenterOnSelectedMonitor();
                     }
 
@@ -474,7 +473,7 @@ namespace Client.Controls
                     return;
 
                 Config.WindowScalePercent = percent;
-                CEnvir.Target.ApplyWindowScale();
+                Client.Platform.PlatformServices.Window.ApplyWindowScale();
             };
             displayGraphicsSection.AddControl(CEnvir.Language.CommonControlConfigWindowScaleLabel, WindowScaleComboBox);
 
@@ -1055,7 +1054,7 @@ namespace Client.Controls
 
                 float previousScale = Math.Clamp(Config.UIScalePercent / 100F, 1F, 3F);
                 Config.UIScalePercent = percent;
-                CEnvir.Target.ApplyUIScale(previousScale);
+                Client.Platform.PlatformServices.Window.ApplyUIScale(previousScale);
             };
             uiScalingSection.AddControl(CEnvir.Language.CommonControlConfigWindowUITabUIScaleLabel, UIScaleComboBox);
             UpdateScaleControlState();
@@ -1860,7 +1859,7 @@ namespace Client.Controls
         {
             base.OnMouseWheel(e);
 
-            var changed = e.Delta / SystemInformation.MouseWheelScrollDelta * 10;
+            var changed = e.Delta / Client.Platform.PlatformServices.WheelDelta * 10;
 
             var tempValue = ScrollOffsetY + changed;
 
@@ -2098,7 +2097,7 @@ namespace Client.Controls
 
         private void ApplyRenderingMode()
         {
-            bool useCachedTexture = RenderingPipelineManager.SupportsCachedRenderTargets && (CEnvir.Target?.TextRasterScale ?? 1F) == 1F;
+            bool useCachedTexture = RenderingPipelineManager.SupportsCachedRenderTargets && (Client.Platform.PlatformServices.Window?.TextRasterScale ?? 1F) == 1F;
 
             DrawTexture = useCachedTexture;
 

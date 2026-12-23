@@ -2,7 +2,6 @@ using Shared.Rendering;
 using Library;
 using System;
 using System.Drawing;
-using System.Windows.Forms;
 
 namespace Client.Controls
 {
@@ -233,7 +232,7 @@ namespace Client.Controls
 
         public void DoMouseWheel(object sender, MouseEventArgs e)
         {
-            Value -= e.Delta / SystemInformation.MouseWheelScrollDelta * Change;
+            Value -= e.Delta / Client.Platform.PlatformServices.WheelDelta * Change;
         }
 
         protected internal override void UpdateBorderInformation()

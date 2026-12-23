@@ -9,11 +9,13 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Client.Platform;
+using WF = System.Windows.Forms;
 using Font = System.Drawing.Font;
 
 namespace Client
 {
-    public sealed class TargetForm : Form
+    public sealed class TargetForm : Form, IGameWindow
     {
         public bool Resizing { get; private set; }
 
@@ -151,8 +153,9 @@ namespace Client
                 e.Delta);
         }
 
-        protected override bool IsInputKey(Keys keyData)
+        protected override bool IsInputKey(WF.Keys winKeyData)
         {
+            Keys keyData = WinFormsInput.ToMir(winKeyData);
             if ((keyData & Keys.F10) == Keys.F10)
             {
                 return true;
@@ -163,21 +166,22 @@ namespace Client
                 return true;
             }
 
-            return base.IsInputKey(keyData);
+            return base.IsInputKey(winKeyData);
         }
 
         protected override void OnDeactivate(EventArgs e)
         {
             if (GameScene.Game != null)
-                GameScene.Game.MapControl.MapButtons = MouseButtons.None;
+                GameScene.Game.MapControl.MapButtons = MirMouseButtons.None;
 
             CEnvir.Shift = false;
             CEnvir.Alt = false;
             CEnvir.Ctrl = false;
         }
 
-        protected override void OnMouseMove(MouseEventArgs e)
+        protected override void OnMouseMove(WF.MouseEventArgs winArgs)
         {
+            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
             if (Config.ClipMouse && Focused)
                 Cursor.Clip = RectangleToScreen(ClientRectangle);
             else
@@ -198,9 +202,10 @@ namespace Client
             }
         }
 
-        protected override void OnMouseDown(MouseEventArgs e)
+        protected override void OnMouseDown(WF.MouseEventArgs winArgs)
         {
-            if (GameScene.Game != null && e.Button == MouseButtons.Right && (GameScene.Game.SelectedCell != null || GameScene.Game.CurrencyPickedUp != null))
+            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
+            if (GameScene.Game != null && e.Button == MirMouseButtons.Right && (GameScene.Game.SelectedCell != null || GameScene.Game.CurrencyPickedUp != null))
             {
                 GameScene.Game.SelectedCell = null;
                 GameScene.Game.CurrencyPickedUp = null;
@@ -220,8 +225,9 @@ namespace Client
             }
         }
 
-        protected override void OnMouseUp(MouseEventArgs e)
+        protected override void OnMouseUp(WF.MouseEventArgs winArgs)
         {
+            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
 
             if (GameScene.Game != null)
                 GameScene.Game.MapControl.MapButtons &= ~e.Button;
@@ -239,8 +245,9 @@ namespace Client
             }
         }
 
-        protected override void OnMouseClick(MouseEventArgs e)
+        protected override void OnMouseClick(WF.MouseEventArgs winArgs)
         {
+            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
             try
             {
                 e = ToLogicalMouseEventArgs(e);
@@ -254,8 +261,9 @@ namespace Client
             }
         }
 
-        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        protected override void OnMouseDoubleClick(WF.MouseEventArgs winArgs)
         {
+            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
             try
             {
                 e = ToLogicalMouseEventArgs(e);
@@ -269,8 +277,9 @@ namespace Client
             }
         }
 
-        protected override void OnMouseWheel(MouseEventArgs e)
+        protected override void OnMouseWheel(WF.MouseEventArgs winArgs)
         {
+            MouseEventArgs e = WinFormsInput.ToMir(winArgs);
             try
             {
                 e = ToLogicalMouseEventArgs(e);
@@ -284,9 +293,10 @@ namespace Client
             }
         }
 
-        protected override void OnKeyDown(KeyEventArgs e)
+        protected override void OnKeyDown(WF.KeyEventArgs winArgs)
         {
-            base.OnKeyDown(e);
+            base.OnKeyDown(winArgs);
+            KeyEventArgs e = WinFormsInput.ToMir(winArgs);
 
             CEnvir.Shift = e.Shift;
             CEnvir.Alt = e.Alt;
@@ -302,6 +312,7 @@ namespace Client
 
                 DXControl.ActiveScene?.OnKeyDown(e);
                 e.Handled = true;
+                WinFormsInput.CopyBack(e, winArgs);
             }
             catch (Exception ex)
             {
@@ -309,8 +320,9 @@ namespace Client
             }
         }
 
-        protected override void OnKeyUp(KeyEventArgs e)
+        protected override void OnKeyUp(WF.KeyEventArgs winArgs)
         {
+            KeyEventArgs e = WinFormsInput.ToMir(winArgs);
             CEnvir.Shift = e.Shift;
             CEnvir.Alt = e.Alt;
             CEnvir.Ctrl = e.Control;
@@ -322,6 +334,7 @@ namespace Client
             {
                 DXControl.ActiveScene?.OnKeyUp(e);
                 e.Handled = true;
+                WinFormsInput.CopyBack(e, winArgs);
             }
             catch (Exception ex)
             {
@@ -329,12 +342,14 @@ namespace Client
             }
         }
 
-        protected override void OnKeyPress(KeyPressEventArgs e)
+        protected override void OnKeyPress(WF.KeyPressEventArgs winArgs)
         {
+            KeyPressEventArgs e = WinFormsInput.ToMir(winArgs);
             try
             {
                 DXControl.ActiveScene?.OnKeyPress(e);
                 e.Handled = true;
+                WinFormsInput.CopyBack(e, winArgs);
             }
             catch (Exception ex)
             {
@@ -353,6 +368,15 @@ namespace Client
                 }
             }
             catch { }
+        }
+
+        string IGameWindow.Title { get => Text; set => Text = value; }
+
+        void IGameWindow.ShowCursor(MirCursor cursor, bool persistent)
+        {
+            WF.Cursor c = WinFormsInput.ToWinForms(cursor);
+            if (persistent) Cursor = c;
+            else WF.Cursor.Current = c;
         }
 
         public void Center()

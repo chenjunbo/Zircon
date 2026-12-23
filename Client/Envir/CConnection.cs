@@ -13,7 +13,6 @@ using System.IO;
 using System.Linq;
 using System.Net.Sockets;
 using System.Security.Cryptography;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 using G = Library.Network.GeneralPackets;
 using S = Library.Network.ServerPackets;
@@ -136,7 +135,7 @@ namespace Client.Envir
             byte[] clientHash;
             using (SHA256 sha256 = SHA256.Create())
             {
-                using (FileStream stream = File.OpenRead(Path.ChangeExtension(Application.ExecutablePath, ".dll")))
+                using (FileStream stream = File.OpenRead(typeof(CConnection).Assembly.Location))
                     clientHash = sha256.ComputeHash(stream);
             }
 

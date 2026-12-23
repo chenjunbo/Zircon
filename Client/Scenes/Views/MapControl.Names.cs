@@ -27,7 +27,7 @@ namespace Client.Scenes.Views
 
             RenderingPipelineManager.SetUIScaleOrigin(PointF.Empty);
             UICacheKey renderKey = RenderingPipelineManager.GetUICacheKey(
-                CEnvir.Target.WindowScale, CEnvir.Target.TextRasterScale);
+                Client.Platform.PlatformServices.Window.WindowScale, Client.Platform.PlatformServices.Window.TextRasterScale);
             // World names have individual scale origins; the cache covers the viewport.
             Rectangle bounds = new Rectangle(Point.Empty, renderKey.BackBuffer);
             var settings = (Config.ShowPlayerNames, Config.ShowNPCNames, Config.ShowMonsterNames, Config.DenseLoot);

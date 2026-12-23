@@ -7,7 +7,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -215,7 +214,7 @@ namespace Client.Scenes.Views
 
         private void Grid_MouseWheel(object sender, MouseEventArgs e)
         {
-            int change = e.Delta / SystemInformation.MouseWheelScrollDelta;
+            int change = e.Delta / Client.Platform.PlatformServices.WheelDelta;
             if (change == 0)
                 change = Math.Sign(e.Delta);
 

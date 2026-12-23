@@ -4,7 +4,6 @@ using Library;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Windows.Forms;
 
 //Cleaned
 namespace Client.Controls
@@ -1088,9 +1087,9 @@ namespace Client.Controls
         public virtual void OnIsMovingChanged(bool oValue, bool nValue)
         {
             if (IsMoving)
-                CEnvir.Target.SuspendLayout();
+                Client.Platform.PlatformServices.Window.SuspendLayout();
             else
-                CEnvir.Target.ResumeLayout();
+                Client.Platform.PlatformServices.Window.ResumeLayout();
 
             UpdateClipAreaTree();
             IsMovingChanged?.Invoke(this, EventArgs.Empty);
@@ -1508,23 +1507,23 @@ BorderInformation = new[]
                 if (left)
                 {
                     if (top)
-                        Cursor.Current = Cursors.SizeNWSE;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNWSE, false);
                     else if (bottom)
-                        Cursor.Current = Cursors.SizeNESW;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNESW, false);
                     else
-                        Cursor.Current = Cursors.SizeWE;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeWE, false);
                 }
                 else if (right)
                 {
                     if (top)
-                        Cursor.Current = Cursors.SizeNESW;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNESW, false);
                     else if (bottom)
-                        Cursor.Current = Cursors.SizeNWSE;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNWSE, false);
                     else
-                        Cursor.Current = Cursors.SizeWE;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeWE, false);
                 }
                 else if (top || bottom)
-                    Cursor.Current = Cursors.SizeNS;
+                    Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNS, false);
 
             }
 
@@ -1635,23 +1634,23 @@ BorderInformation = new[]
                 if (ResizeLeft)
                 {
                     if (ResizeUp)
-                        Cursor.Current = Cursors.SizeNWSE;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNWSE, false);
                     else if (ResizeDown)
-                        Cursor.Current = Cursors.SizeNESW;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNESW, false);
                     else
-                        Cursor.Current = Cursors.SizeWE;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeWE, false);
                 }
                 else if (ResizeRight)
                 {
                     if (ResizeUp)
-                        Cursor.Current = Cursors.SizeNESW;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNESW, false);
                     else if (ResizeDown)
-                        Cursor.Current = Cursors.SizeNWSE;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNWSE, false);
                     else
-                        Cursor.Current = Cursors.SizeWE;
+                        Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeWE, false);
                 }
                 else if (ResizeUp || ResizeDown)
-                    Cursor.Current = Cursors.SizeNS;
+                    Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.SizeNS, false);
             }
 
             if (!IsResizing && Movable && e.Button.HasFlag(MouseButtons.Left) && (!Modal || DisplayArea.Contains(e.Location)))
@@ -2086,7 +2085,7 @@ BorderInformation = new[]
             _childRenderKey = CurrentCacheKey;
         }
 
-        private UICacheKey CurrentCacheKey => RenderingPipelineManager.GetUICacheKey(CEnvir.Target?.WindowScale ?? 1F, CEnvir.Target?.TextRasterScale ?? 1F);
+        private UICacheKey CurrentCacheKey => RenderingPipelineManager.GetUICacheKey(Client.Platform.PlatformServices.Window?.WindowScale ?? 1F, Client.Platform.PlatformServices.Window?.TextRasterScale ?? 1F);
 
         private bool AllChildRenderSegmentsValid(Size backBufferSize)
         {

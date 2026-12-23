@@ -10,7 +10,6 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Linq;
 using System.Reflection;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -155,7 +154,7 @@ namespace Client.Scenes.Views
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Regular),
                 Border = false,
             };
-            SearchBox.TextBox.KeyPress += (o, e) =>
+            SearchBox.InputKeyPress += (o, e) =>
             {
                 if (e.KeyChar != (char)Keys.Enter) return;
                 e.Handled = true;

@@ -4,7 +4,6 @@ using Client.UserModels;
 using Library;
 using System;
 using System.Drawing;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -68,8 +67,8 @@ namespace Client.Scenes.Views
                 Size = new Size(180, 20),
                 MaxLength = 40,
             };
-            CaptionText.TextBox.TextChanged += CaptionText_TextChanged;
-            CaptionText.TextBox.KeyPress += TextBox_KeyPress;
+            CaptionText.InputTextChanged += CaptionText_TextChanged;
+            CaptionText.InputKeyPress += TextBox_KeyPress;
 
             CaptionHelp = new DXLabel
             {

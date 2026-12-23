@@ -5,7 +5,6 @@ using Library;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 //Cleaned
@@ -120,10 +119,10 @@ namespace Client.Scenes.Views
                 MaxLength = Globals.MaxChatLength,
                 Opacity = 0.35f,
             };
-            TextBox.TextBox.KeyPress += TextBox_KeyPress;
-            TextBox.TextBox.KeyDown += TextBox_KeyDown;
-            TextBox.TextBox.PreviewKeyDown += TextBox_PreviewKeyDown;
-            TextBox.TextBox.TextChanged += TextBox_TextChanged;
+            TextBox.InputKeyPress += TextBox_KeyPress;
+            TextBox.InputKeyDown += TextBox_KeyDown;
+            TextBox.InputPreviewKeyDown += TextBox_PreviewKeyDown;
+            TextBox.InputTextChanged += TextBox_TextChanged;
 
             SetDefaultSize();
 
@@ -148,7 +147,7 @@ namespace Client.Scenes.Views
             UpdateAutoCompleteSuggestion();
         }
 
-        private void TextBox_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
+        private void TextBox_PreviewKeyDown(object sender, Client.Platform.MirPreviewKeyEventArgs e)
         {
             if (e.KeyCode == Keys.Tab && !string.IsNullOrEmpty(SuggestedCompletion))
                 e.IsInputKey = true;

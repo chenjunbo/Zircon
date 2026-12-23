@@ -89,7 +89,7 @@ namespace Client.Scenes.Views
                 }
 
                 Exiting = true;
-                CEnvir.Target.Close();
+                Client.Platform.PlatformServices.Window.Close();
             };
 
         }

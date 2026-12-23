@@ -9,7 +9,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -145,7 +144,7 @@ namespace Client.Scenes.Views
                 Border = false,
                 Size = new Size(132, 16),
             };
-            SearchBox.TextBox.KeyPress += (o, e) =>
+            SearchBox.InputKeyPress += (o, e) =>
             {
                 if (e.KeyChar != (char)Keys.Enter) return;
                 e.Handled = true;
@@ -992,7 +991,7 @@ namespace Client.Scenes.Views
                 ConfirmButton = { Enabled = false },
                 Modal = true,
             };
-            window.ValueTextBox.TextBox.TextChanged += (o, args) =>
+            window.ValueTextBox.InputTextChanged += (o, args) =>
             {
                 window.ConfirmButton.Enabled = Globals.CharacterReg.IsMatch(window.ValueTextBox.TextBox.Text);
             };

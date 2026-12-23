@@ -3,7 +3,6 @@ using Client.UserModels;
 using Library;
 using System;
 using System.Drawing;
-using System.Windows.Forms;
 
 //Cleaned
 namespace Client.Controls
@@ -94,7 +93,7 @@ namespace Client.Controls
             AmountBox.Value = 1;
             AmountBox.ValueTextBox.KeepFocus = true;
             AmountBox.ValueTextBox.SetFocus();
-            AmountBox.ValueTextBox.TextBox.KeyPress += AmountBox_KeyPress;
+            AmountBox.ValueTextBox.InputKeyPress += AmountBox_KeyPress;
         }
 
         #region Methods

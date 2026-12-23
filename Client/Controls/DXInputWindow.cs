@@ -2,7 +2,6 @@ using Client.Envir;
 using Client.UserModels;
 using System;
 using System.Drawing;
-using System.Windows.Forms;
 
 //Cleaned
 namespace Client.Controls
@@ -52,8 +51,8 @@ namespace Client.Controls
                 KeepFocus = true,
             };
             ValueTextBox.SetFocus();
-            ValueTextBox.TextBox.TextChanged += TextBox_TextChanged;
-            ValueTextBox.TextBox.KeyPress += (o, e) => OnKeyPress(e);
+            ValueTextBox.InputTextChanged += TextBox_TextChanged;
+            ValueTextBox.InputKeyPress += (o, e) => OnKeyPress(e);
 
 
             SetClientSize(new Size(300, Label.Size.Height + 30));

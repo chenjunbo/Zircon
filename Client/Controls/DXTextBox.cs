@@ -277,6 +277,17 @@ namespace Client.Controls
         public bool NeedFocus;
         #endregion
 
+        /// <summary>
+        /// P4-1: the text input's own events, in the client's platform-independent types. Subscribe to these, not to the
+        /// inner WinForms box (TextBox), so the box can be replaced (P4-3) without touching the callers. Setting Handled /
+        /// KeyChar / SuppressKeyPress / IsInputKey works as before.
+        /// </summary>
+        public event EventHandler<KeyPressEventArgs> InputKeyPress;
+        public event EventHandler<KeyEventArgs> InputKeyDown, InputKeyUp;
+        public event EventHandler<Client.Platform.MirPreviewKeyEventArgs> InputPreviewKeyDown;
+        public event EventHandler<MouseEventArgs> InputMouseDown, InputMouseWheel;
+        public event EventHandler<EventArgs> InputTextChanged, InputGotFocus, InputLostFocus;
+
         public DXTextBox()
         {
             DrawTexture = true;
@@ -290,6 +301,39 @@ namespace Client.Controls
                 BackColor = Color.Black,
                 ForeColor = Color.White,
             };
+            TextBox.KeyPress += (o, e) =>
+            {
+                if (InputKeyPress == null) return;
+                var args = Client.Platform.WinFormsInput.ToMir(e);
+                InputKeyPress(this, args);
+                Client.Platform.WinFormsInput.CopyBack(args, e);
+            };
+            TextBox.KeyDown += (o, e) =>
+            {
+                if (InputKeyDown == null) return;
+                var args = Client.Platform.WinFormsInput.ToMir(e);
+                InputKeyDown(this, args);
+                Client.Platform.WinFormsInput.CopyBack(args, e);
+            };
+            TextBox.KeyUp += (o, e) =>
+            {
+                if (InputKeyUp == null) return;
+                var args = Client.Platform.WinFormsInput.ToMir(e);
+                InputKeyUp(this, args);
+                Client.Platform.WinFormsInput.CopyBack(args, e);
+            };
+            TextBox.PreviewKeyDown += (o, e) =>
+            {
+                if (InputPreviewKeyDown == null) return;
+                var args = Client.Platform.WinFormsInput.ToMir(e);
+                InputPreviewKeyDown(this, args);
+                if (args.IsInputKey) e.IsInputKey = true;
+            };
+            TextBox.MouseDown += (o, e) => InputMouseDown?.Invoke(this, Client.Platform.WinFormsInput.ToMir(e));
+            TextBox.MouseWheel += (o, e) => InputMouseWheel?.Invoke(this, Client.Platform.WinFormsInput.ToMir(e));
+            TextBox.TextChanged += (o, e) => InputTextChanged?.Invoke(this, e);
+            TextBox.GotFocus += (o, e) => InputGotFocus?.Invoke(this, e);
+            TextBox.LostFocus += (o, e) => InputLostFocus?.Invoke(this, e);
 
 
             Border = true;
@@ -431,13 +475,13 @@ namespace Client.Controls
             base.OnMouseEnter();
 
             if (IsEnabled && Editable)
-                CEnvir.Target.Cursor = Cursors.IBeam;
+                Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.IBeam, true);
         }
         public override void OnMouseLeave()
         {
             base.OnMouseLeave();
 
-            CEnvir.Target.Cursor = Cursors.Default;
+            Client.Platform.PlatformServices.Window?.ShowCursor(Client.Platform.MirCursor.Default, true);
         }
 
         protected internal override void UpdateDisplayArea()
@@ -697,13 +741,14 @@ namespace Client.Controls
                 previous?.SetFocus();
             }
 
-            protected override void OnMouseClick(MouseEventArgs e)
+            protected override void OnMouseClick(System.Windows.Forms.MouseEventArgs winArgs)
             {
-                base.OnMouseClick(e);
+                base.OnMouseClick(winArgs);
+                MouseEventArgs e = Client.Platform.WinFormsInput.ToMir(winArgs);
 
                 if (Owner == null) return;
 
-                if (e.Button == Owner.Button && Owner.ClickTime.AddMilliseconds(SystemInformation.DoubleClickTime) >= CEnvir.Now)
+                if (e.Button == Owner.Button && Owner.ClickTime.AddMilliseconds(Client.Platform.PlatformServices.DoubleClickTime) >= CEnvir.Now)
                     SelectAll();
                 else
                 {
@@ -712,9 +757,10 @@ namespace Client.Controls
                 }
             }
 
-            protected override void OnKeyDown(KeyEventArgs e)
+            protected override void OnKeyDown(System.Windows.Forms.KeyEventArgs winArgs)
             {
-                base.OnKeyDown(e);
+                base.OnKeyDown(winArgs);
+                KeyEventArgs e = Client.Platform.WinFormsInput.ToMir(winArgs);
 
                 if (Owner == null) return;
                 if (e.Handled) return;
@@ -747,14 +793,16 @@ namespace Client.Controls
                     case Keys.Escape:
 
                         ActiveScene?.OnKeyDown(e);
+                        Client.Platform.WinFormsInput.CopyBack(e, winArgs);
 
                         //Program.Target.CMain_KeyUp(Program.This, e); <-- Was KeyUp
                         break;
                 }
             }
-            protected override void OnKeyUp(KeyEventArgs e)
+            protected override void OnKeyUp(System.Windows.Forms.KeyEventArgs winArgs)
             {
-                base.OnKeyUp(e);
+                base.OnKeyUp(winArgs);
+                KeyEventArgs e = Client.Platform.WinFormsInput.ToMir(winArgs);
 
                 if (Owner == null) return;
 
@@ -783,6 +831,7 @@ namespace Client.Controls
                     case Keys.Escape:
 
                         ActiveScene?.OnKeyUp(e);
+                        Client.Platform.WinFormsInput.CopyBack(e, winArgs);
 
                         //Program.Target.CMain_KeyUp(Program.This, e);
                         break;
@@ -794,7 +843,7 @@ namespace Client.Controls
 
                 if (Owner?.Parent == null) return;
 
-                if (e.KeyCode != Keys.Tab || AcceptsTab) return;
+                if (e.KeyCode != System.Windows.Forms.Keys.Tab || AcceptsTab) return;
                 if (e.IsInputKey) return;
 
                 e.IsInputKey = false;
@@ -814,7 +863,7 @@ namespace Client.Controls
                 Owner.InvalidateParentChildCache();
             }
 
-            protected override void OnMouseUp(MouseEventArgs mevent)
+            protected override void OnMouseUp(System.Windows.Forms.MouseEventArgs mevent)
             {
                 base.OnMouseUp(mevent);
 
@@ -843,7 +892,7 @@ namespace Client.Controls
 
                     if (x >= 0 && y >= 0)
                         x += TextRenderer.MeasureText(Text.Substring(TextLength - 1), Font, Size.Empty,
-                            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+                            System.Windows.Forms.TextFormatFlags.NoPadding | System.Windows.Forms.TextFormatFlags.NoPrefix).Width;
                 }
 
                 if (x < 0 || y < 0) return;
@@ -851,7 +900,7 @@ namespace Client.Controls
                 using (Graphics graphics = CreateGraphics())
                 {
                     TextRenderer.DrawText(graphics, _SuggestionText, Font, new Point(x + 1, y),
-                        Color.Gray, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                        Color.Gray, System.Windows.Forms.TextFormatFlags.NoPadding | System.Windows.Forms.TextFormatFlags.NoPrefix);
                 }
             }
             protected override void OnSizeChanged(EventArgs e)

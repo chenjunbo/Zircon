@@ -25,6 +25,7 @@
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 32）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
+| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 19）。客户端自己的按键/鼠标/文字排版/计时器类型和 WinForms 的逐值、逐属性一致 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
@@ -354,7 +355,15 @@
 
 任务（每一步都要保证 **Windows 上的现有客户端不出现回退**）：
 
-- [ ] **P4-1 抽象层**：引入平台无关的输入、窗口、剪贴板接口，Windows 先用 WinForms 实现，行为不变。
+- [~] **P4-1 抽象层**：引入平台无关的输入、窗口、剪贴板接口，Windows 先用 WinForms 实现，行为不变。**代码已做（2026-12-23），等你实测**：新增 `Client/Platform/`：
+  - `Input.cs`：`MirKeys`、`MirMouseButtons`（数值和 WinForms 完全一样，客户端库里按 int 存的按键设置照常读出）、`MirMouseEventArgs`、`MirKeyEventArgs`、`MirKeyPressEventArgs`、`MirPreviewKeyEventArgs`、`MirCursor`。`GlobalUsings.cs` 用别名保留原来的名字（`Keys`、`MouseEventArgs` 等），所以 70 个文件的游戏代码基本不用改。
+  - `GameWindow.cs`：`IGameWindow`（标题、大小、关闭、光标、缩放、布局暂停）和 `PlatformServices`（当前窗口、双击时间、滚轮步长）；`TargetForm` 实现它，游戏代码改为通过它操作窗口。
+  - `WinFormsInput.cs`：WinForms 事件和自有类型的唯一转换点（`TargetForm` 和文本框边界用它，处理结果 Handled/SuppressKeyPress/KeyChar 回写）。
+  - `TextFormat.cs` + `MirText.cs`：文字排版标志 `MirTextFormat`，文字测量/绘制入口（现在转给 TextRenderer 和渲染管线，P4-2 换掉）。
+  - `UiTimer.cs`：游戏循环驱动的计时器，替换驯马窗口用的 WinForms Timer。
+  - `DXTextBox` 新增 `InputKeyPress/InputKeyDown/InputKeyUp/InputPreviewKeyDown/InputMouseDown/InputMouseWheel/InputTextChanged/InputGotFocus/InputLostFocus` 事件，原来直接订阅内层 WinForms 文本框的 125 处都改成订阅这些（P4-3 换文本框时调用方不用改）。
+  - 现在客户端里引用 WinForms 的只剩：`TargetForm`、`Program`、`DXTextBox`/`DXNumberTextBox`（P4-3 替换）、`DXSoundManager` 的窗口句柄（P4-4）和 `Platform/` 的转换层。剪贴板：游戏代码没有直接用剪贴板（只在 WinForms 文本框内部），留给 P4-3。
+  - 测试：T-PLAT 19 项（新增）；文字渲染像素对比（LabelRenderingChecks）通过；GroundLootChecks、RenderingCacheChecks 构建通过；客户端编译 0 错误，警告数不变。真实窗口在这台机器的后台会话里截不到 DirectX 画面（截图全黑），**需要你按验收项实测一遍**。
   - 验收：Windows 客户端完整跑一遍：登录、选角、进游戏、聊天输入、打怪、交易
 - [ ] **P4-2 文字渲染换成 SkiaSharp**（Windows 上先切换，和旧版做截图对比）
   - 验收：参考 `Tools/LabelRenderingChecks` 做截图对比，中英文标签、描边、换行都正确
@@ -470,3 +479,4 @@
 | 2026-12-23 | P3-5、P1-21 | 插件改成无界面接口（网页「插件」页、编辑器行操作、命令行 PluginStandalone、示例插件）；删除旧 DevExpress `Server` 项目，文档改指向网页后台 | T-PLUGIN：15（新增：只找 Plugin.*.dll、加载和初始化、坏文件报告、参数按类型检查和默认值、必填、失败和崩溃变成消息、插件文件夹；命令行 list、全局操作读官方数据、不加 --save 不写、加 --save 写入、缺行/错行 2、失败 1、未知插件命令目录 2）；T-WEB：588（新增 13 项插件：加载 5 个操作、行操作带表名、带参数执行、默认值、类型错误 400、读编辑器数据、失败和崩溃 422、行操作要表和行、必填、改行后编辑器未保存、未知 404、要登录、页面已加载；挂机测试被传送到安全区时重新传送，修正不稳定）；T-CDATA 29、T-ITEM 6735、T-MIRDB 10、T-MAP 14、T-PATCH 10；sln 0 错误 |
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
+| 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |

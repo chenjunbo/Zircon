@@ -42,7 +42,7 @@ namespace Client.Controls
                 TextBox = { Text = "0", Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Regular) }
             };
 
-            ValueTextBox.TextBox.KeyPress += (o, e) =>
+            ValueTextBox.InputKeyPress += (o, e) =>
             {
                 if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
                     e.Handled = true;

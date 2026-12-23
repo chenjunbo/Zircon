@@ -4,7 +4,6 @@ using Client.Scenes.Views;
 using Library;
 using System;
 using System.Drawing;
-using System.Windows.Forms;
 
 //Cleaned
 namespace Client.Controls
@@ -49,7 +48,7 @@ namespace Client.Controls
 
             Size = size;
 
-            if (!updateGameSize && !Config.FullScreen && CEnvir.Target.ClientSize == Size)
+            if (!updateGameSize && !Config.FullScreen && Client.Platform.PlatformServices.Window.ClientSize == Size)
                 return;
 
             Size configuredGameSize = Config.GameSize;
@@ -119,7 +118,7 @@ namespace Client.Controls
 
             if (Buttons == e.Button)
             {
-                if (ClickTime.AddMilliseconds(SystemInformation.DoubleClickTime) >= Time.Now)
+                if (ClickTime.AddMilliseconds(Client.Platform.PlatformServices.DoubleClickTime) >= Time.Now)
                 {
                     OnMouseDoubleClick(e);
                     return;

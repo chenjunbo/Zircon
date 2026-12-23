@@ -8,7 +8,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -572,7 +571,7 @@ namespace Client.Scenes.Views
                     ConfirmButton = { Enabled = false },
                     Modal = true
                 };
-                window.ValueTextBox.TextBox.TextChanged += (o1, e1) =>
+                window.ValueTextBox.InputTextChanged += (o1, e1) =>
                 {
                     window.ConfirmButton.Enabled = Globals.CharacterReg.IsMatch(window.ValueTextBox.TextBox.Text);
                 };
@@ -791,7 +790,7 @@ namespace Client.Scenes.Views
                 Size = new Size(115, 16),
                 MaxLength = Globals.MaxCharacterNameLength
             };
-            SendRecipientBox.TextBox.TextChanged += RecipientBox_TextChanged;
+            SendRecipientBox.InputTextChanged += RecipientBox_TextChanged;
 
             label = new DXLabel
             {
@@ -821,13 +820,13 @@ namespace Client.Scenes.Views
                 Size = new Size(SendTab.Size.Width - 55, 185),
                 MaxLength = 300
             };
-            SendMessageBox.TextBox.TextChanged += (o, e) => UpdateSendMessagePosition();
+            SendMessageBox.InputTextChanged += (o, e) => UpdateSendMessagePosition();
             SendMessageBox.TextBox.MouseMove += (o, e) => UpdateSendMessagePosition();
-            SendMessageBox.TextBox.MouseDown += (o, e) => UpdateSendMessagePosition();
+            SendMessageBox.InputMouseDown += (o, e) => UpdateSendMessagePosition();
             SendMessageBox.TextBox.MouseUp += (o, e) => UpdateSendMessagePosition();
-            SendMessageBox.TextBox.KeyDown += (o, e) => UpdateSendMessagePosition();
-            SendMessageBox.TextBox.KeyUp += (o, e) => UpdateSendMessagePosition();
-            SendMessageBox.TextBox.KeyPress += (o, e) =>
+            SendMessageBox.InputKeyDown += (o, e) => UpdateSendMessagePosition();
+            SendMessageBox.InputKeyUp += (o, e) => UpdateSendMessagePosition();
+            SendMessageBox.InputKeyPress += (o, e) =>
             {
                 if (e.KeyChar == (char)1)
                 {
@@ -948,7 +947,7 @@ namespace Client.Scenes.Views
                     ConfirmButton = { Enabled = false },
                     Modal = true
                 };
-                window.ValueTextBox.TextBox.TextChanged += (o1, e1) =>
+                window.ValueTextBox.InputTextChanged += (o1, e1) =>
                 {
                     window.ConfirmButton.Enabled = Globals.CharacterReg.IsMatch(window.ValueTextBox.TextBox.Text);
                 };
@@ -1010,7 +1009,7 @@ namespace Client.Scenes.Views
                 Location = new Point(86, label.Location.Y + 1),
                 Size = new Size(115, 16)
             };
-            SendRecipientBox.TextBox.TextChanged += RecipientBox_TextChanged;
+            SendRecipientBox.InputTextChanged += RecipientBox_TextChanged;
 
             label = new DXLabel
             {

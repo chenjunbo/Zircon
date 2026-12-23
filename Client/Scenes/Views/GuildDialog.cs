@@ -11,7 +11,6 @@ using System.Drawing;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 
 //Cleaned
@@ -658,7 +657,7 @@ namespace Client.Scenes.Views
                 Location = new Point((CreateTab.Size.Width - label.Size.Width - 5 - 110) / 2 + label.Size.Width + 5, label.Location.Y),
                 Parent = CreateTab,
             };
-            GuildNameBox.TextBox.TextChanged += GuildNameTextBox_TextChanged;
+            GuildNameBox.InputTextChanged += GuildNameTextBox_TextChanged;
 
             stepLabel = new DXLabel
             {
@@ -948,13 +947,13 @@ namespace Client.Scenes.Views
                 Border = false,
                 MaxLength = Globals.MaxGuildNoticeLength
             };
-            NoticeTextBox.TextBox.TextChanged += (o, e) => UpdateNoticePosition();
+            NoticeTextBox.InputTextChanged += (o, e) => UpdateNoticePosition();
             NoticeTextBox.TextBox.MouseMove += (o, e) => UpdateNoticePosition();
-            NoticeTextBox.TextBox.MouseDown += (o, e) => UpdateNoticePosition();
+            NoticeTextBox.InputMouseDown += (o, e) => UpdateNoticePosition();
             NoticeTextBox.TextBox.MouseUp += (o, e) => UpdateNoticePosition();
-            NoticeTextBox.TextBox.KeyDown += (o, e) => UpdateNoticePosition();
-            NoticeTextBox.TextBox.KeyUp += (o, e) => UpdateNoticePosition();
-            NoticeTextBox.TextBox.KeyPress += (o, e) =>
+            NoticeTextBox.InputKeyDown += (o, e) => UpdateNoticePosition();
+            NoticeTextBox.InputKeyUp += (o, e) => UpdateNoticePosition();
+            NoticeTextBox.InputKeyPress += (o, e) =>
             {
                 if (e.KeyChar == (char)1)
                 {
@@ -964,8 +963,8 @@ namespace Client.Scenes.Views
 
                 UpdateNoticePosition();
             };
-            NoticeTextBox.TextBox.MouseWheel += (o, e) => NoticeScrollBar.Value -= e.Delta / SystemInformation.MouseWheelScrollDelta;
-            NoticeTextBox.MouseWheel += (o, e) => NoticeScrollBar.Value -= e.Delta / SystemInformation.MouseWheelScrollDelta;
+            NoticeTextBox.InputMouseWheel += (o, e) => NoticeScrollBar.Value -= e.Delta / Client.Platform.PlatformServices.WheelDelta;
+            NoticeTextBox.MouseWheel += (o, e) => NoticeScrollBar.Value -= e.Delta / Client.Platform.PlatformServices.WheelDelta;
 
             EditNoticeButton = new DXButton
             {
@@ -1178,7 +1177,7 @@ namespace Client.Scenes.Views
                     ConfirmButton = { Enabled = false },
                     Modal = true
                 };
-                window.ValueTextBox.TextBox.TextChanged += (o1, e1) =>
+                window.ValueTextBox.InputTextChanged += (o1, e1) =>
                 {
                     window.ConfirmButton.Enabled = Globals.GuildTaxReg.IsMatch(window.ValueTextBox.TextBox.Text);
                 };
@@ -1301,7 +1300,7 @@ namespace Client.Scenes.Views
                     ConfirmButton = { Enabled = false },
                     Modal = true
                 };
-                window.ValueTextBox.TextBox.TextChanged += (o1, e1) =>
+                window.ValueTextBox.InputTextChanged += (o1, e1) =>
                 {
                     window.ConfirmButton.Enabled = Globals.CharacterReg.IsMatch(window.ValueTextBox.TextBox.Text);
                 };
@@ -1414,7 +1413,7 @@ namespace Client.Scenes.Views
                 Border = false,
                 Location = new Point(label.Location.X + label.Size.Width + 6, label.Location.Y),
             };
-            ItemNameTextBox.TextBox.TextChanged += (o, e) => ApplyStorageFilter();
+            ItemNameTextBox.InputTextChanged += (o, e) => ApplyStorageFilter();
 
             label = new DXLabel
             {
@@ -1628,7 +1627,7 @@ namespace Client.Scenes.Views
                     ConfirmButton = { Enabled = false },
                     Modal = true
                 };
-                window.ValueTextBox.TextBox.TextChanged += (o1, e1) =>
+                window.ValueTextBox.InputTextChanged += (o1, e1) =>
                 {
                     window.ConfirmButton.Enabled = Globals.GuildNameRegex.IsMatch(window.ValueTextBox.TextBox.Text);
                 };

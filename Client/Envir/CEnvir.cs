@@ -20,7 +20,6 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 
 namespace Client.Envir
 {
@@ -260,6 +259,7 @@ namespace Client.Envir
                 return;
 
             UpdateRealtime();
+            Client.Platform.UiTimer.Process(DateTime.UtcNow);
             ProcessClientData();
             UpdateSimulation();
             RenderGame();
@@ -375,7 +375,7 @@ namespace Client.Envir
             }
             else
             {
-                CEnvir.Target.Text = Config.DebugLabel ? $"{Globals.ClientName} - {debugText} - {connectionText}" : Globals.ClientName;
+                Client.Platform.PlatformServices.Window.Title = Config.DebugLabel ? $"{Globals.ClientName} - {debugText} - {connectionText}" : Globals.ClientName;
 
                 DXControl.PingLabel.Text = string.Empty;
                 DXControl.DebugLabel.Text = string.Empty;

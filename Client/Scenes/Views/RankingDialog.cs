@@ -7,7 +7,6 @@ using Library;
 using System;
 using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
 using C = Library.Network.ClientPackets;
 using S = Library.Network.ServerPackets;
 
@@ -738,7 +737,7 @@ namespace Client.Scenes.Views
                 Size = new Size(147, 16),
                 MaxLength = Globals.MaxCharacterNameLength
             };
-            SearchText.TextBox.KeyPress += (o, e) =>
+            SearchText.InputKeyPress += (o, e) =>
             {
                 switch (e.KeyChar)
                 {
@@ -750,7 +749,7 @@ namespace Client.Scenes.Views
                 }
                 e.Handled = true;
             };
-            SearchText.TextBox.TextChanged += (o, e) =>
+            SearchText.InputTextChanged += (o, e) =>
             {
                 SearchButton.Enabled = !string.IsNullOrEmpty(SearchText.TextBox.Text);
             };
