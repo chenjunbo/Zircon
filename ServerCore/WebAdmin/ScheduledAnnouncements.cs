@@ -61,8 +61,9 @@ namespace Server.WebAdmin
                 {
                     Item it = _items.FirstOrDefault(x => x.Id == id);
                     if (it == null) return GameThread.NotFound("Announcement");
+                    int at = _items.IndexOf(it);
                     _items.Remove(it);
-                    if (TryWrite() is string err) { Load(); return GameThread.Error(StatusCodes.Status500InternalServerError, "save_failed", err); }
+                    if (TryWrite() is string err) { _items.Insert(at, it); return GameThread.Error(StatusCodes.Status500InternalServerError, "save_failed", err); }
                     SEnvir.Log($"[Web Admin] Scheduled announcement #{id} deleted; by {GameThread.Who(c)}");
                     return Results.NoContent();
                 }
@@ -106,12 +107,19 @@ namespace Server.WebAdmin
                         return GameThread.Invalid($"'{t}' is not a time such as 08:30.");
                 if (interval == 0 && times.Count == 0) return GameThread.Invalid("Give an interval in minutes or at least one daily time.");
                 if (id == null && _items.Count >= MaxItems) return GameThread.Error(StatusCodes.Status409Conflict, "too_many", $"At most {MaxItems} scheduled announcements.");
+                // Kept to undo exactly this change if the file cannot be written (send times and counts stay as they are).
+                var (oldText, oldInterval, oldTimes, oldEnabled) = (it.Text, it.IntervalMinutes, it.Times, it.Enabled);
                 it.Text = text;
                 it.IntervalMinutes = interval;
                 it.Times = times.Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
                 if (body.Enabled != null) it.Enabled = body.Enabled.Value;
                 if (id == null) { it.Id = _items.Count == 0 ? 1 : _items.Max(x => x.Id) + 1; _items.Add(it); }
-                if (TryWrite() is string err) { Load(); return GameThread.Error(StatusCodes.Status500InternalServerError, "save_failed", err); }
+                if (TryWrite() is string err)
+                {
+                    if (id == null) _items.Remove(it);
+                    else (it.Text, it.IntervalMinutes, it.Times, it.Enabled) = (oldText, oldInterval, oldTimes, oldEnabled);
+                    return GameThread.Error(StatusCodes.Status500InternalServerError, "save_failed", err);
+                }
                 SEnvir.Log($"[Web Admin] Scheduled announcement #{it.Id} {(id == null ? "added" : "changed")} ({(it.Enabled ? "on" : "off")}, every {it.IntervalMinutes} min, at {string.Join(" ", it.Times)}): {GameThread.OneLine(it.Text)}; by {GameThread.Who(context)}");
                 return Results.Ok(View(it));
             }
@@ -210,7 +218,7 @@ namespace Server.WebAdmin
             }
         }
 
-        /// <summary>Writes the file; returns the error text if it could not (the caller reloads the file to undo).</summary>
+        /// <summary>Writes the file; returns the error text if it could not (the caller undoes its change).</summary>
         private static string TryWrite()
         {
             try { Write(); return null; }

@@ -8,6 +8,7 @@
     'Map': '地图', 'Member': '成员', 'Monster': '怪物', 'Online player': '在线玩家', 'Payment': '充值记录', 'Plugin action': '插件操作', 'Plugin': '插件',
     'Record kind': '记录类型', 'Record': '记录', 'Referral account': '推荐人账号', 'Region': '区域', 'Registration': '攻城报名', 'Row': '行', 'Running instance': '运行中的副本',
     'Stat': '属性', 'Table': '表' };
+  const cls = v => v.split(', ').map(x => { const k = 'class.' + x, n = I18n.t ? I18n.t(k) : k; return n === k ? x : n; }).join('、');
   const thing = n => THING[n] || (window.DbNames ? DbNames.table(n) : n);
   const WHOLE = [
     [/^(Character|Item) '(.*)' was not found\.$/, (m, k, n) => '找不到' + thing(k) + '“' + n + '”。'],
@@ -82,7 +83,7 @@
     [/^Unknown stat '(.+)'\.$/, '未知的属性“$1”。'],
     [/^cells must hold (\d+) bits \((\d+) bytes\) for this (\d+x\d+) map\.$/, '这张 $3 的地图需要 $1 位（$2 字节）格子数据。'],
     [/^(.+) does not refer to (.+)\.$/, '$1 不是指向 $2 的字段。'],
-    [/^(.+) is a (.+) skill; the player is a (.+)\.$/, '$1 是 $2 的技能，这个玩家是 $3。'],
+    [/^(.+) is a (.+) skill; the player is a (.+)\.$/, (m, s, need, is) => s + ' 是' + cls(need) + '的技能，这个玩家是' + cls(is) + '。'],
     [/^Must be 0 or more\.$/, '不能小于 0。'],
     [/^Unknown or read-only field\.$/, '未知或只读的字段。'],
     [/^Use #RRGGBB\.$/, '请用 #RRGGBB 格式。'],
@@ -92,7 +93,9 @@
     [/^Unknown flag (.+)\.$/, '未知的标记 $1。'],
     [/^Unknown (class|gender)\.$/, '未知的职业或性别。'],
     [/^That companion level does not exist in the game data\.$/, '游戏数据里没有这个伙伴等级。'],
-    [/^Amount must be a non-zero whole number up to (\d+) either way\.$/, '数量必须是非零整数，正负都不超过 $1。'],
+    [/^Amount must be a whole number from 1 to (\d+)\.$/, '数量必须是 1 到 $1 的整数。'],
+    [/^The gem is set in an item; delete that item instead\.$/, '这颗宝石镶在物品上，要删就删那件物品。'],
+    [/^That buff type is managed by the game.*$/, '这种状态由游戏自己管理（需要物品、声望、行会、城堡或地图数据），这里不能添加。'],
     [/^Kind must be world, player or monster\.$/, '类型只能是世界、玩家或怪物事件。'],
     [/^Player is required for player and monster events\.$/, '玩家事件和怪物事件要指定一个在线玩家。'],
     [/^The companion name must be letters and digits \(as when adopting\)\.$/, '伙伴名字只能是字母和数字（和领养时一样）。'],

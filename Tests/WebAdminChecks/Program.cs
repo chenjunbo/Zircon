@@ -1816,9 +1816,11 @@ async Task RunGameChecks(TestServer server)
         var unbuff = await Post($"api/players/{pi}/buffs/remove", new { type = "Defiance" });
         Check(unbuff.Status == HttpStatusCode.OK && !unbuff.Body.GetProperty("buffs").EnumerateArray().Any(b => b.GetProperty("type").GetString() == "Defiance")
               && (await Post($"api/players/{pi}/buffs/remove", new { type = "Defiance" })).Status == HttpStatusCode.NotFound
+              && (await Post($"api/players/{pi}/buffs", new { type = "ItemBuff", minutes = 5 })).Status == HttpStatusCode.BadRequest
+              && (await Post($"api/players/{pi}/buffs", new { type = "Fame", minutes = 5 })).Status == HttpStatusCode.BadRequest
               && (await Post($"api/players/{pi}/buffs", new { type = "Nope", minutes = 5 })).Status == HttpStatusCode.BadRequest
               && (await Post($"api/players/{pi}/buffs", new { type = "Defiance", minutes = 5, stats = new Dictionary<string, int> { ["Nope"] = 1 } })).Status == HttpStatusCode.BadRequest,
-            "remove the buff; removing again is 404; unknown buff types and stats are refused");
+            "remove the buff; removing again is 404; unknown buff types and stats, and buffs the game manages (item, fame), are refused");
         var heal = await Post($"api/players/{pi}/revive", new { });
         Check(heal.Status == HttpStatusCode.OK && heal.Body.GetProperty("state").GetProperty("hp").GetInt32() == heal.Body.GetProperty("state").GetProperty("maxHp").GetInt32(), "revive / heal: HP is full");
         var mate = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
@@ -1926,6 +1928,7 @@ async Task RunGameChecks(TestServer server)
         Check((await ItemCall(HttpMethod.Post, "api/events/world/99999999/advance", new { amount = 1 })).Status == HttpStatusCode.NotFound
               && (await ItemCall(HttpMethod.Post, "api/events/monster/99999999/advance", new { amount = 1, player = "x" })).Status == HttpStatusCode.NotFound
               && (await ItemCall(HttpMethod.Post, "api/events/nope/1/advance", new { amount = 1 })).Status == HttpStatusCode.BadRequest
+              && (worldEv.Count == 0 || (await ItemCall(HttpMethod.Post, $"api/events/world/{worldEv[0].GetProperty("index").GetInt32()}/advance", new { amount = -1 })).Status == HttpStatusCode.BadRequest)
               && (await ItemCall(HttpMethod.Post, "api/events/reset", new { kind = "nope", @event = 1 })).Status == HttpStatusCode.BadRequest,
             "unknown events are 404; unknown kinds 400");
     }

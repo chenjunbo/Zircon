@@ -164,7 +164,7 @@ namespace Server.WebAdmin
             if (!account.usable || !passwordOk)
             {
                 Throttle.RecordFailure(ip, email, Config.WebAdminMaxFailedLogins, Config.WebAdminLockoutTime);
-                SEnvir.Log($"[Web Admin] Failed login: {email}, IP: {ip}");
+                SEnvir.Log($"[Web Admin] Failed login: {GameThread.OneLine(email)}, IP: {ip}");
                 // The reason goes only to the operator's own webhook; the caller still gets one uniform answer.
                 // A wrong password is reported as such before permission or ban, like the fork does.
                 WebHook.AdminLoginFail(email, ip, failure == WebHook.LoginFailure.AccountNotFound ? failure.Value

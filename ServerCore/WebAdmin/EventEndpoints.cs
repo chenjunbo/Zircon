@@ -81,7 +81,8 @@ namespace Server.WebAdmin
                 default: me = SEnvir.Session.GetCollection<MonsterEventInfo>().Binding.FirstOrDefault(x => x.Index == index); description = me?.Description; max = me?.MaxValue ?? 0; break;
             }
             if (we == null && pe == null && me == null) return GameThread.NotFound("Event");
-            if (body.Amount == 0 || Math.Abs(body.Amount) > Math.Max(1, max)) return GameThread.Invalid($"Amount must be a non-zero whole number up to {Math.Max(1, max)} either way.");
+            // Forward only, like triggers: lowering and raising again would fire one-time actions (spawns, rewards) twice; reset to start over.
+            if (body.Amount < 1 || body.Amount > Math.Max(1, max)) return GameThread.Invalid($"Amount must be a whole number from 1 to {Math.Max(1, max)}.");
 
             int before, after;
             string forWhom = "";
@@ -118,7 +119,7 @@ namespace Server.WebAdmin
             if (match == null) return GameThread.Invalid("Kind must be world, player or monster.");
             List<EventLog> logs = SEnvir.EventLogs.Where(match).Where(l => body.Key == null || l.Key == body.Key).ToList();
             foreach (EventLog l in logs) l.Reset();
-            SEnvir.Log($"[Web Admin] Event progress reset: {body.Kind} #{body.Event}{(body.Key != null ? " key " + body.Key : "")} ({logs.Count}); by {GameThread.Who(context)}");
+            SEnvir.Log($"[Web Admin] Event progress reset: {body.Kind} #{body.Event}{(body.Key != null ? " key " + GameThread.OneLine(body.Key) : "")} ({logs.Count}); by {GameThread.Who(context)}");
             return Results.Ok(new { reset = logs.Count });
         }
     }

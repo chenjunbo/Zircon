@@ -90,7 +90,8 @@ namespace Server.WebAdmin
             mail.HasItem = true;
 
             var connection = info.Account.Connection;
-            connection?.Enqueue(new S.MailNew { Mail = mail.ToClientInfo(), ObserverPacket = false });
+            // Only a client in the game has a mail box to add it to (at character select it would crash), as in the game.
+            if (connection?.Player != null) connection.Enqueue(new S.MailNew { Mail = mail.ToClientInfo(), ObserverPacket = false });
             if (connection?.Player != null)
                 connection.Player.Enqueue(new S.MarketPlaceConsignChanged { Index = info.Index, Count = 0, ObserverPacket = false });
             string seller = info.Character?.CharacterName;

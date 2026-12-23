@@ -104,6 +104,8 @@ namespace Server.WebAdmin
             {
                 changes.Add($"account {ch.Account.EMailAddress}->{target.EMailAddress}");
                 AccountInfo from = ch.Account;
+                // Companions belong to the account: the one this character had out stays with the old account.
+                if (ch.Companion != null) { changes.Add($"companion {ch.Companion.Name} left with the old account"); ch.Companion = null; }
                 ch.Account = target;
                 if (from.LastCharacter == ch) from.LastCharacter = from.Characters.FirstOrDefault(c => !c.Deleted);
                 target.LastCharacter ??= ch;

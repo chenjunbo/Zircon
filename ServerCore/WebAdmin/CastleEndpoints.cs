@@ -101,6 +101,7 @@ namespace Server.WebAdmin
             {
                 guild = SEnvir.GuildInfoList.Binding.FirstOrDefault(x => x.Index == body.Guild.Value);
                 if (guild == null) return GameThread.NotFound("Guild");
+                if (guild.StarterGuild || guild == SEnvir.StarterGuild) return GameThread.Error(StatusCodes.Status409Conflict, "starter_guild", "The starter guild new players join cannot own a castle.");
                 if (guild.Castle != null && guild.Castle != c)
                     return GameThread.Error(StatusCodes.Status409Conflict, "owns_castle", $"The guild already owns {guild.Castle.Name}.");
             }

@@ -68,12 +68,20 @@ namespace Server.WebAdmin
         /// P5-6: deletes an item. An online owner's client loses it from the bag, equipment or storage at once (stats and
         /// looks are recalculated); items on the market, in a refine, in mail or a companion of an online player are refused.
         /// </summary>
+        private static void DeleteWithGems(UserItem item)
+        {
+            foreach (UserItem gem in item.Sockets.Select(s => s.Gem).Where(g => g != null).ToList()) gem.Delete();
+            item.Delete();
+        }
+
         private static IResult DeleteItem(int index, HttpContext context)
         {
             UserItem item = Find(index);
             if (item == null) return GameThread.NotFound("Item");
             if (item.Auction != null) return GameThread.Error(StatusCodes.Status409Conflict, "on_market", "The item is listed on the market; take the listing down instead.");
             if (item.Refine != null) return GameThread.Error(StatusCodes.Status409Conflict, "in_refine", "The item is being refined.");
+            // A gem set in an item has no owner of its own; it goes with (or out of) its item, not alone.
+            if (item.Socket != null) return GameThread.Error(StatusCodes.Status409Conflict, "in_socket", "The gem is set in an item; delete that item instead.");
             Live live = Locate(item, out bool blocked);
             if (blocked) return GameThread.Error(StatusCodes.Status409Conflict, "owner_online", "The owner is online and this item is where the web cannot update their client; disconnect them first.");
             if (item.Guild != null && item.Guild.Members.Any(m => m.Account?.Connection?.Player != null))
@@ -92,7 +100,7 @@ namespace Server.WebAdmin
                 if (array == null || live.Slot < 0 || live.Slot >= array.Length || array[live.Slot] != item)
                     return GameThread.Error(StatusCodes.Status409Conflict, "owner_online", "The online player's item is not where expected; disconnect them first.");
                 array[live.Slot] = null;
-                item.Delete();
+                DeleteWithGems(item);
                 live.Player.Enqueue(new S.ItemChanged { Link = new CellLinkInfo { GridType = live.Grid, Slot = live.Slot, Count = 0 }, Success = true });
                 live.Player.RefreshStats();
                 if (live.Grid == GridType.Equipment) live.Player.SendShapeUpdate();
@@ -100,7 +108,7 @@ namespace Server.WebAdmin
             else
             {
                 MailInfo mail = item.Mail;
-                item.Delete();
+                DeleteWithGems(item);
                 // A mail whose last attachment went shows as a plain letter.
                 if (mail != null && !mail.Items.Any(i => i != null && i != item && !i.IsTemporary)) mail.HasItem = false;
             }

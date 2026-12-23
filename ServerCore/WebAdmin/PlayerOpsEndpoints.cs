@@ -21,6 +21,18 @@ namespace Server.WebAdmin
     {
         public record CurrencyRequest(string Currency, long? Add, long? Set);
         public record PkRequest(int Points);
+        /// <summary>
+        /// Buff types that carry nothing but stats. The others are kept by the game itself and need data a web buff
+        /// would not have (an item index, a fame row, a guild or castle, a map effect): the server and the client look
+        /// those up and would throw on a made-up one.
+        /// </summary>
+        public static readonly BuffType[] AddableBuffs =
+        {
+            BuffType.Server, BuffType.Developer, BuffType.Veteran, BuffType.Defiance, BuffType.Might, BuffType.Endurance,
+            BuffType.MagicResistance, BuffType.Resilience, BuffType.ElementalSuperiority, BuffType.BloodLust,
+            BuffType.StrengthOfFaith, BuffType.LifeSteal, BuffType.Evasion, BuffType.RagingWind,
+        };
+
         public record BuffRequest(string Type, double Minutes, Dictionary<string, int> Stats);
         public record BuffRemoveRequest(string Type);
         public record RenameRequest(string Name);
@@ -42,7 +54,7 @@ namespace Server.WebAdmin
                 SEnvir.CurrencyInfoList.Binding.Select(x => new { index = x.Index, name = x.Name, abbreviation = x.Abbreviation, type = x.Type.ToString() }).ToList()))).RequireAuthorization();
             app.MapGet("/api/lookup/buffs", () => Results.Ok(new
             {
-                types = Enum.GetNames(typeof(BuffType)),
+                types = AddableBuffs.Select(b => b.ToString()).ToArray(),
                 stats = Enum.GetNames(typeof(Stat)),
             })).RequireAuthorization();
         }
@@ -129,6 +141,7 @@ namespace Server.WebAdmin
             if (player == null) return GameThread.NotFound("Online player");
             if (body == null || !Enum.TryParse(body.Type, true, out BuffType type) || !Enum.IsDefined(type)) return GameThread.Invalid("Unknown buff type.");
             if (type == BuffType.PKPoint) return GameThread.Invalid("Set PK points with the PK action.");
+            if (!AddableBuffs.Contains(type)) return GameThread.Invalid("That buff type is managed by the game (it needs an item, fame, guild, castle or map); it cannot be added here.");
             if (body.Minutes <= 0 || body.Minutes > MaxBuffMinutes) return GameThread.Invalid($"Minutes must be above 0 and at most {MaxBuffMinutes}.");
             var stats = new Stats();
             foreach (var kv in body.Stats ?? new Dictionary<string, int>())

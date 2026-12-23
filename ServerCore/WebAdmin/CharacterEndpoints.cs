@@ -164,7 +164,8 @@ namespace Server.WebAdmin
             CharacterInfo c = Find(index);
             if (c == null) return GameThread.NotFound("Character");
             if (c.Deleted) return GameThread.Error(StatusCodes.Status409Conflict, "deleted", "The character is already deleted.");
-            if (c.Player != null) return GameThread.Error(StatusCodes.Status409Conflict, "online", "Disconnect the character first.");
+            // At character select the client lists the account's characters too.
+            if (c.Player != null || c.Account?.Connection != null) return GameThread.Error(StatusCodes.Status409Conflict, "online", "The account is logged in; kick it first.");
 
             c.Deleted = true; // soft delete, as the game does; restore brings it back
             SEnvir.Log($"[Web Admin] Delete character: {c.CharacterName} ({c.Account?.EMailAddress}); by {GameThread.Who(context)}");
@@ -176,6 +177,7 @@ namespace Server.WebAdmin
             CharacterInfo c = Find(index);
             if (c == null) return GameThread.NotFound("Character");
             if (!c.Deleted) return GameThread.Error(StatusCodes.Status409Conflict, "not_deleted", "The character is not deleted.");
+            if (c.Account?.Connection != null) return GameThread.Error(StatusCodes.Status409Conflict, "online", "The account is logged in; kick it first.");
 
             // Same limits as creating a character: per-account maximum, and a name no other live character uses.
             int live = c.Account?.Characters.Count(x => !x.Deleted) ?? 0;

@@ -116,7 +116,8 @@ namespace Server.WebAdmin
                     item.Slot = slot++;
                 }
                 mail.HasItem = slot > 0;
-                account.Connection?.Enqueue(new S.MailNew { Mail = mail.ToClientInfo(), ObserverPacket = false });
+                // Only a client in the game has a mail box to add it to (at character select it would crash), as in the game.
+                if (account.Connection?.Player != null) account.Connection.Enqueue(new S.MailNew { Mail = mail.ToClientInfo(), ObserverPacket = false });
             }
 
             string what = string.Join(", ", (body.Gold > 0 ? new[] { $"{body.Gold:#,##0} gold" } : Array.Empty<string>())

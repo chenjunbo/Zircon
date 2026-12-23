@@ -158,7 +158,7 @@ namespace Server.WebAdmin
             bool kicked = Disconnect(a, DisconnectReason.Banned);
             AdminAuth.Sessions.RevokeAccount(a.EMailAddress);
 
-            SEnvir.Log($"[Web Admin] Ban: {a.EMailAddress} until {a.BanExpiry:u} ({(body.Minutes is int mm ? mm + " min" : "permanent")}), reason: {a.BanReason}; by {GameThread.Who(context)}{(kicked ? "; disconnected" : "")}");
+            SEnvir.Log($"[Web Admin] Ban: {a.EMailAddress} until {a.BanExpiry:u} ({(body.Minutes is int mm ? mm + " min" : "permanent")}), reason: {GameThread.OneLine(a.BanReason)}; by {GameThread.Who(context)}{(kicked ? "; disconnected" : "")}");
             return Results.Ok(Summary(a));
         }
 

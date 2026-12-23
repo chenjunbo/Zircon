@@ -40,7 +40,8 @@
               + (x.monster ? ' ' + x.monster : '') + ' +' + x.value + (x.maxTriggers ? ' ≤' + x.maxTriggers : '') + (x.fired != null && kind === 'world' ? ' (' + t('evt.fired', { n: x.fired }) + ')' : ''))));
             box.appendChild(lines(t('evt.actions'), e.actions.map(a => nm('EventActionType', a.type) + ' @' + a.at)));
             if (kind !== 'world') {
-              const logs = e.logs.map(l => (l.player || l.key) + (l.instance ? ' [' + l.instance + ']' : '') + ' = ' + l.value);
+              const keyText = k => { const [kind, ...rest] = String(k).split(':'); const n = t('evt.key.' + kind); return n === 'evt.key.' + kind ? k : n + ' ' + rest.join(' #'); };
+              const logs = e.logs.map(l => (l.player || keyText(l.key)) + (l.instance ? ' [' + l.instance + ']' : '') + ' = ' + l.value);
               box.appendChild(lines(t('evt.progress'), logs));
             }
             const row = el('div', 'action-row');
@@ -52,7 +53,7 @@
             }
             const amt = el('input', 'filter short'); amt.type = 'number'; amt.value = '1'; amt.setAttribute('aria-label', t('ie.amount'));
             const adv = button(t('evt.advance'));
-            adv.addEventListener('click', () => post('api/events/' + kind + '/' + e.index + '/advance',
+            Ui.confirmClick(adv, () => post('api/events/' + kind + '/' + e.index + '/advance',
               { amount: Number(amt.value), player: who ? who.value : null }, x => t('evt.advanced', { a: x.before, b: x.value })));
             row.append(amt, adv);
             box.appendChild(row);

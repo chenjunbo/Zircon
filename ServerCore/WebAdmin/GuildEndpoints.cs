@@ -279,7 +279,7 @@ namespace Server.WebAdmin
             SendUpdate(g, m);
             PlayerObject player = m.Account?.Connection?.Player;
             player?.Broadcast(new S.GuildChanged { ObjectID = player.ObjectID, GuildName = g.GuildName, GuildRank = m.Rank });
-            SEnvir.Log($"[Web Admin] Guild {g.GuildName}: member {m.Account?.LastCharacter?.CharacterName} rank '{m.Rank}', permissions {string.Join("|", PermissionNames(m.Permission))}; by {GameThread.Who(context)}");
+            SEnvir.Log($"[Web Admin] Guild {g.GuildName}: member {m.Account?.LastCharacter?.CharacterName} rank '{GameThread.OneLine(m.Rank)}', permissions {string.Join("|", PermissionNames(m.Permission))}; by {GameThread.Who(context)}");
             return Results.Ok(Member(m));
         }
 
