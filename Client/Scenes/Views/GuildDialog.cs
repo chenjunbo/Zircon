@@ -948,9 +948,9 @@ namespace Client.Scenes.Views
                 MaxLength = Globals.MaxGuildNoticeLength
             };
             NoticeTextBox.InputTextChanged += (o, e) => UpdateNoticePosition();
-            NoticeTextBox.TextBox.MouseMove += (o, e) => UpdateNoticePosition();
+            NoticeTextBox.InputMouseMove += (o, e) => UpdateNoticePosition();
             NoticeTextBox.InputMouseDown += (o, e) => UpdateNoticePosition();
-            NoticeTextBox.TextBox.MouseUp += (o, e) => UpdateNoticePosition();
+            NoticeTextBox.InputMouseUp += (o, e) => UpdateNoticePosition();
             NoticeTextBox.InputKeyDown += (o, e) => UpdateNoticePosition();
             NoticeTextBox.InputKeyUp += (o, e) => UpdateNoticePosition();
             NoticeTextBox.InputKeyPress += (o, e) =>
@@ -1196,21 +1196,15 @@ namespace Client.Scenes.Views
 
         private int GetCurrentLine()
         {
-            return SendMessage(NoticeTextBox.TextBox.Handle, EM_GETFIRSTVISIBLELINE, 0, 0);
+            return NoticeTextBox.TextBox.FirstVisibleLine;
         }
-
-        const int EM_GETFIRSTVISIBLELINE = 0x00CE;
-        const int EM_LINESCROLL = 0x00B6;
-
-        [DllImport("user32.dll")]
-        static extern int SendMessage(IntPtr hWnd, int wMsg, int wParam, int lParam);
 
         private void SetLineIndex(int lineIndex)
         {
             int line = GetCurrentLine();
             if (line == lineIndex) return;
 
-            SendMessage(NoticeTextBox.TextBox.Handle, EM_LINESCROLL, 0, lineIndex - GetCurrentLine());
+            NoticeTextBox.TextBox.ScrollLines(lineIndex - GetCurrentLine());
             NoticeTextBox.DisposeTexture();
         }
 

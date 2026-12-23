@@ -44,8 +44,8 @@ namespace Client.Controls
             get => base.Size;
             set
             {
-                if (TextBox != null && !TextBox.Multiline)
-                    value.Height = Math.Max(1, (int)Math.Ceiling(TextBox.PreferredHeight / (CEnvir.Target?.TextRasterScale ?? 1F)));
+                if (Native != null && !Native.Multiline)
+                    value.Height = Math.Max(1, (int)Math.Ceiling(Native.PreferredHeight / (CEnvir.Target?.TextRasterScale ?? 1F)));
                 base.Size = value;
             }
         }
@@ -148,7 +148,7 @@ namespace Client.Controls
         {
             MaxLengthChanged?.Invoke(this, EventArgs.Empty);
 
-            TextBox.MaxLength = MaxLength;
+            Native.MaxLength = MaxLength;
         }
 
         #endregion
@@ -174,7 +174,7 @@ namespace Client.Controls
         {
             PasswordChanged?.Invoke(this, EventArgs.Empty);
 
-            TextBox.UseSystemPasswordChar = Password;
+            Native.UseSystemPasswordChar = Password;
         }
 
         #endregion
@@ -199,17 +199,22 @@ namespace Client.Controls
         public virtual void OnReadOnlyChanged(bool oValue, bool nValue)
         {
             ReadOnlyChanged?.Invoke(this, EventArgs.Empty);
-            TextBox.ReadOnly = ReadOnly;
+            Native.ReadOnly = ReadOnly;
         }
 
         #endregion
 
-        #region TextBox
+        #region Native
 
-        public MirTextBox TextBox
+        /// <summary>P4-3: the editable text, whichever editor shows it (see Client/Platform/TextInput.cs).</summary>
+        public Client.Platform.ITextInput TextBox => _input;
+        private Client.Platform.ITextInput _input;
+
+        /// <summary>The native WinForms box (Windows).</summary>
+        private MirTextBox Native
         {
             get => _TextBox;
-            private set
+            set
             {
                 if (_TextBox == value) return;
 
@@ -232,21 +237,21 @@ namespace Client.Controls
         {
             base.OnBackColourChanged(oValue, nValue);
 
-            TextBox.BackColor = BackColour;
+            Native.BackColor = BackColour;
         }
         public override void OnForeColourChanged(Color oValue, Color nValue)
         {
             base.OnForeColourChanged(oValue, nValue);
 
-            if (TextBox == null) return;
+            if (Native == null) return;
 
-            TextBox.ForeColor = ForeColour;
+            Native.ForeColor = ForeColour;
         }
         public override void OnDisplayAreaChanged(Rectangle oValue, Rectangle nValue)
         {
             base.OnDisplayAreaChanged(oValue, nValue);
 
-            if (TextBox == null || !TextBox.Visible) return;
+            if (Native == null || !Native.Visible) return;
 
             SynchronizeNativeBounds();
         }
@@ -254,7 +259,7 @@ namespace Client.Controls
         {
             base.OnSizeChanged(oValue, nValue);
 
-            if (TextBox == null) return;
+            if (Native == null) return;
 
             SynchronizeNativeBounds();
         }
@@ -279,20 +284,20 @@ namespace Client.Controls
 
         /// <summary>
         /// P4-1: the text input's own events, in the client's platform-independent types. Subscribe to these, not to the
-        /// inner WinForms box (TextBox), so the box can be replaced (P4-3) without touching the callers. Setting Handled /
+        /// inner WinForms box (Native), so the box can be replaced (P4-3) without touching the callers. Setting Handled /
         /// KeyChar / SuppressKeyPress / IsInputKey works as before.
         /// </summary>
         public event EventHandler<KeyPressEventArgs> InputKeyPress;
         public event EventHandler<KeyEventArgs> InputKeyDown, InputKeyUp;
         public event EventHandler<Client.Platform.MirPreviewKeyEventArgs> InputPreviewKeyDown;
-        public event EventHandler<MouseEventArgs> InputMouseDown, InputMouseWheel;
+        public event EventHandler<MouseEventArgs> InputMouseDown, InputMouseWheel, InputMouseMove, InputMouseUp;
         public event EventHandler<EventArgs> InputTextChanged, InputGotFocus, InputLostFocus;
 
         public DXTextBox()
         {
             DrawTexture = true;
 
-            TextBox = new MirTextBox(this)
+            Native = new MirTextBox(this)
             {
                 Visible = false,
                 BorderStyle = BorderStyle.None,
@@ -301,39 +306,42 @@ namespace Client.Controls
                 BackColor = Color.Black,
                 ForeColor = Color.White,
             };
-            TextBox.KeyPress += (o, e) =>
+            _input = new NativeTextInput(this, Native);
+            Native.KeyPress += (o, e) =>
             {
                 if (InputKeyPress == null) return;
                 var args = Client.Platform.WinFormsInput.ToMir(e);
                 InputKeyPress(this, args);
                 Client.Platform.WinFormsInput.CopyBack(args, e);
             };
-            TextBox.KeyDown += (o, e) =>
+            Native.KeyDown += (o, e) =>
             {
                 if (InputKeyDown == null) return;
                 var args = Client.Platform.WinFormsInput.ToMir(e);
                 InputKeyDown(this, args);
                 Client.Platform.WinFormsInput.CopyBack(args, e);
             };
-            TextBox.KeyUp += (o, e) =>
+            Native.KeyUp += (o, e) =>
             {
                 if (InputKeyUp == null) return;
                 var args = Client.Platform.WinFormsInput.ToMir(e);
                 InputKeyUp(this, args);
                 Client.Platform.WinFormsInput.CopyBack(args, e);
             };
-            TextBox.PreviewKeyDown += (o, e) =>
+            Native.PreviewKeyDown += (o, e) =>
             {
                 if (InputPreviewKeyDown == null) return;
                 var args = Client.Platform.WinFormsInput.ToMir(e);
                 InputPreviewKeyDown(this, args);
                 if (args.IsInputKey) e.IsInputKey = true;
             };
-            TextBox.MouseDown += (o, e) => InputMouseDown?.Invoke(this, Client.Platform.WinFormsInput.ToMir(e));
-            TextBox.MouseWheel += (o, e) => InputMouseWheel?.Invoke(this, Client.Platform.WinFormsInput.ToMir(e));
-            TextBox.TextChanged += (o, e) => InputTextChanged?.Invoke(this, e);
-            TextBox.GotFocus += (o, e) => InputGotFocus?.Invoke(this, e);
-            TextBox.LostFocus += (o, e) => InputLostFocus?.Invoke(this, e);
+            Native.MouseDown += (o, e) => InputMouseDown?.Invoke(this, Client.Platform.WinFormsInput.ToMir(e));
+            Native.MouseWheel += (o, e) => InputMouseWheel?.Invoke(this, Client.Platform.WinFormsInput.ToMir(e));
+            Native.MouseMove += (o, e) => InputMouseMove?.Invoke(this, Client.Platform.WinFormsInput.ToMir(e));
+            Native.MouseUp += (o, e) => InputMouseUp?.Invoke(this, Client.Platform.WinFormsInput.ToMir(e));
+            Native.TextChanged += (o, e) => InputTextChanged?.Invoke(this, e);
+            Native.GotFocus += (o, e) => InputGotFocus?.Invoke(this, e);
+            Native.LostFocus += (o, e) => InputLostFocus?.Invoke(this, e);
 
 
             Border = true;
@@ -353,20 +361,20 @@ namespace Client.Controls
 
         private void UpdateNativeFont()
         {
-            if (TextBox == null || Font == null) return;
+            if (Native == null || Font == null) return;
             float scale = CEnvir.Target?.TextRasterScale ?? 1F;
             if (_nativeSourceFont == Font && _nativeFontScale == scale) return;
             Font previous = _nativeFont;
             _nativeFont = RenderingPipelineManager.CreatePixelFont(Font, scale);
             _nativeSourceFont = Font;
             _nativeFontScale = scale;
-            TextBox.Font = _nativeFont;
+            Native.Font = _nativeFont;
             previous?.Dispose();
         }
 
         private void SynchronizeNativeBounds()
         {
-            if (TextBox == null || CEnvir.Target == null) return;
+            if (Native == null || CEnvir.Target == null) return;
 
             UpdateNativeFont();
 
@@ -376,7 +384,7 @@ namespace Client.Controls
             float scaleX = logicalSize.Width > 0 ? clientSize.Width / (float)logicalSize.Width : 1F;
             float scaleY = logicalSize.Height > 0 ? clientSize.Height / (float)logicalSize.Height : 1F;
 
-            bool insetBorder = Border && TextBox.Visible;
+            bool insetBorder = Border && Native.Visible;
             int borderInset = insetBorder ? Math.Max(1, (int)Math.Ceiling(BorderSize)) : 0;
             int left = insetBorder
                 ? (int)Math.Floor(DisplayArea.Left * scaleX) + borderInset
@@ -397,8 +405,8 @@ namespace Client.Controls
                 Math.Max(left + 1, right),
                 Math.Max(top + 1, bottom));
 
-            if (TextBox.Bounds != bounds)
-                TextBox.Bounds = bounds;
+            if (Native.Bounds != bounds)
+                Native.Bounds = bounds;
         }
 
         private int NativeMouseLocation(MouseEventArgs e)
@@ -409,8 +417,8 @@ namespace Client.Controls
             float scaleX = logicalSize.Width > 0 ? clientSize.Width / (float)logicalSize.Width : 1F;
             float scaleY = logicalSize.Height > 0 ? clientSize.Height / (float)logicalSize.Height : 1F;
 
-            int x = (int)Math.Round(e.X * scaleX) - TextBox.Left;
-            int y = (int)Math.Round(e.Y * scaleY) - TextBox.Top;
+            int x = (int)Math.Round(e.X * scaleX) - Native.Left;
+            int y = (int)Math.Round(e.Y * scaleY) - Native.Top;
 
             return (x & 0xffff) | (y & 0xffff) << 16;
         }
@@ -418,10 +426,10 @@ namespace Client.Controls
         protected override void CreateTexture()
         {
             SynchronizeNativeBounds();
-            if (!ControlTexture.IsValid || TextBox.Size != TextureSize)
+            if (!ControlTexture.IsValid || Native.Size != TextureSize)
             {
                 DisposeTexture();
-                TextureSize = TextBox.Size;
+                TextureSize = Native.Size;
                 _textBoxTextureHandle = RenderingPipelineManager.CreateTexture(TextureSize, RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed);
 
                 ControlTexture = _textBoxTextureHandle;
@@ -431,7 +439,7 @@ namespace Client.Controls
             using (TextureLock textureLock = RenderingPipelineManager.LockTexture(_textBoxTextureHandle, TextureLockMode.Discard))
             using (Bitmap image = new Bitmap(TextureSize.Width, TextureSize.Height, textureLock.Pitch, PixelFormat.Format32bppArgb, textureLock.DataPointer))
             {
-                TextBox.DrawToBitmap(image, new Rectangle(Point.Empty, TextureSize));
+                Native.DrawToBitmap(image, new Rectangle(Point.Empty, TextureSize));
             }
 
             TextureValid = true;
@@ -449,23 +457,23 @@ namespace Client.Controls
         }
         public virtual void OnActivated()
         {
-            if (TextBox.Visible != Editable)
-                TextBox.Visible = Editable;
+            if (Native.Visible != Editable)
+                Native.Visible = Editable;
 
             SynchronizeNativeBounds();
 
-            if (TextBox.Visible && CEnvir.Target.ActiveControl != TextBox)
-                CEnvir.Target.ActiveControl = TextBox;
+            if (Native.Visible && CEnvir.Target.ActiveControl != Native)
+                CEnvir.Target.ActiveControl = Native;
         }
         public virtual void OnDeactivated()
         {
-            if (TextBox.Visible)
+            if (Native.Visible)
             {
                 TextureValid = false;
                 InvalidateParentChildCache();
             }
 
-            TextBox.Visible = false;
+            Native.Visible = false;
             SynchronizeNativeBounds();
             CEnvir.Target.ActiveControl = null;
         }
@@ -502,17 +510,17 @@ namespace Client.Controls
         {
             base.OnMouseDown(e);
 
-            if (!TextBox.Visible) return;
+            if (!Native.Visible) return;
 
             int location = NativeMouseLocation(e);
 
             switch (e.Button)
             {
                 case MouseButtons.Left:
-                    SendMessage(TextBox.Handle, 0x201, e.Clicks, location);
+                    SendMessage(Native.Handle, 0x201, e.Clicks, location);
                     break;
                 case MouseButtons.Right:
-                    SendMessage(TextBox.Handle, 0xA4, e.Clicks, location);
+                    SendMessage(Native.Handle, 0xA4, e.Clicks, location);
                     break;
             }
         }
@@ -520,18 +528,18 @@ namespace Client.Controls
         {
             base.OnMouseMove(e);
 
-            if (CEnvir.Target.ActiveControl == TextBox) return;
+            if (CEnvir.Target.ActiveControl == Native) return;
 
             int location = NativeMouseLocation(e);
 
 
-            SendMessage(TextBox.Handle, 0x200, e.Clicks, location);
+            SendMessage(Native.Handle, 0x200, e.Clicks, location);
         }
         public override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
 
-            if (!TextBox.Visible) return;
+            if (!Native.Visible) return;
 
 
             int location = NativeMouseLocation(e);
@@ -539,10 +547,10 @@ namespace Client.Controls
             switch (e.Button)
             {
                 case MouseButtons.Left:
-                    SendMessage(TextBox.Handle, 0x202, e.Clicks, location);
+                    SendMessage(Native.Handle, 0x202, e.Clicks, location);
                     break;
                 case MouseButtons.Right:
-                    SendMessage(TextBox.Handle, 0xA5, e.Clicks, location);
+                    SendMessage(Native.Handle, 0xA5, e.Clicks, location);
                     break;
             }
         }
@@ -558,12 +566,12 @@ namespace Client.Controls
             else
             {
                 ActiveTextBox = this;
-                TextBox.SelectAll();
+                Native.SelectAll();
             }
         }
         public void CheckFocus()
         {
-            if (TextBox == null) return;
+            if (Native == null) return;
 
             if (CanFocus())
             {
@@ -580,7 +588,7 @@ namespace Client.Controls
         protected override void DrawControl()
         {
             SynchronizeNativeBounds();
-            if (TextBox.Visible) return;
+            if (Native.Visible) return;
             if (!DrawTexture)
             {
                 return;
@@ -656,6 +664,30 @@ namespace Client.Controls
             if (_ActiveTextBox == this) _ActiveTextBox = null;
         }
         #endregion
+
+        /// <summary>ITextInput over the native box.</summary>
+        private sealed class NativeTextInput : Client.Platform.ITextInput
+        {
+            private readonly DXTextBox _owner;
+            private readonly MirTextBox _box;
+            public NativeTextInput(DXTextBox owner, MirTextBox box) { _owner = owner; _box = box; }
+
+            public string Text { get => _box.Text; set => _box.Text = value; }
+            public int TextLength => _box.TextLength;
+            public int SelectionStart { get => _box.SelectionStart; set => _box.SelectionStart = value; }
+            public int SelectionLength { get => _box.SelectionLength; set => _box.SelectionLength = value; }
+            public int MaxLength { get => _box.MaxLength; set => _box.MaxLength = value; }
+            public bool Multiline { get => _box.Multiline; set => _box.Multiline = value; }
+            public bool AcceptsReturn { get => _box.AcceptsReturn; set => _box.AcceptsReturn = value; }
+            public Font Font { get => _owner.Font; set => _owner.Font = value; }
+            public void SelectAll() => _box.SelectAll();
+            public void SetSuggestion(string value) => _box.SetSuggestion(value);
+            public int GetLineFromCharIndex(int index) => _box.GetLineFromCharIndex(index);
+
+            private const int EM_GETFIRSTVISIBLELINE = 0x00CE, EM_LINESCROLL = 0x00B6;
+            public int FirstVisibleLine => (int)SendMessage(_box.Handle, EM_GETFIRSTVISIBLELINE, 0, 0);
+            public void ScrollLines(int lines) => SendMessage(_box.Handle, EM_LINESCROLL, 0, lines);
+        }
 
         public class MirTextBox : TextBox
         {

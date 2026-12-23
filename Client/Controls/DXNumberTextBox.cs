@@ -95,13 +95,13 @@ namespace Client.Controls
 
         public DXNumberTextBox()
         {
-            TextBox.TextChanged += TextBox_TextChanged;
-            TextBox.KeyPress += TextBox_KeyPress;
+            InputTextChanged += TextBox_TextChanged;
+            InputKeyPress += TextBox_KeyPress;
             TextBox.Text = "0";
         }
 
         #region Methods
-        private void TextBox_KeyPress(object sender, System.Windows.Forms.KeyPressEventArgs e)
+        private void TextBox_KeyPress(object sender, KeyPressEventArgs e)
         {
             if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
                 e.Handled = true;
