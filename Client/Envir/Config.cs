@@ -64,6 +64,8 @@ namespace Client.Envir
 
         [ConfigSection("Sound")]
         public static bool SoundInBackground { get; set; } = true;
+        /// <summary>P4-4: DirectSound (default on Windows) or OpenAL (any OS; always used off Windows).</summary>
+        public static string AudioEngine { get; set; } = "DirectSound";
         public static int SoundOverLap { get; set; } = 5;
         public static int SystemVolume { get; set; } = 25;
         public static bool SystemVolumeMuted { get; set; } = false;

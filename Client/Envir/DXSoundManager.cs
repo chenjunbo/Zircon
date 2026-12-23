@@ -1,6 +1,5 @@
 ﻿using Shared.Rendering;
 using Library;
-using SharpDX.DirectSound;
 using System;
 using System.Collections.Generic;
 
@@ -11,7 +10,8 @@ namespace Client.Envir
     {
         private const string SoundPath = @".\Sound\";
 
-        public static DirectSound Device;
+        /// <summary>P4-4: the sound output (Config [Sound] AudioEngine: DirectSound, the default on Windows, or OpenAL).</summary>
+        public static Client.Platform.IAudioDevice Audio;
         public static bool Error;
 
         #region SoundList
@@ -1061,8 +1061,10 @@ namespace Client.Envir
         {
             try
             {
-                Device = new DirectSound();
-                Device.SetCooperativeLevel(CEnvir.Target.Handle, CooperativeLevel.Normal);
+                Audio = Client.Platform.AudioSettings.Parse(Config.AudioEngine) == Client.Platform.AudioEngine.OpenAL
+                    ? new Client.Platform.OpenALAudio()
+                    : new Client.Platform.DirectSoundAudio(CEnvir.Target.Handle);
+                Audio.PlayInBackground = Config.SoundInBackground;
                 AdjustVolume();
             }
             catch (Exception ex)
@@ -1108,6 +1110,9 @@ namespace Client.Envir
         }
         public static void UpdateFlags()
         {
+            if (Audio == null) return;
+            Audio.PlayInBackground = Config.SoundInBackground;
+
             List<ISoundCacheItem> sounds = new List<ISoundCacheItem>(RenderingPipelineManager.GetRegisteredSoundCaches());
 
             for (int i = sounds.Count - 1; i >= 0; i--)
@@ -1157,15 +1162,8 @@ namespace Client.Envir
                 sounds[i].DisposeSoundBuffer();
             }
 
-            if (Device != null)
-            {
-                if (!Device.IsDisposed)
-                {
-                    Device.Dispose();
-                }
-
-                Device = null;
-            }
+            Audio?.Dispose();
+            Audio = null;
         }
     }
 

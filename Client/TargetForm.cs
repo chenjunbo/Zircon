@@ -181,6 +181,14 @@ namespace Client
             CEnvir.Shift = false;
             CEnvir.Alt = false;
             CEnvir.Ctrl = false;
+
+            DXSoundManager.Audio?.SetWindowFocused(false);
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            DXSoundManager.Audio?.SetWindowFocused(true);
         }
 
         protected override void OnMouseMove(WF.MouseEventArgs winArgs)

@@ -1,22 +1,23 @@
-﻿using Shared.Rendering;
-using SharpDX.DirectSound;
+﻿using Client.Platform;
+using Shared.Rendering;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using NAudioWave = NAudio.Wave;
 using NAudioVorbis = NAudio.Vorbis;
-using SharpDXMultimedia = SharpDX.Multimedia;
 
 namespace Client.Envir
 {
+    /// <summary>One game sound. P4-4: plays through DXSoundManager.Audio (DirectSound or OpenAL), one voice per overlap.</summary>
     public sealed class DXSound : ISoundCacheItem
     {
         public string FileName { get; set; }
 
-        public List<SecondarySoundBuffer> BufferList = new List<SecondarySoundBuffer>();
+        public List<IAudioVoice> BufferList = new List<IAudioVoice>();
 
-        private SharpDXMultimedia.WaveFormat Format;
+        private PcmFormat Format;
         private byte[] RawData;
+        private IAudioClip Clip;
 
 
         public DateTime ExpireTime { get; set; }
@@ -35,6 +36,9 @@ namespace Client.Envir
         }
         public void Play()
         {
+            IAudioDevice audio = DXSoundManager.Audio;
+            if (audio == null) return;
+
             if (RawData == null)
             {
                 string soundFileName = GetResolvedFileName();
@@ -44,34 +48,22 @@ namespace Client.Envir
                     return;
                 }
 
-                if (string.Equals(Path.GetExtension(soundFileName), ".mp3", StringComparison.OrdinalIgnoreCase))
-                {
-                    using (var mp3 = new NAudioWave.Mp3FileReader(soundFileName))
-                    {
-                        Format = ConvertWaveFormat(mp3.WaveFormat);
-
-                        RawData = ReadAllBytes(mp3);
-                    }
-                }
-                else if (string.Equals(Path.GetExtension(soundFileName), ".ogg", StringComparison.OrdinalIgnoreCase))
-                {
-                    using (var ogg = new NAudioVorbis.VorbisWaveReader(soundFileName))
-                    {
-                        Format = ConvertWaveFormat(ogg.WaveFormat);
-                        RawData = ReadAllBytes(ogg);
-                    }
-                }
-                else
-                {
-                    using (var waveReader = new NAudioWave.WaveFileReader(soundFileName))
-                    {
-                        Format = ConvertWaveFormat(waveReader.WaveFormat);
-                        RawData = ReadAllBytes(waveReader);
-                    }
-                }
+                (Format, RawData) = Decode(soundFileName, audio);
                 RenderingPipelineManager.RegisterSoundCache(this);
             }
 
+            if (Clip == null)
+            {
+                try
+                {
+                    Clip = audio.CreateClip(Format, RawData);
+                }
+                catch (Exception ex) when (ex is NotSupportedException || ex is InvalidOperationException)
+                {
+                    CEnvir.SaveException(new Exception("Sound " + FileName + ": " + ex.Message, ex));
+                    return;
+                }
+            }
 
             if (BufferList.Count == 0)
             {
@@ -80,9 +72,9 @@ namespace Client.Envir
 
             if (Loop)
             {
-                if (!IsBufferPlaying(BufferList[0]))
+                if (!BufferList[0].IsPlaying)
                 {
-                    BufferList[0].Play(0, PlayFlags.Looping);
+                    BufferList[0].Play(true);
                 }
 
                 ExpireTime = DateTime.MaxValue;
@@ -98,12 +90,12 @@ namespace Client.Envir
                     continue;
                 }
 
-                if (IsBufferPlaying(BufferList[i]))
+                if (BufferList[i].IsPlaying)
                 {
                     continue;
                 }
 
-                BufferList[i].Play(0, PlayFlags.None);
+                BufferList[i].Play(false);
                 return;
             }
 
@@ -112,8 +104,8 @@ namespace Client.Envir
                 return;
             }
 
-            SecondarySoundBuffer buff = CreateBuffer();
-            buff.Play(0, PlayFlags.None);
+            IAudioVoice buff = CreateBuffer();
+            buff.Play(false);
         }
         public void Stop()
         {
@@ -134,34 +126,15 @@ namespace Client.Envir
                     BufferList.RemoveAt(i);
                     continue;
                 }
-                BufferList[i].CurrentPosition = 0;
                 BufferList[i].Stop();
             }
         }
 
-        private SecondarySoundBuffer CreateBuffer()
+        private IAudioVoice CreateBuffer()
         {
-            SecondarySoundBuffer buff;
-            BufferFlags flags = BufferFlags.ControlVolume;
-
-            if (Config.SoundInBackground)
-            {
-                flags |= BufferFlags.GlobalFocus;
-            }
-
-            var description = new SoundBufferDescription
-            {
-                Format = Format,
-                BufferBytes = RawData.Length,
-                Flags = flags
-            };
-
-            BufferList.Add(buff = new SecondarySoundBuffer(DXSoundManager.Device, description)
-            {
-                Volume = Volume
-            });
-
-            buff.Write(RawData, 0, LockFlags.EntireBuffer);
+            IAudioVoice buff = Clip.CreateVoice();
+            buff.Volume = Volume;
+            BufferList.Add(buff);
 
             return buff;
         }
@@ -178,6 +151,9 @@ namespace Client.Envir
 
                 BufferList.RemoveAt(i);
             }
+
+            Clip?.Dispose();
+            Clip = null;
 
             RenderingPipelineManager.UnregisterSoundCache(this);
             ExpireTime = DateTime.MinValue;
@@ -201,15 +177,19 @@ namespace Client.Envir
 
         public void UpdateFlags()
         {
+            if (Clip == null || DXSoundManager.Audio is not { RecreateVoicesForBackground: true }) return;
+
             for (int i = BufferList.Count - 1; i >= 0; i--)
             {
-                SecondarySoundBuffer buffer = CreateBuffer();
+                IAudioVoice buffer = Clip.CreateVoice();
+                buffer.Volume = Volume;
+                BufferList.Add(buffer);
 
-                buffer.CurrentPosition = GetCurrentPlayPosition(BufferList[0]);
+                buffer.Position = BufferList[0].Position;
 
-                if (IsBufferPlaying(BufferList[0]))
+                if (BufferList[0].IsPlaying)
                 {
-                    buffer.Play(0, Loop ? PlayFlags.Looping : PlayFlags.None);
+                    buffer.Play(Loop);
                 }
 
                 if (!BufferList[0].IsDisposed)
@@ -222,29 +202,47 @@ namespace Client.Envir
 
         }
 
-        private static bool IsBufferPlaying(SecondarySoundBuffer buffer)
+        /// <summary>
+        /// Reads a .wav, .ogg or .mp3 file into sample data the device plays (formats it cannot play become 16-bit PCM).
+        /// MP3 is decoded by NLayer (managed, any OS) unless DirectSound plays it, which keeps the Windows decoder.
+        /// </summary>
+        public static (PcmFormat Format, byte[] Data) Decode(string fileName, IAudioDevice audio)
         {
-            return ((BufferStatus)buffer.Status).HasFlag(BufferStatus.Playing);
-        }
+            string extension = Path.GetExtension(fileName);
+            NAudioWave.WaveStream reader;
+            if (string.Equals(extension, ".mp3", StringComparison.OrdinalIgnoreCase))
+                reader = audio.Engine == AudioEngine.DirectSound
+                    ? new NAudioWave.Mp3FileReader(fileName)
+                    : new NAudioWave.Mp3FileReaderBase(fileName, wf => new NLayer.NAudioSupport.Mp3FrameDecompressor(wf));
+            else if (string.Equals(extension, ".ogg", StringComparison.OrdinalIgnoreCase))
+                reader = new NAudioVorbis.VorbisWaveReader(fileName);
+            else
+                reader = new NAudioWave.WaveFileReader(fileName);
 
-        private static int GetCurrentPlayPosition(SecondarySoundBuffer buffer)
-        {
-            buffer.GetCurrentPosition(out int playCursor, out _);
-            return playCursor;
-        }
+            using (reader)
+            {
+                NAudioWave.WaveFormat source = reader.WaveFormat;
+                var format = new PcmFormat((int)source.Encoding, source.SampleRate, source.Channels, source.BitsPerSample, source.BlockAlign, source.AverageBytesPerSecond);
+                if (audio.Supports(format))
+                    return (format, ReadAllBytes(reader));
 
-        private static SharpDXMultimedia.WaveFormat ConvertWaveFormat(global::NAudio.Wave.WaveFormat sourceFormat)
-        {
-            if (!Enum.TryParse(sourceFormat.Encoding.ToString(), out SharpDXMultimedia.WaveFormatEncoding encoding))
-                encoding = SharpDXMultimedia.WaveFormatEncoding.Pcm;
-
-            return SharpDXMultimedia.WaveFormat.CreateCustomFormat(
-                encoding,
-                sourceFormat.SampleRate,
-                sourceFormat.Channels,
-                sourceFormat.AverageBytesPerSecond,
-                sourceFormat.BlockAlign,
-                sourceFormat.BitsPerSample);
+                // Float, 24/32-bit or extensible data, or more than two channels: 16-bit PCM, at most stereo.
+                NAudioWave.ISampleProvider samples = NAudioWave.WaveExtensionMethods.ToSampleProvider(reader);
+                if (samples.WaveFormat.Channels > 2)
+                {
+                    var stereo = new NAudioWave.SampleProviders.MultiplexingSampleProvider(new[] { samples }, 2);
+                    stereo.ConnectInputToOutput(0, 0);
+                    stereo.ConnectInputToOutput(1, 1);
+                    samples = stereo;
+                }
+                var pcm = new NAudioWave.SampleProviders.SampleToWaveProvider16(samples);
+                using var memory = new MemoryStream();
+                byte[] chunk = new byte[16384];
+                int read;
+                while ((read = pcm.Read(chunk, 0, chunk.Length)) > 0)
+                    memory.Write(chunk, 0, read);
+                return (PcmFormat.Pcm16(pcm.WaveFormat.SampleRate, pcm.WaveFormat.Channels), memory.ToArray());
+            }
         }
 
         private static byte[] ReadAllBytes(NAudioWave.WaveStream stream)

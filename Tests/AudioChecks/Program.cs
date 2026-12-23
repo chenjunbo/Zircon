@@ -1,0 +1,300 @@
+// T-AUDIO (ROADMAP P4-4): the client's sound through OpenAL. OpenAL Soft is told (ALSOFT_CONF) to mix into a WAV file
+// instead of a sound card, so the test hears what a player would: pitch, loudness, looping, stopping, background muting,
+// and every WAV format the game's sound folder holds, through DXSound as the game plays them.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using Client.Envir;
+using Client.Platform;
+using NAudio.Wave;
+
+int checks = 0, failures = 0;
+void Check(bool ok, string what)
+{
+    checks++;
+    if (!ok) failures++;
+    Console.WriteLine((ok ? "  ok   " : "  FAIL ") + what);
+}
+
+string work = Path.Combine(Path.GetTempPath(), "zircon-audio-checks-" + Environment.ProcessId);
+Directory.CreateDirectory(work);
+string output = Path.Combine(work, "mix.wav");
+// OpenAL Soft reads alsoft.ini next to the program (environment variables set in-process do not reach its C runtime).
+string conf = Path.Combine(AppContext.BaseDirectory, "alsoft.ini");
+File.WriteAllText(conf, $"[general]\ndrivers = wave\nfrequency = 44100\nchannels = stereo\nsample-type = int16\n\n[wave]\nfile = {output.Replace('\\', '/')}\n");
+AppDomain.CurrentDomain.ProcessExit += (o, e) => File.Delete(conf);
+
+// Volume scale and settings.
+Check(AudioSettings.Gain(-10000) == 0F && AudioSettings.Gain(0) == 1F && Math.Abs(AudioSettings.Gain(-602) - 0.5F) < 0.01F, "DirectSound volume converts to OpenAL gain (-10000 silent, 0 full, -6 dB half)");
+Check(AudioSettings.Parse("OpenAL") == AudioEngine.OpenAL && AudioSettings.Parse("") == AudioEngine.DirectSound && AudioSettings.Parse("directsound") == AudioEngine.DirectSound, "Config AudioEngine: OpenAL or DirectSound (default) on Windows");
+
+byte[] Sine(int rate, int channels, double seconds, double frequency = 440, double amplitude = 0.5)
+{
+    int frames = (int)(rate * seconds);
+    var data = new byte[frames * channels * 2];
+    for (int i = 0; i < frames; i++)
+    {
+        short v = (short)(Math.Sin(2 * Math.PI * frequency * i / rate) * amplitude * short.MaxValue);
+        for (int c = 0; c < channels; c++) BitConverter.TryWriteBytes(data.AsSpan((i * channels + c) * 2), v);
+    }
+    return data;
+}
+
+// Runs one scenario on a fresh device and returns the left channel of what it mixed (as -1..1 samples).
+float[] Record(Action<OpenALAudio> scenario)
+{
+    var audio = new OpenALAudio();
+    try { scenario(audio); }
+    finally { audio.Dispose(); }
+    // OpenAL Soft writes 16-bit stereo (as configured) in a WAVE_FORMAT_EXTENSIBLE header: read the samples directly.
+    using var reader = new WaveFileReader(output);
+    if (reader.WaveFormat.BitsPerSample != 16) throw new Exception("Unexpected mix format " + reader.WaveFormat);
+    int channels = reader.WaveFormat.Channels;
+    byte[] bytes = new byte[reader.Length];
+    int total = 0, read;
+    while ((read = reader.Read(bytes, total, bytes.Length - total)) > 0) total += read;
+    var samples = new float[total / 2 / channels];
+    for (int i = 0; i < samples.Length; i++) samples[i] = BitConverter.ToInt16(bytes, i * channels * 2) / 32768F;
+    return samples;
+}
+
+double Rms(float[] s) => s.Length == 0 ? 0 : Math.Sqrt(s.Average(x => (double)x * x));
+// Seconds of sound: 10 ms windows louder than a threshold.
+double Heard(float[] s, double threshold = 0.02)
+{
+    int window = 441, loud = 0;
+    for (int i = 0; i + window <= s.Length; i += window)
+        if (Rms(s.Skip(i).Take(window).ToArray()) > threshold) loud++;
+    return loud * 0.01;
+}
+// The samples from the first to the last loud 10 ms window (one piece, so the pitch count has no joins).
+float[] Loud(float[] s, double threshold = 0.02)
+{
+    int window = 441, first = -1, last = -1;
+    for (int i = 0; i + window <= s.Length; i += window)
+        if (Rms(s.Skip(i).Take(window).ToArray()) > threshold) { if (first < 0) first = i; last = i + window; }
+    // Leave out the first and last window: the sound starts and ends inside them.
+    if (first < 0 || last - first <= 2 * window) return Array.Empty<float>();
+    return s.Skip(first + window).Take(last - first - 2 * window).ToArray();
+}
+double Pitch(float[] s)
+{
+    int crossings = 0;
+    for (int i = 1; i < s.Length; i++) if (s[i - 1] < 0 && s[i] >= 0) crossings++;
+    return s.Length == 0 ? 0 : crossings / (s.Length / 44100.0);
+}
+
+float[] full;
+try
+{
+    full = Record(audio =>
+    {
+        IAudioVoice voice = audio.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 0.4)).CreateVoice();
+        voice.Volume = 0;
+        voice.Play(false);
+        Thread.Sleep(100);
+        Check(voice.IsPlaying, "a voice is playing while its sound lasts");
+        Thread.Sleep(550);
+        Check(!voice.IsPlaying, "and stops by itself at the end");
+    });
+}
+catch (Exception ex)
+{
+    Console.WriteLine("  FAIL OpenAL could not start: " + ex.Message);
+    return 1;
+}
+double fullRms = Rms(Loud(full));
+Check(Math.Abs(Heard(full) - 0.4) <= 0.05, $"a 0.4 s sound is heard for 0.4 s ({Heard(full):F2} s)");
+Check(Math.Abs(Pitch(Loud(full)) - 440) < 8, $"at its pitch ({Pitch(Loud(full)):F0} Hz for 440 Hz)");
+
+float[] half = Record(audio =>
+{
+    IAudioVoice voice = audio.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 0.4)).CreateVoice();
+    voice.Volume = -602;
+    voice.Play(false);
+    Thread.Sleep(600);
+});
+double ratio = Rms(Loud(half, 0.01)) / fullRms;
+Check(Math.Abs(ratio - 0.5) < 0.06, $"volume -6 dB plays at half amplitude ({ratio:F2})");
+
+float[] muted = Record(audio =>
+{
+    IAudioVoice voice = audio.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 0.3)).CreateVoice();
+    voice.Volume = -10000;
+    voice.Play(false);
+    Thread.Sleep(450);
+});
+Check(Heard(muted, 0.005) == 0, "volume -10000 (muted in the options) is silent");
+
+float[] slow = Record(audio =>
+{
+    IAudioVoice voice = audio.CreateClip(PcmFormat.Pcm16(22050, 2), Sine(22050, 2, 0.3)).CreateVoice();
+    voice.Play(false);
+    Thread.Sleep(500);
+});
+Check(Math.Abs(Pitch(Loud(slow)) - 440) < 8 && Math.Abs(Heard(slow) - 0.3) <= 0.05, $"22050 Hz stereo plays at the right pitch and length ({Pitch(Loud(slow)):F0} Hz, {Heard(slow):F2} s)");
+
+float[] looped = Record(audio =>
+{
+    IAudioVoice voice = audio.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 0.15)).CreateVoice();
+    voice.Play(true);
+    Thread.Sleep(700);
+    Check(voice.IsPlaying, "a looping voice keeps playing");
+    voice.Stop();
+    Check(!voice.IsPlaying && voice.Position == 0, "Stop stops it and goes back to the start");
+    Thread.Sleep(300);
+});
+Check(Heard(looped) >= 0.55 && Heard(looped) <= 0.8, $"a 0.15 s loop is heard until stopped ({Heard(looped):F2} s)");
+
+float[] stopped = Record(audio =>
+{
+    IAudioVoice voice = audio.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 1.0)).CreateVoice();
+    voice.Play(false);
+    Thread.Sleep(200);
+    voice.Stop();
+    Thread.Sleep(400);
+    voice.Play(false);
+    Thread.Sleep(150);
+    Check(voice.Position > 0, "Position advances while playing");
+    voice.Stop();
+    Thread.Sleep(200);
+});
+Check(Heard(stopped) < 0.55, $"stopping cuts a long sound short, and it plays again from the start ({Heard(stopped):F2} s of 1 s)");
+
+float[] overlap = Record(audio =>
+{
+    IAudioClip clip = audio.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 0.4, amplitude: 0.25));
+    IAudioVoice a = clip.CreateVoice(), b = clip.CreateVoice();
+    a.Play(false); b.Play(false);
+    Thread.Sleep(600);
+});
+double overlapRatio = Rms(Loud(overlap)) / fullRms;
+Check(overlapRatio > 0.8 && overlapRatio < 1.2, $"two voices of one clip play together (mix {overlapRatio:F2} of one at double amplitude)");
+
+float[] background = Record(audio =>
+{
+    IAudioVoice voice = audio.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 1.2)).CreateVoice();
+    audio.PlayInBackground = false;
+    voice.Play(false);
+    Thread.Sleep(300);
+    audio.SetWindowFocused(false);
+    Thread.Sleep(400);
+    audio.SetWindowFocused(true);
+    Thread.Sleep(700);
+});
+Check(Heard(background) > 0.6 && Heard(background) < 0.95, $"with background sound off, losing focus mutes the game ({Heard(background):F2} s of 1.2 s heard)");
+float[] backgroundOn = Record(audio =>
+{
+    IAudioVoice voice = audio.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 0.6)).CreateVoice();
+    audio.PlayInBackground = true;
+    audio.SetWindowFocused(false);
+    voice.Play(false);
+    Thread.Sleep(800);
+});
+Check(Math.Abs(Heard(backgroundOn) - 0.6) <= 0.05, "with background sound on (the default), it keeps playing");
+
+Library.ConfigReader.ConfigObjects[typeof(Client.Envir.Translations.EnglishMessages)] = new Client.Envir.Translations.EnglishMessages();
+Library.ConfigReader.ConfigObjects[typeof(Client.Envir.Translations.ChineseMessages)] = new Client.Envir.Translations.ChineseMessages();
+
+// Every WAV format in the game's Sound folder, written as files and played through DXSound like the game does.
+string WriteWav(string name, WaveFormat format, Func<int, float> sample, double seconds)
+{
+    string path = Path.Combine(work, name);
+    using var writer = new WaveFileWriter(path, format);
+    int frames = (int)(format.SampleRate * seconds);
+    for (int i = 0; i < frames; i++)
+        for (int c = 0; c < format.Channels; c++)
+            if (format.BitsPerSample == 8) writer.WriteByte((byte)(128 + Math.Round(sample(i) * 127)));
+            else writer.WriteSample(sample(i));
+    return path;
+}
+float Tone(int i, int rate) => (float)(Math.Sin(2 * Math.PI * 440 * i / rate) * 0.5);
+var files = new List<(string Name, string Path)>
+{
+    ("16-bit mono 44100", WriteWav("pcm16.wav", new WaveFormat(44100, 16, 1), i => Tone(i, 44100), 0.3)),
+    ("16-bit mono 22050", WriteWav("pcm16-22k.wav", new WaveFormat(22050, 16, 1), i => Tone(i, 22050), 0.3)),
+    ("16-bit stereo 44100", WriteWav("pcm16-st.wav", new WaveFormat(44100, 16, 2), i => Tone(i, 44100), 0.3)),
+    ("32-bit float mono", WriteWav("float.wav", WaveFormat.CreateIeeeFloatWaveFormat(44100, 1), i => Tone(i, 44100), 0.3)),
+    ("24-bit mono", WriteWav("pcm24.wav", new WaveFormat(44100, 24, 1), i => Tone(i, 44100), 0.3)),
+    ("8-bit mono", WriteWav("pcm8.wav", new WaveFormat(22050, 8, 1), i => Tone(i, 22050), 0.3)),
+};
+string gameSound = @"D:\code\ZirconTestData\client-2019\Sound\3844.wav"; // has a 'bext' chunk before 'fmt '
+if (File.Exists(gameSound)) files.Add(("a game sound with a bext chunk", gameSound));
+
+foreach (var (name, path) in files)
+{
+    float[] heard = Record(audio =>
+    {
+        DXSoundManager.Audio = audio;
+        Config.SystemVolume = 100; Config.SystemVolumeMuted = false;
+        var sound = new DXSound(path, SoundType.System);
+        sound.Play();
+        Thread.Sleep(80);
+        Check(sound.BufferList.Count == 1 && sound.BufferList[0].IsPlaying, $"{name}: DXSound plays it");
+        Thread.Sleep(Path.GetDirectoryName(path) == work ? 350 : 200);
+        sound.DisposeSoundBuffer();
+        DXSoundManager.Audio = null;
+    });
+    if (Path.GetDirectoryName(path) == work)
+        Check(Math.Abs(Pitch(Loud(heard)) - 440) < 10 && Math.Abs(Heard(heard) - 0.3) <= 0.06, $"{name}: heard at the right pitch and length ({Pitch(Loud(heard)):F0} Hz, {Heard(heard):F2} s)");
+    else
+        Check(Heard(heard, 0.005) > 0.05, $"{name}: heard ({Heard(heard, 0.005):F2} s)");
+}
+
+// DXSound's own rules: overlap limit, loop, stop, volume from the options.
+Record(audio =>
+{
+    DXSoundManager.Audio = audio;
+    Config.SoundOverLap = 3;
+    var sound = new DXSound(files[0].Path, SoundType.Magic);
+    Config.MagicVolume = 100; Config.MagicVolumeMuted = false;
+    sound.SetVolume();
+    for (int i = 0; i < 5; i++) sound.Play();
+    Check(sound.BufferList.Count == 3 && sound.BufferList.All(v => v.IsPlaying), "overlapping plays use up to SoundOverLap voices");
+    Config.MagicVolumeMuted = true;
+    sound.SetVolume();
+    Check(sound.BufferList.All(v => v.Volume == -10000), "muting the sound type in the options mutes its voices");
+    sound.Stop();
+    Check(sound.BufferList.All(v => !v.IsPlaying), "Stop stops every voice");
+    sound.DisposeSoundBuffer();
+
+    var music = new DXSound(files[0].Path, SoundType.Music) { Loop = true };
+    music.Play(); music.Play();
+    Thread.Sleep(450);
+    Check(music.BufferList.Count == 1 && music.BufferList[0].IsPlaying, "background music loops on one voice");
+    music.Stop();
+    Check(!music.BufferList[0].IsPlaying, "and stops");
+    music.DisposeSoundBuffer();
+    DXSoundManager.Audio = null;
+});
+
+// The default on Windows, DirectSound, behind the same interfaces (played at volume -10000: silent). Skipped without a sound card.
+try
+{
+    using var window = new System.Windows.Forms.Form();
+    using var direct = new DirectSoundAudio(window.Handle);
+    IAudioVoice voice = direct.CreateClip(PcmFormat.Pcm16(44100, 1), Sine(44100, 1, 0.5)).CreateVoice();
+    voice.Volume = -10000;
+    voice.Play(false);
+    Thread.Sleep(60);
+    Check(voice.IsPlaying && voice.Volume == -10000, "DirectSound: a voice plays (silently)");
+    voice.Stop();
+    Check(!voice.IsPlaying && voice.Position == 0, "DirectSound: Stop stops and goes back to the start");
+    DXSoundManager.Audio = direct;
+    Config.SystemVolumeMuted = true;
+    var sound = new DXSound(files[3].Path, SoundType.System); // 32-bit float, as DirectSound played it before
+    sound.Play();
+    Check(sound.BufferList.Count == 1 && sound.BufferList[0].IsPlaying, "DirectSound: DXSound plays a game sound as before");
+    sound.DisposeSoundBuffer();
+    DXSoundManager.Audio = null;
+}
+catch (SharpDX.SharpDXException ex)
+{
+    Console.WriteLine("  skip DirectSound: no sound device here (" + ex.ResultCode + ")");
+}
+
+try { Directory.Delete(work, true); } catch (IOException) { }
+Console.WriteLine(failures == 0 ? $"Passed {checks} audio checks." : $"{failures} of {checks} audio checks failed.");
+return failures == 0 ? 0 : 1;
