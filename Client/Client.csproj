@@ -46,6 +46,10 @@
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <OutputPath>..\..\Debug\ClientPortable\</OutputPath>
   </PropertyGroup>
+  <!-- macOS: Vulkan through MoltenVK (Silk.NET.Vulkan loads libMoltenVK.dylib when there is no libvulkan.dylib). -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Silk.NET.MoltenVK.Native" Version="2.23.0" />
+  </ItemGroup>
   <!-- Windows only: the WinForms window and its resources, the WinForms input glue, DirectSound. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <EmbeddedResource Remove="**\*.resx" />

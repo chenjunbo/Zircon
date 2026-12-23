@@ -11,7 +11,8 @@ namespace Shared.Rendering
 {
     public static partial class RenderingPipelineManager
     {
-        private const string DefaultPipelineId = RenderingPipelineIds.SilkDXD3D11;
+        // P4-7: Direct3D exists only on Windows; elsewhere Vulkan (MoltenVK on macOS).
+        private static string DefaultPipelineId => OperatingSystem.IsWindows() ? RenderingPipelineIds.SilkDXD3D11 : RenderingPipelineIds.SilkVulkan;
         private static readonly Dictionary<string, Func<IRenderingPipeline>> PipelineFactories = new(StringComparer.OrdinalIgnoreCase)
         {
             { RenderingPipelineIds.SilkDXD3D11, () => new SilkD3D11.SilkD3D11RenderingPipeline() },
@@ -375,6 +376,8 @@ namespace Shared.Rendering
         public static string NormalizePipelineId(string pipelineId)
         {
             string requestedId = string.IsNullOrWhiteSpace(pipelineId) ? DefaultPipelineId : pipelineId;
+            if (!OperatingSystem.IsWindows() && string.Equals(requestedId, RenderingPipelineIds.SilkDXD3D11, StringComparison.OrdinalIgnoreCase))
+                requestedId = RenderingPipelineIds.SilkVulkan;
 
             if (IsDefaultPipelineOnly)
                 return DefaultPipelineId;

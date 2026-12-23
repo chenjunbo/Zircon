@@ -46,6 +46,14 @@ namespace Shared.Rendering
             int width = Math.Max(1, clientSize.Width), height = Math.Max(1, clientSize.Height);
             if (vulkan)
             {
+                // P4-7: on macOS SDL looks for the Vulkan library by name only; an app started from Finder runs in "/",
+                // so give it the MoltenVK published next to the program (Silk.NET.Vulkan finds the same file itself).
+                if (OperatingSystem.IsMacOS())
+                {
+                    string moltenVk = System.IO.Path.Combine(AppContext.BaseDirectory, "libMoltenVK.dylib");
+                    if (System.IO.File.Exists(moltenVk) && Sdl.VulkanLoadLibrary(moltenVk) != 0)
+                        VulkanError = Error();
+                }
                 _window = Sdl.CreateWindow(title, Sdl.WindowposCentered, Sdl.WindowposCentered, width, height, flags | (uint)WindowFlags.Vulkan);
                 if (_window == null)
                     VulkanError = Error();

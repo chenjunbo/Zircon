@@ -1,0 +1,136 @@
+# P4-7: builds the macOS client as Zircon.app (Apple silicon and Intel) and packs each in a .tar.gz that keeps the
+# Unix permissions (a zip made on Windows loses the executable bit). Runs on Windows or macOS with PowerShell 7.
+#
+#   pwsh Tools/BuildMacApp.ps1 [-Output artifacts/mac] [-Runtimes osx-arm64,osx-x64] [-Version 1.0.0]
+#
+# The game's data is not inside the app: put Data, Map, Sound (and Zircon.ini) in the folder that holds Zircon.app;
+# the client and the Launcher both use that folder. Signing: see docs/ROADMAP_zh.md P4-7 (on the Mac, without an Apple
+# developer ID: xattr -cr Zircon.app && codesign --force --deep --sign - Zircon.app).
+param(
+    [string]$Output = "artifacts/mac",
+    [string[]]$Runtimes = @("osx-arm64", "osx-x64"),
+    [string]$Configuration = "Release",
+    [string]$Version = "1.0.0"
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$Output = if ([System.IO.Path]::IsPathRooted($Output)) { [System.IO.Path]::GetFullPath($Output) } else { [System.IO.Path]::GetFullPath((Join-Path $root $Output)) }
+New-Item -ItemType Directory -Force $Output | Out-Null
+
+function New-Icns([string]$icoPath, [string]$icnsPath) {
+    # icns holding PNG images: 'ic08' 256x256 and 'ic09' 512x512, made from the largest image of the .ico.
+    if (-not $IsWindows) { Write-Warning "No icon: making it needs System.Drawing (Windows)."; return $false }
+    Add-Type -AssemblyName System.Drawing
+    $icon = New-Object System.Drawing.Icon($icoPath, 512, 512)
+    $source = $icon.ToBitmap()
+    $chunks = New-Object System.Collections.Generic.List[byte[]]
+    foreach ($entry in @(@("ic08", 256), @("ic09", 512))) {
+        $bitmap = New-Object System.Drawing.Bitmap($entry[1], $entry[1])
+        $g = [System.Drawing.Graphics]::FromImage($bitmap)
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.DrawImage($source, 0, 0, $entry[1], $entry[1])
+        $g.Dispose()
+        $ms = New-Object System.IO.MemoryStream
+        $bitmap.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+        $bitmap.Dispose()
+        $png = $ms.ToArray()
+        $chunk = New-Object byte[] (8 + $png.Length)
+        [System.Text.Encoding]::ASCII.GetBytes($entry[0]).CopyTo($chunk, 0)
+        $len = [System.BitConverter]::GetBytes([int](8 + $png.Length)); [Array]::Reverse($len); $len.CopyTo($chunk, 4)
+        $png.CopyTo($chunk, 8)
+        $chunks.Add($chunk)
+    }
+    $source.Dispose(); $icon.Dispose()
+    $total = 8; foreach ($c in $chunks) { $total += $c.Length }
+    $file = New-Object byte[] $total
+    [System.Text.Encoding]::ASCII.GetBytes("icns").CopyTo($file, 0)
+    $len = [System.BitConverter]::GetBytes([int]$total); [Array]::Reverse($len); $len.CopyTo($file, 4)
+    $at = 8; foreach ($c in $chunks) { $c.CopyTo($file, $at); $at += $c.Length }
+    [System.IO.File]::WriteAllBytes($icnsPath, $file)
+    return $true
+}
+
+function Write-TarGz([string]$folder, [string]$top, [string]$target) {
+    # Entries under "$top/", folders and programs 755 (Contents/MacOS/Zircon, *.dylib), other files 644.
+    $file = [System.IO.File]::Create($target)
+    $gz = New-Object System.IO.Compression.GZipStream($file, [System.IO.Compression.CompressionLevel]::Optimal)
+    $tar = [System.Formats.Tar.TarWriter]::new($gz, [System.Formats.Tar.TarEntryFormat]::Pax, $false)
+    $exec = [System.IO.UnixFileMode]"UserRead, UserWrite, UserExecute, GroupRead, GroupExecute, OtherRead, OtherExecute"
+    $plain = [System.IO.UnixFileMode]"UserRead, UserWrite, GroupRead, OtherRead"
+    $base = (Get-Item $folder).FullName
+    $items = @(Get-Item $folder) + @(Get-ChildItem $folder -Recurse | Sort-Object FullName)
+    foreach ($item in $items) {
+        $relative = [System.IO.Path]::GetRelativePath($base, $item.FullName).Replace('\', '/')
+        $name = if ($relative -eq ".") { "$top/" } else { "$top/$relative" }
+        if ($item.PSIsContainer) {
+            $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::Directory, ($name.TrimEnd('/') + "/"))
+            $entry.Mode = $exec
+            $tar.WriteEntry($entry)
+            continue
+        }
+        $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::RegularFile, $name)
+        $isProgram = $relative -eq "Contents/MacOS/Zircon" -or $relative.EndsWith(".dylib")
+        $entry.Mode = if ($isProgram) { $exec } else { $plain }
+        $stream = [System.IO.File]::OpenRead($item.FullName)
+        $entry.DataStream = $stream
+        $tar.WriteEntry($entry)
+        $stream.Dispose()
+    }
+    $tar.Dispose(); $gz.Dispose(); $file.Dispose()
+}
+
+foreach ($rid in $Runtimes) {
+    Write-Host "== $rid"
+    $publish = Join-Path $Output "publish-$rid"
+    if (Test-Path $publish) { Remove-Item -Recurse -Force $publish }
+    dotnet publish (Join-Path $root "Client/Client.csproj") -f net10.0 -c $Configuration -r $rid --self-contained -o $publish -p:Version=$Version
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $rid" }
+
+    $app = Join-Path $Output "$rid/Zircon.app"
+    if (Test-Path $app) { Remove-Item -Recurse -Force $app }
+    $macos = Join-Path $app "Contents/MacOS"
+    $resources = Join-Path $app "Contents/Resources"
+    New-Item -ItemType Directory -Force $macos, $resources | Out-Null
+    Copy-Item -Recurse (Join-Path $publish "*") $macos
+    Get-ChildItem $macos -Recurse -Filter *.pdb | Remove-Item
+
+    $hasIcon = New-Icns (Join-Path $root "Client/Zircon.ico") (Join-Path $resources "Zircon.icns")
+    $iconLine = if ($hasIcon) { "`n    <key>CFBundleIconFile</key>`n    <string>Zircon</string>" } else { "" }
+    $plist = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Zircon</string>
+    <key>CFBundleDisplayName</key>
+    <string>Legend of Mir 3</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.zircon.client</string>
+    <key>CFBundleExecutable</key>
+    <string>Zircon</string>$iconLine
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$Version</string>
+    <key>CFBundleVersion</key>
+    <string>$Version</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.role-playing-games</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+"@
+    [System.IO.File]::WriteAllText((Join-Path $app "Contents/Info.plist"), $plist.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    [xml]$check = Get-Content -Raw (Join-Path $app "Contents/Info.plist")   # fails here if the plist is not valid XML
+
+    $tarPath = Join-Path $Output "Zircon-$rid.tar.gz"
+    Write-TarGz $app "Zircon.app" $tarPath
+    Remove-Item -Recurse -Force $publish
+    Write-Host "   $app"
+    Write-Host "   $tarPath"
+}

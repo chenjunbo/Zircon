@@ -27,6 +27,17 @@ Check(PortablePath.Native(@".\Map\0.map") == PathUtil.Native(@".\Map\0.map"), "R
 Check(File.Exists(PathUtil.Native(@".\Data\Pallete.png")), "a Windows-style path finds Data/Pallete.png");
 if (unix) Check(!File.Exists(@".\Data\Pallete.png"), "without it the Windows-style path is a different (missing) file on this system");
 
+// Renderer: Direct3D only on Windows; elsewhere the default and a saved "DirectX 11" are Vulkan (MoltenVK on macOS).
+string d3d = RenderingPipelineManager.NormalizePipelineId(RenderingPipelineIds.SilkDXD3D11);
+Check(unix ? d3d == RenderingPipelineIds.SilkVulkan && RenderingPipelineManager.DefaultPipelineIdentifier == RenderingPipelineIds.SilkVulkan
+           : d3d == RenderingPipelineIds.SilkDXD3D11 && RenderingPipelineManager.DefaultPipelineIdentifier == RenderingPipelineIds.SilkDXD3D11,
+    $"renderer: \"DirectX 11\" becomes {d3d}, default {RenderingPipelineManager.DefaultPipelineIdentifier}");
+
+// The client folder: the program's folder, or the folder holding Zircon.app (Finder starts apps in "/").
+if (unix)
+    Check(PatchUpdater.ClientFolderFor("/Users/player/Games/Zircon.app/Contents/MacOS/", null) == "/Users/player/Games/"
+          && PatchUpdater.ClientFolderFor("/opt/zircon/", null) == "/opt/zircon/", "client folder: the folder holding Zircon.app, else the program's folder");
+
 // Font stand-in (on Windows the real System.Drawing.Font: same members).
 using (Font font = new Font("Microsoft Sans Serif", 9F, FontStyle.Bold))
 {
