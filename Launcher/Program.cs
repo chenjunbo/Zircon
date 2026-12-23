@@ -1,36 +1,108 @@
-﻿using DevExpress.LookAndFeel;
-using DevExpress.Skins;
-using DevExpress.UserSkins;
-using Library;
 using System;
+using System.IO;
+using System.Linq;
 using System.Reflection;
-using System.Windows.Forms;
+using System.Threading.Tasks;
+using Avalonia;
+using Library;
 
 namespace Launcher
 {
     static class Program
     {
-        public const string PatcherFileName = @".\Patcher.exe";
+        /// <summary>The client folder: where the launcher is, or <c>--folder</c>.</summary>
+        public static string ClientFolder { get; private set; } = AppContext.BaseDirectory;
 
         /// <summary>
-        /// The main entry point for the application.
+        /// <c>Launcher</c> opens the window. <c>Launcher --update [--repair]</c> updates without a window (for servers, scripts
+        /// and tests) and exits 0 when every file is up to date, 1 when some failed, 2 for wrong arguments, 3 when the launcher
+        /// must be started again. <c>--folder path</c> updates that client folder, with the [Patcher] settings of its own
+        /// Launcher.ini, instead of the launcher's; <c>--host url</c> sets the patch site for this run only.
         /// </summary>
         [STAThread]
-        static void Main()
+        static int Main(string[] args)
         {
-            ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
+            int f = Array.IndexOf(args, "--folder");
+            if (f >= 0)
+            {
+                if (f + 1 >= args.Length || !Directory.Exists(args[f + 1])) { Console.Error.WriteLine("Usage: Launcher [--update [--repair]] [--folder <client folder>]"); return 2; }
+                ClientFolder = Path.GetFullPath(args[f + 1]);
+            }
+            int h = Array.IndexOf(args, "--host");
+            string host = h >= 0 && h + 1 < args.Length ? args[h + 1] : null;
+            if (h >= 0 && (host == null || !Uri.TryCreate(host, UriKind.Absolute, out Uri hostUri) || (hostUri.Scheme != "http" && hostUri.Scheme != "https")))
+            {
+                Console.Error.WriteLine("--host needs an http:// or https:// address");
+                return 2;
+            }
+            Directory.SetCurrentDirectory(ClientFolder);
+            // ConfigReader reads Launcher.ini next to the program; another folder's own file is read here.
+            if (f >= 0) LoadPatcherSettings(Path.Combine(ClientFolder, "Launcher.ini"));
+            else ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
+            if (host != null) Config.Host = host;
+            PatchUpdater.CleanUp(ClientFolder);
 
-            Application.EnableVisualStyles();
-            Application.SetHighDpiMode(HighDpiMode.SystemAware);
-            Application.SetCompatibleTextRenderingDefault(false);
+            if (args.Contains("--update"))
+            {
+                int code = RunConsole(args.Contains("--repair")).GetAwaiter().GetResult();
+                if (f < 0 && host == null) ConfigReader.Save(typeof(Config).Assembly);
+                return code;
+            }
 
-            BonusSkins.Register();
-            SkinManager.EnableFormSkins();
-            UserLookAndFeel.Default.SetSkinStyle("DevExpress Style");
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            if (f < 0 && host == null) ConfigReader.Save(typeof(Config).Assembly); // a --folder / --host run does not change the launcher's own file
+            return 0;
+        }
 
-            Application.Run(new LMain());
+        /// <summary>The [Patcher] keys of a Launcher.ini (Host, UseLogin, Username, Password).</summary>
+        private static void LoadPatcherSettings(string path)
+        {
+            if (!File.Exists(path)) return;
+            string section = "";
+            foreach (string raw in File.ReadAllLines(path))
+            {
+                string line = raw.Trim();
+                if (line.StartsWith("[") && line.EndsWith("]")) { section = line[1..^1].Trim(); continue; }
+                int eq = line.IndexOf('=');
+                if (eq <= 0 || !section.Equals("Patcher", StringComparison.OrdinalIgnoreCase)) continue;
+                string key = line[..eq].Trim(), value = line[(eq + 1)..].Trim();
+                switch (key)
+                {
+                    case "Host": Config.Host = value; break;
+                    case "UseLogin": Config.UseLogin = bool.TryParse(value, out bool b) && b; break;
+                    case "Username": Config.Username = value; break;
+                    case "Password": Config.Password = value; break;
+                }
+            }
+        }
 
-            ConfigReader.Save(typeof(Config).Assembly);
+        public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+
+        public static PatchUpdater NewUpdater() => new PatchUpdater
+        {
+            ClientFolder = ClientFolder,
+            Host = Config.Host,
+            Username = Config.UseLogin ? Config.Username : null,
+            Password = Config.UseLogin ? Config.Password : null,
+        };
+
+        private static async Task<int> RunConsole(bool repair)
+        {
+            var updater = NewUpdater();
+            string last = null;
+            updater.Progress += p => { if (p.Status != last) { last = p.Status; Console.WriteLine(p.Status + (p.Total > 0 ? $" ({p.Done}/{p.Total} bytes)" : "")); } };
+            PatchUpdateResult r = await updater.RunAsync(repair);
+            if (!r.Ok) { Console.Error.WriteLine(r.Error); return 1; }
+            Console.WriteLine($"Checked {r.Checked} file(s), updated {r.Updated.Count}, failed {r.Failed.Count}.");
+            foreach (string f in r.Failed) Console.Error.WriteLine("Failed: " + f);
+            if (r.RestartNeeded) { Console.WriteLine("The launcher's own files were updated: start it again."); return 3; }
+            return r.Failed.Count == 0 ? 0 : 1;
+        }
+
+        public static string GameFile()
+        {
+            string name = string.IsNullOrWhiteSpace(Config.ClientFileName) ? (OperatingSystem.IsWindows() ? "Zircon.exe" : "Zircon") : Config.ClientFileName.Trim();
+            return Path.Combine(ClientFolder, name);
         }
     }
 }

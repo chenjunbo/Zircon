@@ -18,10 +18,11 @@ PatchManager ----> LibraryCore
 RenderingCacheChecks -> RenderingCore
 LabelRenderingChecks -> Client
 ItemPacketChecks -> ServerLibrary
-LibraryCore, RenderingCore, ImageManager, Launcher, Patcher: no ProjectReference
+Launcher -> LibraryCore (PatchUpdater, ConfigReader)
+LibraryCore, RenderingCore, ImageManager: no ProjectReference
 ```
 
-Launcher compiles linked `LibraryCore/ConfigReader.cs` and `LibraryCore/Time.cs`; this is a source dependency despite having no project reference. GroundLootChecks similarly links selected client source files. Package/binary references remain separate from this graph.
+GroundLootChecks similarly links selected client source files. Package/binary references remain separate from this graph.
 
 ## Projects and entry points
 
@@ -29,15 +30,14 @@ Launcher compiles linked `LibraryCore/ConfigReader.cs` and `LibraryCore/Time.cs`
 | --- | --- | --- |
 | LibraryCore / library | `LibraryCore/Globals.cs` transfer structures and registries; `SystemModels` definitions; `Network`; `MirDB`; `Enum.cs`, `Stat.cs`, `FrameSet.cs`, `ConfigReader.cs` | Client, ServerCore, ServerLibrary, PluginCore, PluginStandalone, PatchManager |
 | ServerLibrary / library | `Envir/SEnvir.cs`, `SConnection.cs`; `Models` simulation, `Models/Magics`, `Models/Monsters`; `DBModels`; configuration/commands/events | ServerCore |
-| ServerCore / Exe | `Program.Main` loads configuration/encryption, starts SEnvir and the web admin (`WebAdmin/`, `wwwroot/`: dashboard, accounts, content editor, map view, settings, patches, plugins), handles console cancellation; replaced the removed DevExpress `Server` project (ROADMAP P1-21) | Console host, any OS |
+| ServerCore / Exe | `Program.Main` loads configuration/encryption, starts SEnvir and the web admin (`WebAdmin/`, `wwwroot/`: dashboard, accounts, content editor, map view, settings, patches, plugins), handles console cancellation; replaced the removed WinForms `Server` project (ROADMAP P1-21) | Console host, any OS |
 | Client / WinExe (`Zircon`) | `Program.Main → TargetForm`, graphics initialization/message loop; `Envir`, `Models`, `Scenes`, `Controls`, `UserModels` | Player application |
 | RenderingCore / library | `Rendering/IRenderingPipeline.cs`, `RenderingPipelineManager.cs`, backend directories; `Library/MirLibrary.cs`, `LibraryFormat` | Client, LibraryEditor, RenderingCacheChecks |
 | LibraryEditor / WinExe | `Program.Main → LMain`; `Mir3Library.cs`, legacy readers, conversion/save option dialogs | Asset editor |
 | ImageManager / WinExe | `Program.Main → IMain`; batch WTL conversion and image-folder packing | Independent conversion application |
 | PluginCore / library | `IServerPlugin`, `PluginLoader` (no UI, net10.0; P3-5) | ServerCore, PluginStandalone |
 | PluginStandalone / Exe | `Program.Main`: `list` / `run` plugin actions on a System.db from the command line | Plugin host |
-| Launcher / WinExe | `Program.Main → LMain`; `PatchInformation.cs`, `Config.cs`; download/check patch files and launch Zircon | Distribution application |
-| Patcher / WinExe | `Program.Main → PMain`; takes replacement source/destination arguments, waits, moves file and restarts launcher | Launcher invokes `Patcher.exe` |
+| Launcher / Avalonia app (net10.0, any OS) | `Program.Main → App → MainWindow`, or `--update` without a window; update by `LibraryCore/PatchUpdater.cs`, then start the game | Distribution application; replaces its own files by renaming (no Patcher) |
 | PatchManager / WinExe | `Program.Main → PMain`; patch manifest/checksum generation and upload | Creates files consumed by Launcher |
 
 `ServerLibrary` source uses `Server.*` namespaces, not `ServerLibrary.*`. RenderingCore's public source uses `Shared.Rendering` / `Shared.Envir`.
@@ -53,4 +53,4 @@ Launcher compiles linked `LibraryCore/ConfigReader.cs` and `LibraryCore/Time.cs`
 * `SharedRendering` is not a project in the current solution/reference graph. Start graphics work in RenderingCore; do not select a similarly named output directory as authority.
 * `ServerLibrary.Tests`, `BuildChecks`, `.build`, `tmp`, `artifacts` are not additional projects in the main solution. Temporary/generated content is not a canonical runtime extension point.
 
-Needs verification: a full clean build and external DevExpress/native dependency availability were not tested for this documentation-only change. Inspect project-specific output paths before building: several configurations write outside the source tree.
+Needs verification: a full clean build and external native dependency availability were not tested for this documentation-only change. Inspect project-specific output paths before building: several configurations write outside the source tree.

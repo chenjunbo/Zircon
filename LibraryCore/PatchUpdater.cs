@@ -1,0 +1,232 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Library
+{
+    /// <summary>What the updater is doing, for the launcher's window or console.</summary>
+    public sealed class PatchProgress
+    {
+        public string Status { get; init; }
+        /// <summary>Compressed bytes downloaded so far and in all (0 until the files are checked).</summary>
+        public long Done { get; init; }
+        public long Total { get; init; }
+    }
+
+    public sealed class PatchUpdateResult
+    {
+        public bool Ok { get; init; }
+        public string Error { get; init; }
+        public int Checked { get; init; }
+        public List<string> Updated { get; } = new();
+        public List<string> Failed { get; } = new();
+        /// <summary>Files that were in use (the running launcher's own files) were replaced: start the launcher again.</summary>
+        public bool RestartNeeded { get; set; }
+    }
+
+    /// <summary>
+    /// P3-1: the launcher's update, without a window (any OS). Same steps and files as the upstream Launcher (LMain):
+    /// download <c>PList.Bin</c> from the patch site, compare with <c>Version.bin</c> and the files' MD5, download the
+    /// changed files' <c>.gz</c> copies into <c>Patch/</c>, unpack them, write <c>Version.bin</c>.
+    /// Differences: a list entry that would leave the client folder is refused; a file listed in Version.bin but missing on
+    /// disk is downloaded again; every unpacked file is checked against its MD5; a file that is in use (the running launcher's
+    /// own files, a running game) is replaced by renaming it to <c>.old</c> first (allowed on Windows, Linux and macOS), so no
+    /// Patcher.exe is needed; <see cref="CleanUp"/> removes the <c>.old</c> files at the next start.
+    /// </summary>
+    public sealed class PatchUpdater
+    {
+        public const string VersionFileName = "Version.bin", PatchFolderName = "Patch";
+
+        /// <summary>The client folder (where the game files go).</summary>
+        public string ClientFolder { get; init; }
+        /// <summary>The patch site, ending with '/', e.g. <c>https://example.com/patch/</c> or a ServerCore's <c>/patch/</c>.</summary>
+        public string Host { get; init; }
+        /// <summary>HTTP basic sign-in to the patch site (Launcher.ini UseLogin).</summary>
+        public string Username { get; init; }
+        public string Password { get; init; }
+        public HttpMessageHandler Handler { get; init; }
+
+        public event Action<PatchProgress> Progress;
+
+        private long _done, _total;
+        private void Report(string status) => Progress?.Invoke(new PatchProgress { Status = status, Done = Interlocked.Read(ref _done), Total = _total });
+
+        /// <summary>The list of files renamed to .old because they were in use (removed by <see cref="CleanUp"/>).</summary>
+        public const string OldFilesList = "Version.bin.old";
+
+        /// <summary>Removes the .old copies an earlier update left (call when the launcher starts). Returns how many went.</summary>
+        public static int CleanUp(string clientFolder)
+        {
+            string list = Path.Combine(clientFolder, OldFilesList);
+            if (!File.Exists(list)) return 0;
+            int removed = 0;
+            var left = new List<string>();
+            foreach (string line in File.ReadAllLines(list))
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                string path = Path.Combine(clientFolder, line);
+                if (!path.EndsWith(".old", StringComparison.Ordinal)) continue;
+                try { if (File.Exists(path)) File.Delete(path); removed++; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { left.Add(line); }
+            }
+            if (left.Count == 0) File.Delete(list); else File.WriteAllLines(list, left);
+            return removed;
+        }
+
+        /// <summary>The local path of a list entry, or null when it would leave the client folder.</summary>
+        public string LocalPath(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return null;
+            string root = Path.GetFullPath(ClientFolder);
+            if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
+            string relative = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+            if (Path.IsPathRooted(relative)) return null;
+            string full = Path.GetFullPath(Path.Combine(root, relative));
+            return full.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? full : null;
+        }
+
+        private HttpClient NewClient()
+        {
+            var client = Handler != null ? new HttpClient(Handler, disposeHandler: false) : new HttpClient();
+            client.Timeout = TimeSpan.FromMinutes(30);
+            if (!string.IsNullOrEmpty(Username))
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Username}:{Password}")));
+            return client;
+        }
+
+        private static string Join(string host, string name) => (host.EndsWith("/") ? host : host + "/") + Uri.EscapeDataString(name).Replace("%2F", "/");
+
+        public async Task<PatchUpdateResult> RunAsync(bool repair, CancellationToken cancel = default)
+        {
+            _done = 0; _total = 0;
+            using HttpClient client = NewClient();
+
+            Report("Downloading the patch list");
+            List<PatchFile> live;
+            try
+            {
+                using var response = await client.GetAsync(Join(Host, PatchBuilder.ListFileName) + "?nocache=" + Guid.NewGuid().ToString("N"), cancel);
+                response.EnsureSuccessStatusCode();
+                using var stream = new MemoryStream(await response.Content.ReadAsByteArrayAsync(cancel));
+                live = PatchBuilder.ReadList(stream);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or EndOfStreamException or TaskCanceledException or UriFormatException or InvalidOperationException)
+            {
+                return new PatchUpdateResult { Ok = false, Error = "The patch list could not be downloaded: " + ex.Message };
+            }
+
+            List<PatchFile> current = repair ? null : PatchBuilder.ReadList(Path.Combine(ClientFolder, VersionFileName));
+            var result = new PatchUpdateResult { Ok = true, Checked = live.Count };
+            var todo = new List<PatchFile>();
+            for (int i = 0; i < live.Count; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                PatchFile file = live[i];
+                if (i % 50 == 0 || i == live.Count - 1) Report($"Checking files: {i + 1} of {live.Count}");
+                string local = LocalPath(file.FileName);
+                if (local == null) { result.Failed.Add(file.FileName); file.CheckSum = new byte[8]; continue; } // refused: outside the client folder
+                if (File.Exists(local))
+                {
+                    if (current != null && current.Any(x => x.FileName == file.FileName && Same(x.CheckSum, file.CheckSum))) continue;
+                    byte[] sum;
+                    using (var md5 = MD5.Create())
+                    using (var s = File.OpenRead(local))
+                        sum = await md5.ComputeHashAsync(s, cancel);
+                    if (Same(sum, file.CheckSum)) continue;
+                }
+                todo.Add(file);
+                _total += file.CompressedLength;
+            }
+
+            string patchFolder = Path.Combine(ClientFolder, PatchFolderName);
+            var oldFiles = new List<string>();
+            foreach (PatchFile file in todo)
+            {
+                cancel.ThrowIfCancellationRequested();
+                Report($"Downloading {file.FileName}");
+                string web = PatchBuilder.WebName(file.FileName);
+                string gz = Path.Combine(patchFolder, web);
+                string local = LocalPath(file.FileName);
+                try
+                {
+                    Directory.CreateDirectory(patchFolder);
+                    using (var response = await client.GetAsync(Join(Host, web), HttpCompletionOption.ResponseHeadersRead, cancel))
+                    {
+                        response.EnsureSuccessStatusCode();
+                        using var from = await response.Content.ReadAsStreamAsync(cancel);
+                        using var to = new FileStream(gz, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+                        byte[] buffer = new byte[81920];
+                        int read;
+                        while ((read = await from.ReadAsync(buffer, cancel)) > 0)
+                        {
+                            await to.WriteAsync(buffer.AsMemory(0, read), cancel);
+                            Interlocked.Add(ref _done, read);
+                            Report($"Downloading {file.FileName}");
+                        }
+                    }
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(local));
+                    string temp = local + ".part";
+                    using (var from = File.OpenRead(gz))
+                    using (var unzip = new GZipStream(from, CompressionMode.Decompress))
+                    using (var to = File.Create(temp))
+                        await unzip.CopyToAsync(to, cancel);
+
+                    byte[] sum;
+                    using (var md5 = MD5.Create())
+                    using (var s = File.OpenRead(temp))
+                        sum = await md5.ComputeHashAsync(s, cancel);
+                    if (!Same(sum, file.CheckSum)) { File.Delete(temp); throw new InvalidDataException("the unpacked file does not match its checksum"); }
+
+                    // Keep the permissions of the file being replaced (the executable bit on Linux / macOS).
+                    UnixFileMode? mode = !OperatingSystem.IsWindows() && File.Exists(local) ? File.GetUnixFileMode(local) : null;
+                    try
+                    {
+                        File.Move(temp, local, overwrite: true);
+                        if (mode != null) File.SetUnixFileMode(local, mode.Value);
+                    }
+                    catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && File.Exists(local))
+                    {
+                        // In use (a loaded program file): move it aside, then put the new one in its place.
+                        File.Move(local, local + ".old", overwrite: true);
+                        File.Move(temp, local);
+                        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(local, File.GetUnixFileMode(local + ".old"));
+                        oldFiles.Add(Path.GetRelativePath(ClientFolder, local + ".old"));
+                        result.RestartNeeded = true;
+                    }
+                    result.Updated.Add(file.FileName);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    // As the upstream Launcher: a failed file is not written to Version.bin as up to date.
+                    file.CheckSum = new byte[8];
+                    result.Failed.Add(file.FileName + ": " + ex.Message);
+                }
+            }
+
+            try
+            {
+                using (var fs = File.Create(Path.Combine(ClientFolder, VersionFileName)))
+                    PatchBuilder.WriteList(fs, live);
+                if (Directory.Exists(patchFolder)) Directory.Delete(patchFolder, true);
+            }
+            catch (IOException) { }
+
+            if (oldFiles.Count > 0)
+                try { File.AppendAllLines(Path.Combine(ClientFolder, OldFilesList), oldFiles); } catch (IOException) { }
+
+            Report(result.Failed.Count == 0 ? "Complete" : $"Complete, {result.Failed.Count} file(s) failed");
+            return result;
+        }
+
+        private static bool Same(byte[] a, byte[] b) => a != null && b != null && a.Length == b.Length && a.AsSpan().SequenceEqual(b);
+    }
+}

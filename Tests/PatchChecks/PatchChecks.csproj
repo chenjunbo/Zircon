@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../LibraryCore/LibraryCore.csproj" />
+    <!-- Built first so its update mode can be run (P3-1). -->
+    <ProjectReference Include="../../Launcher/Launcher.csproj" ReferenceOutputAssembly="false" />
     <!-- The Launcher's own list reader, used as the reference for what a Launcher reads. -->
     <Compile Include="../../Launcher/PatchInformation.cs" Link="Launcher/PatchInformation.cs" />
   </ItemGroup>

@@ -1,45 +1,28 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- P3-1: the launcher on Avalonia (Windows, macOS, Linux). It only updates the client (decision 16 ①)
+       from the upstream HTTP patch (decision 19 ①); the update itself is LibraryCore/PatchUpdater.cs.
+       Avalonia's build telemetry can be turned off with the environment variable AVALONIA_TELEMETRY_OPTOUT=1. -->
   <PropertyGroup>
-    <TargetFramework>net10.0-windows8.0</TargetFramework>
-    <Platform Condition=" '$(Platform)' == '' ">x86</Platform>
+    <TargetFramework>net10.0</TargetFramework>
     <OutputType>WinExe</OutputType>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-    <UseWindowsForms>true</UseWindowsForms>
-    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
-  </PropertyGroup>
-  <PropertyGroup>  
-   <SatelliteResourceLanguages>en</SatelliteResourceLanguages>  
-  </PropertyGroup> 
-  <PropertyGroup>
-	<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-	<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
-    <OutputPath>..\..\Debug\Client\</OutputPath>
-    <GenerateSerializationAssemblies>Off</GenerateSerializationAssemblies>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
-    <OutputPath>..\..\Debug\Client\</OutputPath>
-  </PropertyGroup>
-  <PropertyGroup>
+    <Nullable>disable</Nullable>
     <ApplicationIcon>Zircon.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <OutputPath>..\..\Debug\Client\</OutputPath>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\LibraryCore\ConfigReader.cs">
-      <Link>ConfigReader.cs</Link>
-    </Compile>
-    <Compile Include="..\LibraryCore\Time.cs">
-      <Link>Time.cs</Link>
-    </Compile>
+    <ProjectReference Include="..\LibraryCore\LibraryCore.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Zircon.ico" />
+    <AvaloniaResource Include="Resources\PatchHeader.png" />
+    <AvaloniaResource Include="Zircon.ico" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="DevExpress.Win" Version="25.2.6" />
-    <PackageReference Include="DevExpress.Win.BonusSkins" Version="25.2.6" />
-    <PackageReference Include="DevExpress.Win.Design" Version="25.2.6" />
-    <PackageReference Include="System.Data.DataSetExtensions" Version="4.5.0" />
-    <PackageReference Include="System.Data.SqlClient" Version="4.9.0" />
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
   </ItemGroup>
 </Project>

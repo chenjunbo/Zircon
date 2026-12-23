@@ -10,7 +10,7 @@ using Server.Envir;
 
 namespace Server.WebAdmin
 {
-    /// <summary>Dashboard figures and server control (replaces the DevExpress SMain window and its buttons).</summary>
+    /// <summary>Dashboard figures and server control (replaces the old server window and its buttons).</summary>
     public static class DashboardEndpoints
     {
         public static void Map(IEndpointRouteBuilder app)

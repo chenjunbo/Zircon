@@ -13,7 +13,7 @@ using Server.Envir;
 namespace Server.WebAdmin
 {
     /// <summary>
-    /// Hosts the browser-based admin site (replacement for the DevExpress Server manager).
+    /// Hosts the browser-based admin site (replacement for the old Server manager window).
     /// Runs on its own threads; any access to game state must go through <see cref="MainThreadDispatcher"/>.
     /// </summary>
     public static class WebAdminHost

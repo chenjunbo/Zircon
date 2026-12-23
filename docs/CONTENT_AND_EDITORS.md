@@ -2,7 +2,7 @@
 
 ## Game data editing is in the web admin
 
-The old DevExpress `Server` project was removed (ROADMAP P1-21). Game data is edited in the **web admin** of the headless
+The old WinForms `Server` project was removed (ROADMAP P1-21). Game data is edited in the **web admin** of the headless
 server (`ServerCore`). `ServerCore/WebAdmin/DbEditor.cs` opens its own **System-mode editor Session**, independent of the
 Users-mode Session that `ServerLibrary/Envir/SEnvir.cs` creates for the simulation. Do not confuse the two.
 
@@ -45,10 +45,10 @@ Use [RENDERING_AND_ASSETS](RENDERING_AND_ASSETS.md) for format and cache authori
 
 ## Patching boundary
 
-`PatchManager/PMain.cs` produces `PList.Bin`, gzipped payloads and uploads. `PatchManager/PatchInformation.cs` computes MD5 checksums and writes file metadata. `Launcher/LMain.cs` consumes the list, compares/downloads payloads, maintains Version.bin and launches Zircon.exe. Both use path flattening (`\\` replaced by `-`) for compressed web filenames.
+The patch is built by [LibraryCore/PatchBuilder.cs](../LibraryCore/PatchBuilder.cs) (used by `ServerCore --build-patch`, the web admin's client patch page and `PatchManager --build`): `PList.Bin` plus one gzipped copy per file, named with `\\` replaced by `-`. It is read by [LibraryCore/PatchUpdater.cs](../LibraryCore/PatchUpdater.cs), the update used by the launcher.
 
-`Launcher/PatchInformation.cs` reads the binary metadata in the writer's order; change these paired definitions together. Check gzip, filename handling and hash/length semantics at both ends before altering the manifest. Project/source references are listed in [PROJECT_MAP](PROJECT_MAP.md).
+The launcher ([Launcher/](../Launcher/), Avalonia, Windows / macOS / Linux, P3-1) only updates the client and starts the game (decisions 16 ① and 19 ①); the account signs in inside the client. `PatchUpdater` downloads `PList.Bin` (no cache), compares it with `Version.bin` and, for files not listed as current, their MD5; downloads changed `.gz` files into `Patch/`, unpacks each to `.part`, checks its MD5, then moves it in place; a file in use (the launcher's own files) is renamed to `.old` first and removed at the next start (`Version.bin.old` lists them), so no Patcher helper is needed. List entries outside the client folder are refused. Repair re-reads every file.
 
-`Patcher/Program.cs` stores two command-line arguments. `Patcher/PMain.cs` waits for the launcher to exit, replaces the destination with the supplied temporary file, then starts it. It is a launcher-update helper, not the game-data patch generator.
+Launcher command line: `Launcher --update [--repair] [--folder <client>] [--host <url>]` updates without a window (exit 0 ok, 1 failed, 2 arguments, 3 restart needed). Settings: `Launcher.ini` `[Patcher] Host / UseLogin / Username / Password`, `[Launcher] ClientFileName` (empty: Zircon.exe on Windows, Zircon elsewhere), `PatchNotesUrl`, `CheckOnStart`. The list format is shared by `PatchBuilder.ReadList/WriteList`; `Launcher/PatchInformation.cs` is the old reader kept as a reference for T-PATCH.
 
 Needs verification: deployment endpoints, external content/database files and operational publication procedures depend on installation configuration; no live publication was performed.

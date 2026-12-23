@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- P3-5: editor plugins without a user interface (no WinForms, no DevExpress), for the headless server on any OS.
+  <!-- P3-5: editor plugins without a user interface (no WinForms), for the headless server on any OS.
        Plugins offer actions; the web admin shows them (plugins page, content editor rows) and PluginStandalone runs them
        from the command line. See docs/PLUGINS.md. -->
   <PropertyGroup>

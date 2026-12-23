@@ -1,6 +1,6 @@
 # Editor plugins
 
-ROADMAP P3-5 replaced the DevExpress plugin interface (ribbon menus, WinForms forms, grid buttons) with one that has no
+ROADMAP P3-5 replaced the old WinForms plugin interface (ribbon menus, WinForms forms, grid buttons) with one that has no
 user interface, so plugins work with the headless server on any OS. **Old plugins (`AbstractStart<T>`, `IPluginForm`,
 `SetupMenu`, `IPluginGridActionProvider`) no longer load and must be ported** to the interface below.
 

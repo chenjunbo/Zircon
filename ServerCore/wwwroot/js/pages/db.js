@@ -1,4 +1,4 @@
-// Generic game data editor (replaces the DevExpress *InfoView grids): pick a table, search / sort / page its rows,
+// Generic game data editor (replaces the old server *InfoView grids): pick a table, search / sort / page its rows,
 // edit a row in a form, add, insert after, delete. Edits stay in the editor until "Save to System.db"; saved data is
 // used when the game world is next started. Route: #/db/<Type>[/<index>][?where=Field:index]
 (function () {
@@ -6,7 +6,7 @@
   const t = (k, v) => I18n.t(k, v);
   const DEFAULT_COLUMNS = 10;
 
-  // Content pages: each nav entry edits its own group of tables (the old DevExpress views); 'db' edits them all.
+  // Content pages: each nav entry edits its own group of tables (the old server views); 'db' edits them all.
   const GROUPS = {
     items: ['ItemInfo', 'ItemInfoStat', 'SetInfo', 'SetInfoStat', 'WeaponCraftStatInfo'],
     monsters: ['MonsterInfo', 'MonsterInfoStat', 'DropInfo', 'RespawnInfo'],

@@ -22,7 +22,7 @@
 
         #region Windows Form Designer generated code
 
-        // P3-4: standard WinForms controls (were DevExpress XtraEditors); same layout, names and handlers.
+        // P3-4: standard WinForms controls (were third-party editor controls); same layout, names and handlers.
         private void InitializeComponent()
         {
             this.SelectedFolderTextBox = new System.Windows.Forms.TextBox();

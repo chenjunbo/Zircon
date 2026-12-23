@@ -9,7 +9,7 @@ using Server.Envir;
 namespace Server.WebAdmin
 {
     /// <summary>
-    /// The map's look for the web admin map view, as the old DevExpress MapViewer drew it: floor tiles, and optionally the
+    /// The map's look for the web admin map view, as the old server MapViewer drew it: floor tiles, and optionally the
     /// objects standing on the map (houses, trees...), read from the client's art (<see cref="Config.WebAdminClientPath"/>).
     /// Works on any OS: the .Zl libraries are decoded here (DXT1 / DXT5 / BGRA), without DirectX.
     /// Reads the client's full <c>.map</c> file (the art layers are not in <c>.cmap</c> collision files).

@@ -15,7 +15,7 @@ using Server.Envir;
 namespace Server.WebAdmin
 {
     /// <summary>
-    /// Game content editor backing (replaces the DevExpress *InfoView grids): its own System-mode MirDB session, like
+    /// Game content editor backing (replaces the old server *InfoView grids): its own System-mode MirDB session, like
     /// SMain.Session in the WinForms server. Saving writes System.db; the running world keeps its loaded copy, so changes
     /// take effect when the world is next started. All access goes through <see cref="Run{T}"/> (one caller at a time).
     /// </summary>

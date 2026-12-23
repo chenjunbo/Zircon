@@ -30,7 +30,7 @@ Project names below mean their same-named `.csproj` in that project directory. A
 | Asset/library format | Build RenderingCore plus the changed authoring tool (LibraryEditor or ImageManager); build affected runtime consumers for API changes. | Pair writer output with current [runtime MirLibrary reader](../RenderingCore/Library/MirLibrary.cs), reopen in the relevant editor, and inspect real image/frame indices, offsets, shadows/overlays and supported codecs/versions. [LibraryEditor writer](../LibraryEditor/Mir3Library.cs) supports versioned/compressed containers; [ImageManager writer](../ImageManager/Mir3Library.cs) writes its own legacy layout. They are not interchangeable. Test each affected writer/reader pair with old and new samples. |
 | Web admin / editor | Build ServerCore; run T-WEB (`Tests/WebAdminChecks`) and, for plugins, T-PLUGIN (`Tests/PluginChecks`). | Open the relevant web admin page; create/edit/save/reopen representative data and check relationships. Include client definition delivery when edited system data is consumed there. |
 | Editor plugin / standalone host | Build PluginCore and affected Server or PluginStandalone host. | Load the actual plugin and exercise its menu/form/data workflow in the changed host. |
-| Launcher/patching | Build the changed Launcher, Patcher or PatchManager project. Manifest changes require both PatchManager and Launcher; self-update changes require Launcher and Patcher. | Round-trip the duplicated `PatchInformation` binary read/write format ([publisher](../PatchManager/PatchInformation.cs), [reader](../Launcher/PatchInformation.cs)); test download, checksum, extraction and repair in staging. Exercise Patcher source/destination arguments and launcher replacement/restart on disposable copies; verify the helper bundled by Launcher matches the intended Patcher build. |
+| Launcher/patching | Run T-PATCH (`Tests/PatchChecks`): it builds a patch, updates empty and changed folders through `PatchUpdater` (download, checksum, broken download, repair, file in use, paths outside the folder) and runs `Launcher --update` against a local web server. | Open the launcher window with `--folder` on a disposable folder and a `--host` you control, so it never reaches the default patch site; check update, repair and Start Game. |
 
 ## Existing focused checks
 
@@ -59,7 +59,6 @@ dotnet build RenderingCore/RenderingCore.csproj
 dotnet build LibraryEditor/LibraryEditor.csproj
 dotnet build ImageManager/ImageManager.csproj
 dotnet build Launcher/Launcher.csproj
-dotnet build Patcher/Patcher.csproj
 dotnet build PatchManager/PatchManager.csproj
 dotnet build PluginCore/PluginCore.csproj
 dotnet build PluginStandalone/PluginStandalone.csproj
@@ -75,7 +74,7 @@ dotnet run --project Tools/RenderingCacheChecks/RenderingCacheChecks.csproj -- -
 
 `--player-overlay` runs the production DrawOccludedComposite through `Tools/RenderingCacheChecks/PlayerOverlayChecks.cs`: rear-layer occlusion, screen-blended wings with opaque black backing over light/dark roofs, shadow-only coverage exclusion, unchanged world alpha/uncovered pixels, opaque/partial/overlapping foreground coverage and target-pool reuse. It also checks every pixel outside the player silhouette, identical capture state, and caller-state restoration after callback errors. Pass `--map-library "path/to/Housesc.Zl"` to include actual map-library image draws. DirectX 11 checks pixel values; Vulkan checks drawing and resource reuse without GPU readback. Live player assets, directions, mounts and map rendering still require in-game verification.
 
-Paths, SDK project structure and check arguments were inspected; these commands were not executed for this documentation-only change. Use .NET 10; Windows applications/rendering target `net10.0-windows8.0`. Graphics checks require Windows and an available matching graphics backend. DevExpress package access and native dependencies (including authoring-tool Squish references) can prevent a clean generic CLI build. Inspect configuration/platform and output paths first: several projects write to sibling Debug/Release directories outside the source tree. Use `--no-restore` only with an applicable completed restore.
+Paths, SDK project structure and check arguments were inspected; these commands were not executed for this documentation-only change. Use .NET 10; Windows applications/rendering target `net10.0-windows8.0`. Graphics checks require Windows and an available matching graphics backend. Native dependencies (including authoring-tool Squish references) can prevent a clean generic CLI build. Inspect configuration/platform and output paths first: several projects write to sibling Debug/Release directories outside the source tree. Use `--no-restore` only with an applicable completed restore.
 
 ## Documentation reference check
 

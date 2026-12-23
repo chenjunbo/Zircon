@@ -85,10 +85,166 @@ try
         p.WaitForExit();
         Check(p.ExitCode == 2, "--build-patch without folders prints the usage and fails");
     }
+
+    await LauncherChecks();
 }
 finally
 {
     try { Directory.Delete(work, true); } catch { }
 }
+// P3-1: the new launcher's update (LibraryCore/PatchUpdater) against a patch the builder made.
+async Task LauncherChecks()
+{
+    string src = Path.Combine(work, "lsrc"), site = Path.Combine(work, "lsite"), game = Path.Combine(work, "lgame");
+    Directory.CreateDirectory(Path.Combine(src, "Data"));
+    File.WriteAllText(Path.Combine(src, "Zircon.exe"), "game v1");
+    File.WriteAllBytes(Path.Combine(src, "Data", "Big.Zl"), Enumerable.Range(0, 300_000).Select(i => (byte)(i * 7)).ToArray());
+    File.WriteAllText(Path.Combine(src, "Data", "Small.txt"), "small");
+    PatchBuilder.Build(src, site);
+    Directory.CreateDirectory(game);
+    var served = new List<string>();
+    var handler = new FolderHandler(site, served);
+    PatchUpdater New() => new PatchUpdater { ClientFolder = game, Host = "http://patch.test/files/", Handler = handler };
+    bool Same(string rel) => File.Exists(Path.Combine(game, rel)) && File.ReadAllBytes(Path.Combine(game, rel)).SequenceEqual(File.ReadAllBytes(Path.Combine(src, rel)));
+
+    var progress = new List<PatchProgress>();
+    var u = New(); u.Progress += progress.Add;
+    var r = await u.RunAsync(false);
+    Check(r.Ok && r.Checked == 3 && r.Updated.Count == 3 && r.Failed.Count == 0 && Same("Zircon.exe") && Same(Path.Combine("Data", "Big.Zl")) && Same(Path.Combine("Data", "Small.txt")),
+          $"an empty folder gets every file, unpacked into its folders ({r.Updated.Count} updated, {r.Error})");
+    var list = PatchBuilder.ReadList(Path.Combine(site, "PList.Bin"));
+    Check(progress.Any(p => p.Total == list.Sum(f => f.CompressedLength)) && progress.Last().Done == progress.Last().Total && progress.Last().Status == "Complete",
+          "progress counts the compressed bytes up to the total and ends with Complete");
+    Check(File.Exists(Path.Combine(game, "Version.bin")) && !Directory.Exists(Path.Combine(game, "Patch")) && !Directory.GetFiles(game, "*.part", SearchOption.AllDirectories).Any(),
+          "Version.bin is written; the Patch folder and partial files are gone");
+    Check(served.Count(n => n.StartsWith("PList.Bin?nocache=")) == 1 && served.Contains("Data-Big.Zl.gz"), "the list is asked for without a cache, the files by their web names");
+
+    served.Clear();
+    r = await New().RunAsync(false);
+    Check(r.Ok && r.Updated.Count == 0 && served.Count == 1, "up to date: only the list is downloaded");
+
+    File.WriteAllText(Path.Combine(game, "Data", "Small.txt"), "changed by hand");
+    File.Delete(Path.Combine(game, "Zircon.exe"));
+    r = await New().RunAsync(false);
+    Check(r.Updated.SequenceEqual(new[] { "Zircon.exe" }) && Same("Zircon.exe") && !Same(Path.Combine("Data", "Small.txt")),
+          $"a deleted file is downloaded again; a file Version.bin lists as current is not re-read (as upstream) ({string.Join(",", r.Updated)})");
+    r = await New().RunAsync(true);
+    Check(r.Updated.SequenceEqual(new[] { "Data\\Small.txt" }) && Same(Path.Combine("Data", "Small.txt")), $"repair finds the file changed by hand ({string.Join(",", r.Updated)})");
+
+    // A new version on the site.
+    File.WriteAllText(Path.Combine(src, "Data", "Small.txt"), "small v2");
+    PatchBuilder.Build(src, site);
+    r = await New().RunAsync(false);
+    Check(r.Updated.SequenceEqual(new[] { "Data\\Small.txt" }) && Same(Path.Combine("Data", "Small.txt")), "a new patch updates only what changed");
+
+    // A broken download is not recorded as done, and is tried again next time.
+    File.WriteAllText(Path.Combine(src, "Data", "Small.txt"), "small v3");
+    PatchBuilder.Build(src, site);
+    handler.Corrupt = "Data-Small.txt.gz";
+    r = await New().RunAsync(false);
+    Check(r.Ok && r.Failed.Count == 1 && r.Failed[0].StartsWith("Data\\Small.txt") && File.ReadAllText(Path.Combine(game, "Data", "Small.txt")) == "small v2",
+          $"a download that does not unpack to its checksum fails and leaves the old file ({string.Join(",", r.Failed)})");
+    handler.Corrupt = null;
+    r = await New().RunAsync(false);
+    Check(r.Updated.SequenceEqual(new[] { "Data\\Small.txt" }) && Same(Path.Combine("Data", "Small.txt")), "the failed file is downloaded again the next time");
+
+    // Repair checks every file even when Version.bin says it is current.
+    File.WriteAllText(Path.Combine(game, "Data", "Small.txt"), "small v3"); // same text: MD5 matches, nothing to do
+    r = await New().RunAsync(true);
+    Check(r.Ok && r.Updated.Count == 0, "repair re-checks the files and downloads none that match");
+
+    // A file in use is moved aside (as a running launcher's own files).
+    File.WriteAllText(Path.Combine(src, "Zircon.exe"), "game v2");
+    PatchBuilder.Build(src, site);
+    PatchUpdateResult inUse;
+    using (var hold = new FileStream(Path.Combine(game, "Zircon.exe"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        inUse = await New().RunAsync(false);
+    Check(inUse.Updated.Contains("Zircon.exe") && Same("Zircon.exe") && (OperatingSystem.IsWindows() ? inUse.RestartNeeded && File.Exists(Path.Combine(game, "Zircon.exe.old")) : true),
+          $"a file in use is renamed to .old and replaced (restart {inUse.RestartNeeded}; {string.Join(",", inUse.Failed)})");
+    int cleaned = PatchUpdater.CleanUp(game);
+    Check(!File.Exists(Path.Combine(game, "Zircon.exe.old")) && !File.Exists(Path.Combine(game, PatchUpdater.OldFilesList)) && (!inUse.RestartNeeded || cleaned == 1),
+          "the next start removes the .old files");
+
+    // A list entry that leaves the client folder is refused.
+    var evil = PatchBuilder.ReadList(Path.Combine(site, "PList.Bin"));
+    evil.Add(new PatchFile { FileName = "..\\outside.txt", CompressedLength = 1, CheckSum = new byte[16] });
+    evil.Add(new PatchFile { FileName = "C:\\Windows\\x.txt", CompressedLength = 1, CheckSum = new byte[16] });
+    using (var fs = File.Create(Path.Combine(site, "PList.Bin"))) PatchBuilder.WriteList(fs, evil);
+    r = await New().RunAsync(false);
+    Check(r.Ok && r.Failed.Count == 2 && !File.Exists(Path.Combine(work, "outside.txt")) && New().LocalPath("..\\outside.txt") == null && New().LocalPath("Data\\Small.txt") != null,
+          "list entries outside the client folder are refused and not written");
+    PatchBuilder.Build(src, site);
+
+    var down = await new PatchUpdater { ClientFolder = game, Host = "http://patch.test/missing/", Handler = handler }.RunAsync(false);
+    Check(!down.Ok && down.Error.StartsWith("The patch list could not be downloaded"), $"no list on the site: an error, nothing changed ({down.Error})");
+
+    // The launcher's own command line (no window) against a real local web server.
+    string launcher = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "Debug", "Client", "Launcher.dll"));
+    var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop();
+    using var web = new System.Net.HttpListener();
+    web.Prefixes.Add($"http://localhost:{port}/p/");
+    web.Start();
+    _ = Task.Run(async () =>
+    {
+        while (web.IsListening)
+        {
+            System.Net.HttpListenerContext c;
+            try { c = await web.GetContextAsync(); } catch { break; }
+            string name = c.Request.Url!.AbsolutePath.Substring(3);
+            string path = Path.Combine(site, Uri.UnescapeDataString(name));
+            if (File.Exists(path) && !name.Contains("..")) { byte[] b = File.ReadAllBytes(path); c.Response.ContentLength64 = b.Length; c.Response.OutputStream.Write(b); }
+            else c.Response.StatusCode = 404;
+            c.Response.Close();
+        }
+    });
+    string cliGame = Path.Combine(work, "lcli");
+    Directory.CreateDirectory(cliGame);
+    File.WriteAllText(Path.Combine(cliGame, "Launcher.ini"), $"[Patcher]\r\nHost=http://localhost:{port}/p/\r\n");
+    (int code, string text) Launch(string args)
+    {
+        var psi = new ProcessStartInfo("dotnet", $"\"{launcher}\" {args}") { RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = Process.Start(psi)!;
+        var output = p.StandardOutput.ReadToEndAsync();
+        var errors = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(120_000)) { p.Kill(true); return (-1, "timed out"); } // never left running (it could reach another site)
+        return (p.ExitCode, output.Result + errors.Result);
+    }
+    var (c1, t1) = Launch($"--update --folder \"{cliGame}\"");
+    Check(c1 == 0 && t1.Contains("updated 3") && File.ReadAllText(Path.Combine(cliGame, "Zircon.exe")) == "game v2", $"Launcher --update downloads the client over HTTP (exit {c1}; {t1.Trim().Split('\n').Last()})");
+    var (c2, t2) = Launch($"--update --repair --folder \"{cliGame}\" --host http://localhost:{port}/p/");
+    Check(c2 == 0 && t2.Contains("updated 0"), $"Launcher --update --repair finds nothing to do (exit {c2})");
+    File.WriteAllText(Path.Combine(cliGame, "Launcher.ini"), $"[Patcher]\r\nHost=http://localhost:{port}/none/\r\n");
+    var (c3, _) = Launch($"--update --folder \"{cliGame}\" --host http://localhost:{port}/none/");
+    var (c5, _) = Launch($"--update --folder \"{cliGame}\" --host ftp://example.invalid/");
+    Check(c5 == 2, $"--host must be http or https (exit {c5})");
+    Check(c3 == 1, $"Launcher --update without a patch list fails (exit {c3})");
+    var (c4, _) = Launch($"--update --host http://localhost:{port}/none/ --folder");
+    Check(c4 == 2, $"--folder without a folder prints the usage (exit {c4})");
+    web.Stop();
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} patch checks." : $"{failures} of {checks} patch checks failed.");
 return failures == 0 ? 0 : 1;
+
+/// <summary>Serves a patch output folder at http://patch.test/files/ without a network (and can break one file).</summary>
+sealed class FolderHandler(string folder, List<string> served) : HttpMessageHandler
+{
+    public string Corrupt { get; set; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        string path = request.RequestUri!.AbsolutePath;
+        string name = path.StartsWith("/files/") ? Uri.UnescapeDataString(request.RequestUri.PathAndQuery.Substring("/files/".Length)) : "";
+        if (!path.StartsWith("/files/")) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        served.Add(name);
+        string file = Path.Combine(folder, Uri.UnescapeDataString(path.Substring("/files/".Length)));
+        if (!File.Exists(file)) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        byte[] bytes = File.ReadAllBytes(file);
+        if (Corrupt != null && file.EndsWith(Corrupt))
+        {
+            using var ms = new MemoryStream();
+            using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Fastest, true)) gz.Write("not the file"u8);
+            bytes = ms.ToArray();
+        }
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+    }
+}
