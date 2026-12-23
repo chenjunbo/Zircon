@@ -68,10 +68,6 @@ namespace Server.WebAdmin
             return null;
         }
 
-        /// <summary>
-        /// P5-6: deletes an item. An online owner's client loses it from the bag, equipment or storage at once (stats and
-        /// looks are recalculated); items on the market, in a refine, in mail or a companion of an online player are refused.
-        /// </summary>
         /// <summary>The item is on the market, or is a gem set in an item that is.</summary>
         private static bool Listed(UserItem item)
         {
@@ -86,6 +82,10 @@ namespace Server.WebAdmin
             item.Delete();
         }
 
+        /// <summary>
+        /// P5-6: deletes an item. An online owner's client loses it from the bag, equipment or storage at once (stats and
+        /// looks are recalculated); items on the market, in a refine, in mail or a companion of an online player are refused.
+        /// </summary>
         private static IResult DeleteItem(int index, HttpContext context)
         {
             UserItem item = Find(index);

@@ -166,7 +166,7 @@ namespace Server.WebAdmin
         {
             CharacterInfo c = Find(index);
             if (c == null) return GameThread.NotFound("Character");
-            if (c.Deleted) return GameThread.Error(StatusCodes.Status409Conflict, "deleted", "The character is already deleted.");
+            if (c.Deleted) return GameThread.Error(StatusCodes.Status409Conflict, "already_deleted", "The character is already deleted.");
             // At character select the client lists the account's characters too.
             if (c.Player != null || c.Account?.Connection != null) return GameThread.Error(StatusCodes.Status409Conflict, "online", "The account is logged in; kick it first.");
 
