@@ -20,6 +20,22 @@ namespace Shared.Rendering
     /// P4-5: the window the game draws into, as the Silk pipelines use it (the SharpDX pipelines still take a WinForms
     /// form). Implemented by a WinForms form (Windows) and by a Silk.NET window (any OS).
     /// </summary>
+    /// <summary>
+    /// P4-6: a window that makes its own Vulkan surface (SDL: Win32, Metal through MoltenVK, X11/Wayland), so the Vulkan
+    /// pipeline needs no window system of its own. Without it the pipeline uses the window's Win32 handle (Windows only).
+    /// </summary>
+    public interface IVulkanSurfaceSource
+    {
+        /// <summary>False when the window was made without Vulkan support (the pipeline then falls back to the handle).</summary>
+        bool CanCreateVulkanSurface { get; }
+
+        /// <summary>The instance extensions the surface needs (VK_KHR_surface and the platform's one).</summary>
+        string[] GetVulkanInstanceExtensions();
+
+        /// <summary>Makes a surface for this window on the given VkInstance; returns the VkSurfaceKHR handle.</summary>
+        ulong CreateVulkanSurface(IntPtr instance);
+    }
+
     public interface IRenderWindow
     {
         /// <summary>The Win32 window handle (HWND); IntPtr.Zero when the window is not a Win32 window.</summary>

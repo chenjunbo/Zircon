@@ -65,7 +65,10 @@ namespace Client
             if (Client.Platform.PlatformServices.ParseSdlWindow(Config.Window))
             {
                 // P4-5: the SDL window. The client's own text boxes (the native ones need a WinForms form) and SDL's clipboard.
-                sdlWindow = new Shared.Rendering.SdlRenderWindow(Globals.ClientName, new System.Drawing.Size(1024, 768));
+                // P4-6: with Vulkan the window makes the surface itself (the only way off Windows: Metal through MoltenVK, X11/Wayland).
+                bool vulkan = !OperatingSystem.IsWindows()
+                    || string.Equals(RenderingPipelineManager.NormalizePipelineId(Config.RenderingPipeline), Shared.Rendering.RenderingPipelineIds.SilkVulkan, StringComparison.OrdinalIgnoreCase);
+                sdlWindow = new Shared.Rendering.SdlRenderWindow(Globals.ClientName, new System.Drawing.Size(1024, 768), vulkan: vulkan);
                 var game = new Client.Platform.SdlGameWindow(sdlWindow);
                 CEnvir.Target = game;
                 Client.Platform.PlatformServices.Window = game;

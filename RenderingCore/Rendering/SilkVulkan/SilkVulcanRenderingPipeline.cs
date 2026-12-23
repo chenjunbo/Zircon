@@ -1170,16 +1170,47 @@ namespace Shared.Rendering.SilkVulkan
             return false;
         }
 
+        /// <summary>P4-6: where the surface came from: "SDL" (the window makes it, any OS) or "Win32" (the window's handle).</summary>
+        public static string SurfaceSource { get; private set; }
+
+        private const string PortabilityEnumerationExtension = "VK_KHR_portability_enumeration";
+        private const string PortabilitySubsetExtension = "VK_KHR_portability_subset";
+        private const uint InstanceCreateEnumeratePortabilityBit = 0x00000001;
+
+        private IVulkanSurfaceSource SurfaceWindow =>
+            _context.Window is IVulkanSurfaceSource source && source.CanCreateVulkanSurface ? source : null;
+
+        private HashSet<string> AvailableInstanceExtensions()
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            uint count = 0;
+            if (_vk.EnumerateInstanceExtensionProperties((byte*)null, ref count, null) != Result.Success || count == 0) return names;
+            ExtensionProperties[] properties = new ExtensionProperties[count];
+            fixed (ExtensionProperties* ptr = properties)
+                if (_vk.EnumerateInstanceExtensionProperties((byte*)null, ref count, ptr) != Result.Success) return names;
+            foreach (ExtensionProperties property in properties)
+                names.Add(Marshal.PtrToStringUTF8((IntPtr)property.ExtensionName));
+            return names;
+        }
+
         private void CreateInstance()
         {
             byte* appName = ToUtf8("Xtreme");
             byte* engineName = ToUtf8("Zircon");
-            byte* surfaceExtension = ToUtf8(KhrSurface.ExtensionName);
-            byte* win32SurfaceExtension = ToUtf8(KhrWin32Surface.ExtensionName);
+
+            // The window's surface extensions (SDL: the platform's own, e.g. Metal on macOS), else Win32's.
+            IVulkanSurfaceSource surfaceWindow = SurfaceWindow;
+            if (surfaceWindow == null && !OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("Vulkan needs a window that makes its own surface off Windows (an SDL window made with Vulkan support).");
+            var wanted = new List<string>(surfaceWindow?.GetVulkanInstanceExtensions() ?? new[] { (string)KhrSurface.ExtensionName, (string)KhrWin32Surface.ExtensionName });
+            // MoltenVK (macOS) is a "portability" driver: the loader lists it only when asked to.
+            bool portability = AvailableInstanceExtensions().Contains(PortabilityEnumerationExtension);
+            if (portability) wanted.Add(PortabilityEnumerationExtension);
+            byte*[] extensions = new byte*[wanted.Count];
+            for (int i = 0; i < wanted.Count; i++) extensions[i] = ToUtf8(wanted[i]);
 
             try
             {
-                byte*[] extensions = { surfaceExtension, win32SurfaceExtension };
                 fixed (byte** extensionPtr = extensions)
                 {
                     ApplicationInfo appInfo = new ApplicationInfo
@@ -1196,6 +1227,7 @@ namespace Shared.Rendering.SilkVulkan
                     {
                         SType = StructureType.InstanceCreateInfo,
                         PApplicationInfo = &appInfo,
+                        Flags = portability ? (InstanceCreateFlags)InstanceCreateEnumeratePortabilityBit : 0,
                         EnabledExtensionCount = (uint)extensions.Length,
                         PpEnabledExtensionNames = extensionPtr
                     };
@@ -1207,19 +1239,28 @@ namespace Shared.Rendering.SilkVulkan
             {
                 FreeUtf8(appName);
                 FreeUtf8(engineName);
-                FreeUtf8(surfaceExtension);
-                FreeUtf8(win32SurfaceExtension);
+                foreach (byte* extension in extensions)
+                    FreeUtf8(extension);
             }
 
             if (!_vk.TryGetInstanceExtension(_instance, out _surfaceApi))
                 throw new InvalidOperationException("VK_KHR_surface is unavailable.");
 
-            if (!_vk.TryGetInstanceExtension(_instance, out _win32SurfaceApi))
+            if (surfaceWindow == null && !_vk.TryGetInstanceExtension(_instance, out _win32SurfaceApi))
                 throw new InvalidOperationException("VK_KHR_win32_surface is unavailable.");
         }
 
         private void CreateSurface()
         {
+            IVulkanSurfaceSource surfaceWindow = SurfaceWindow;
+            if (surfaceWindow != null)
+            {
+                _surface = new SurfaceKHR(surfaceWindow.CreateVulkanSurface(_instance.Handle));
+                SurfaceSource = "SDL";
+                return;
+            }
+
+            SurfaceSource = "Win32";
             Win32SurfaceCreateInfoKHR createInfo = new Win32SurfaceCreateInfoKHR
             {
                 SType = StructureType.Win32SurfaceCreateInfoKhr,
@@ -1470,10 +1511,12 @@ namespace Shared.Rendering.SilkVulkan
         {
             float priority = 1F;
             byte* swapchainExtension = ToUtf8(KhrSwapchain.ExtensionName);
+            // MoltenVK: a portability device must have VK_KHR_portability_subset turned on when it offers it.
+            byte* portabilitySubset = _vk.IsDeviceExtensionPresent(_physicalDevice, PortabilitySubsetExtension) ? ToUtf8(PortabilitySubsetExtension) : null;
 
             try
             {
-                byte*[] extensions = { swapchainExtension };
+                byte*[] extensions = portabilitySubset == null ? new[] { swapchainExtension } : new[] { swapchainExtension, portabilitySubset };
                 fixed (byte** extensionPtr = extensions)
                 {
                     DeviceQueueCreateInfo queueCreateInfo = new DeviceQueueCreateInfo
@@ -1506,6 +1549,7 @@ namespace Shared.Rendering.SilkVulkan
             finally
             {
                 FreeUtf8(swapchainExtension);
+                if (portabilitySubset != null) FreeUtf8(portabilitySubset);
             }
 
             _vk.GetDeviceQueue(_device, _graphicsQueueFamilyIndex, 0, out _graphicsQueue);

@@ -83,7 +83,11 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 Check(drawn || frame > 0, $"{pipeline}: frame {frame} is drawn into the SDL window");
             }
             if (pipeline == RenderingPipelineIds.SilkVulkan)
+            {
                 Check(R.GetBackBufferSize() == window.ClientSize, $"{pipeline}: the swap chain has the window's size ({R.GetBackBufferSize()})");
+                Check(!window.CanCreateVulkanSurface && Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.SurfaceSource == "Win32",
+                    $"a window made without Vulkan support: the surface comes from its Win32 handle ({Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.SurfaceSource})");
+            }
             if (pipeline == RenderingPipelineIds.SilkDXD3D11)
             {
                 Check(size == new Size(1024, 768) && size == window.ClientSize, $"{pipeline}: the back buffer has the window's size ({size})");
@@ -128,6 +132,42 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
     Check(invoked, "BeginInvoke runs on the window's loop");
     Check(keys == 1, "SDL events reach the client (EventReceived)");
     Check(asked == 2 && frames == 4, $"closing asks first; refused it keeps running, allowed it ends the loop ({asked} asks, {frames} frames)");
+}
+
+// ---------------- P4-6: Vulkan with a surface the SDL window makes (the path macOS/Linux take) ----------------
+using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), hidden: true, vulkan: true))
+{
+    if (!vkWindow.CanCreateVulkanSurface)
+        Console.WriteLine($"  skip Vulkan SDL surface: no Vulkan loader here ({vkWindow.VulkanError})");
+    else
+    {
+        string[] extensions = vkWindow.GetVulkanInstanceExtensions();
+        Check(extensions.Contains("VK_KHR_surface") && extensions.Length >= 2, $"SDL names the surface extensions ({string.Join(", ", extensions)})");
+        using (R.CreateSession(RenderingPipelineIds.SilkVulkan, new RenderingPipelineContext(vkWindow, new RenderingHostSettings
+        {
+            GameSize = new Size(1024, 768),
+            GetActiveSceneSize = () => new Size(1024, 768),
+            GetMonitorScale = _ => 1F,
+            VSync = false,
+            SaveException = ex => throw new Exception("Render failed", ex),
+        })))
+        {
+            Check(Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.SurfaceSource == "SDL", $"the Vulkan pipeline takes its surface from the SDL window ({Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.SurfaceSource})");
+            int drawn = 0;
+            for (int frame = 0; frame < 5; frame++)
+            {
+                vkWindow.PumpEvents();
+                if (R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.FromArgb(255, 200, 40, 40), 0, 0))) drawn++;
+            }
+            Check(drawn >= 4, $"frames are drawn and presented on the SDL surface ({drawn} of 5)");
+            Check(R.GetBackBufferSize() == vkWindow.ClientSize, $"the swap chain has the window's size ({R.GetBackBufferSize()})");
+            vkWindow.ClientSize = new Size(1280, 800);
+            vkWindow.PumpEvents();
+            R.SetResolution(new Size(1280, 800));
+            for (int frame = 0; frame < 3; frame++) R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+            Check(R.GetBackBufferSize() == new Size(1280, 800), $"changing the resolution rebuilds the swap chain on the SDL surface ({R.GetBackBufferSize()})");
+        }
+    }
 }
 
 // ---------------- Part 2: the client's SDL game window turns SDL events into the game's input ----------------

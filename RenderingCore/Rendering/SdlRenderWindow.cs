@@ -12,7 +12,7 @@ namespace Shared.Rendering
     /// P4-5: the game window as an SDL window (Silk.NET.SDL), for any OS. The Silk pipelines draw into it (Windows: through
     /// its HWND); the client turns its events (<see cref="EventReceived"/>) into the game's input.
     /// </summary>
-    public sealed unsafe class SdlRenderWindow : IRenderWindow, IDisposable
+    public sealed unsafe class SdlRenderWindow : IRenderWindow, IVulkanSurfaceSource, IDisposable
     {
         public delegate void SdlEventHandler(ref Event e);
 
@@ -30,6 +30,8 @@ namespace Shared.Rendering
         public Func<bool> CloseRequested { get; set; }
 
         /// <param name="hidden">Not shown until <see cref="Run"/> (tests draw into it without showing it).</param>
+        /// <param name="vulkan">Make the window able to give a Vulkan surface (needs a Vulkan loader; on macOS MoltenVK).
+        /// If that fails the window is made without it, and Vulkan then uses its Win32 handle on Windows.</param>
         public SdlRenderWindow(string title, Size clientSize, bool hidden = false, bool vulkan = false)
         {
             if (Sdl.Init(Sdl.InitVideo | Sdl.InitEvents) != 0)
@@ -41,11 +43,48 @@ namespace Shared.Rendering
             Sdl.SetHint(Sdl.HintVideoMinimizeOnFocusLoss, "0");
 
             uint flags = (uint)WindowFlags.Hidden;
-            if (vulkan) flags |= (uint)WindowFlags.Vulkan;
-            _window = Sdl.CreateWindow(title, Sdl.WindowposCentered, Sdl.WindowposCentered, Math.Max(1, clientSize.Width), Math.Max(1, clientSize.Height), flags);
+            int width = Math.Max(1, clientSize.Width), height = Math.Max(1, clientSize.Height);
+            if (vulkan)
+            {
+                _window = Sdl.CreateWindow(title, Sdl.WindowposCentered, Sdl.WindowposCentered, width, height, flags | (uint)WindowFlags.Vulkan);
+                if (_window == null)
+                    VulkanError = Error();
+            }
+            if (_window == null)
+                _window = Sdl.CreateWindow(title, Sdl.WindowposCentered, Sdl.WindowposCentered, width, height, flags);
             if (_window == null)
                 throw new InvalidOperationException("SDL: " + Error());
             Hidden = hidden;
+        }
+
+        /// <summary>Why a Vulkan window could not be made (null when it was, or was not asked for).</summary>
+        public string VulkanError { get; private set; }
+
+        public bool CanCreateVulkanSurface => _window != null && (Sdl.GetWindowFlags(_window) & (uint)WindowFlags.Vulkan) != 0;
+
+        public string[] GetVulkanInstanceExtensions()
+        {
+            if (!CanCreateVulkanSurface) return Array.Empty<string>();
+            uint count = 0;
+            if (Sdl.VulkanGetInstanceExtensions(_window, &count, (byte**)null) != SdlBool.True)
+                throw new InvalidOperationException("SDL Vulkan extensions: " + Error());
+            byte** names = stackalloc byte*[(int)count];
+            if (Sdl.VulkanGetInstanceExtensions(_window, &count, names) != SdlBool.True)
+                throw new InvalidOperationException("SDL Vulkan extensions: " + Error());
+            string[] result = new string[count];
+            for (int i = 0; i < count; i++)
+                result[i] = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)names[i]);
+            return result;
+        }
+
+        public ulong CreateVulkanSurface(IntPtr instance)
+        {
+            if (!CanCreateVulkanSurface)
+                throw new InvalidOperationException("The SDL window was made without Vulkan support" + (VulkanError == null ? "." : ": " + VulkanError));
+            Silk.NET.Core.Native.VkNonDispatchableHandle surface;
+            if (Sdl.VulkanCreateSurface(_window, new Silk.NET.Core.Native.VkHandle(instance), &surface) != SdlBool.True)
+                throw new InvalidOperationException("SDL Vulkan surface: " + Error());
+            return surface.Handle;
         }
 
         public static string Error()
