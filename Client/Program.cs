@@ -24,6 +24,8 @@ namespace Client
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
             Client.Platform.MirText.Engine = Client.Platform.MirText.Parse(Config.TextEngine);
+            Client.Platform.PlatformServices.OwnTextEditor = Client.Platform.PlatformServices.ParseOwnTextEditor(Config.TextInput);
+            Client.Platform.PlatformServices.Clipboard = new Client.Platform.WinFormsClipboard();
 
             if (Config.SentryEnabled && !string.IsNullOrEmpty(Config.SentryDSN))
             {

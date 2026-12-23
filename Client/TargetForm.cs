@@ -156,6 +156,10 @@ namespace Client
         protected override bool IsInputKey(WF.Keys winKeyData)
         {
             Keys keyData = WinFormsInput.ToMir(winKeyData);
+
+            // The client's own text editor needs arrows, Tab, Home/End... as key events, not dialog navigation.
+            if (Client.Controls.DXTextBox.ActiveTextBox?.UsesOwnEditor == true)
+                return true;
             if ((keyData & Keys.F10) == Keys.F10)
             {
                 return true;
@@ -310,6 +314,14 @@ namespace Client
                     return;
                 }
 
+                if (DXTextBox.ActiveTextBox is { UsesOwnEditor: true } box)
+                {
+                    box.OwnKeyDown(e);
+                    e.Handled = true;
+                    WinFormsInput.CopyBack(e, winArgs);
+                    return;
+                }
+
                 DXControl.ActiveScene?.OnKeyDown(e);
                 e.Handled = true;
                 WinFormsInput.CopyBack(e, winArgs);
@@ -332,6 +344,14 @@ namespace Client
 
             try
             {
+                if (DXTextBox.ActiveTextBox is { UsesOwnEditor: true } box)
+                {
+                    box.OwnKeyUp(e);
+                    e.Handled = true;
+                    WinFormsInput.CopyBack(e, winArgs);
+                    return;
+                }
+
                 DXControl.ActiveScene?.OnKeyUp(e);
                 e.Handled = true;
                 WinFormsInput.CopyBack(e, winArgs);
@@ -347,6 +367,14 @@ namespace Client
             KeyPressEventArgs e = WinFormsInput.ToMir(winArgs);
             try
             {
+                if (DXTextBox.ActiveTextBox is { UsesOwnEditor: true } box)
+                {
+                    box.OwnKeyPress(e);
+                    e.Handled = true;
+                    WinFormsInput.CopyBack(e, winArgs);
+                    return;
+                }
+
                 DXControl.ActiveScene?.OnKeyPress(e);
                 e.Handled = true;
                 WinFormsInput.CopyBack(e, winArgs);
@@ -371,6 +399,62 @@ namespace Client
         }
 
         string IGameWindow.Title { get => Text; set => Text = value; }
+
+        #region Text input (IME) for the client's own editor (P4-3)
+
+        [DllImport("imm32.dll")] private static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
+        [DllImport("imm32.dll")] private static extern bool ImmAssociateContextEx(IntPtr hWnd, IntPtr hIMC, uint dwFlags);
+        [DllImport("imm32.dll")] private static extern IntPtr ImmGetContext(IntPtr hWnd);
+        [DllImport("imm32.dll")] private static extern bool ImmReleaseContext(IntPtr hWnd, IntPtr hIMC);
+        [DllImport("imm32.dll")] private static extern bool ImmSetCompositionWindow(IntPtr hIMC, ref CompositionForm form);
+        [DllImport("imm32.dll")] private static extern bool ImmSetCandidateWindow(IntPtr hIMC, ref CandidateForm form);
+
+        [StructLayout(LayoutKind.Sequential)] private struct ImmPoint { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] private struct ImmRect { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)] private struct CompositionForm { public uint Style; public ImmPoint Position; public ImmRect Area; }
+        [StructLayout(LayoutKind.Sequential)] private struct CandidateForm { public uint Index, Style; public ImmPoint Position; public ImmRect Exclude; }
+
+        private const uint IACE_DEFAULT = 0x10, CFS_POINT = 0x2, CFS_EXCLUDE = 0x80;
+        private bool _textInputOn = true; // the window starts with the system's default input context
+
+        void IGameWindow.StartTextInput()
+        {
+            if (_textInputOn || !IsHandleCreated) return;
+            try { ImmAssociateContextEx(Handle, IntPtr.Zero, IACE_DEFAULT); _textInputOn = true; }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+        }
+
+        void IGameWindow.StopTextInput()
+        {
+            if (!_textInputOn || !IsHandleCreated) return;
+            try { ImmAssociateContext(Handle, IntPtr.Zero); _textInputOn = false; }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+        }
+
+        void IGameWindow.SetTextInputArea(Rectangle area)
+        {
+            if (!IsHandleCreated) return;
+            try
+            {
+                IntPtr context = ImmGetContext(Handle);
+                if (context == IntPtr.Zero) return;
+                var composition = new CompositionForm { Style = CFS_POINT, Position = new ImmPoint { X = area.Left, Y = area.Top } };
+                ImmSetCompositionWindow(context, ref composition);
+                var candidate = new CandidateForm
+                {
+                    Index = 0, Style = CFS_EXCLUDE, Position = new ImmPoint { X = area.Left, Y = area.Bottom },
+                    Exclude = new ImmRect { Left = area.Left, Top = area.Top, Right = area.Right, Bottom = area.Bottom },
+                };
+                ImmSetCandidateWindow(context, ref candidate);
+                ImmReleaseContext(Handle, context);
+            }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+        }
+
+        #endregion
 
         void IGameWindow.ShowCursor(MirCursor cursor, bool persistent)
         {

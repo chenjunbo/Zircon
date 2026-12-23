@@ -41,6 +41,8 @@ namespace Client.Envir
         public static string FontName { get; set; } = "Microsoft Sans Serif";
         /// <summary>P4-2: GDI (TextRenderer, Windows) or Skia (SkiaSharp, any OS; always used off Windows).</summary>
         public static string TextEngine { get; set; } = "GDI";
+        /// <summary>P4-3: Native (WinForms text box, Windows) or Own (the client's editor, any OS; always used off Windows).</summary>
+        public static string TextInput { get; set; } = "Native";
         public static string MapPath { get; set; } = @".\Map\";
         public static bool ClipMouse { get; set; } = false;
         public static bool DebugLabel { get; set; } = false;

@@ -22,6 +22,8 @@ namespace Client.Platform
         void DrawText(string text, Font font, Rectangle bounds, Color colour, MirTextFormat format);
         /// <summary>Text coloured from <paramref name="top"/> at the canvas' first row to <paramref name="bottom"/> at its last.</summary>
         void DrawGradientText(string text, Font font, Rectangle bounds, Color top, Color bottom, MirTextFormat format);
+        /// <summary>A solid rectangle (selection, caret).</summary>
+        void FillRectangle(Rectangle area, Color colour);
     }
 
     /// <summary>
@@ -86,6 +88,12 @@ namespace Client.Platform
 
             public void DrawText(string text, Font font, Rectangle bounds, Color colour, MirTextFormat format) =>
                 WF.TextRenderer.DrawText(_graphics, text, font, bounds, colour, format.ToWinForms());
+
+            public void FillRectangle(Rectangle area, Color colour)
+            {
+                using var brush = new SolidBrush(colour);
+                _graphics.FillRectangle(brush, area);
+            }
 
             public void DrawGradientText(string text, Font font, Rectangle bounds, Color top, Color bottom, MirTextFormat format)
             {
@@ -163,6 +171,13 @@ namespace Client.Platform
             {
                 using SKPaint paint = Paint(colour);
                 SkiaText.DrawText(_surface.Canvas, text, MirFontSpec.From(font), bounds, paint, format);
+            }
+
+            public void FillRectangle(Rectangle area, Color colour)
+            {
+                using SKPaint paint = Paint(colour);
+                paint.IsAntialias = false;
+                _surface.Canvas.DrawRect(new SKRect(area.Left, area.Top, area.Right, area.Bottom), paint);
             }
 
             public void DrawGradientText(string text, Font font, Rectangle bounds, Color top, Color bottom, MirTextFormat format)

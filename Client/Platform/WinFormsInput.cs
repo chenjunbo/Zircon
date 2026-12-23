@@ -2,6 +2,23 @@ using WF = System.Windows.Forms;
 
 namespace Client.Platform
 {
+    /// <summary>The Windows clipboard through WinForms (the game thread is STA).</summary>
+    public sealed class WinFormsClipboard : IClipboardText
+    {
+        public string GetText()
+        {
+            try { return WF.Clipboard.ContainsText() ? WF.Clipboard.GetText() : ""; }
+            catch (System.Runtime.InteropServices.ExternalException) { return ""; }
+        }
+
+        public void SetText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            try { WF.Clipboard.SetText(text); }
+            catch (System.Runtime.InteropServices.ExternalException) { }
+        }
+    }
+
     /// <summary>P4-1: converts WinForms input events to the client's own types (the only place that maps them).</summary>
     public static class WinFormsInput
     {

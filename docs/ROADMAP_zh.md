@@ -26,6 +26,7 @@
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
 | T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 19）。客户端自己的按键/鼠标/文字排版/计时器类型和 WinForms 的逐值、逐属性一致 |
+| T-EDIT | `dotnet run --project Tests/TextEditChecks` | 输出 `Passed N text edit checks`（当前 62）。第一部分测编辑逻辑（输入、长度上限、单行/多行、选区、按词移动、退格/删除、剪贴板、撤销、密码框、只读、中文和代理对）；第二部分在离屏游戏窗口里建自研 `DXTextBox`，测按键、Tab 切换、鼠标点选/拖选/双击、数字框过滤、多行换行和滚动、密码框，并用 GDI 和 Skia 各画一遍检查字迹和选区，输出 `text-edit-gdi.png` / `text-edit-skia.png` |
 | T-TEXT | `dotnet run --project Tests/TextEngineChecks [输出目录]` | 输出 `Passed N text engine checks`（当前 28）。同样的文字分别用 GDI 和 Skia 测量、绘制，比较尺寸（宽 ±10%、高 ±1 像素）和字迹位置（±2 像素），并输出并排对比图 `text-gdi-vs-skia.png`（左 GDI、右 Skia） |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
@@ -373,7 +374,14 @@
   - 还没走 Skia 的：输入框（WinForms 文本框，P4-3 替换）、截图上的日期文字（GDI+，只在 Windows）。Mac 上默认字体 Microsoft Sans Serif 不存在，会用系统默认字体，打包时要带中文字体（P4-7）。
   - 测试：T-TEXT 28 项（新增，12 种情况 × 尺寸和字迹位置，加 4 条规则）；默认 GDI 下 LabelRenderingChecks 像素对比通过（证明改走画布后像素不变）；T-PLAT 19。对比图我看过：英文、中文、换行、居中/右对齐、省略号、粗体、大字、描边、渐变都和 GDI 基本一致，粗体中文的字形比 GDI 略小一点。
   - 验收：参考 `Tools/LabelRenderingChecks` 做截图对比，中英文标签、描边、换行都正确
-- [ ] **P4-3 自研文本框替换 `DXTextBox` 内部的 WinForms TextBox**
+- [~] **P4-3 自研文本框替换 `DXTextBox` 内部的 WinForms TextBox**。**代码已做（2026-12-23），等你实测**：
+  - `DXTextBox.TextBox` 改成接口 `ITextInput`（`Client/Platform/TextInput.cs`：文字、选区、长度上限、多行、建议文字、行号、首行和滚动），后面可以是原生 WinForms 框，也可以是自研编辑器。调用方不再碰 WinForms 框本身：聊天和公会公告、邮件里原来直接发 Windows 消息（`EM_GETFIRSTVISIBLELINE`/`EM_LINESCROLL`）滚动的地方改成 `FirstVisibleLine`/`ScrollLines`，鼠标事件改成 `InputMouseMove`/`InputMouseUp`，数字框改订阅 `InputKeyPress`/`InputTextChanged`。
+  - 编辑逻辑 `Client/Platform/TextEditModel.cs`（不依赖界面）：照 WinForms 文本框的规则：长度上限限制输入和粘贴、不限制直接赋值；单行框忽略回车、粘贴只取第一行；Ctrl+A/C/X/V/Z、Shift+Del/Insert；Ctrl+←/→ 按词移动、Ctrl+退格删词；Home/End/↑/↓ 按显示的行；代理对（表情等）和 `\r\n` 当一个字符；密码框显示圆点且不能复制。
+  - 自研框（`Client/Controls/DXTextBox.Own.cs`）：用 `MirText`（GDI 或 Skia，跟 `TextEngine` 走）画文字、选区（蓝底白字）、闪烁的光标、聊天补全的灰色建议文字；单行框横向滚动跟随光标，多行框按宽度自动换行（空格处断，中文任意处断）、纵向滚动、滚轮翻 3 行；鼠标点选、拖选、Shift+点选、双击全选（和原来一样）。按键由游戏窗口转给有焦点的框：调用方的 `InputKeyDown`/`InputKeyPress` 先处理（聊天回车、数字过滤照旧），F1–F12、Esc 照旧交给场景，Tab/Shift+Tab 切换输入框。
+  - 中文输入法：有焦点的自研框才打开输入法（`ImmAssociateContextEx`），离开输入框就关掉（游戏快捷键不会被输入法吃掉）；输入法的候选窗放在光标处（`ImmSetCompositionWindow`/`ImmSetCandidateWindow`）；输入法上屏的文字走按键字符进框。Mac/Linux 的输入法在 P4-5 换 Silk 窗口时接 SDL 的文本输入事件（窗口接口 `StartTextInput/StopTextInput/SetTextInputArea` 已经留好）。
+  - 剪贴板：`PlatformServices.Clipboard`（Windows 上用 WinForms 剪贴板）。
+  - 客户端配置 `[Graphics] TextInput=Native`（默认，原生 WinForms 框，和原来完全一样）或 `Own`（自研框）。非 Windows 系统一律用自研框。**你测试时把 Zircon.ini 里改成 `TextInput=Own`**（可以和 `TextEngine=Skia` 一起试），测：登录框（密码）、聊天（中文输入法、Enter 发送、↑ 历史、Tab 补全的灰色建议）、邮件和公会公告（多行、滚动条）、数量框（只能输数字）、复制粘贴。
+  - 测试：T-EDIT 62 项（新增）；默认原生框下 LabelRenderingChecks 像素对比通过，T-PLAT 19、T-TEXT 28、T-PATCH 32；整个解决方案 0 错误，警告都是原有的。渲染图我看过：GDI 和 Skia 两种引擎下文字、中文、选区、光标、多行换行、密码圆点都正常。
   - 验收：英文、中文输入法、粘贴、选中、密码框、多行（邮件 / 公告）都正常
 - [ ] **P4-4 声音换成 OpenAL / miniaudio**
   - 验收：背景音乐、技能音效、音量设置都正常
@@ -391,7 +399,7 @@
 2. **协议兼容**：阶段 2 会新增协议包，旧客户端将无法连接，需要统一发布新客户端。
 3. **插件破坏性变更**（P3-5）。
 4. **Mac 验证**：我这边只能在 Windows 上测试，Mac 的实机验证需要你来配合。
-5. **IME**（P4-3）：中文输入法是跨平台客户端里最容易出问题的一项，计划尽早做一个原型来验证。
+5. **IME**（P4-3）：中文输入法是跨平台客户端里最容易出问题的一项。Windows 上已做（输入法候选窗跟随光标，`TextInput=Own` 时生效），需要你实测；Mac 上要等 P4-5 的 Silk/SDL 窗口。
 6. **【已处理，P1-20】Linux 路径**：`Session` 默认路径是 `.\Database\`，`Config.MapPath` 是 `.\Map\`，用的都是反斜杠，在 Linux 上可能出问题。在 P1-20 处理。（`Logs.txt` 和 `Chat Logs.txt` 的路径已在 P1-7 修复。）
 7. **角色名不支持中文**：上游 `Globals.CharacterReg` 是 `^[A-Za-z0-9]{3,15}$`，中文名会建角色失败（P1-10 测试中发现）。面向中文玩家需要放开，但要同时考虑长度、易混字符、客户端显示等问题。在阶段 2 移植分支功能时处理（分支里怎么做的要先查清楚）。**【已决定 2026-12-23】方案①：英文数字 3～15，含汉字 2～8，已有名字都合法。****已做**：`Globals.CharacterReg` 改为 `^(?:[A-Za-z0-9]{3,15}|(?=.*[\u4e00-\u9fa5])[A-Za-z0-9\u4e00-\u9fa5]{2,8})$`（新常量 `MinChineseNameLength`/`MaxChineseNameLength`），客户端的提示文字（中英文、改名窗口）一起改了；要发新客户端。（原：待你决定，已查清分支做法）分支改成 `^([A-Za-z0-9]|[\u4e00-\u9fa5]){2,8}$`：允许常用汉字，长度 2～8（上游 3～15）。这条规则在客户端和服务端共用的 `LibraryCore/Globals.cs` 里，客户端创建角色、改名、加好友、写信、拉黑时都用它检查，所以要发新客户端。可选：①（建议）英文数字照旧 3～15，含汉字的名字 2～8（`^(?:[A-Za-z0-9]{3,15}|[A-Za-z0-9\u4e00-\u9fa5]{2,8})$`），已有角色名都还合法；②完全照分支：所有名字 2～8（已有超过 8 个字母的英文名改名时会不合法）；③维持只允许英文数字。
 8. **【已决定 2026-12-22：允许】用户数据是否允许直接修改**（用户回复：用户数据允许直接修改，**包括玩家身上装备的属性也可以随意增删改**。待做任务 P1-25。以下为原记录）（2026-12-22 记录）：原来桌面版的用户数据表格（邮件、掉落进度、攻城统计、元宝充值、商城销售）可以直接修改；Web 版（P1-12）目前做成了**只读**，因为这些是玩家的历史记录，随手修改容易导致数据对不上。需要补发物品时，可以用「在线玩家 → 发放物品」（P1-10），以后也可以用 P1-14 的通用编辑器。**如果你需要在用户数据页直接修改，告诉我，再加上编辑功能。** 做 P1-14 时会再问一次。
@@ -486,4 +494,5 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-23 | P4-3（代码） | 自研文本框：`DXTextBox.TextBox` 改成 `ITextInput` 接口，调用方不再碰 WinForms 框；编辑逻辑 `TextEditModel`；自研框用 MirText 画字、选区、光标，支持多行换行滚动、鼠标选字、中文输入法（光标处候选窗）、剪贴板；配置 `TextInput=Native/Own`（默认 Native） | T-EDIT：62（新增，编辑逻辑 34 + 离屏窗口里的真实输入框 28，GDI 和 Skia 两种引擎各画一遍）；LabelRenderingChecks 通过；T-PLAT 19、T-TEXT 28、T-PATCH 32；整个解决方案 0 错误；真实客户端用 `TextInput=Own` 待你实测 |
 | 2026-12-23 | P4-2（代码） | SkiaSharp 文字引擎（按 GDI 规则排版、中文回退字体、模拟粗体），`DXLabel` 改走文字画布，配置 `TextEngine=GDI/Skia`（默认 GDI） | T-TEXT：28（新增）；LabelRenderingChecks 像素对比通过；T-PLAT 19；对比图人工看过；真实客户端用 Skia 待你实测 |

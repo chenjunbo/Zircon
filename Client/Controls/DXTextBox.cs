@@ -10,7 +10,7 @@ using Font = System.Drawing.Font;
 //Cleaned
 namespace Client.Controls
 {
-    public class DXTextBox : DXControl
+    public partial class DXTextBox : DXControl
     {
         #region Static
 
@@ -44,7 +44,12 @@ namespace Client.Controls
             get => base.Size;
             set
             {
-                if (Native != null && !Native.Multiline)
+                if (_own != null)
+                {
+                    if (!_own.Multiline && Font != null)
+                        value.Height = Math.Max(1, (int)Math.Ceiling(OwnLineHeight() / (CEnvir.Target?.TextRasterScale ?? 1F)));
+                }
+                else if (Native != null && !Native.Multiline)
                     value.Height = Math.Max(1, (int)Math.Ceiling(Native.PreferredHeight / (CEnvir.Target?.TextRasterScale ?? 1F)));
                 base.Size = value;
             }
@@ -98,6 +103,7 @@ namespace Client.Controls
             FontChanged?.Invoke(this, EventArgs.Empty);
 
             UpdateNativeFont();
+            if (_own != null) OwnLayoutChanged();
             Size = Size;
         }
 
@@ -148,7 +154,8 @@ namespace Client.Controls
         {
             MaxLengthChanged?.Invoke(this, EventArgs.Empty);
 
-            Native.MaxLength = MaxLength;
+            if (_own != null) _own.MaxLength = MaxLength;
+            else Native.MaxLength = MaxLength;
         }
 
         #endregion
@@ -174,7 +181,8 @@ namespace Client.Controls
         {
             PasswordChanged?.Invoke(this, EventArgs.Empty);
 
-            Native.UseSystemPasswordChar = Password;
+            if (_own != null) { _own.Password = Password; OwnLayoutChanged(); }
+            else Native.UseSystemPasswordChar = Password;
         }
 
         #endregion
@@ -199,7 +207,8 @@ namespace Client.Controls
         public virtual void OnReadOnlyChanged(bool oValue, bool nValue)
         {
             ReadOnlyChanged?.Invoke(this, EventArgs.Empty);
-            Native.ReadOnly = ReadOnly;
+            if (_own != null) { _own.ReadOnly = ReadOnly; OwnRedraw(); }
+            else Native.ReadOnly = ReadOnly;
         }
 
         #endregion
@@ -237,12 +246,14 @@ namespace Client.Controls
         {
             base.OnBackColourChanged(oValue, nValue);
 
-            Native.BackColor = BackColour;
+            if (_own != null) OwnRedraw();
+            else if (Native != null) Native.BackColor = BackColour;
         }
         public override void OnForeColourChanged(Color oValue, Color nValue)
         {
             base.OnForeColourChanged(oValue, nValue);
 
+            if (_own != null) OwnRedraw();
             if (Native == null) return;
 
             Native.ForeColor = ForeColour;
@@ -259,6 +270,7 @@ namespace Client.Controls
         {
             base.OnSizeChanged(oValue, nValue);
 
+            if (_own != null) OwnLayoutChanged();
             if (Native == null) return;
 
             SynchronizeNativeBounds();
@@ -297,6 +309,21 @@ namespace Client.Controls
         {
             DrawTexture = true;
 
+            if (Client.Platform.PlatformServices.OwnTextEditor)
+                CreateOwnEditor();
+            else
+                CreateNativeBox();
+
+            Border = true;
+            BorderColour = Constants.PrimaryColour;
+
+
+            Font = new Font(Config.FontName, CEnvir.FontSize(10F));
+            Editable = true;
+        }
+
+        private void CreateNativeBox()
+        {
             Native = new MirTextBox(this)
             {
                 Visible = false,
@@ -342,14 +369,6 @@ namespace Client.Controls
             Native.TextChanged += (o, e) => InputTextChanged?.Invoke(this, e);
             Native.GotFocus += (o, e) => InputGotFocus?.Invoke(this, e);
             Native.LostFocus += (o, e) => InputLostFocus?.Invoke(this, e);
-
-
-            Border = true;
-            BorderColour = Constants.PrimaryColour;
-
-
-            Font = new Font(Config.FontName, CEnvir.FontSize(10F));
-            Editable = true;
         }
 
         #region Methods
@@ -425,6 +444,12 @@ namespace Client.Controls
 
         protected override void CreateTexture()
         {
+            if (_own != null)
+            {
+                CreateOwnTexture();
+                return;
+            }
+
             SynchronizeNativeBounds();
             if (!ControlTexture.IsValid || Native.Size != TextureSize)
             {
@@ -457,6 +482,13 @@ namespace Client.Controls
         }
         public virtual void OnActivated()
         {
+            if (_own != null)
+            {
+                if (CEnvir.Target != null && CEnvir.Target.ActiveControl != null) CEnvir.Target.ActiveControl = null;
+                OwnActivated();
+                return;
+            }
+
             if (Native.Visible != Editable)
                 Native.Visible = Editable;
 
@@ -467,6 +499,12 @@ namespace Client.Controls
         }
         public virtual void OnDeactivated()
         {
+            if (_own != null)
+            {
+                OwnDeactivated();
+                return;
+            }
+
             if (Native.Visible)
             {
                 TextureValid = false;
@@ -510,6 +548,7 @@ namespace Client.Controls
         {
             base.OnMouseDown(e);
 
+            if (_own != null) { OwnMouseDown(e); return; }
             if (!Native.Visible) return;
 
             int location = NativeMouseLocation(e);
@@ -528,6 +567,7 @@ namespace Client.Controls
         {
             base.OnMouseMove(e);
 
+            if (_own != null) { OwnMouseMove(e); return; }
             if (CEnvir.Target.ActiveControl == Native) return;
 
             int location = NativeMouseLocation(e);
@@ -539,6 +579,7 @@ namespace Client.Controls
         {
             base.OnMouseUp(e);
 
+            if (_own != null) { OwnMouseUp(e); return; }
             if (!Native.Visible) return;
 
 
@@ -555,6 +596,74 @@ namespace Client.Controls
             }
         }
 
+        public override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+
+            if (_own != null) OwnMouseWheel(e);
+        }
+
+        public void NextTextBox()
+        {
+            DXTextBox next = null;
+            bool found = false;
+
+            foreach (DXControl control in Parent.Controls)
+            {
+                if (!(control is DXTextBox)) continue;
+
+                if (!found)
+                {
+                    if (control == this)
+                        found = true;
+                    else if (next == null)
+                    {
+                        next = (DXTextBox)control;
+
+                        if (!next.CanFocus())
+                            next = null;
+                    }
+
+                    continue;
+                }
+
+                next = (DXTextBox)control;
+                break;
+            }
+
+            next?.SetFocus();
+        }
+        public void PreviousTextBox()
+        {
+            DXTextBox previous = null;
+            bool found = false;
+
+            for (int i = Parent.Controls.Count - 1; i >= 0; i--)
+            {
+                DXControl control = Parent.Controls[i];
+                if (!(control is DXTextBox)) continue;
+
+                if (!found)
+                {
+                    if (control == this)
+                        found = true;
+                    else if (previous == null)
+                    {
+                        previous = (DXTextBox)control;
+                        if (!previous.CanFocus())
+                            previous = null;
+                    }
+
+                    continue;
+                }
+
+                previous = (DXTextBox)control;
+                break;
+            }
+
+            previous?.SetFocus();
+        }
+
         public bool CanFocus()
         {
             return IsVisible && Editable && IsEnabled;
@@ -566,12 +675,12 @@ namespace Client.Controls
             else
             {
                 ActiveTextBox = this;
-                Native.SelectAll();
+                TextBox.SelectAll();
             }
         }
         public void CheckFocus()
         {
-            if (Native == null) return;
+            if (_input == null) return;
 
             if (CanFocus())
             {
@@ -587,8 +696,11 @@ namespace Client.Controls
 
         protected override void DrawControl()
         {
-            SynchronizeNativeBounds();
-            if (Native.Visible) return;
+            if (_own == null)
+            {
+                SynchronizeNativeBounds();
+                if (Native.Visible) return;
+            }
             if (!DrawTexture)
             {
                 return;
@@ -646,6 +758,7 @@ namespace Client.Controls
                 }
                 _nativeFont?.Dispose();
                 _nativeFont = null;
+                DisposeOwnEditor();
                 _nativeSourceFont = null;
 
                 Button = MouseButtons.None;
@@ -712,66 +825,8 @@ namespace Client.Controls
                 Invalidate();
             }
 
-            public void NextTextBox()
-            {
-                DXTextBox next = null;
-                bool found = false;
-
-                foreach (DXControl control in Owner.Parent.Controls)
-                {
-                    if (!(control is DXTextBox)) continue;
-
-                    if (!found)
-                    {
-                        if (control == Owner)
-                            found = true;
-                        else if (next == null)
-                        {
-                            next = (DXTextBox)control;
-
-                            if (!next.CanFocus())
-                                next = null;
-                        }
-
-                        continue;
-                    }
-
-                    next = (DXTextBox)control;
-                    break;
-                }
-
-                next?.SetFocus();
-            }
-            public void PreviousTextBox()
-            {
-                DXTextBox previous = null;
-                bool found = false;
-
-                for (int i = Owner.Parent.Controls.Count - 1; i >= 0; i--)
-                {
-                    DXControl control = Owner.Parent.Controls[i];
-                    if (!(control is DXTextBox)) continue;
-
-                    if (!found)
-                    {
-                        if (control == Owner)
-                            found = true;
-                        else if (previous == null)
-                        {
-                            previous = (DXTextBox)control;
-                            if (!previous.CanFocus())
-                                previous = null;
-                        }
-
-                        continue;
-                    }
-
-                    previous = (DXTextBox)control;
-                    break;
-                }
-
-                previous?.SetFocus();
-            }
+            public void NextTextBox() => Owner.NextTextBox();
+            public void PreviousTextBox() => Owner.PreviousTextBox();
 
             protected override void OnMouseClick(System.Windows.Forms.MouseEventArgs winArgs)
             {

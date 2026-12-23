@@ -24,6 +24,14 @@ namespace Client.Platform
         /// <summary>Pauses / resumes window layout while a control is dragged (no-op where the window has no native children).</summary>
         void SuspendLayout();
         void ResumeLayout();
+        /// <summary>
+        /// P4-3: a text box of the client's own editor has focus: let the system's input method (Chinese IME) compose text
+        /// into this window; committed text arrives as key presses. Stop when no such box has focus, so game keys are keys.
+        /// </summary>
+        void StartTextInput();
+        void StopTextInput();
+        /// <summary>Where the caret is (window pixels): the IME shows its candidates there.</summary>
+        void SetTextInputArea(Rectangle area);
         /// <summary>Shows <paramref name="cursor"/>: until the mouse moves on (<paramref name="persistent"/> false) or until changed.</summary>
         void ShowCursor(MirCursor cursor, bool persistent);
     }
@@ -32,6 +40,18 @@ namespace Client.Platform
     public static class PlatformServices
     {
         public static IGameWindow Window { get; set; }
+
+        /// <summary>The system clipboard (text).</summary>
+        public static IClipboardText Clipboard { get; set; }
+
+        /// <summary>
+        /// P4-3: text boxes use the client's own editor (drawn by the game, any OS) instead of the native WinForms box.
+        /// Config [Graphics] TextInput = Native (default on Windows) or Own (always off Windows).
+        /// </summary>
+        public static bool OwnTextEditor { get; set; } = !System.OperatingSystem.IsWindows();
+
+        public static bool ParseOwnTextEditor(string value) =>
+            !System.OperatingSystem.IsWindows() || string.Equals(value?.Trim(), "Own", System.StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Two clicks closer than this (ms) are a double click; the Windows build reads the system setting.</summary>
         public static int DoubleClickTime { get; set; } = 500;
