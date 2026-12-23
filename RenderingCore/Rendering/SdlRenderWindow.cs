@@ -1,0 +1,229 @@
+using Silk.NET.SDL;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Drawing;
+using SdlWindow = Silk.NET.SDL.Window;
+using Point = System.Drawing.Point;
+
+namespace Shared.Rendering
+{
+    /// <summary>
+    /// P4-5: the game window as an SDL window (Silk.NET.SDL), for any OS. The Silk pipelines draw into it (Windows: through
+    /// its HWND); the client turns its events (<see cref="EventReceived"/>) into the game's input.
+    /// </summary>
+    public sealed unsafe class SdlRenderWindow : IRenderWindow, IDisposable
+    {
+        public delegate void SdlEventHandler(ref Event e);
+
+        private readonly ConcurrentQueue<Action> _invokes = new();
+        private SdlWindow* _window;
+        private bool _running;
+
+        /// <summary>The SDL library (one per process).</summary>
+        public static Sdl Sdl { get; } = Sdl.GetApi();
+
+        /// <summary>Every SDL event, after the window handled closing (keys, mouse, text input, focus...).</summary>
+        public event SdlEventHandler EventReceived;
+
+        /// <summary>The player asks to close the window: return false to keep it open (the game asks first).</summary>
+        public Func<bool> CloseRequested { get; set; }
+
+        /// <param name="hidden">Not shown until <see cref="Run"/> (tests draw into it without showing it).</param>
+        public SdlRenderWindow(string title, Size clientSize, bool hidden = false, bool vulkan = false)
+        {
+            if (Sdl.Init(Sdl.InitVideo | Sdl.InitEvents) != 0)
+                throw new InvalidOperationException("SDL: " + Error());
+
+            // The game draws its own text input; the system input method shows its own candidate window.
+            Sdl.SetHint(Sdl.HintImeShowUI, "1");
+            // Keep the desktop's resolution when the window loses focus in full screen.
+            Sdl.SetHint(Sdl.HintVideoMinimizeOnFocusLoss, "0");
+
+            uint flags = (uint)WindowFlags.Hidden;
+            if (vulkan) flags |= (uint)WindowFlags.Vulkan;
+            _window = Sdl.CreateWindow(title, Sdl.WindowposCentered, Sdl.WindowposCentered, Math.Max(1, clientSize.Width), Math.Max(1, clientSize.Height), flags);
+            if (_window == null)
+                throw new InvalidOperationException("SDL: " + Error());
+            Hidden = hidden;
+        }
+
+        public static string Error()
+        {
+            byte* text = Sdl.GetError();
+            return text == null ? "" : System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)text);
+        }
+
+        /// <summary>The SDL window (for the client's input, cursor and text input calls).</summary>
+        public SdlWindow* Native => _window;
+        public uint WindowId => _window == null ? 0 : Sdl.GetWindowID(_window);
+        private bool Hidden { get; }
+
+        public IntPtr Handle
+        {
+            get
+            {
+                if (_window == null || !OperatingSystem.IsWindows()) return IntPtr.Zero;
+                SysWMInfo info = default;
+                Sdl.GetVersion(&info.Version);
+                return Sdl.GetWindowWMInfo(_window, &info) ? (IntPtr)info.Info.Win.Hwnd : IntPtr.Zero;
+            }
+        }
+
+        public bool IsHandleCreated => _window != null;
+        public bool IsDisposed => _window == null;
+        public bool IsTopLevel => true;
+
+        public string Title
+        {
+            get => _window == null ? "" : System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)Sdl.GetWindowTitle(_window));
+            set { if (_window != null) Sdl.SetWindowTitle(_window, value ?? ""); }
+        }
+
+        public Size ClientSize
+        {
+            get
+            {
+                if (_window == null) return Size.Empty;
+                int w, h;
+                Sdl.GetWindowSize(_window, &w, &h);
+                return new Size(w, h);
+            }
+            set
+            {
+                if (_window != null) Sdl.SetWindowSize(_window, Math.Max(1, value.Width), Math.Max(1, value.Height));
+            }
+        }
+
+        private (int Top, int Left, int Bottom, int Right) Borders()
+        {
+            int top = 0, left = 0, bottom = 0, right = 0;
+            if (_window == null || Sdl.GetWindowBordersSize(_window, &top, &left, &bottom, &right) != 0) return (0, 0, 0, 0);
+            return (top, left, bottom, right);
+        }
+
+        public Point Location
+        {
+            get
+            {
+                if (_window == null) return Point.Empty;
+                int x, y;
+                Sdl.GetWindowPosition(_window, &x, &y);
+                var b = Borders();
+                return new Point(x - b.Left, y - b.Top);
+            }
+            set
+            {
+                if (_window == null) return;
+                var b = Borders();
+                Sdl.SetWindowPosition(_window, value.X + b.Left, value.Y + b.Top);
+            }
+        }
+
+        public Rectangle Bounds
+        {
+            get
+            {
+                var b = Borders();
+                Size client = ClientSize;
+                return new Rectangle(Location, new Size(client.Width + b.Left + b.Right, client.Height + b.Top + b.Bottom));
+            }
+            set
+            {
+                if (_window == null) return;
+                var b = Borders();
+                Sdl.SetWindowSize(_window, Math.Max(1, value.Width - b.Left - b.Right), Math.Max(1, value.Height - b.Top - b.Bottom));
+                Sdl.SetWindowPosition(_window, value.X + b.Left, value.Y + b.Top);
+            }
+        }
+
+        public int Width => Bounds.Width;
+        public int Height => Bounds.Height;
+
+        public RenderWindowFrame Frame
+        {
+            set { if (_window != null) Sdl.SetWindowBordered(_window, value == RenderWindowFrame.None ? SdlBool.False : SdlBool.True); }
+        }
+
+        // The window is never resizable, so it has no maximize box; SDL windows always have their system buttons.
+        public bool ControlBox { set { } }
+        public bool MaximizeBox { set { } }
+
+        public bool TopMost
+        {
+            set { if (_window != null) Sdl.SetWindowAlwaysOnTop(_window, value ? SdlBool.True : SdlBool.False); }
+        }
+
+        public void BeginInvoke(Action action)
+        {
+            if (action != null) _invokes.Enqueue(action);
+        }
+
+        public void Run(Action frame, Action shown)
+        {
+            if (frame == null) throw new ArgumentNullException(nameof(frame));
+            if (_window == null) throw new ObjectDisposedException(nameof(SdlRenderWindow));
+
+            Sdl.ShowWindow(_window);
+            Sdl.RaiseWindow(_window);
+            shown?.Invoke();
+
+            _running = true;
+            while (_running)
+            {
+                PumpEvents();
+                if (!_running) break;
+                frame();
+            }
+        }
+
+        /// <summary>Handles waiting events and queued calls (Run does this before each frame).</summary>
+        public void PumpEvents()
+        {
+            Event e;
+            while (Sdl.PollEvent(&e) == 1)
+            {
+                if (e.Type == (uint)EventType.Quit)
+                {
+                    if (CloseRequested?.Invoke() ?? true)
+                        _running = false;
+                    continue;
+                }
+
+                EventReceived?.Invoke(ref e);
+            }
+
+            while (_invokes.TryDequeue(out Action action))
+                action();
+        }
+
+        /// <summary>Ends <see cref="Run"/> after the current frame.</summary>
+        public void Close() => _running = false;
+
+        /// <summary>The displays as SDL sees them (for <see cref="DisplayScreen.Provider"/> off Windows).</summary>
+        public static DisplayScreen[] Displays()
+        {
+            if (Sdl.WasInit(Sdl.InitVideo) == 0) return Array.Empty<DisplayScreen>();
+            int count = Sdl.GetNumVideoDisplays();
+            var result = new List<DisplayScreen>();
+            for (int i = 0; i < count; i++)
+            {
+                Silk.NET.Maths.Rectangle<int> bounds, usable;
+                if (Sdl.GetDisplayBounds(i, &bounds) != 0) continue;
+                if (Sdl.GetDisplayUsableBounds(i, &usable) != 0) usable = bounds;
+                string name = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)Sdl.GetDisplayName(i)) ?? $"Display {i + 1}";
+                result.Add(new DisplayScreen($"{i}:{name}",
+                    new Rectangle(bounds.Origin.X, bounds.Origin.Y, bounds.Size.X, bounds.Size.Y),
+                    new Rectangle(usable.Origin.X, usable.Origin.Y, usable.Size.X, usable.Size.Y), i == 0));
+            }
+            return result.ToArray();
+        }
+
+        public void Dispose()
+        {
+            if (_window == null) return;
+            Sdl.DestroyWindow(_window);
+            _window = null;
+        }
+    }
+}
