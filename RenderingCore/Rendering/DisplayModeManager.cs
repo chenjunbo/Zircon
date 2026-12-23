@@ -18,7 +18,7 @@ namespace Shared.Rendering
         private string _deviceName;
         private Size _size;
 
-        public bool IsActive(Screen screen, Size size)
+        public bool IsActive(DisplayScreen screen, Size size)
         {
             return screen != null &&
                    _changed &&
@@ -26,7 +26,7 @@ namespace Shared.Rendering
                    _size == size;
         }
 
-        public bool Apply(Screen screen, Size size)
+        public bool Apply(DisplayScreen screen, Size size)
         {
             if (screen == null)
                 return false;
@@ -64,7 +64,7 @@ namespace Shared.Rendering
             _size = Size.Empty;
         }
 
-        public static Rectangle GetBounds(Screen screen)
+        public static Rectangle GetBounds(DisplayScreen screen)
         {
             if (screen == null)
                 return Rectangle.Empty;
@@ -84,18 +84,18 @@ namespace Shared.Rendering
             return new Rectangle(mode.dmPositionX, mode.dmPositionY, (int)mode.dmPelsWidth, (int)mode.dmPelsHeight);
         }
 
-        public static Screen GetScreenByDeviceName(string deviceName, Screen fallbackScreen)
+        public static DisplayScreen GetScreenByDeviceName(string deviceName, DisplayScreen fallbackScreen)
         {
-            foreach (Screen screen in Screen.AllScreens)
+            foreach (DisplayScreen screen in DisplayScreen.AllScreens)
             {
                 if (string.Equals(screen.DeviceName, deviceName, StringComparison.OrdinalIgnoreCase))
                     return screen;
             }
 
-            return fallbackScreen ?? Screen.PrimaryScreen;
+            return fallbackScreen ?? DisplayScreen.PrimaryScreen;
         }
 
-        public static List<Size> GetSupportedSizes(Screen screen, Size minimumSize, Size configuredSize)
+        public static List<Size> GetSupportedSizes(DisplayScreen screen, Size minimumSize, Size configuredSize)
         {
             List<Size> sizes = new List<Size>();
 
@@ -118,7 +118,7 @@ namespace Shared.Rendering
 
             if (sizes.Count == 0)
             {
-                foreach (Screen fallbackScreen in Screen.AllScreens)
+                foreach (DisplayScreen fallbackScreen in DisplayScreen.AllScreens)
                 {
                     Size size = fallbackScreen.Bounds.Size;
                     if (size.Width >= minimumSize.Width && size.Height >= minimumSize.Height && !sizes.Contains(size))

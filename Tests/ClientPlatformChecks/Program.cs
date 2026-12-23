@@ -100,5 +100,11 @@ timer.Dispose();
 
 Check(PlatformServices.WheelDelta == WF.SystemInformation.MouseWheelScrollDelta, "the wheel step equals the Windows one");
 
+// P4-5: the rendering code's own display type gives the same displays as WinForms' Screen.
+var displays = Shared.Rendering.DisplayScreen.AllScreens;
+var screens = WF.Screen.AllScreens;
+Check(displays.Length == screens.Length && displays.Zip(screens).All(p => p.First.DeviceName == p.Second.DeviceName && p.First.Bounds == p.Second.Bounds && p.First.WorkingArea == p.Second.WorkingArea && p.First.Primary == p.Second.Primary),
+    $"DisplayScreen lists the displays as WinForms does ({displays.Length}: {string.Join(", ", displays.Select(d => d.ToString()))})");
+Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.PrimaryScreen.DeviceName, "and the same primary display");
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

@@ -345,7 +345,7 @@ namespace Shared.Rendering.SilkVulkan
             if (_context?.Window is not { IsTopLevel: true } renderForm)
                 return;
 
-            Screen selectedScreen = GetSelectedScreen();
+            DisplayScreen selectedScreen = GetSelectedScreen();
 
             if (!force && !RenderingPipelineManager.HostSettings.FullScreen && !RenderingPipelineManager.HostSettings.Borderless && IsWindowOnScreen(selectedScreen))
                 return;
@@ -382,7 +382,7 @@ namespace Shared.Rendering.SilkVulkan
 
         public IReadOnlyList<Size> GetSupportedResolutions()
         {
-            Screen screen = GetSelectedScreen();
+            DisplayScreen screen = GetSelectedScreen();
             Size physicalMinimum = MinimumResolution;
             Size physicalDesktop = RenderingPipelineManager.GetMonitorDisplayBounds(screen).Size;
 
@@ -3112,7 +3112,7 @@ namespace Shared.Rendering.SilkVulkan
                 if (_context.Window is not { IsTopLevel: true } renderForm)
                     return false;
 
-                Screen screen = GetSelectedScreen();
+                DisplayScreen screen = GetSelectedScreen();
                 string deviceName = screen.DeviceName;
                 Size physicalSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(RenderingPipelineManager.HostSettings.GameSize, screen);
 
@@ -3126,7 +3126,7 @@ namespace Shared.Rendering.SilkVulkan
 
             _displayMode.Restore();
 
-            Screen selectedScreen = GetSelectedScreen();
+            DisplayScreen selectedScreen = GetSelectedScreen();
             Size physicalWindowSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(RenderingPipelineManager.HostSettings.GameSize, selectedScreen);
             if (_context.Window.ClientSize != physicalWindowSize)
                 _context.Window.ClientSize = physicalWindowSize;
@@ -3137,7 +3137,7 @@ namespace Shared.Rendering.SilkVulkan
             return true;
         }
 
-        private bool IsWindowOnScreen(Screen screen)
+        private bool IsWindowOnScreen(DisplayScreen screen)
         {
             if (screen == null || _context?.Window == null)
                 return false;
@@ -3148,7 +3148,7 @@ namespace Shared.Rendering.SilkVulkan
             return screenBounds.IntersectsWith(currentBounds);
         }
 
-        private static Screen GetSelectedScreen()
+        private static DisplayScreen GetSelectedScreen()
         {
             return RenderingPipelineManager.GetSelectedScreen();
         }

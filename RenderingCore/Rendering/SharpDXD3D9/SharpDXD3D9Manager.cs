@@ -580,10 +580,10 @@ namespace Shared.Rendering.SharpDXD3D9
 
         public static void SetGameWindowToMonitor(int monitorIndex)
         {
-            if (monitorIndex < 0 || monitorIndex >= Screen.AllScreens.Length)
+            if (monitorIndex < 0 || monitorIndex >= DisplayScreen.AllScreens.Length)
                 monitorIndex = RenderingPipelineManager.GetSelectedMonitorIndex();
 
-            Screen targetScreen = Screen.AllScreens[monitorIndex];
+            DisplayScreen targetScreen = DisplayScreen.AllScreens[monitorIndex];
 
             if (RenderingPipelineManager.HostSettings.FullScreen)
             {
@@ -677,7 +677,7 @@ namespace Shared.Rendering.SharpDXD3D9
             if (RenderingPipelineManager.RenderTarget == null) return;
 
             bool enteringFullScreen = !RenderingPipelineManager.HostSettings.FullScreen;
-            Screen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
+            DisplayScreen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
             GdiPoint? cursorOffset = CaptureCursorOffset(selectedScreen);
 
             RenderingPipelineManager.HostSettings.FullScreen = enteringFullScreen;
@@ -742,7 +742,7 @@ namespace Shared.Rendering.SharpDXD3D9
 
             if (RenderingPipelineManager.HostSettings.FullScreen)
             {
-                Screen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
+                DisplayScreen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
 
                 if (RenderingPipelineManager.HostSettings.FullScreen && _displayMode.Apply(selectedScreen, RenderingPipelineManager.HostSettings.GameSize))
                 {
@@ -784,7 +784,7 @@ namespace Shared.Rendering.SharpDXD3D9
             return _displayMode.IsActive(RenderingPipelineManager.GetSelectedScreen(), RenderingPipelineManager.HostSettings.GameSize);
         }
 
-        private static void CenterWindowOnScreen(Screen screen)
+        private static void CenterWindowOnScreen(DisplayScreen screen)
         {
             if (RenderingPipelineManager.RenderTarget is not Form renderForm)
                 return;
@@ -805,7 +805,7 @@ namespace Shared.Rendering.SharpDXD3D9
             renderForm.Location = new GdiPoint(x, y);
         }
 
-        private static GdiPoint? CaptureCursorOffset(Screen screen)
+        private static GdiPoint? CaptureCursorOffset(DisplayScreen screen)
         {
             if (screen == null || screen.Primary)
                 return null;
@@ -819,7 +819,7 @@ namespace Shared.Rendering.SharpDXD3D9
             return new GdiPoint(position.X - bounds.X, position.Y - bounds.Y);
         }
 
-        private static void RestoreCursorToScreen(Screen screen, GdiPoint? cursorOffset)
+        private static void RestoreCursorToScreen(DisplayScreen screen, GdiPoint? cursorOffset)
         {
             if (screen == null || !cursorOffset.HasValue)
                 return;
@@ -832,7 +832,7 @@ namespace Shared.Rendering.SharpDXD3D9
             SetCursorPos(x, y);
         }
 
-        private static void ApplyPostTogglePlacement(bool fullScreen, Screen screen, GdiPoint? cursorOffset)
+        private static void ApplyPostTogglePlacement(bool fullScreen, DisplayScreen screen, GdiPoint? cursorOffset)
         {
             ApplyTogglePlacement(fullScreen, screen, cursorOffset);
 
@@ -853,7 +853,7 @@ namespace Shared.Rendering.SharpDXD3D9
             }
         }
 
-        private static void QueuePostTogglePlacement(bool fullScreen, Screen screen, GdiPoint? cursorOffset)
+        private static void QueuePostTogglePlacement(bool fullScreen, DisplayScreen screen, GdiPoint? cursorOffset)
         {
             if (RenderingPipelineManager.RenderTarget == null || RenderingPipelineManager.RenderTarget.IsDisposed)
                 return;
@@ -876,7 +876,7 @@ namespace Shared.Rendering.SharpDXD3D9
             timer.Start();
         }
 
-        private static void ApplyTogglePlacement(bool fullScreen, Screen screen, GdiPoint? cursorOffset)
+        private static void ApplyTogglePlacement(bool fullScreen, DisplayScreen screen, GdiPoint? cursorOffset)
         {
             if (fullScreen)
                 RestoreCursorToScreen(screen, cursorOffset);
@@ -892,7 +892,7 @@ namespace Shared.Rendering.SharpDXD3D9
             if (_direct3D == null)
                 return 0;
 
-            Screen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
+            DisplayScreen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
 
             for (int i = 0; i < _direct3D.Adapters.Count; i++)
             {
@@ -900,7 +900,7 @@ namespace Shared.Rendering.SharpDXD3D9
                 if (string.Equals(adapter.Details.DeviceName, selectedScreen.DeviceName, StringComparison.OrdinalIgnoreCase))
                     return i;
 
-                Screen adapterScreen = Screen.FromHandle(adapter.Monitor);
+                DisplayScreen adapterScreen = DisplayScreen.FromHandle(adapter.Monitor);
 
                 if (string.Equals(adapterScreen.DeviceName, selectedScreen.DeviceName, StringComparison.OrdinalIgnoreCase))
                     return i;

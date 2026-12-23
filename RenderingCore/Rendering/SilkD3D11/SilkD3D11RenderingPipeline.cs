@@ -247,7 +247,7 @@ namespace Shared.Rendering.SilkD3D11
 
         public IReadOnlyList<Size> GetSupportedResolutions()
         {
-            Screen screen = RenderingPipelineManager.GetSelectedScreen();
+            DisplayScreen screen = RenderingPipelineManager.GetSelectedScreen();
             Size physicalMinimum = MinimumResolution;
             Size physicalDesktop = RenderingPipelineManager.GetMonitorDisplayBounds(screen).Size;
 
@@ -1688,7 +1688,7 @@ namespace Shared.Rendering.SilkD3D11
             Size size = _context.Window.ClientSize;
             if (RenderingPipelineManager.HostSettings.FullScreen)
             {
-                Screen screen = RenderingPipelineManager.GetSelectedScreen();
+                DisplayScreen screen = RenderingPipelineManager.GetSelectedScreen();
                 size = RenderingPipelineManager.GetMonitorDisplayBounds(screen.DeviceName, screen.Bounds).Size;
             }
 
@@ -1739,7 +1739,7 @@ namespace Shared.Rendering.SilkD3D11
 
             if (RenderingPipelineManager.HostSettings.FullScreen)
             {
-                Screen screen = RenderingPipelineManager.GetSelectedScreen();
+                DisplayScreen screen = RenderingPipelineManager.GetSelectedScreen();
                 string deviceName = screen.DeviceName;
                 Size physicalSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(RenderingPipelineManager.HostSettings.GameSize, screen);
 
@@ -1753,7 +1753,7 @@ namespace Shared.Rendering.SilkD3D11
 
             _displayMode.Restore();
 
-            Screen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
+            DisplayScreen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
             form.ClientSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(RenderingPipelineManager.HostSettings.GameSize, selectedScreen);
             CenterOnSelectedMonitor(forceCenter);
         }
@@ -1763,7 +1763,7 @@ namespace Shared.Rendering.SilkD3D11
             if (_context?.Window is not { IsTopLevel: true } form)
                 return;
 
-            Screen screen = RenderingPipelineManager.GetSelectedScreen();
+            DisplayScreen screen = RenderingPipelineManager.GetSelectedScreen();
             if (!force && !RenderingPipelineManager.HostSettings.FullScreen && !RenderingPipelineManager.HostSettings.Borderless && screen.Bounds.Contains(form.Bounds))
                 return;
 

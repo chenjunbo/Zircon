@@ -257,12 +257,12 @@ namespace Shared.Rendering
         public static bool IsDefaultPipelineOnly => PipelineFactories.Count == 1 && PipelineFactories.ContainsKey(DefaultPipelineId);
         public static IReadOnlyList<DisplayMonitorInfo> GetDisplayMonitors()
         {
-            Screen[] screens = Screen.AllScreens;
+            DisplayScreen[] screens = DisplayScreen.AllScreens;
             List<DisplayMonitorInfo> monitors = new(screens.Length);
 
             for (int i = 0; i < screens.Length; i++)
             {
-                Screen screen = screens[i];
+                DisplayScreen screen = screens[i];
                 monitors.Add(new DisplayMonitorInfo(i, screen.DeviceName, screen.Primary, screen.Bounds));
             }
 
@@ -304,12 +304,12 @@ namespace Shared.Rendering
             return monitors[index];
         }
 
-        public static Screen GetSelectedScreen()
+        public static DisplayScreen GetSelectedScreen()
         {
-            Screen[] screens = Screen.AllScreens;
+            DisplayScreen[] screens = DisplayScreen.AllScreens;
 
             if (screens.Length == 0)
-                return Screen.PrimaryScreen;
+                return DisplayScreen.PrimaryScreen;
 
             int index = GetSelectedMonitorIndex();
 
@@ -324,7 +324,7 @@ namespace Shared.Rendering
             return GetMonitorDisplayBounds(GetSelectedScreen());
         }
 
-        public static Rectangle GetMonitorDisplayBounds(Screen screen)
+        public static Rectangle GetMonitorDisplayBounds(DisplayScreen screen)
         {
             return DisplayModeManager.GetBounds(screen);
         }

@@ -226,7 +226,7 @@ namespace Shared.Rendering.SharpDXD3D11
                 return;
 
             bool enteringFullScreen = !RenderingPipelineManager.HostSettings.FullScreen;
-            Screen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
+            DisplayScreen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
             Point? cursorOffset = CaptureCursorOffset(selectedScreen);
 
             RenderingPipelineManager.HostSettings.FullScreen = enteringFullScreen;
@@ -263,7 +263,7 @@ namespace Shared.Rendering.SharpDXD3D11
 
         public static void SetGameWindowToMonitor(int monitorIndex)
         {
-            if (monitorIndex < 0 || monitorIndex >= Screen.AllScreens.Length)
+            if (monitorIndex < 0 || monitorIndex >= DisplayScreen.AllScreens.Length)
                 monitorIndex = RenderingPipelineManager.GetSelectedMonitorIndex();
 
             if (RenderingPipelineManager.HostSettings.FullScreen)
@@ -279,7 +279,7 @@ namespace Shared.Rendering.SharpDXD3D11
             CenterWindowOnScreen(RenderingPipelineManager.GetSelectedScreen());
         }
 
-        private static void CenterWindowOnScreen(Screen screen)
+        private static void CenterWindowOnScreen(DisplayScreen screen)
         {
             if (RenderingPipelineManager.RenderTarget is not Form renderForm)
                 return;
@@ -301,7 +301,7 @@ namespace Shared.Rendering.SharpDXD3D11
             renderForm.Location = new GdiPoint(x, y);
         }
 
-        private static Point? CaptureCursorOffset(Screen screen)
+        private static Point? CaptureCursorOffset(DisplayScreen screen)
         {
             if (screen == null || screen.Primary)
                 return null;
@@ -315,7 +315,7 @@ namespace Shared.Rendering.SharpDXD3D11
             return new Point(position.X - bounds.X, position.Y - bounds.Y);
         }
 
-        private static void RestoreCursorToScreen(Screen screen, Point? cursorOffset)
+        private static void RestoreCursorToScreen(DisplayScreen screen, Point? cursorOffset)
         {
             if (screen == null || !cursorOffset.HasValue)
                 return;
@@ -328,7 +328,7 @@ namespace Shared.Rendering.SharpDXD3D11
             SetCursorPos(x, y);
         }
 
-        private static void ApplyPostTogglePlacement(bool fullScreen, Screen screen, Point? cursorOffset)
+        private static void ApplyPostTogglePlacement(bool fullScreen, DisplayScreen screen, Point? cursorOffset)
         {
             ApplyTogglePlacement(fullScreen, screen, cursorOffset);
 
@@ -349,7 +349,7 @@ namespace Shared.Rendering.SharpDXD3D11
             }
         }
 
-        private static void QueuePostTogglePlacement(bool fullScreen, Screen screen, Point? cursorOffset)
+        private static void QueuePostTogglePlacement(bool fullScreen, DisplayScreen screen, Point? cursorOffset)
         {
             if (RenderingPipelineManager.RenderTarget == null || RenderingPipelineManager.RenderTarget.IsDisposed)
                 return;
@@ -372,7 +372,7 @@ namespace Shared.Rendering.SharpDXD3D11
             timer.Start();
         }
 
-        private static void ApplyTogglePlacement(bool fullScreen, Screen screen, Point? cursorOffset)
+        private static void ApplyTogglePlacement(bool fullScreen, DisplayScreen screen, Point? cursorOffset)
         {
             if (!fullScreen)
                 CenterWindowOnScreen(screen);
@@ -399,7 +399,7 @@ namespace Shared.Rendering.SharpDXD3D11
                 if (RenderingPipelineManager.RenderTarget is not Form renderForm)
                     return false;
 
-                Screen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
+                DisplayScreen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
                 string deviceName = selectedScreen.DeviceName;
 
                 if (!_displayMode.Apply(selectedScreen, RenderingPipelineManager.HostSettings.GameSize))
@@ -423,7 +423,7 @@ namespace Shared.Rendering.SharpDXD3D11
             return true;
         }
 
-        private static bool IsWindowOnScreen(Screen screen)
+        private static bool IsWindowOnScreen(DisplayScreen screen)
         {
             if (screen == null || RenderingPipelineManager.RenderTarget == null)
                 return false;

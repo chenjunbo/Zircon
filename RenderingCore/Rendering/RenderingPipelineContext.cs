@@ -39,7 +39,7 @@ namespace Shared.Rendering
         public Func<float> GetWindowScale { get; set; }
         public Func<float> GetUIScale { get; set; }
         public Func<float> GetTextRasterScale { get; set; }
-        public Func<Screen, float> GetMonitorScale { get; set; }
+        public Func<DisplayScreen, float> GetMonitorScale { get; set; }
         public Func<string> GetDefaultMonitor { get; set; }
         public Action<string> SetDefaultMonitor { get; set; }
         public Func<string> GetRenderingPipeline { get; set; }
@@ -150,13 +150,13 @@ namespace Shared.Rendering
         public DateTime CurrentTime => Now?.Invoke() ?? DateTime.Now;
         public Size ActiveSceneSize => GetActiveSceneSize?.Invoke() ?? GameSize;
 
-        public float GetScale(Screen screen)
+        public float GetScale(DisplayScreen screen)
         {
             float scale = GetMonitorScale?.Invoke(screen) ?? 1F;
             return float.IsFinite(scale) && scale > 0F ? scale : 1F;
         }
 
-        public Size ScaleToPhysical(Size logicalSize, Screen screen)
+        public Size ScaleToPhysical(Size logicalSize, DisplayScreen screen)
         {
             float scale = GetScale(screen);
             return new Size(

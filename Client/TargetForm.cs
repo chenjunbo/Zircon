@@ -96,7 +96,7 @@ namespace Client
             Program.InvalidateUiRenderCaches();
         }
 
-        public static float GetMonitorScale(Screen screen)
+        public static float GetMonitorScale(DisplayScreen screen)
         {
             if (Config.FullScreen || Config.Borderless)
                 return 1F;
@@ -108,7 +108,7 @@ namespace Client
 
             TargetForm target = CEnvir.Target;
             if (target?.IsHandleCreated == true &&
-                string.Equals(Screen.FromControl(target).DeviceName, screen.DeviceName, StringComparison.OrdinalIgnoreCase))
+                string.Equals(DisplayScreen.FromHandle(target.Handle).DeviceName, screen.DeviceName, StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
