@@ -1100,7 +1100,7 @@ namespace Server.Models
                 }
             }
 
-            if (Target?.Node == null || Target.Dead || Target.CurrentMap != CurrentMap || !Functions.InRange(CurrentLocation, Target.CurrentLocation, Config.MaxViewRange) ||
+            if (Target?.Node == null || Target.Dead || Target.CurrentMap != CurrentMap || !Functions.InRange(CurrentLocation, Target.CurrentLocation, Config.MaxActionRange) ||
                ((Poison & PoisonType.Abyss) == PoisonType.Abyss && !Functions.InRange(CurrentLocation, Target.CurrentLocation, ViewRange)) || !CanAttackTarget(Target))
                 Target = null;
 
@@ -2258,7 +2258,7 @@ namespace Server.Models
             for (int i = -20; i < 20; i += 5)
                 locations.Add(new Point(CurrentLocation.X + i, CurrentLocation.Y + 20));
 
-            List<MapObject> targets = GetTargets(CurrentMap, CurrentLocation, Config.MaxViewRange);
+            List<MapObject> targets = GetTargets(CurrentMap, CurrentLocation, Config.MaxActionRange);
 
             foreach (MapObject ob in targets)
             {
@@ -2284,7 +2284,7 @@ namespace Server.Models
             UpdateAttackTime();
 
 
-            List<Cell> cells = CurrentMap.GetCells(CurrentLocation, 0, Config.MaxViewRange);
+            List<Cell> cells = CurrentMap.GetCells(CurrentLocation, 0, Config.MaxActionRange);
             foreach (Cell cell in cells)
             {
                 if (cell.Objects == null)
@@ -2400,7 +2400,7 @@ namespace Server.Models
 
             UpdateAttackTime();
 
-            List<Cell> cells = CurrentMap.GetCells(CurrentLocation, 0, Config.MaxViewRange);
+            List<Cell> cells = CurrentMap.GetCells(CurrentLocation, 0, Config.MaxActionRange);
             foreach (Cell cell in cells)
             {
                 if (cell.Objects == null)
@@ -2569,7 +2569,7 @@ namespace Server.Models
 
         public override int Attacked(MapObject attacker, int power, Element element, bool canReflect = true, bool ignoreShield = false, bool canCrit = true, bool canStruck = true)
         {
-            if (attacker?.Node == null || power == 0 || Dead || attacker.CurrentMap != CurrentMap || !Functions.InRange(attacker.CurrentLocation, CurrentLocation, Config.MaxViewRange) || Stats[Stat.Invincibility] > 0) return 0;
+            if (attacker?.Node == null || power == 0 || Dead || attacker.CurrentMap != CurrentMap || !Functions.InRange(attacker.CurrentLocation, CurrentLocation, Config.MaxActionRange) || Stats[Stat.Invincibility] > 0) return 0;
 
             PlayerObject player;
 
@@ -2728,7 +2728,7 @@ namespace Server.Models
 
                 foreach (PlayerObject ob in EXPOwner.GroupMembers)
                 {
-                    if (ob.CurrentMap != CurrentMap || !Functions.InRange(ob.CurrentLocation, CurrentLocation, Config.MaxViewRange)) continue;
+                    if (ob.CurrentMap != CurrentMap || !Functions.InRange(ob.CurrentLocation, CurrentLocation, Config.MaxActionRange)) continue;
 
                     switch (ob.Class)
                     {
@@ -2807,7 +2807,7 @@ namespace Server.Models
 
             if (ePlayers.Count == 0)
             {
-                if (!EXPOwner.Dead && EXPOwner.CurrentMap == CurrentMap && Functions.InRange(EXPOwner.CurrentLocation, CurrentLocation, Config.MaxViewRange))
+                if (!EXPOwner.Dead && EXPOwner.CurrentMap == CurrentMap && Functions.InRange(EXPOwner.CurrentLocation, CurrentLocation, Config.MaxActionRange))
                 {
                     if (EXPOwner.Stats[Stat.Rebirth] > 0 && ExtraExperienceRate > 0)
                         exp /= ExtraExperienceRate;
@@ -2843,7 +2843,7 @@ namespace Server.Models
 
             if (dPlayers.Count == 0)
             {
-                if (!EXPOwner.Dead && EXPOwner.CurrentMap == CurrentMap && Functions.InRange(EXPOwner.CurrentLocation, CurrentLocation, Config.MaxViewRange))
+                if (!EXPOwner.Dead && EXPOwner.CurrentMap == CurrentMap && Functions.InRange(EXPOwner.CurrentLocation, CurrentLocation, Config.MaxActionRange))
                     Drop(EXPOwner, 1, dRate);
             }
             else if (Config.EnableGroupLoot && !NeedHarvest)

@@ -410,6 +410,8 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             "secrets are never returned, only whether they are set");
         Check(CfgField(cfg, "EncryptionEnabled").GetProperty("readOnly").GetBoolean() && CfgField(cfg, "IPAddress").GetProperty("restart").GetString() == "world",
             "encryption is read-only here; network address needs a world restart");
+        Check(CfgField(cfg, "MaxViewRange").GetProperty("value").GetInt32() == 40 && CfgField(cfg, "MaxActionRange").GetProperty("value").GetInt32() == 18,
+            "view range 40 (what players see) and action range 18 (monster AI, boss skills, group EXP, NPCs) are separate settings");
         Check(CfgField(cfg, "ShoutDelay").GetProperty("value").GetString() == "00:00:10" && CfgField(cfg, "ReleaseDate").GetProperty("value").GetString() == "2017-12-22T18:00:00",
             "durations and dates use invariant formats");
 
@@ -2331,7 +2333,22 @@ async Task RunGameChecks(TestServer server)
                     }
                 }
                 await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ItemSummonedMonsterLifetime"] = "00:00:00" } });
-                if (homeFile != null) { await Gm(gm, $"@MOVE {homeFile}"); await Task.Delay(1500); }
+                if (homeFile != null)
+                {
+                    gm.Drain<S.ObjectMonster>();
+                    await Gm(gm, $"@MOVE {homeFile}"); await Task.Delay(1500);
+                    // MaxViewRange 40 (4K screens): monsters beyond the old 18 cells are sent too, and none beyond 40.
+                    var seen = gm.Drain<S.ObjectMonster>();
+                    var live = (await ItemCall(HttpMethod.Get, $"api/mapview/{homeMap}/live")).Body;
+                    var gmAt = live.GetProperty("players").EnumerateArray().First(p => p.GetProperty("name").GetString() == GmCharacter);
+                    int mx = gmAt.GetProperty("x").GetInt32(), my = gmAt.GetProperty("y").GetInt32();
+                    int Dist(int x, int y) => Math.Max(Math.Abs(x - mx), Math.Abs(y - my));
+                    int liveFar = live.GetProperty("monsters").EnumerateArray().Count(m => Dist(m.GetProperty("x").GetInt32(), m.GetProperty("y").GetInt32()) is > 20 and <= 38);
+                    int seenFar = seen.Count(m => Dist(m.Location.X, m.Location.Y) > 18);
+                    int seenMax = seen.Count == 0 ? 0 : seen.Max(m => Dist(m.Location.X, m.Location.Y));
+                    Check(liveFar == 0 ? seen.Count > 0 : seenFar > 0 && seenMax <= 40,
+                        $"view range 40: monsters 19-40 cells away reach the client ({seen.Count} sent, {seenFar} beyond 18, farthest {seenMax}; {liveFar} on the map 21-38 away)");
+                }
                 Check(summoned != 0 && despawned,
                     $"ItemSummonedMonsterLifetime 3s: the boss summoned by {whistle} on {usedOn} despawns (summoned {summoned != 0}, despawned {despawned}; item {whistleInfo}; last use: {lastUse})");
             }

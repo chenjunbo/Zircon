@@ -18,7 +18,7 @@ namespace Server.Models.Monsters
             {
                 PuriTime = SEnvir.Now.AddSeconds(20);
 
-                foreach (MapObject ob in GetTargets(CurrentMap, CurrentLocation, Config.MaxViewRange))
+                foreach (MapObject ob in GetTargets(CurrentMap, CurrentLocation, Config.MaxActionRange))
                     Purify(ob);
             }
 

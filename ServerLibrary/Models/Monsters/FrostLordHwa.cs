@@ -56,9 +56,9 @@ namespace Server.Models.Monsters
             {
                 TingTime = SEnvir.Now.AddMinutes(1);
 
-                foreach (MapObject ob in GetTargets(CurrentMap, CurrentLocation, Config.MaxViewRange))
+                foreach (MapObject ob in GetTargets(CurrentMap, CurrentLocation, Config.MaxActionRange))
                 {
-                    ob.Teleport(CurrentMap, CurrentMap.GetRandomLocation(CurrentLocation, Config.MaxViewRange));
+                    ob.Teleport(CurrentMap, CurrentMap.GetRandomLocation(CurrentLocation, Config.MaxActionRange));
 
                     ob.ApplyPoison(new Poison
                     {

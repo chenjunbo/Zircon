@@ -10292,7 +10292,7 @@ namespace Server.Models
             foreach (NPCObject ob in CurrentMap.NPCs)
             {
                 if (ob.ObjectID != objectID) continue;
-                if (!Functions.InRange(ob.CurrentLocation, CurrentLocation, Config.MaxViewRange)) return;
+                if (!Functions.InRange(ob.CurrentLocation, CurrentLocation, Config.MaxActionRange)) return;
 
                 ob.NPCCall(this, ob.NPCInfo.EntryPage);
                 return;
@@ -15842,7 +15842,7 @@ namespace Server.Models
 
         public override int Attacked(MapObject attacker, int power, Element element, bool canReflect = true, bool ignoreShield = false, bool canCrit = true, bool canStruck = true)
         {
-            if (attacker?.Node == null || power == 0 || Dead || attacker.CurrentMap != CurrentMap || !Functions.InRange(attacker.CurrentLocation, CurrentLocation, Config.MaxViewRange) || Stats[Stat.Invincibility] > 0) return 0;
+            if (attacker?.Node == null || power == 0 || Dead || attacker.CurrentMap != CurrentMap || !Functions.InRange(attacker.CurrentLocation, CurrentLocation, Config.MaxActionRange) || Stats[Stat.Invincibility] > 0) return 0;
 
             if (element != Element.None)
             {

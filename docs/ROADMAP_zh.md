@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 588，其中 253 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 590，其中 254 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 32）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
@@ -402,7 +402,7 @@
   - 第 5 步（2026-12-23）：客户端 SDL 游戏窗口 `Client/Platform/SdlGameWindow.cs`（实现 `IGameWindow`），把 SDL 的键盘、鼠标、文本输入（输入法上屏文字）、焦点事件转成游戏输入，走和 TargetForm 相同的 `GameInput`：先 KeyDown，再 KeyPress（字符），再 KeyUp；先 MouseDown，再 MouseClick（或双击），再 MouseUp。按键按物理位置（SDL scancode）映射成 Windows 键码，快捷键绑定不用改。退格、回车、Esc、Tab、Ctrl+字母补成 WinForms 的控制字符。输入法：有焦点的输入框才开 SDL 文本输入，候选窗放到光标处。剪贴板用 SDL 的，截图在 Windows 上从窗口抓。
   - 开关：`Zircon.ini`（在 `Zircon.exe` 同目录）`[Graphics] Window=SDL`，默认 `WinForms`；非 Windows 永远是 SDL。SDL 窗口下自动用自研输入框（原生输入框要 WinForms 窗体），渲染管线若选了 SharpDX 会自动退到 Silk D3D11。
   - 测试：T-WIN 32（+10）；真实客户端两种模式各跑 12 秒：SDL 模式窗口类是 `SDL_app`、标题正常、无新错误日志；WinForms 模式不变。
-  - 分辨率（你问的 4K）：可选分辨率本来就是显示器支持的全部模式（最低 1024x768），4K 屏上最高就是 3840x2160，已用测试确认。注意三点：①窗口模式下窗口会再乘“窗口缩放”（自动=系统 DPI，比如 160%），4K 分辨率要选全屏/无边框，或把窗口缩放设成 100%；②服务端只发 18 格内的怪物和玩家（`Server.ini` 的 `MaxViewRange`，默认 18），4K 下屏幕能看到左右约 40 格、上下约 33 格，超出 18 格的地方只有地图没有人和怪；③界面文字会很小，用“界面缩放”（UIScalePercent）放大。
+  - 分辨率（你问的 4K）：可选分辨率本来就是显示器支持的全部模式（最低 1024x768），4K 屏上最高就是 3840x2160，已用测试确认。注意三点：①窗口模式下窗口会再乘“窗口缩放”（自动=系统 DPI，比如 160%），4K 分辨率要选全屏/无边框，或把窗口缩放设成 100%；②原来服务端只发 18 格内的怪物和玩家，4K 下屏幕能看到左右约 40 格、上下约 33 格。已按你的决定（2026-12-23）把 `MaxViewRange` 改成 40，并拆出 `MaxActionRange`（默认 18，见下面“视野 40”）；③界面文字会很小，用“界面缩放”（UIScalePercent）放大。
 - [ ] **P4-6 RenderingCore 的 Vulkan 后端跨平台化**（从 Silk 窗口创建 surface）
 - [ ] **P4-7 macOS 构建**：`osx-arm64` / `osx-x64` 发布、打包 MoltenVK、做成 .app，签名问题在这一步说明
   - 验收：在 Mac 上实际登录并进入游戏（需要你提供 Mac 测试机，或者由你来测）
@@ -511,6 +511,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-23 | 视野 40 | 你定的 `MaxViewRange` 调到 40（4K 屏）。它原来还兼管玩法范围，直接改会让 Boss 群攻、瞬移，组队分经验，怪物追击，毒的归属，受击判定，NPC 对话都变成 40 格，所以拆成两个设置：`[Players] MaxViewRange=40` 只管看得到多远（发给客户端的对象、广播、普通聊天、刷新周围对象、法术显示、怪物是否醒着）；新增 `[Players] MaxActionRange=18` 管上面那些玩法范围，行为和原来一样。网页后台“设置”里两项都能改。注意：已有服务器的 `Server.ini` 里如果存过 `MaxViewRange=18`，要在后台改成 40 | T-WEB 590（+2：两个设置的值；机器人进图后 18 格外的怪会发过来，本次 159 只里 121 只在 18 格外，最远 40）；挂机那项偶发失败一次（随机落点被围攻到半血自动停），重跑两次都过；T-CDATA 29、T-ITEM 6735、T-MIRDB 10、T-MAP 14、T-DISP 23、T-PLUGIN 15、T-ENC 21；解决方案 0 错误 |
 | 2026-12-23 | P4-5 第 5 步 | 客户端 SDL 游戏窗口 `SdlGameWindow`：SDL 输入转游戏输入、输入法、剪贴板；开关 `[Graphics] Window=SDL`（默认 WinForms） | T-WIN 32（+10）；T-EDIT 65；T-AUDIO 39；T-PLAT 21；T-TEXT 28；T-PATCH 32；解决方案 0 错误；真实客户端 SDL/WinForms 两种模式启动正常 |
 | 2026-12-23 | P4-5 第 4 步 | SDL 窗口 `SdlRenderWindow`（Silk.NET.SDL）实现渲染窗口接口，Silk D3D11/Vulkan 能画进去 | T-WIN 22（新增，D3D11 读回像素、Vulkan 缓冲区尺寸、窗口属性、显示器、事件循环）；解决方案 0 错误 |
 | 2026-12-23 | P4-5 第 3 步 | 输入处理抽成 `GameInput`（WinForms 窗口和以后的 SDL 窗口共用），`CEnvir.Target` 改成 `IGameWindow` | T-EDIT 65（+3）；T-PLAT 21；LabelRenderingChecks 通过；解决方案 0 错误；真实客户端启动正常 |

@@ -110,7 +110,10 @@ namespace Server.Envir
 
 
         [ConfigSection("Players")]
-        public static int MaxViewRange { get; set; } = 18;
+        /// <summary>How far players see (cells): objects, broadcasts, chat. 40 fills a 4K screen (the client shows about 40 x 33 cells around the player).</summary>
+        public static int MaxViewRange { get; set; } = 40;
+        /// <summary>How far the game acts (cells): monster targets and boss skills, who an attack counts from, group EXP, poison, talking to NPCs. Was MaxViewRange (18) before they were split.</summary>
+        public static int MaxActionRange { get; set; } = 18;
         public static TimeSpan ShoutDelay { get; set; } = TimeSpan.FromSeconds(10);
         public static TimeSpan GlobalDelay { get; set; } = TimeSpan.FromSeconds(60);
         public static int MaxLevel { get; set; } = 10;

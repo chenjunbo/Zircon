@@ -41,14 +41,14 @@ namespace Server.Models.Monsters
 
             List<MapObject> rightTargets = GetTargets(CurrentMap, Functions.Move(CurrentLocation, MirDirection.Right, 5), 5);
             List<MapObject> leftTargets = GetTargets(CurrentMap, Functions.Move(CurrentLocation, MirDirection.Down, 5), 5);
-            List<MapObject> middleTargets = GetTargets(CurrentMap, Functions.Move(CurrentLocation, MirDirection.DownRight, 5), Config.MaxViewRange);
+            List<MapObject> middleTargets = GetTargets(CurrentMap, Functions.Move(CurrentLocation, MirDirection.DownRight, 5), Config.MaxActionRange);
 
             UpdateAttackTime();
 
             if (SEnvir.Random.Next(20) == 0)
             {
 
-                List<MapObject> allTargerts = GetTargets(CurrentMap, CurrentLocation, Config.MaxViewRange);
+                List<MapObject> allTargerts = GetTargets(CurrentMap, CurrentLocation, Config.MaxActionRange);
                 if (allTargerts.Count == 0) return;
                 //Do Wave
                 Wave(allTargerts);

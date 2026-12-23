@@ -48,7 +48,7 @@ namespace Server.WebAdmin
         /// <summary>Integers that must be at least 1 (0 would divide by zero or disable the game).</summary>
         private static readonly HashSet<string> AtLeastOne = new(StringComparer.Ordinal)
         {
-            nameof(Config.MaxLevel), nameof(Config.MaxViewRange), nameof(Config.MaxPacket), nameof(Config.DayCycleCount),
+            nameof(Config.MaxLevel), nameof(Config.MaxViewRange), nameof(Config.MaxActionRange), nameof(Config.MaxPacket), nameof(Config.DayCycleCount),
             nameof(Config.WebAdminMaxFailedLogins), nameof(Config.FishPointsRequired), nameof(Config.MailPort), nameof(Config.UserBackupIntervalMinutes),
         };
 
