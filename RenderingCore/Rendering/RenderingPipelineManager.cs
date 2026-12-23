@@ -324,6 +324,15 @@ namespace Shared.Rendering
             return GetMonitorDisplayBounds(GetSelectedScreen());
         }
 
+        /// <summary>The selected display's desktop size (physical pixels), unaffected by a full-screen mode change.</summary>
+        public static Size GetSelectedDesktopSize() => DisplayModeManager.GetDesktopSize(GetSelectedScreen());
+
+        /// <summary>The selected display's modes (physical pixels).</summary>
+        public static IReadOnlyList<Size> GetSelectedDisplayModes() => DisplayModeManager.GetModeSizes(GetSelectedScreen());
+
+        /// <summary>The selected display's scale (1.5 at 150%).</summary>
+        public static float GetSelectedMonitorScale() => Settings.GetScale(GetSelectedScreen());
+
         public static Rectangle GetMonitorDisplayBounds(DisplayScreen screen)
         {
             return DisplayModeManager.GetBounds(screen);

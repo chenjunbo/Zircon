@@ -117,6 +117,8 @@ namespace Client
                 RecreateRenderTarget = form != null ? form.RecreateRenderTarget : null,
                 FullScreenChanged = fullScreen =>
                 {
+                    CEnvir.ApplyFullScreenGameSize();
+
                     if (DXConfigWindow.ActiveConfig?.FullScreenCheckBox != null)
                         DXConfigWindow.ActiveConfig.FullScreenCheckBox.Checked = fullScreen;
 

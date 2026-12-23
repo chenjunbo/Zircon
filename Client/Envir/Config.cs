@@ -30,6 +30,10 @@ namespace Client.Envir
         public static bool LimitFPS { get; set; }
         public static bool ExtendedLogin { get; set; }
         public static Size GameSize { get; set; } = IntroSceneSize;
+        /// <summary>Decision 22: in full screen use a game size shaped like the screen (no stretching out of shape).</summary>
+        public static bool FullScreenMatchAspect { get; set; } = true;
+        /// <summary>The game size chosen for the window while full screen uses a size shaped like the screen; empty otherwise.</summary>
+        public static Size WindowedGameSize { get; set; } = Size.Empty;
         public static string DefaultMonitor { get; set; } = string.Empty;
         // Zero follows the current monitor DPI.
         public static int WindowScalePercent { get; set; } = 0;

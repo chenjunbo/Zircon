@@ -21,6 +21,48 @@ namespace Client.Platform
             float stretch = Math.Min(clientSize.Width / (float)gameSize.Width, clientSize.Height / (float)gameSize.Height);
             return Math.Clamp(stretch, 1F, MaxTextScale);
         }
+
+        /// <summary>
+        /// Decision 22 (P4-9): the game size to use in full screen, shaped like the desktop (<paramref name="desktop"/>,
+        /// physical pixels) so the frame is not stretched out of shape. Full screen switches the display to the game size
+        /// (times <paramref name="monitorScale"/> for the pipelines that size the game in logical pixels), so the result is
+        /// one of <paramref name="physicalModes"/> of the desktop's shape: the one whose game height is nearest the chosen
+        /// one (the larger on a tie). Keeps <paramref name="chosen"/> when it already has the desktop's shape or no such
+        /// mode fits, and never goes below 1024x768 (the interface's smallest layout).
+        /// </summary>
+        public static Size MatchScreenAspect(Size chosen, Size desktop, System.Collections.Generic.IEnumerable<Size> physicalModes, float monitorScale)
+        {
+            if (chosen.Width <= 0 || chosen.Height <= 0 || desktop.Width <= 0 || desktop.Height <= 0)
+                return chosen;
+            double aspect = desktop.Width / (double)desktop.Height;
+            bool Same(Size s) => s.Width > 0 && s.Height > 0 && Math.Abs(s.Width / (double)s.Height - aspect) <= aspect * 0.01;
+            if (Same(chosen))
+                return chosen;
+            if (!(monitorScale > 0F) || !float.IsFinite(monitorScale))
+                monitorScale = 1F;
+
+            // The game size whose physical size (rounded as RenderingHostSettings.ScaleToPhysical does) is the mode exactly.
+            int Logical(int physical)
+            {
+                int guess = (int)Math.Round(physical / monitorScale);
+                foreach (int candidate in new[] { guess, guess - 1, guess + 1 })
+                    if ((int)Math.Round(candidate * monitorScale) == physical)
+                        return candidate;
+                return -1;
+            }
+
+            Size best = Size.Empty;
+            foreach (Size mode in physicalModes ?? System.Array.Empty<Size>())
+            {
+                if (!Same(mode)) continue;
+                Size logical = new Size(Logical(mode.Width), Logical(mode.Height));
+                if (logical.Width < 1024 || logical.Height < 768) continue;
+                int distance = Math.Abs(logical.Height - chosen.Height), bestDistance = Math.Abs(best.Height - chosen.Height);
+                if (best.IsEmpty || distance < bestDistance || (distance == bestDistance && logical.Height > best.Height))
+                    best = logical;
+            }
+            return best.IsEmpty ? chosen : best;
+        }
     }
 
     /// <summary>

@@ -9,6 +9,7 @@ namespace Shared.Rendering
     internal sealed class DisplayModeManager
     {
         private const int EnumCurrentSettings = -1;
+        private const int EnumRegistrySettings = -2;
         private const int CdsFullscreen = 0x00000004;
         private const int DispChangeSuccessful = 0;
         private const int DmPelsWidth = 0x00080000;
@@ -82,6 +83,40 @@ namespace Shared.Rendering
                 return fallbackBounds;
 
             return new Rectangle(mode.dmPositionX, mode.dmPositionY, (int)mode.dmPelsWidth, (int)mode.dmPelsHeight);
+        }
+
+        /// <summary>The display's desktop mode as saved by the system: a full-screen mode change does not alter it.</summary>
+        public static Size GetDesktopSize(DisplayScreen screen)
+        {
+            if (screen == null)
+                return Size.Empty;
+
+            DevMode mode = CreateDevMode();
+            if (!string.IsNullOrWhiteSpace(screen.DeviceName) && EnumDisplaySettings(screen.DeviceName, EnumRegistrySettings, ref mode) && mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0)
+                return new Size((int)mode.dmPelsWidth, (int)mode.dmPelsHeight);
+
+            return GetBounds(screen).Size;
+        }
+
+        /// <summary>Every display mode of <paramref name="screen"/>, in pixels.</summary>
+        public static List<Size> GetModeSizes(DisplayScreen screen)
+        {
+            List<Size> sizes = new List<Size>();
+            if (screen == null || string.IsNullOrWhiteSpace(screen.DeviceName))
+                return sizes;
+
+            for (int modeIndex = 0; ; modeIndex++)
+            {
+                DevMode mode = CreateDevMode();
+                if (!EnumDisplaySettings(screen.DeviceName, modeIndex, ref mode))
+                    break;
+
+                Size size = new Size((int)mode.dmPelsWidth, (int)mode.dmPelsHeight);
+                if (!sizes.Contains(size))
+                    sizes.Add(size);
+            }
+
+            return sizes;
         }
 
         public static DisplayScreen GetScreenByDeviceName(string deviceName, DisplayScreen fallbackScreen)

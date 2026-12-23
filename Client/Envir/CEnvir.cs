@@ -527,6 +527,13 @@ namespace Client.Envir
 
                     CheckKeyBinds();
 
+                    // Decision 22: the saved size is the chosen one, the full-screen size is worked out again below.
+                    if (!Config.WindowedGameSize.IsEmpty)
+                    {
+                        Config.GameSize = Config.WindowedGameSize;
+                        Config.WindowedGameSize = Size.Empty;
+                    }
+
                     IReadOnlyList<Size> supportedResolutions = RenderingPipelineManager.GetSupportedResolutions();
 
                     if (supportedResolutions.Count > 0)
@@ -547,6 +554,8 @@ namespace Client.Envir
                         Config.GameSize = new Size(1024, 768);  // Default resolution
                     }
 
+                    ApplyFullScreenGameSize();
+
                     Loaded = true;
                 }
                 finally
@@ -554,6 +563,53 @@ namespace Client.Envir
                     Loading = false;
                 }
             });
+        }
+
+        /// <summary>
+        /// Decision 22 (P4-9): in full screen the game is laid out at a size shaped like the screen, so nothing is
+        /// stretched out of shape; the chosen size is kept in Config.WindowedGameSize and comes back in a window.
+        /// Called when full screen is switched (before the window is resized) and when the game size is chosen.
+        /// Resizes the scene laid out at the game size; the caller applies the resolution when the window does not.
+        /// </summary>
+        public static void ApplyFullScreenGameSize()
+        {
+            Size size = Config.GameSize;
+
+            if (Config.FullScreen && Config.FullScreenMatchAspect)
+            {
+                Size chosen = Config.WindowedGameSize.IsEmpty ? Config.GameSize : Config.WindowedGameSize;
+                // Full screen switches the display to the game size: the Silk pipelines size the game in logical pixels
+                // (times the monitor scale), the older ones in pixels.
+                bool logical = RenderingPipelineIds.SupportsEnhancedEffects(Config.RenderingPipeline ?? "");
+                Size matched;
+                try
+                {
+                    matched = Client.Platform.WindowScaling.MatchScreenAspect(chosen, RenderingPipelineManager.GetSelectedDesktopSize(),
+                        RenderingPipelineManager.GetSelectedDisplayModes(), logical ? RenderingPipelineManager.GetSelectedMonitorScale() : 1F);
+                }
+                catch (Exception ex)
+                {
+                    SaveException(ex);
+                    matched = chosen;
+                }
+
+                size = matched;
+                Config.WindowedGameSize = matched == chosen ? Size.Empty : chosen;
+            }
+            else if (!Config.WindowedGameSize.IsEmpty)
+            {
+                size = Config.WindowedGameSize;
+                Config.WindowedGameSize = Size.Empty;
+            }
+
+            if (size == Config.GameSize)
+                return;
+
+            Size previous = Config.GameSize;
+            Config.GameSize = size;
+
+            if (DXControl.ActiveScene != null && DXControl.ActiveScene.Size == previous && (DXControl.ActiveScene is GameScene || Config.ExtendedLogin))
+                DXControl.ActiveScene.Size = size;
         }
 
         public static IEnumerable<KeyBindAction> GetKeyAction(Keys key)

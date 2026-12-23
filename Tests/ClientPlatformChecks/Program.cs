@@ -1,4 +1,4 @@
-// T-PLAT (ROADMAP P4-1): the client's own input / text / timer types (Client/Platform) must behave exactly like the WinForms
+// // // T-PLAT (ROADMAP P4-1): the client's own input / text / timer types (Client/Platform) must behave exactly like the WinForms
 // types they replaced, because key binds are saved as numbers and every control compares these values.
 using System;
 using System.Linq;
@@ -115,6 +115,26 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(Scale(1F, true, 1024, 768, 1024, 768) == 1F && Scale(1F, true, 800, 600, 1024, 768) == 1F, "full screen at the game size or smaller: scale 1");
     Check(Scale(1F, true, 7680, 4320, 1024, 768) == Client.Platform.WindowScaling.MaxTextScale, "very large screens are capped at 4");
     Check(Scale(1.25F, true, 0, 0, 1024, 768) == 1.25F, "no client size yet: the window scale");
+}
+// Decision 22: full screen uses a display mode shaped like the desktop, the one nearest the chosen game height.
+{
+    System.Drawing.Size S(int w, int h) => new System.Drawing.Size(w, h);
+    var modes = new[] { S(1024, 768), S(1280, 1024), S(1920, 1280), S(2160, 1440), S(2880, 1920), S(1920, 1080) };
+    System.Drawing.Size Match(System.Drawing.Size chosen, float scale) => Client.Platform.WindowScaling.MatchScreenAspect(chosen, S(2880, 1920), modes, scale);
+    Check(Match(S(1280, 1024), 1F) == S(1920, 1280), "3:2 screen, 1280x1024 chosen, scale 1: the 3:2 mode nearest 1024 high (1920x1280)");
+    Check(Match(S(1280, 1024), 1.5F) == S(1440, 960), "the same at 150%: game 1440x960 (display 2160x1440)");
+    Check(Match(S(1920, 1280), 1F) == S(1920, 1280), "a size already shaped like the screen is kept");
+    Check(Match(S(1024, 768), 2F) == S(1440, 960), "at 200%: modes under 1024x768 of game size are skipped (1440x960 = 2880x1920)");
+    Check(Client.Platform.WindowScaling.MatchScreenAspect(S(1280, 1024), S(2880, 1920), new[] { S(1280, 1024), S(1920, 1080) }, 1F) == S(1280, 1024), "no mode of the screen's shape: the chosen size is kept");
+    Check(Client.Platform.WindowScaling.MatchScreenAspect(S(1024, 768), S(1961, 1307), new[] { S(1961, 1307) }, 1.5F) == S(1024, 768), "a mode no game size reaches exactly at 150% (1961 wide) is skipped");
+    Check(Client.Platform.WindowScaling.MatchScreenAspect(S(1024, 768), S(2985, 1990), new[] { S(2985, 1990) }, 1.5F) == S(1990, 1327), "odd sizes at 150% that do round back are used (1990x1327 -> 2985x1990)");
+}
+// Decision 22 on this machine (reads the display only): the desktop size and what 1280x1024 becomes in full screen.
+{
+    var desktop = Shared.Rendering.RenderingPipelineManager.GetSelectedDesktopSize();
+    var modes = Shared.Rendering.RenderingPipelineManager.GetSelectedDisplayModes();
+    var picked = Client.Platform.WindowScaling.MatchScreenAspect(new System.Drawing.Size(1280, 1024), desktop, modes, 1F);
+    Check(!desktop.IsEmpty && modes.Contains(desktop), $"this display: desktop {desktop.Width}x{desktop.Height} is one of its {modes.Count} modes; 1280x1024 in full screen becomes {picked.Width}x{picked.Height}");
 }
 // P4-9: Chinese interface with the built-in default font uses an installed Chinese font; a chosen font stays.
 {

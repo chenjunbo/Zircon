@@ -100,7 +100,7 @@ namespace Client.Controls
 
             FullScreenCheckBox.Checked = Config.FullScreen;
             BorderlessCheckbox.Checked = Config.Borderless;
-            GameSizeComboBox.ListBox.SelectItem(Config.GameSize);
+            GameSizeComboBox.ListBox.SelectItem(Config.WindowedGameSize.IsEmpty ? Config.GameSize : Config.WindowedGameSize);
             DefaultMonitorComboBox.ListBox.SelectItem(RenderingPipelineManager.GetSelectedMonitor());
             VSyncCheckBox.Checked = Config.VSync;
             LimitFPSCheckBox.Checked = Config.LimitFPS;
@@ -433,6 +433,8 @@ namespace Client.Controls
                 if (GameSizeComboBox.SelectedItem is not Size gameSize || Config.GameSize == gameSize) return;
 
                 Config.GameSize = gameSize;
+                Config.WindowedGameSize = Size.Empty;
+                CEnvir.ApplyFullScreenGameSize();
 
                 if (ActiveScene is GameScene)
                 {
