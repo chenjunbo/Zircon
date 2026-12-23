@@ -51,6 +51,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AudioChecks", "Tests\AudioC
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WindowChecks", "Tests\WindowChecks\WindowChecks.csproj", "{DBF38321-B52A-4AA2-99AC-CDC2E25BF070}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PortableChecks", "Tests\PortableChecks\PortableChecks.csproj", "{D781279E-AAA2-4CB2-8C83-7F005FF65727}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -313,6 +315,18 @@ Global
 		{DBF38321-B52A-4AA2-99AC-CDC2E25BF070}.Release|x64.Build.0 = Release|Any CPU
 		{DBF38321-B52A-4AA2-99AC-CDC2E25BF070}.Release|x86.ActiveCfg = Release|Any CPU
 		{DBF38321-B52A-4AA2-99AC-CDC2E25BF070}.Release|x86.Build.0 = Release|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Debug|x64.Build.0 = Debug|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Debug|x86.Build.0 = Debug|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Release|x64.ActiveCfg = Release|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Release|x64.Build.0 = Release|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Release|x86.ActiveCfg = Release|Any CPU
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -333,6 +347,7 @@ Global
 		{90662B86-0751-457E-92DB-5C5E90B68DF6} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{05A8EC36-D6DA-40D2-B391-6A4026F0B18B} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{DBF38321-B52A-4AA2-99AC-CDC2E25BF070} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{D781279E-AAA2-4CB2-8C83-7F005FF65727} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {0A1E6870-A7CB-4165-960E-81486A3F1A0D}

@@ -677,7 +677,7 @@ namespace Client.Scenes.Views
         {
             try
             {
-                var path = Path.Combine(Config.MapPath, MapInfo.FileName + ".map");
+                var path = Library.PathUtil.Native(Path.Combine(Config.MapPath, MapInfo.FileName + ".map"));
 
                 if (!File.Exists(path)) return;
 

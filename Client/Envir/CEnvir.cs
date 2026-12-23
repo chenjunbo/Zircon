@@ -69,7 +69,7 @@ namespace Client.Envir
         public static bool Loading { get; private set; }
 
         // P1-23: game data updates from the server (see Library.ClientDataReceiver).
-        public const string SystemDbPath = @".\Data\System.db";
+        public static readonly string SystemDbPath = Library.PathUtil.Native(@".\Data\System.db");
         public static ClientDataReceiver ClientData;
         public static bool ClientDataUpdating => ClientData != null;
         private static bool _clientDataReloadAfter;
@@ -245,7 +245,7 @@ namespace Client.Envir
 
                 try
                 {
-                    File.AppendAllLines(@".\Chat Logs.txt", lines);
+                    File.AppendAllLines(Library.PathUtil.Native(@".\Chat Logs.txt"), lines);
                     lines.Clear();
                 }
                 catch
@@ -482,7 +482,7 @@ namespace Client.Envir
             {
                 try
                 {
-                    Session = new MirDB.Session(SessionMode.Users, @".\Data\") { BackUp = false };
+                    Session = new MirDB.Session(SessionMode.Users, Library.PathUtil.Native(@".\Data\")) { BackUp = false };
 
                     Session.Initialize(
                         Assembly.GetAssembly(typeof(ItemInfo)),
@@ -1133,7 +1133,7 @@ namespace Client.Envir
             {
                 if (++ErrorCount > 20 || String.Compare(ex, LastError, StringComparison.OrdinalIgnoreCase) == 0) return;
 
-                const string LogPath = @".\Errors\";
+                string LogPath = Library.PathUtil.Native(@".\Errors\");
 
                 LastError = ex;
                 string state = $"State = {(Target == null ? "" : new System.Drawing.Rectangle(System.Drawing.Point.Empty, Target.ClientSize).ToString())}";

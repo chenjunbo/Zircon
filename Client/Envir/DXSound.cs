@@ -29,7 +29,7 @@ namespace Client.Envir
 
         public DXSound(string fileName, SoundType type)
         {
-            FileName = fileName;
+            FileName = Library.PathUtil.Native(fileName);
             SoundType = type;
 
             Volume = DXSoundManager.GetVolume(SoundType);

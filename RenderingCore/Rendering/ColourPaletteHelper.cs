@@ -16,14 +16,15 @@ namespace Shared.Rendering
 
         public static byte[] LoadPaletteData()
         {
-            if (File.Exists(PalettePath))
+            string palettePath = PortablePath.Native(PalettePath);
+            if (File.Exists(palettePath))
             {
 #if !WINDOWS
-                byte[] pixels = PortableImage.DecodeBgraFile(PalettePath, out Size paletteSize);
+                byte[] pixels = PortableImage.DecodeBgraFile(palettePath, out Size paletteSize);
                 if (paletteSize.Width == PaletteWidth && paletteSize.Height == PaletteHeight)
                     return pixels;
 #else
-                using Bitmap palette = new Bitmap(PalettePath);
+                using Bitmap palette = new Bitmap(palettePath);
 
                 if (palette.Width == PaletteWidth && palette.Height == PaletteHeight)
                 {

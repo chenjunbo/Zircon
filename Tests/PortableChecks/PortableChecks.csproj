@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- P4-7: checks of the macOS / Linux build's own code, run on Linux (Docker) and on Windows. See Program.cs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../RenderingCore/RenderingCore.csproj" />
+    <ProjectReference Include="../../LibraryCore/LibraryCore.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Skia's Linux library without fontconfig: these checks decode images and need no fonts. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.9" />
+  </ItemGroup>
+</Project>

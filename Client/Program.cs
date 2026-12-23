@@ -61,9 +61,10 @@ namespace Client
 
             foreach (KeyValuePair<LibraryFile, string> pair in Libraries.LibraryList)
             {
-                if (!File.Exists(@".\" + pair.Value)) continue;
+                string libraryPath = PathUtil.Native(@".\" + pair.Value);
+                if (!File.Exists(libraryPath)) continue;
 
-                CEnvir.LibraryList[pair.Key] = new MirLibrary(@".\" + pair.Value);
+                CEnvir.LibraryList[pair.Key] = new MirLibrary(libraryPath);
             }
 
             CEnvir.Init(args);

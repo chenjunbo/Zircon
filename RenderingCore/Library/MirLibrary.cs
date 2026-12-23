@@ -40,6 +40,7 @@ namespace Shared.Rendering
 
         public MirLibrary(string fileName)
         {
+            fileName = PortablePath.Native(fileName);
             FileName = fileName;
 
             _FStream = File.OpenRead(fileName);
