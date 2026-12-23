@@ -5,14 +5,18 @@ using Silk.NET.Vulkan.Extensions.KHR;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if WINDOWS
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+#endif
 using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading;
+#if WINDOWS
 using System.Windows.Forms;
+#endif
 using static Shared.Rendering.RenderingPipelineManager;
 using Buffer = Silk.NET.Vulkan.Buffer;
 using ClientBlendMode = Shared.Rendering.BlendMode;
@@ -50,8 +54,10 @@ namespace Shared.Rendering.SilkVulkan
         private readonly List<DescriptorPool> _descriptorPools = new();
 
         private RenderingPipelineContext _context;
+#if WINDOWS
         private Graphics _graphics;
         private Bitmap _measurementBitmap;
+#endif
         private Vk _vk;
         private KhrSurface _surfaceApi;
         private KhrWin32Surface _win32SurfaceApi;
@@ -128,10 +134,12 @@ namespace Shared.Rendering.SilkVulkan
         public void Initialize(RenderingPipelineContext context)
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
+#if WINDOWS
             _measurementBitmap = new Bitmap(1, 1);
             _measurementBitmap.SetResolution(96F, 96F);
             _graphics = Graphics.FromImage(_measurementBitmap);
             ConfigureGraphics(_graphics);
+#endif
 
             EnsureValidGameSize();
             ApplyWindowStyle();
@@ -406,6 +414,7 @@ namespace Shared.Rendering.SilkVulkan
                 .First();
         }
 
+#if WINDOWS
         public Size MeasureText(string text, Font font)
         {
             return TextRenderer.MeasureText(_graphics, text, font);
@@ -420,7 +429,16 @@ namespace Shared.Rendering.SilkVulkan
         {
             return _graphics.DpiX;
         }
+#else
+        public Size MeasureText(string text, Font font) => RenderingPipelineManager.MeasurePortable(text, font, null, System.Windows.Forms.TextFormatFlags.Default);
 
+        public Size MeasureText(string text, Font font, Size proposedSize, System.Windows.Forms.TextFormatFlags format) =>
+            RenderingPipelineManager.MeasurePortable(text, font, proposedSize, format);
+
+        public float GetHorizontalDpi() => 96F;
+#endif
+
+#if WINDOWS
         public void ConfigureGraphics(Graphics graphics)
         {
             if (graphics == null)
@@ -433,6 +451,7 @@ namespace Shared.Rendering.SilkVulkan
             graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             graphics.TextContrast = 0;
         }
+#endif
 
         public Color ConvertHslToRgb(float h, float s, float l)
         {
@@ -1012,9 +1031,11 @@ namespace Shared.Rendering.SilkVulkan
             if (_instance.Handle != IntPtr.Zero)
                 _vk.DestroyInstance(_instance, null);
 
+#if WINDOWS
             _graphics?.Dispose();
             _measurementBitmap?.Dispose();
             _measurementBitmap = null;
+#endif
             _vk?.Dispose();
         }
 
@@ -3616,7 +3637,7 @@ namespace Shared.Rendering.SilkVulkan
         private struct PeekMsg
         {
             private readonly IntPtr hWnd;
-            private readonly Message msg;
+            private readonly uint msg;
             private readonly IntPtr wParam;
             private readonly IntPtr lParam;
             private readonly uint time;

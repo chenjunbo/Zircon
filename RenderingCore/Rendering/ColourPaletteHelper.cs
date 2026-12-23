@@ -1,6 +1,8 @@
 using System;
 using System.Drawing;
+#if WINDOWS
 using System.Drawing.Imaging;
+#endif
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -16,6 +18,11 @@ namespace Shared.Rendering
         {
             if (File.Exists(PalettePath))
             {
+#if !WINDOWS
+                byte[] pixels = PortableImage.DecodeBgraFile(PalettePath, out Size paletteSize);
+                if (paletteSize.Width == PaletteWidth && paletteSize.Height == PaletteHeight)
+                    return pixels;
+#else
                 using Bitmap palette = new Bitmap(PalettePath);
 
                 if (palette.Width == PaletteWidth && palette.Height == PaletteHeight)
@@ -34,6 +41,7 @@ namespace Shared.Rendering
                         palette.UnlockBits(bitmapData);
                     }
                 }
+#endif
             }
 
             return CreatePaletteData();

@@ -1,28 +1,36 @@
 using System;
 using System.Drawing;
+#if WINDOWS
 using System.Windows.Forms;
+#endif
 
 namespace Shared.Rendering
 {
     public sealed class RenderingPipelineContext
     {
+#if WINDOWS
         public RenderingPipelineContext(Control renderTarget, RenderingHostSettings settings = null)
             : this(new WinFormsRenderWindow(renderTarget ?? throw new ArgumentNullException(nameof(renderTarget))), settings)
         {
         }
+#endif
 
         /// <summary>P4-5: a game window of any kind (a WinForms form, or a Silk.NET window).</summary>
         public RenderingPipelineContext(IRenderWindow window, RenderingHostSettings settings = null)
         {
             Window = window ?? throw new ArgumentNullException(nameof(window));
+#if WINDOWS
             RenderTarget = (window as WinFormsRenderWindow)?.Control;
+#endif
             Settings = settings ?? new RenderingHostSettings();
         }
 
         /// <summary>The window the Silk pipelines draw into.</summary>
         public IRenderWindow Window { get; }
         /// <summary>The WinForms control the SharpDX pipelines draw into; null when the window is not a WinForms one.</summary>
+#if WINDOWS
         public Control RenderTarget { get; }
+#endif
         public RenderingHostSettings Settings { get; }
     }
 
@@ -35,6 +43,8 @@ namespace Shared.Rendering
         // pipeline releases it, before the new pipeline creates its presentation surface.
         public Action RecreateRenderTarget { get; set; }
         public Action<bool> FullScreenChanged { get; set; }
+        /// <summary>P4-7: measures text where there is no GDI (macOS / Linux): text, font, layout box (null = one line), flags.</summary>
+        public Func<string, Font, Size?, System.Windows.Forms.TextFormatFlags, Size> MeasureText { get; set; }
         public Func<Size> GetActiveSceneSize { get; set; }
         public Func<float> GetWindowScale { get; set; }
         public Func<float> GetUIScale { get; set; }

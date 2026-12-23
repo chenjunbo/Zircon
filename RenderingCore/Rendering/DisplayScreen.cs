@@ -53,6 +53,12 @@ namespace Shared.Rendering
 
         private static DisplayScreen[] FromWinForms()
         {
+#if !WINDOWS
+            return Array.Empty<DisplayScreen>();
+        }
+
+        private static DisplayScreen FromWinFormsHandle(IntPtr handle) => null;
+#else
             if (!OperatingSystem.IsWindows()) return Array.Empty<DisplayScreen>();
             return System.Windows.Forms.Screen.AllScreens.Select(From).ToArray();
         }
@@ -65,6 +71,7 @@ namespace Shared.Rendering
 
         private static DisplayScreen From(System.Windows.Forms.Screen screen) =>
             new(screen.DeviceName, screen.Bounds, screen.WorkingArea, screen.Primary);
+#endif
 
         public bool Equals(DisplayScreen other) =>
             other != null && string.Equals(DeviceName, other.DeviceName, StringComparison.OrdinalIgnoreCase) && Bounds == other.Bounds;

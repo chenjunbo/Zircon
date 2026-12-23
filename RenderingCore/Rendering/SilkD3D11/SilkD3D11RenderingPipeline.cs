@@ -5,18 +5,21 @@ using Silk.NET.DXGI;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if WINDOWS
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+#endif
 using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
+#if WINDOWS
 using System.Windows.Forms;
+#endif
 using D3DBlend = Silk.NET.Direct3D11.Blend;
 using D3DMap = Silk.NET.Direct3D11.Map;
 using GdiColor = System.Drawing.Color;
-using WinFormsMessage = System.Windows.Forms.Message;
 
 namespace Shared.Rendering.SilkD3D11
 {
@@ -77,8 +80,10 @@ namespace Shared.Rendering.SilkD3D11
         private readonly Dictionary<BlendMode, ComPtr<ID3D11BlendState>> _blendStates = new();
 
         private RenderingPipelineContext _context;
+#if WINDOWS
         private Graphics _graphics;
         private Bitmap _measurementBitmap;
+#endif
         private D3D11 _d3d;
         private DXGI _dxgi;
         private ComPtr<ID3D11Device> _device;
@@ -125,10 +130,12 @@ namespace Shared.Rendering.SilkD3D11
         public void Initialize(RenderingPipelineContext context)
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
+#if WINDOWS
             _measurementBitmap = new Bitmap(1, 1);
             _measurementBitmap.SetResolution(96F, 96F);
             _graphics = Graphics.FromImage(_measurementBitmap);
             ConfigureGraphics(_graphics);
+#endif
 
             EnsureValidGameSize();
             ApplyWindowStyle();
@@ -271,13 +278,23 @@ namespace Shared.Rendering.SilkD3D11
                 .First();
         }
 
+#if WINDOWS
         public Size MeasureText(string text, Font font) => TextRenderer.MeasureText(_graphics, text, font);
 
         public Size MeasureText(string text, Font font, Size proposedSize, TextFormatFlags format) =>
             TextRenderer.MeasureText(_graphics, text, font, proposedSize, format);
 
         public float GetHorizontalDpi() => _graphics.DpiX;
+#else
+        public Size MeasureText(string text, Font font) => RenderingPipelineManager.MeasurePortable(text, font, null, System.Windows.Forms.TextFormatFlags.Default);
 
+        public Size MeasureText(string text, Font font, Size proposedSize, System.Windows.Forms.TextFormatFlags format) =>
+            RenderingPipelineManager.MeasurePortable(text, font, proposedSize, format);
+
+        public float GetHorizontalDpi() => 96F;
+#endif
+
+#if WINDOWS
         public void ConfigureGraphics(Graphics graphics)
         {
             if (graphics == null)
@@ -290,6 +307,7 @@ namespace Shared.Rendering.SilkD3D11
             graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             graphics.TextContrast = 0;
         }
+#endif
 
         public GdiColor ConvertHslToRgb(float h, float s, float l)
         {
@@ -757,9 +775,11 @@ namespace Shared.Rendering.SilkD3D11
             _factory.Dispose();
             _deviceContext.Dispose();
             _device.Dispose();
+#if WINDOWS
             _graphics?.Dispose();
             _measurementBitmap?.Dispose();
             _measurementBitmap = null;
+#endif
         }
 
         private void DrawTextureCore(RenderTexture texture, Rectangle source, RectangleF destination, Matrix3x2 transform, GdiColor colour)
@@ -1780,7 +1800,7 @@ namespace Shared.Rendering.SilkD3D11
         private struct PeekMsg
         {
             private readonly IntPtr HWnd;
-            private readonly WinFormsMessage Msg;
+            private readonly uint Msg;
             private readonly IntPtr WParam;
             private readonly IntPtr LParam;
             private readonly uint Time;

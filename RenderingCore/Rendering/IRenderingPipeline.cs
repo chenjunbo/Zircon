@@ -42,7 +42,9 @@ namespace Shared.Rendering
 
         float GetHorizontalDpi();
 
+#if WINDOWS
         void ConfigureGraphics(Graphics graphics);
+#endif
 
         Color ConvertHslToRgb(float h, float s, float l);
 

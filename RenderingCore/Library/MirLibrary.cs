@@ -3,7 +3,9 @@ using RenderingCore.LibraryFormat;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+#if WINDOWS
 using System.Drawing.Imaging;
+#endif
 using System.IO;
 using System.IO.Compression;
 using System.Numerics;
@@ -1149,6 +1151,9 @@ namespace Shared.Rendering
 
         private static byte[] DecodePngBgra(byte[] buffer, out Size size)
         {
+#if !WINDOWS
+            return PortableImage.DecodeBgra(buffer, out size);
+#else
             using (MemoryStream stream = new MemoryStream(buffer))
             using (Bitmap bitmap = new Bitmap(stream))
             {
@@ -1170,6 +1175,7 @@ namespace Shared.Rendering
                     bitmap.UnlockBits(data);
                 }
             }
+#endif
         }
 
         private static byte[] DecodeBc7Bgra(byte[] buffer, short width, short height, out Size size)
@@ -1785,6 +1791,9 @@ namespace Shared.Rendering
 
         private static byte[] DecodePngBgra(byte[] buffer, out Size size)
         {
+#if !WINDOWS
+            return PortableImage.DecodeBgra(buffer, out size);
+#else
             using (MemoryStream stream = new MemoryStream(buffer))
             using (Bitmap bitmap = new Bitmap(stream))
             {
@@ -1806,6 +1815,7 @@ namespace Shared.Rendering
                     bitmap.UnlockBits(data);
                 }
             }
+#endif
         }
 
         private static byte[] DecodeBc7Bgra(byte[] buffer, short width, short height, out Size size)

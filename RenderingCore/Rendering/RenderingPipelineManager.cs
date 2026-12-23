@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+// The macOS / Linux build has TextFormatFlags here too (RenderingCore/Portable/PortableDrawing.cs).
 using System.Windows.Forms;
 
 namespace Shared.Rendering
@@ -20,7 +21,9 @@ namespace Shared.Rendering
         private static IRenderingPipeline _activePipeline;
         private static RenderingPipelineContext _context;
         private static PipelineSession _activeSession;
+#if WINDOWS
         private static readonly Graphics FallbackGraphics;
+#endif
         private static readonly List<ITextureCacheItem> FallbackControlCache = new();
         private static readonly List<ITextureCacheItem> FallbackTextureCache = new();
         private static readonly List<ISoundCacheItem> FallbackSoundCache = new();
@@ -177,16 +180,20 @@ namespace Shared.Rendering
             return aligned;
         }
         internal static RenderingHostSettings HostSettings => Settings;
+#if WINDOWS
         internal static Control RenderTarget => _context?.RenderTarget;
+#endif
         internal static IRenderWindow Window => _context?.Window;
         private static RenderingHostSettings Settings => _context?.Settings ?? DefaultSettings;
         private static readonly RenderingHostSettings DefaultSettings = new();
 
+#if WINDOWS
         static RenderingPipelineManager()
         {
             FallbackGraphics = Graphics.FromHwnd(IntPtr.Zero);
             ConfigureFallbackGraphics(FallbackGraphics);
         }
+#endif
 
         public sealed class PipelineSession : IDisposable
         {
@@ -647,10 +654,14 @@ namespace Shared.Rendering
             if (_activePipeline != null)
                 return _activePipeline.MeasureText(text, pixelFont);
 
+#if WINDOWS
             lock (GraphicsLock)
             {
                 return TextRenderer.MeasureText(FallbackGraphics, text, pixelFont);
             }
+#else
+            return MeasurePortable(text, pixelFont, null, TextFormatFlags.Default);
+#endif
         }
 
         public static Size MeasureText(string text, Font font, Size proposedSize, TextFormatFlags format)
@@ -659,11 +670,28 @@ namespace Shared.Rendering
             if (_activePipeline != null)
                 return _activePipeline.MeasureText(text, pixelFont, proposedSize, format);
 
+#if WINDOWS
             lock (GraphicsLock)
             {
                 return TextRenderer.MeasureText(FallbackGraphics, text, pixelFont, proposedSize, format);
             }
+#else
+            return MeasurePortable(text, pixelFont, proposedSize, format);
+#endif
         }
+
+#if !WINDOWS
+        /// <summary>P4-7: text size without GDI: the host's measurer (SkiaSharp), else an estimate.</summary>
+        internal static Size MeasurePortable(string text, Font font, Size? proposedSize, TextFormatFlags format)
+        {
+            Func<string, Font, Size?, TextFormatFlags, Size> measure = Settings.MeasureText;
+            if (measure != null)
+                return measure(text, font, proposedSize, format);
+
+            float pixels = font.SizeInPoints * 96F / 72F;
+            return string.IsNullOrEmpty(text) ? new Size(0, font.Height) : new Size((int)Math.Ceiling(text.Length * pixels * 0.6F), font.Height);
+        }
+#endif
 
         // GDI TextRenderer uses the screen DC's DPI for point fonts, not Bitmap.SetResolution.
         // Keep layout at 96 DPI and scale the raster font explicitly for the destination texture.
@@ -676,12 +704,17 @@ namespace Shared.Rendering
             if (_activePipeline != null)
                 return _activePipeline.GetHorizontalDpi();
 
+#if WINDOWS
             lock (GraphicsLock)
             {
                 return FallbackGraphics.DpiX;
             }
+#else
+            return 96F;
+#endif
         }
 
+#if WINDOWS
         public static void ConfigureGraphics(Graphics graphics)
         {
             if (graphics == null)
@@ -695,6 +728,7 @@ namespace Shared.Rendering
 
             ConfigureFallbackGraphics(graphics);
         }
+#endif
 
         public static Color ConvertHslToRgb(float h, float s, float l)
         {
@@ -1370,6 +1404,7 @@ namespace Shared.Rendering
             }
         }
 
+#if WINDOWS
         private static void ConfigureFallbackGraphics(Graphics graphics)
         {
             graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
@@ -1380,6 +1415,7 @@ namespace Shared.Rendering
 
             graphics.TextContrast = 0;
         }
+#endif
 
         private static Color ConvertHslToRgbFallback(float h, float s, float l)
         {

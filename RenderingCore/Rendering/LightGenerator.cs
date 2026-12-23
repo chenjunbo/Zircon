@@ -1,6 +1,8 @@
 using System.Drawing;
+#if WINDOWS
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+#endif
 using System.Runtime.InteropServices;
 
 namespace Shared.Rendering
@@ -9,6 +11,9 @@ namespace Shared.Rendering
     {
         public static byte[] CreateLightData(int width, int height)
         {
+#if !WINDOWS
+            return PortableImage.CreateLightData(width, height);
+#else
             using (Bitmap image = new Bitmap(width, height, PixelFormat.Format32bppArgb))
             {
                 using (Graphics graphics = Graphics.FromImage(image))
@@ -32,6 +37,7 @@ namespace Shared.Rendering
 
                 return result;
             }
+#endif
         }
     }
 }

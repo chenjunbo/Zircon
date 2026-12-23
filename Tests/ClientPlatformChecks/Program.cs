@@ -136,6 +136,35 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     var picked = Client.Platform.WindowScaling.MatchScreenAspect(new System.Drawing.Size(1280, 1024), desktop, modes, 1F);
     Check(!desktop.IsEmpty && modes.Contains(desktop), $"this display: desktop {desktop.Width}x{desktop.Height} is one of its {modes.Count} modes; 1280x1024 in full screen becomes {picked.Width}x{picked.Height}");
 }
+// P4-7: the portable image code (SkiaSharp / computed, used on macOS and Linux) gives what GDI gives on Windows.
+{
+    byte[] gdiLight = Shared.Rendering.LightGenerator.CreateLightData(1024, 768);
+    byte[] portableLight = Shared.Rendering.PortableImage.CreateLightData(1024, 768);
+    long sum = 0; int max = 0;
+    // Compared as seen: colour times alpha, and alpha (the colour of a transparent pixel does not show).
+    for (int i = 0; i < gdiLight.Length; i += 4)
+        for (int c = 0; c < 4; c++)
+        {
+            int a = c == 3 ? gdiLight[i + 3] : gdiLight[i + c] * gdiLight[i + 3] / 255, b = c == 3 ? portableLight[i + 3] : portableLight[i + c] * portableLight[i + 3] / 255;
+            int d = Math.Abs(a - b); sum += d; if (d > max) max = d;
+        }
+    double mean = sum / (double)gdiLight.Length;
+    Check(portableLight.Length == gdiLight.Length && mean < 4 && max <= 32, $"light texture 1024x768: computed vs GDI as seen (premultiplied), mean difference {mean:0.00}, largest {max} (of 255)");
+    Check(portableLight[(384 * 1024 + 512) * 4 + 3] >= 250 && portableLight[3] == 0, "light texture: opaque at the centre, clear in the corner");
+
+    using var bmp = new System.Drawing.Bitmap(7, 5, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+    for (int y = 0; y < 5; y++) for (int x = 0; x < 7; x++) bmp.SetPixel(x, y, System.Drawing.Color.FromArgb((x * 37 + y * 11) % 256, x * 30, y * 50, (x + y) * 20));
+    using var ms = new System.IO.MemoryStream();
+    bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+    byte[] decoded = Shared.Rendering.PortableImage.DecodeBgra(ms.ToArray(), out var decodedSize);
+    bool same = decodedSize == new System.Drawing.Size(7, 5);
+    for (int y = 0; same && y < 5; y++) for (int x = 0; x < 7; x++)
+    {
+        var c = bmp.GetPixel(x, y); int i = (y * 7 + x) * 4;
+        if (decoded[i] != c.B || decoded[i + 1] != c.G || decoded[i + 2] != c.R || decoded[i + 3] != c.A) { same = false; break; }
+    }
+    Check(same, "PNG decoded with SkiaSharp: same size and the same BGRA bytes, not premultiplied, as GDI (7x5, partly transparent)");
+}
 // P4-9: Chinese interface with the built-in default font uses an installed Chinese font; a chosen font stays.
 {
     string Pick(string f, string l, params string[] installed) => Client.Platform.DefaultFont.Pick(f, l, installed);

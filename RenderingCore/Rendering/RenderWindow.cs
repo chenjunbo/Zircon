@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+#if WINDOWS
 using System.Windows.Forms;
+#endif
 
 namespace Shared.Rendering
 {
@@ -63,6 +65,7 @@ namespace Shared.Rendering
         void Run(Action frame, Action shown);
     }
 
+#if WINDOWS
     /// <summary>The game window as a WinForms form (or control), as before P4-5.</summary>
     public sealed class WinFormsRenderWindow : IRenderWindow
     {
@@ -168,4 +171,5 @@ namespace Shared.Rendering
             public Point p;
         }
     }
+#endif
 }
