@@ -191,7 +191,13 @@ namespace Server.WebAdmin
                 player?.Enqueue(new S.MailDelete { Index = index, ObserverPacket = true });
                 label += $" ({items} attached items deleted{(player != null ? ", online client told" : "")})";
             }
-            else ob.Delete();
+            else
+            {
+                // A running siege keeps writing to its stats rows; deleting one then would lose the rest of that war's stats.
+                if (ob is UserConquestStats && SEnvir.ConquestWars.Count > 0)
+                    return GameThread.Error(StatusCodes.Status409Conflict, "at_war", "A siege is running; delete siege stats after it ends.");
+                ob.Delete();
+            }
             SEnvir.Log($"[Web Admin] Deleted {kindName} #{index} {label}; by {GameThread.Who(c)}");
             return Results.NoContent();
         });

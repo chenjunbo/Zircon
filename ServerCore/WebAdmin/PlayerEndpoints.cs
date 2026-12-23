@@ -169,6 +169,10 @@ namespace Server.WebAdmin
             // Same as @make: currency items add to the wallet, everything else goes into the bag in stacks.
             if (SEnvir.IsCurrencyItem(item))
             {
+                // Wallets are made at login; a currency loaded after that has none until the player logs in again.
+                CurrencyInfo cinfo = SEnvir.CurrencyInfoList.Binding.FirstOrDefault(x => x.DropItem == item);
+                if (cinfo != null && !player.Character.Account.Currencies.Any(x => x.Info == cinfo))
+                    return GameThread.Error(StatusCodes.Status409Conflict, "no_currency", "This account has no wallet for that currency.");
                 UserCurrency currency = player.GetCurrency(item);
                 long before = currency.Amount;
                 currency.Amount = currency.Amount > long.MaxValue - body.Count ? long.MaxValue : currency.Amount + body.Count;

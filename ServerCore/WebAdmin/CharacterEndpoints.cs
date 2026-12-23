@@ -142,6 +142,9 @@ namespace Server.WebAdmin
                 return GameThread.Error(StatusCodes.Status409Conflict, "deleted", "Restore the character first.");
 
             int old = c.Level;
+            // At character select the client lists the level too: change it in the game or with the account offline.
+            if (c.Player == null && c.Account?.Connection != null)
+                return GameThread.Error(StatusCodes.Status409Conflict, "online", "The account is logged in; kick it first.");
             if (c.Player != null)
             {
                 // Same path as the @level GM command: recalculates stats and tells the client.

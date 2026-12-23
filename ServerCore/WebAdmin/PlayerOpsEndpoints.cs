@@ -171,6 +171,7 @@ namespace Server.WebAdmin
         {
             CharacterInfo character = SEnvir.CharacterInfoList.Binding.FirstOrDefault(c => c.Index == index);
             if (character == null) return GameThread.NotFound("Character");
+            if (character.Deleted) return GameThread.Error(StatusCodes.Status409Conflict, "deleted", "Restore the character first.");
             if (character.Player != null || character.Account.Connection != null) return GameThread.Error(StatusCodes.Status409Conflict, "online", "The account is logged in; kick it first, then rename.");
             string name = body?.Name?.Trim() ?? "";
             if (!Globals.CharacterReg.IsMatch(name)) return GameThread.Invalid("The name does not follow the game's character name rules.");
