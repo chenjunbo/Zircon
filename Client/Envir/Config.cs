@@ -39,6 +39,8 @@ namespace Client.Envir
         public static bool UseD3D11SpriteBatch { get; set; } = false;
         public static TimeSpan CacheDuration { get; set; } = TimeSpan.FromMinutes(30);
         public static string FontName { get; set; } = "Microsoft Sans Serif";
+        /// <summary>P4-2: GDI (TextRenderer, Windows) or Skia (SkiaSharp, any OS; always used off Windows).</summary>
+        public static string TextEngine { get; set; } = "GDI";
         public static string MapPath { get; set; } = @".\Map\";
         public static bool ClipMouse { get; set; } = false;
         public static bool DebugLabel { get; set; } = false;

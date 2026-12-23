@@ -23,6 +23,7 @@ namespace Client
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
+            Client.Platform.MirText.Engine = Client.Platform.MirText.Parse(Config.TextEngine);
 
             if (Config.SentryEnabled && !string.IsNullOrEmpty(Config.SentryDSN))
             {
