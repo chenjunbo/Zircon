@@ -116,6 +116,8 @@ namespace Server.WebAdmin
                 created = When(c.CreationDate),
                 creationIP = c.CreationIP,
                 caption = c.Caption,
+                hairType = c.HairType,
+                hairColour = $"#{c.HairColour.R:X2}{c.HairColour.G:X2}{c.HairColour.B:X2}",
                 rebirth = c.Rebirth,
                 fame = c.Fame,
                 hp = c.CurrentHP,

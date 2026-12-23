@@ -139,7 +139,7 @@
         tr.appendChild(el('td', 'num', c ? Ui.bytes(c.bytes) : ''));
         const act = el('td');
         if (c && !c.instance) {
-          if (c.unloadBlocker) act.appendChild(el('span', 'muted', t('diag.m.keep', { why: t('diag.why.' + c.unloadBlocker) || c.unloadBlocker })));
+          if (c.unloadBlocker) act.appendChild(el('span', 'muted', t('diag.m.keep', { why: (t('diag.why.' + c.unloadBlocker) !== 'diag.why.' + c.unloadBlocker ? t('diag.why.' + c.unloadBlocker) : c.unloadBlocker) })));
           else {
             const b = button(t('diag.m.unloadNow'), 'btn btn-small');
             b.addEventListener('click', async () => {

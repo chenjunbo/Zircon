@@ -362,7 +362,7 @@
       function showErrors(err) {
         for (const i of inputs) i.err.textContent = '';
         const fields = err && err.body && err.body.fields;
-        if (fields) for (const i of inputs) if (fields[i.f.name]) i.err.textContent = fields[i.f.name];
+        if (fields) for (const i of inputs) if (fields[i.f.name]) i.err.textContent = I18n.msg(fields[i.f.name]);
         say(Api.errorText(err), 'error');
       }
 

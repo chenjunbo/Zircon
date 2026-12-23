@@ -1,7 +1,28 @@
+using System;
 using System.Drawing;
 
 namespace Client.Platform
 {
+    /// <summary>P4-9: the scale text is rasterised at, so it is drawn at the screen's own pixels.</summary>
+    public static class WindowScaling
+    {
+        public const float MaxTextScale = 4F;
+
+        /// <summary>
+        /// Windowed: the window scale. Full screen / borderless: the window covers the screen while the frame is laid
+        /// out at the game size, so everything is stretched by client ÷ game size; text is rasterised at the smaller of
+        /// the two stretch factors (before, it was drawn at 1 and enlarged 2–3 times, which made it blurry; the smaller
+        /// factor keeps text inside its box, the native input box included, when the screen's shape differs from the game's).
+        /// </summary>
+        public static float TextScale(float windowScale, bool fullScreen, Size clientSize, Size gameSize)
+        {
+            if (!fullScreen || clientSize.Width <= 0 || clientSize.Height <= 0 || gameSize.Width <= 0 || gameSize.Height <= 0)
+                return windowScale;
+            float stretch = Math.Min(clientSize.Width / (float)gameSize.Width, clientSize.Height / (float)gameSize.Height);
+            return Math.Clamp(stretch, 1F, MaxTextScale);
+        }
+    }
+
     /// <summary>
     /// P4-1: what the game asks of its window, without naming WinForms. The Windows build implements it with TargetForm;
     /// a later backend (Silk.NET, P4-5) implements the same interface.

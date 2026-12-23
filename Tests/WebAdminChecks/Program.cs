@@ -128,6 +128,42 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var appPage = await http.GetAsync("app.html");
         string appHtml = await appPage.Content.ReadAsStringAsync();
         Check(appPage.StatusCode == HttpStatusCode.OK && appHtml.Contains("id=\"nav\""), "GET /app.html serves the app shell");
+        {
+            // Every page script and the editor's name list are loaded by the app shell (and served).
+            var scripts = Directory.GetFiles(Path.Combine(serverCoreDir, "wwwroot", "js", "pages"), "*.js").Select(f => "js/pages/" + Path.GetFileName(f)).Append("js/i18n-db.js").ToList();
+            var notLoaded = scripts.Where(sc => !appHtml.Contains("src=\"" + sc + "\"")).ToList();
+            Check(notLoaded.Count == 0, $"app.html loads all {scripts.Count} page scripts and the editor names{(notLoaded.Count > 0 ? " — missing: " + string.Join(", ", notLoaded) : "")}");
+        }
+        {
+            // i18n coverage: every key the pages use exists in Chinese and English, and every error code the server can return is translated.
+            string www = Path.Combine(serverCoreDir, "wwwroot");
+            string i18n = File.ReadAllText(Path.Combine(www, "js", "i18n.js"));
+            int enAt = i18n.IndexOf("\n    en: {", StringComparison.Ordinal);
+            var keyRx = new System.Text.RegularExpressions.Regex(@"(?<=^\s*|,\s*)'([^']+)':", System.Text.RegularExpressions.RegexOptions.Multiline);
+            var zhKeys = keyRx.Matches(i18n[..enAt]).Select(m => m.Groups[1].Value).ToHashSet();
+            var enKeys = keyRx.Matches(i18n[enAt..]).Select(m => m.Groups[1].Value).ToHashSet();
+            var used = Directory.GetFiles(Path.Combine(www, "js"), "*.js", SearchOption.AllDirectories)
+                .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), @"\bt\('([a-zA-Z0-9_.]+)'[,)]").Select(m => m.Groups[1].Value))
+                .Concat(System.Text.RegularExpressions.Regex.Matches(appHtml + indexHtml, "data-i18n(?:-[a-z]+)?=\"([^\"]+)\"").Select(m => m.Groups[1].Value))
+                .Where(k => !k.EndsWith('.')).Distinct().ToList();
+            // cfg.* / cfgs.* / slot.* are Chinese-only: English shows the raw setting name.
+            var missingZh = used.Where(k => !zhKeys.Contains(k)).ToList();
+            var missingEn = used.Where(k => !enKeys.Contains(k) && !k.StartsWith("cfg.") && !k.StartsWith("cfgs.") && !k.StartsWith("slot.")).ToList();
+            Check(used.Count > 300 && missingZh.Count == 0 && missingEn.Count == 0,
+                $"all {used.Count} interface keys exist in Chinese and English{(missingZh.Count + missingEn.Count > 0 ? " — zh missing: " + string.Join(", ", missingZh.Take(15)) + "; en missing: " + string.Join(", ", missingEn.Take(15)) : "")}");
+            string src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "ServerCore", "WebAdmin"));
+            if (!Directory.Exists(src)) src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "ServerCore", "WebAdmin"));
+            if (Directory.Exists(src))
+            {
+                var codes = Directory.GetFiles(src, "*.cs").SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f),
+                        @"(?:Error\(StatusCodes\.Status\d+\w*|NotReady\()\s*,?\s*""([a-z_]+)""|error = ""([a-z_]+)""")
+                    .Select(m => m.Groups[1].Success && m.Groups[1].Value.Length > 0 ? m.Groups[1].Value : m.Groups[2].Value))
+                    .Where(c => c.Length > 0).Distinct().ToList();
+                var untranslated = codes.Where(c => !zhKeys.Contains("error." + c) || !enKeys.Contains("error." + c)).ToList();
+                Check(codes.Count > 40 && untranslated.Count == 0, $"all {codes.Count} server error codes have Chinese and English text{(untranslated.Count > 0 ? " — missing: " + string.Join(", ", untranslated) : "")}");
+            }
+            else Console.WriteLine("  skip error-code coverage: source folder not found from " + AppContext.BaseDirectory);
+        }
         foreach (string asset in new[] { "js/i18n.js", "js/api.js", "js/login.js", "js/app.js", "css/admin.css" })
         {
             var r = await http.GetAsync(asset);
@@ -1551,11 +1587,18 @@ async Task RunGameChecks(TestServer server)
         if (magics.Count == 0 || mobs.Count == 0) Console.WriteLine($"  skip skill/spawn checks: no skills ({magics.Count}) or monsters ({mobs.Count}) in this data");
         else
         {
-            string magicName = magics[0].GetProperty("name").GetString()!;
+            var botClass = Enum.Parse<MirClass>((await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("class").GetString()!);
+            bool Fits(JsonElement m) { var rc = Enum.Parse<RequiredClass>(m.GetProperty("class").GetString()!); return rc == RequiredClass.None || ((int)rc & (1 << (int)botClass)) != 0; }
+            var magicRow = magics.First(Fits);
+            string magicName = magicRow.GetProperty("name").GetString()!;
+            var otherMagic = magics.FirstOrDefault(m => !Fits(m));
+            if (otherMagic.ValueKind == JsonValueKind.Object)
+                Check((await Post($"api/players/{idx}/skill", new { magic = otherMagic.GetProperty("name").GetString(), level = 1 })).Status == HttpStatusCode.Conflict,
+                    $"a {botClass} cannot be given another class's skill ({otherMagic.GetProperty("name").GetString()})");
             bot.Drain<S.NewMagic>();
             var skill = await Post($"api/players/{idx}/skill", new { magic = magicName, level = 3 });
             var newMagic = await bot.WaitAsync<S.NewMagic>(null, TimeSpan.FromSeconds(5));
-            Check(skill.Status == HttpStatusCode.OK && skill.Body.GetProperty("level").GetInt32() == 3 && newMagic.Magic.Level == 3 && newMagic.Magic.InfoIndex == magics[0].GetProperty("index").GetInt32(),
+            Check(skill.Status == HttpStatusCode.OK && skill.Body.GetProperty("level").GetInt32() == 3 && newMagic.Magic.Level == 3 && newMagic.Magic.InfoIndex == magicRow.GetProperty("index").GetInt32(),
                 $"grant skill: {magicName} level 3 reaches the client");
             var relevel = await Post($"api/players/{idx}/skill", new { magic = magicName, level = 1 });
             Check(relevel.Status == HttpStatusCode.OK && !relevel.Body.GetProperty("added").GetBoolean() && relevel.Body.GetProperty("level").GetInt32() == 1, $"granting a skill the player has sets its level ({relevel.Status} {(relevel.Status == HttpStatusCode.OK ? relevel.Body.ToString() : "")})");
@@ -1579,6 +1622,368 @@ async Task RunGameChecks(TestServer server)
             Check(clearKind.Status == HttpStatusCode.OK && clearKind.Body.GetProperty("cleared").GetInt32() >= 3 && appeared.All(m => removed.Contains(m.ObjectID)),
                 $"clear by kind: the spawned {mobName} are removed ({clearKind.Body.GetProperty("cleared").GetInt32()} on the server)");
             Check((await Post("api/world/clear-monsters", new { })).Status == HttpStatusCode.BadRequest, "clearing needs a map or a monster");
+        }
+    }
+
+    const string MateEmail = "mate@test.local", MateCharacter = "WebMate";
+    // P5-1 guilds: the bot leads a new guild, an offline character joins, settings and members change, then it is disbanded.
+    {
+        await using (var reg = await GameBot.ConnectAsync(server.GamePort))
+        {
+            await reg.RegisterAsync(MateEmail, "MatePass1");
+            await reg.LoginAsync(MateEmail, "MatePass1");
+            await reg.CreateCharacterAsync(MateCharacter, MirClass.Warrior);
+        }
+        async Task<JsonElement> Guild(int gi) => await ReadJson(await Get(http, $"api/guilds/{gi}", token));
+        // A GuildUpdate matching the test, or null; on a miss the packet types seen go into the message.
+        string seenTypes = "";
+        async Task<S.GuildUpdate?> GuildUpdate(Func<S.GuildUpdate, bool> match)
+        {
+            try { return await bot.WaitAsync(match, TimeSpan.FromSeconds(5)); }
+            catch (TimeoutException)
+            {
+                var all = bot.Drain<Library.Network.Packet>();
+                seenTypes = " — seen: " + string.Join(", ", all.Select(x => x is S.GuildUpdate u ? $"GuildUpdate(funds {u.GuildFunds}, members {u.Members?.Count})" : x.GetType().Name).Distinct().Take(20));
+                return null;
+            }
+        }
+        JsonElement MemberNamed(JsonElement d, string name) => d.GetProperty("members").EnumerateArray().First(m => m.GetProperty("character").GetProperty("name").GetString() == name);
+
+        bot.Drain<S.GuildInfo>();
+        var made = await Post("api/guilds", new { name = "WebGuild", leader = GameCharacter });
+        var info = await bot.WaitAsync<S.GuildInfo>(g => g.Guild != null, TimeSpan.FromSeconds(5));
+        Check(made.Status == HttpStatusCode.OK && info.Guild.GuildName == "WebGuild", "create a guild: the online leader gets the guild window");
+        int gi = made.Body.GetProperty("index").GetInt32();
+        Check((await Post("api/guilds", new { name = "WebGuild", leader = MateCharacter })).Status == HttpStatusCode.Conflict
+              && (await Post("api/guilds", new { name = "Other", leader = GameCharacter })).Status == HttpStatusCode.Conflict
+              && (await Post("api/guilds", new { name = "bad name!!", leader = MateCharacter })).Status == HttpStatusCode.BadRequest
+              && (await Post("api/guilds", new { name = "Other", leader = "nobody" })).Status == HttpStatusCode.NotFound,
+            "create refuses a taken name, a leader already in a guild, a bad name and an unknown character");
+        var glist = await ReadJson(await Get(http, "api/guilds?q=WebGuild", token));
+        Check(glist.GetProperty("total").GetInt32() == 1 && glist.GetProperty("items")[0].GetProperty("leader").GetString() == GameCharacter
+              && glist.GetProperty("items")[0].GetProperty("online").GetInt32() == 1, "guild list: leader and online count");
+
+        bot.Drain<S.GuildNoticeChanged>(); bot.Drain<S.GuildUpdate>();
+        var edit = await ItemCall(HttpMethod.Put, $"api/guilds/{gi}", new { notice = "hello guild", funds = 5000, memberLimit = 20, tax = 5 });
+        var noticePkt = await bot.WaitAsync<S.GuildNoticeChanged>(null, TimeSpan.FromSeconds(5));
+        var upd = await GuildUpdate(u => u.GuildFunds == 5000);
+        Check(edit.Status == HttpStatusCode.OK && noticePkt.Notice == "hello guild" && upd?.MemberLimit == 20 && upd.Tax == 5, $"edit settings: the online member gets the new notice, funds, limit and tax{(upd == null ? seenTypes : "")}");
+        Check((await ItemCall(HttpMethod.Put, $"api/guilds/{gi}", new { memberLimit = 0 })).Status == HttpStatusCode.BadRequest
+              && (await ItemCall(HttpMethod.Put, $"api/guilds/{gi}", new { funds = -1 })).Status == HttpStatusCode.BadRequest
+              && (await ItemCall(HttpMethod.Put, $"api/guilds/{gi}", new { })).Status == HttpStatusCode.BadRequest, "edit refuses bad values and empty edits");
+
+        bot.Drain<S.GuildUpdate>();
+        var add = await Post($"api/guilds/{gi}/members", new { character = MateCharacter });
+        var joined = await GuildUpdate(u => u.Members.Any(m => m.Name == MateCharacter));
+        Check(add.Status == HttpStatusCode.OK && joined != null, $"add an offline character: online members see the new member{(joined == null ? seenTypes : "")}");
+        var d1 = await Guild(gi);
+        int mateMember = MemberNamed(d1, MateCharacter).GetProperty("index").GetInt32();
+        int botMember = MemberNamed(d1, GameCharacter).GetProperty("index").GetInt32();
+        var perm = await ItemCall(HttpMethod.Put, $"api/guilds/{gi}/members/{mateMember}", new { rank = "Officer", permissions = new[] { "EditNotice", "Storage" } });
+        var mateNow = MemberNamed(await Guild(gi), MateCharacter);
+        Check(perm.Status == HttpStatusCode.OK && mateNow.GetProperty("rank").GetString() == "Officer"
+              && mateNow.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()).OrderBy(x => x).SequenceEqual(new[] { "EditNotice", "Storage" }),
+            "member rank and permissions change");
+        Check((await ItemCall(HttpMethod.Put, $"api/guilds/{gi}/members/{botMember}", new { permissions = Array.Empty<string>() })).Status == HttpStatusCode.Conflict
+              && (await Post($"api/guilds/{gi}/members/{botMember}/remove", new { })).Status == HttpStatusCode.Conflict
+              && (await ItemCall(HttpMethod.Put, $"api/guilds/{gi}/members/{mateMember}", new { permissions = new[] { "Fly" } })).Status == HttpStatusCode.BadRequest,
+            "the only leader cannot lose leadership or be removed; unknown permissions are refused");
+        bot.Drain<S.GuildUpdate>();
+        var lead = await Post($"api/guilds/{gi}/members/{mateMember}/leader", new { });
+        var leadPkt = await GuildUpdate(u => u.Members.Any(m => m.Name == GameCharacter && m.Permission != GuildPermission.Leader));
+        var d2 = await Guild(gi);
+        Check(lead.Status == HttpStatusCode.OK && MemberNamed(d2, MateCharacter).GetProperty("leader").GetBoolean() && !MemberNamed(d2, GameCharacter).GetProperty("leader").GetBoolean() && leadPkt != null,
+            $"make leader: the old leader becomes a member and is told{(leadPkt == null ? seenTypes : "")}");
+        bot.Drain<S.GuildInfo>();
+        var rm = await Post($"api/guilds/{gi}/members/{botMember}/remove", new { });
+        var left = await bot.WaitAsync<S.GuildInfo>(g => g.Guild == null, TimeSpan.FromSeconds(5));
+        Check(rm.Status == HttpStatusCode.OK && left != null && (await Guild(gi)).GetProperty("members").GetArrayLength() == 1, "remove a member: their guild window closes");
+        var re = await Post($"api/guilds/{gi}/members", new { character = GameCharacter });
+        Check(re.Status == HttpStatusCode.OK, "a removed member can be added again at once (no one-day wait for admin removals)");
+        bot.Drain<S.GuildInfo>();
+        var dis = await Post($"api/guilds/{gi}/disband", new { });
+        var gone = await bot.WaitAsync<S.GuildInfo>(g => g.Guild == null, TimeSpan.FromSeconds(5));
+        Check(dis.Status == HttpStatusCode.OK && gone != null && (await Get(http, $"api/guilds/{gi}", token)).StatusCode == HttpStatusCode.NotFound
+              && (await ReadJson(await Get(http, "api/guilds?q=WebGuild", token))).GetProperty("total").GetInt32() == 0, "disband: members leave and the guild is gone");
+        var again = await Post("api/guilds", new { name = "WebGuild", leader = MateCharacter });
+        Check(again.Status == HttpStatusCode.OK, "after disbanding, the name and the members are free again");
+        int againIndex = again.Body.GetProperty("index").GetInt32();
+        int lastMember = (await Guild(againIndex)).GetProperty("members")[0].GetProperty("index").GetInt32();
+        var lastRm = await Post($"api/guilds/{againIndex}/members/{lastMember}/remove", new { });
+        Check(lastRm.Status == HttpStatusCode.Conflict && lastRm.Body.GetProperty("error").GetString() == "last_member", "the last member cannot be removed (disband instead): no empty guilds");
+        await Post($"api/guilds/{againIndex}/disband", new { });
+        var starter = (await ReadJson(await Get(http, "api/guilds?pageSize=200", token))).GetProperty("items").EnumerateArray().FirstOrDefault(g => g.GetProperty("starter").GetBoolean());
+        if (starter.ValueKind == JsonValueKind.Object)
+            Check((await Post($"api/guilds/{starter.GetProperty("index").GetInt32()}/disband", new { })).Status == HttpStatusCode.Conflict, "the starter guild cannot be disbanded");
+    }
+
+    // P5-3 system mail: gold and items to a character, to everyone online, to every account.
+    {
+        var potion = (await ReadJson(await Get(http, "api/lookup/items?q=potion", token))).EnumerateArray().FirstOrDefault();
+        string potionName = potion.ValueKind == JsonValueKind.Object ? potion.GetProperty("name").GetString()! : "Gold";
+        bot.Drain<S.MailNew>();
+        var m1 = await Post("api/mail", new { to = "characters", characters = new[] { GameCharacter }, sender = "GM", subject = "Welcome", message = "Gift", gold = 1000, items = new[] { new { item = potionName, count = 3 } } });
+        var mailPkt = await bot.WaitAsync<S.MailNew>(m => m.Mail.Subject == "Welcome", TimeSpan.FromSeconds(5));
+        Check(m1.Status == HttpStatusCode.OK && m1.Body.GetProperty("sent").GetInt32() == 1 && mailPkt.Mail.Sender == "GM" && mailPkt.Mail.HasItem
+              && mailPkt.Mail.Items.Count >= 2 && mailPkt.Mail.Items.Any(i => i.Count == 1000),
+            $"mail to a character with gold and {potionName}: the online player gets it at once ({mailPkt.Mail.Items.Count} attachments)");
+        var m2 = await Post("api/mail", new { to = "online", subject = "Online", message = "" });
+        Check(m2.Status == HttpStatusCode.OK && m2.Body.GetProperty("sent").GetInt32() >= 1 && (await bot.WaitAsync<S.MailNew>(m => m.Mail.Subject == "Online", TimeSpan.FromSeconds(5))) != null, "mail to everyone online");
+        var m3 = await Post("api/mail", new { to = "all", subject = "Everyone", message = "hi" });
+        Check(m3.Status == HttpStatusCode.OK && m3.Body.GetProperty("sent").GetInt32() >= 2, $"mail to every account ({m3.Body.GetProperty("sent").GetInt32()}), offline ones included");
+        var tooMany = Enumerable.Range(0, 8).Select(_ => new { item = potionName, count = 1 }).ToArray();
+        Check((await Post("api/mail", new { to = "characters", characters = new[] { GameCharacter }, subject = "x", items = tooMany })).Status == HttpStatusCode.BadRequest
+              && (await Post("api/mail", new { to = "characters", characters = new[] { "nobody" }, subject = "x" })).Status == HttpStatusCode.NotFound
+              && (await Post("api/mail", new { to = "characters", characters = new[] { GameCharacter }, subject = "" })).Status == HttpStatusCode.BadRequest
+              && (await Post("api/mail", new { to = "someone", subject = "x" })).Status == HttpStatusCode.BadRequest
+              && (await Post("api/mail", new { to = "characters", characters = new[] { GameCharacter }, subject = "x", items = new[] { new { item = "no such item", count = 1 } } })).Status == HttpStatusCode.NotFound,
+            "mail refuses more than 7 attachments, unknown characters and items, an empty subject and unknown recipient groups");
+        var listed = await ReadJson(await Get(http, "api/userdata/mail?q=Welcome", token));
+        Check(listed.GetProperty("matched").GetInt32() == 1, "sent mail shows in the user data mail list");
+    }
+
+    // P5-4 market: the bot lists an item; the web lists it and takes it down (the item goes back by mail).
+    {
+        var sellable = (await ReadJson(await Get(http, "api/lookup/items?q=potion", token))).EnumerateArray().FirstOrDefault(i => !i.GetProperty("currency").GetBoolean());
+        if (sellable.ValueKind != JsonValueKind.Object) Console.WriteLine("  skip market checks: no potion in this data");
+        else
+        {
+            int sellIndex = sellable.GetProperty("index").GetInt32();
+            int seller = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
+            bot.Drain<S.ItemsGained>();
+            var sellGive = await Post($"api/players/{seller}/give", new { item = sellable.GetProperty("name").GetString(), count = 2 });
+            Check(sellGive.Status == HttpStatusCode.OK, $"give the bot 2 {sellable.GetProperty("name").GetString()} to sell ({sellGive.Status} {sellGive.Body})");
+            await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == sellIndex), TimeSpan.FromSeconds(5));
+            bot.Drain<S.ItemSort>();
+            bot.Send(new C.ItemSort { Grid = GridType.Inventory });
+            var bagItem = (await bot.WaitAsync<S.ItemSort>(null, TimeSpan.FromSeconds(5))).Items.First(i => i.InfoIndex == sellIndex);
+            bot.Drain<S.MarketPlaceConsign>();
+            bot.Send(new C.MarketPlaceConsign { Link = new CellLinkInfo { GridType = GridType.Inventory, Slot = bagItem.Slot, Count = bagItem.Count }, Price = 123, Message = "web test" });
+            S.MarketPlaceConsign consigned = null;
+            try { consigned = await bot.WaitAsync<S.MarketPlaceConsign>(null, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+            Check(consigned != null, "the bot puts an item on the market");
+            var market = await ReadJson(await Get(http, "api/market?q=" + Uri.EscapeDataString(GameCharacter), token));
+            var listing = market.GetProperty("items").EnumerateArray().FirstOrDefault(l => l.GetProperty("price").GetInt32() == 123);
+            Check(listing.ValueKind == JsonValueKind.Object && listing.GetProperty("seller").GetProperty("name").GetString() == GameCharacter && listing.GetProperty("online").GetBoolean()
+                  && listing.GetProperty("message").GetString() == "web test", "the market page lists it with seller, price and message");
+            if (listing.ValueKind == JsonValueKind.Object)
+            {
+                int li = listing.GetProperty("index").GetInt32();
+                bot.Drain<S.MailNew>(); bot.Drain<S.MarketPlaceConsignChanged>();
+                var cancel = await Post($"api/market/{li}/cancel", new { reason = "test" });
+                var back = await bot.WaitAsync<S.MailNew>(m => m.Mail.Subject == "Listing Cancelled", TimeSpan.FromSeconds(5));
+                var changed = await bot.WaitAsync<S.MarketPlaceConsignChanged>(c => c.Index == li, TimeSpan.FromSeconds(5));
+                Check(cancel.Status == HttpStatusCode.OK && back.Mail.Items.Any(i => i.InfoIndex == sellIndex && i.Count == bagItem.Count) && changed.Count == 0
+                      && back.Mail.Message.Contains("test"), "take a listing down: the seller gets the item back by mail and the listing leaves their window");
+                var after = await ReadJson(await Get(http, "api/market?q=" + Uri.EscapeDataString(GameCharacter), token));
+                Check(!after.GetProperty("items").EnumerateArray().Any(l => l.GetProperty("index").GetInt32() == li)
+                      && (await Post($"api/market/{li}/cancel", new { })).Status == HttpStatusCode.NotFound, "it is gone from the market; taking it down again is 404");
+            }
+        }
+    }
+
+    // P5-5 more player actions: currencies, PK points, buffs, revive / heal; rename an offline character.
+    {
+        int pi = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
+        var st = await ReadJson(await Get(http, $"api/players/{pi}/state", token));
+        var gold = st.GetProperty("currencies").EnumerateArray().First(c => c.GetProperty("index").GetInt32() == st.GetProperty("currencies")[0].GetProperty("index").GetInt32());
+        string cur = gold.GetProperty("name").GetString()!;
+        bot.Drain<S.CurrencyChanged>();
+        var set = await Post($"api/players/{pi}/currency", new { currency = cur, set = 5000 });
+        var curPkt = await bot.WaitAsync<S.CurrencyChanged>(c => c.Amount == 5000, TimeSpan.FromSeconds(5));
+        var sub = await Post($"api/players/{pi}/currency", new { currency = cur, add = -1200 });
+        Check(set.Status == HttpStatusCode.OK && curPkt != null && sub.Status == HttpStatusCode.OK && sub.Body.GetProperty("amount").GetInt64() == 3800,
+            $"currency {cur}: set to 5000 (the client is told), then take 1200 away");
+        Check((await Post($"api/players/{pi}/currency", new { currency = cur, add = -999999 })).Status == HttpStatusCode.BadRequest
+              && (await Post($"api/players/{pi}/currency", new { currency = cur, add = 1, set = 2 })).Status == HttpStatusCode.BadRequest
+              && (await Post($"api/players/{pi}/currency", new { currency = "no such money", add = 1 })).Status == HttpStatusCode.NotFound,
+            "currency refuses going below 0, add+set together and unknown currencies");
+        var pkSet = await Post($"api/players/{pi}/pk", new { points = 250 });
+        Check(pkSet.Status == HttpStatusCode.OK && pkSet.Body.GetProperty("pk").GetInt32() == 250, "set PK points to 250 (turns the name red)");
+        var pk0 = await Post($"api/players/{pi}/pk", new { points = 0 });
+        Check(pk0.Status == HttpStatusCode.OK && pk0.Body.GetProperty("pk").GetInt32() == 0 && (await Post($"api/players/{pi}/pk", new { points = -1 })).Status == HttpStatusCode.BadRequest, "clear PK points; negative is refused");
+        bot.Drain<S.BuffAdd>();
+        var buff = await Post($"api/players/{pi}/buffs", new { type = "Defiance", minutes = 5, stats = new Dictionary<string, int> { ["MaxAC"] = 10 } });
+        var buffPkt = await bot.WaitAsync<S.BuffAdd>(null, TimeSpan.FromSeconds(5));
+        Check(buff.Status == HttpStatusCode.OK && buff.Body.GetProperty("buffs").EnumerateArray().Any(b => b.GetProperty("type").GetString() == "Defiance") && buffPkt != null,
+            "add a 5-minute buff with +10 MaxAC: the client is told");
+        var unbuff = await Post($"api/players/{pi}/buffs/remove", new { type = "Defiance" });
+        Check(unbuff.Status == HttpStatusCode.OK && !unbuff.Body.GetProperty("buffs").EnumerateArray().Any(b => b.GetProperty("type").GetString() == "Defiance")
+              && (await Post($"api/players/{pi}/buffs/remove", new { type = "Defiance" })).Status == HttpStatusCode.NotFound
+              && (await Post($"api/players/{pi}/buffs", new { type = "Nope", minutes = 5 })).Status == HttpStatusCode.BadRequest
+              && (await Post($"api/players/{pi}/buffs", new { type = "Defiance", minutes = 5, stats = new Dictionary<string, int> { ["Nope"] = 1 } })).Status == HttpStatusCode.BadRequest,
+            "remove the buff; removing again is 404; unknown buff types and stats are refused");
+        var heal = await Post($"api/players/{pi}/revive", new { });
+        Check(heal.Status == HttpStatusCode.OK && heal.Body.GetProperty("state").GetProperty("hp").GetInt32() == heal.Body.GetProperty("state").GetProperty("maxHp").GetInt32(), "revive / heal: HP is full");
+        var mate = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+        var ren = await Post($"api/characters/{mate}/rename", new { name = "WebMate2" });
+        Check(ren.Status == HttpStatusCode.OK && (await ReadJson(await Get(http, "api/characters?q=WebMate2", token))).GetProperty("items").GetArrayLength() == 1, "rename an offline character");
+        Check((await Post($"api/characters/{mate}/rename", new { name = GameCharacter })).Status == HttpStatusCode.Conflict
+              && (await Post($"api/characters/{mate}/rename", new { name = "a b!" })).Status == HttpStatusCode.BadRequest
+              && (await Post($"api/characters/{pi}/rename", new { name = "Another1" })).Status == HttpStatusCode.Conflict,
+            "rename refuses a taken name, an invalid name and an online character");
+        await Post($"api/characters/{mate}/rename", new { name = MateCharacter });
+    }
+
+    // P5-9 scheduled announcements: a daily time of "now" is sent within seconds, kept in Announcements.json.
+    {
+        string nowHm = DateTime.Now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        if (DateTime.Now.Second > 50) { await Task.Delay(TimeSpan.FromSeconds(11)); nowHm = DateTime.Now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture); }
+        bot.Drain<S.Chat>();
+        var sa = await ItemCall(HttpMethod.Post, "api/announcements", new { text = "scheduled hello", times = new[] { nowHm } });
+        S.Chat? said = null;
+        try { said = await bot.WaitAsync<S.Chat>(c => c.Text == "scheduled hello", TimeSpan.FromSeconds(15)); } catch (TimeoutException) { }
+        int saId = sa.Status == HttpStatusCode.OK ? sa.Body.GetProperty("id").GetInt32() : -1;
+        Check(sa.Status == HttpStatusCode.OK && said != null && said.Type == MessageType.Announcement, $"scheduled announcement at {nowHm} reaches the player");
+        string saFile = Path.Combine(server.Folder, "Announcements.json");
+        Check(File.Exists(saFile) && File.ReadAllText(saFile).Contains("scheduled hello"), "scheduled announcements are saved in Announcements.json");
+        var listed = (await ItemCall(HttpMethod.Get, "api/announcements")).Body.GetProperty("items").EnumerateArray().First(i => i.GetProperty("id").GetInt32() == saId);
+        Check(listed.GetProperty("sentCount").GetInt32() == 1 && listed.GetProperty("next").ValueKind == JsonValueKind.String, "the list shows it was sent once and when it is next due (tomorrow)");
+        var off = await ItemCall(HttpMethod.Put, $"api/announcements/{saId}", new { enabled = false, intervalMinutes = 30 });
+        Check(off.Status == HttpStatusCode.OK && !off.Body.GetProperty("enabled").GetBoolean() && off.Body.GetProperty("next").ValueKind == JsonValueKind.Null, "turned off: no next time");
+        bot.Drain<S.Chat>();
+        var now = await ItemCall(HttpMethod.Post, $"api/announcements/{saId}/send");
+        Check(now.Status == HttpStatusCode.OK && (await bot.WaitAsync<S.Chat>(c => c.Text == "scheduled hello", TimeSpan.FromSeconds(5))) != null, "send now works even while it is off");
+        Check((await ItemCall(HttpMethod.Post, "api/announcements", new { text = "x" })).Status == HttpStatusCode.BadRequest
+              && (await ItemCall(HttpMethod.Post, "api/announcements", new { text = "x", times = new[] { "25:00" } })).Status == HttpStatusCode.BadRequest
+              && (await ItemCall(HttpMethod.Post, "api/announcements", new { text = "", intervalMinutes = 5 })).Status == HttpStatusCode.BadRequest,
+            "an announcement needs an interval or a valid daily time, and text");
+        Check((await ItemCall(HttpMethod.Delete, $"api/announcements/{saId}")).Status == HttpStatusCode.NoContent
+              && (await ItemCall(HttpMethod.Delete, $"api/announcements/{saId}")).Status == HttpStatusCode.NotFound, "delete it; again is 404");
+    }
+
+    // P5-7 companions: give one to the bot's account (the client is told), edit it.
+    {
+        var types = (await ItemCall(HttpMethod.Get, "api/lookup/companions")).Body.EnumerateArray().ToList();
+        if (types.Count == 0) Console.WriteLine("  skip companion checks: no companion types in this data");
+        else
+        {
+            int botAccount = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("accountIndex").GetInt32();
+            bot.Drain<S.CompanionAdopt>();
+            var giveC = await ItemCall(HttpMethod.Post, $"api/accounts/{botAccount}/companions", new { type = types[0].GetProperty("index").GetInt32().ToString(), name = "WebPet" });
+            var adopt = await bot.WaitAsync<S.CompanionAdopt>(p => p.UserCompanion != null, TimeSpan.FromSeconds(5));
+            Check(giveC.Status == HttpStatusCode.OK && adopt.UserCompanion.Name == "WebPet" && giveC.Body.GetProperty("level").GetInt32() == 1, "give a companion: the online player's client gets it");
+            int cmpIdx = giveC.Body.GetProperty("index").GetInt32();
+            var cmpList = (await ItemCall(HttpMethod.Get, $"api/accounts/{botAccount}/companions")).Body.EnumerateArray().ToList();
+            Check(cmpList.Any(c => c.GetProperty("index").GetInt32() == cmpIdx && c.GetProperty("name").GetString() == "WebPet"), "the account's companions list it");
+            int maxLv = cmpList.First(c => c.GetProperty("index").GetInt32() == cmpIdx).GetProperty("maxLevel").GetInt32();
+            var cEdit = await ItemCall(HttpMethod.Put, $"api/companions/{cmpIdx}", new { level = Math.Min(3, maxLv), hunger = 5, name = "WebPet2" });
+            Check(cEdit.Status == HttpStatusCode.OK && cEdit.Body.GetProperty("level").GetInt32() == Math.Min(3, maxLv) && cEdit.Body.GetProperty("hunger").GetInt32() == 5 && cEdit.Body.GetProperty("name").GetString() == "WebPet2",
+                "edit a stored companion: level, hunger and name");
+            Check((await ItemCall(HttpMethod.Put, $"api/companions/{cmpIdx}", new { level = 999 })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Put, $"api/companions/{cmpIdx}", new { hunger = -1 })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Put, $"api/companions/{cmpIdx}", new { name = "bad name!" })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Put, "api/companions/99999999", new { level = 1 })).Status == HttpStatusCode.NotFound
+                  && (await ItemCall(HttpMethod.Post, $"api/accounts/{botAccount}/companions", new { type = "no such pet", name = "X1" })).Status == HttpStatusCode.NotFound,
+                "companion edits refuse unknown levels, bad hunger and names; unknown companions and types are 404");
+        }
+    }
+
+    // P5-10 instances: every instance type is listed; closing a copy that is not running is 404.
+    {
+        var ins = await ItemCall(HttpMethod.Get, "api/instances");
+        var insItems = ins.Body.GetProperty("items").EnumerateArray().ToList();
+        Check(ins.Status == HttpStatusCode.OK && insItems.All(i => i.TryGetProperty("running", out _) && i.TryGetProperty("userCooldowns", out _)), $"instances: {insItems.Count} instance types listed with running copies and cooldowns");
+        if (insItems.Count > 0)
+        {
+            int ii = insItems[0].GetProperty("index").GetInt32();
+            Check((await ItemCall(HttpMethod.Post, $"api/instances/{ii}/200/close")).Status == HttpStatusCode.NotFound
+                  && (await ItemCall(HttpMethod.Post, "api/instances/99999999/0/close")).Status == HttpStatusCode.NotFound
+                  && (await ItemCall(HttpMethod.Post, $"api/instances/{ii}/cooldowns/clear")).Status == HttpStatusCode.OK,
+                "closing a copy that is not running (or an unknown instance) is 404; cooldowns can be cleared");
+        }
+    }
+
+    // P5-8 rankings: the game's order, class and online filters.
+    {
+        var rkAll = await ReadJson(await Get(http, "api/rankings", token));
+        var rkRows = rkAll.GetProperty("items").EnumerateArray().ToList();
+        var rkMe = rkRows.FirstOrDefault(r => r.GetProperty("name").GetString() == GameCharacter);
+        bool rkOrdered = rkRows.Zip(rkRows.Skip(1)).All(p => p.First.GetProperty("level").GetInt32() >= p.Second.GetProperty("level").GetInt32() && p.First.GetProperty("rank").GetInt32() < p.Second.GetProperty("rank").GetInt32());
+        Check(rkMe.ValueKind == JsonValueKind.Object && rkMe.GetProperty("online").GetBoolean() && rkOrdered && rkAll.GetProperty("total").GetInt32() >= 2,
+            $"rankings list every character by level ({rkAll.GetProperty("total").GetInt32()}), the bot online");
+        string rkMy = rkMe.ValueKind == JsonValueKind.Object ? rkMe.GetProperty("class").GetString()! : "Warrior";
+        var rkClass = await ReadJson(await Get(http, "api/rankings?class=" + rkMy, token));
+        var rkOnline = await ReadJson(await Get(http, "api/rankings?online=true", token));
+        Check(rkClass.GetProperty("items").EnumerateArray().All(r => r.GetProperty("class").GetString() == rkMy)
+              && rkOnline.GetProperty("items").EnumerateArray().All(r => r.GetProperty("online").GetBoolean()) && rkOnline.GetProperty("total").GetInt32() >= 1
+              && (await Get(http, "api/rankings?class=Dragon", token)).StatusCode == HttpStatusCode.BadRequest,
+            "rankings by class and online only; an unknown class is refused");
+    }
+
+    // The old manager's editable character / account fields (audit gap in P1-21).
+    {
+        var mateRow = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0];
+        int mc = mateRow.GetProperty("index").GetInt32();
+        async Task<(HttpStatusCode Status, JsonElement Body)> PutJ(string path, object body)
+        {
+            var r = await ItemCall(HttpMethod.Put, path, body);
+            return (r.Status, r.Body);
+        }
+        var prof = await PutJ($"api/characters/{mc}/profile", new { gender = "Female", hairType = 3, hairColour = "#AA3300", caption = "Tester", experience = 1234 });
+        Check(prof.Status == HttpStatusCode.OK && prof.Body.GetProperty("gender").GetString() == "Female" && prof.Body.GetProperty("hairType").GetInt32() == 3
+              && prof.Body.GetProperty("caption").GetString() == "Tester" && prof.Body.GetProperty("experience").GetDecimal() == 1234, "offline character: gender, hair, caption and experience edited");
+        int botChar = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
+        Check((await PutJ($"api/characters/{mc}/profile", new { hairType = 40 })).Status == HttpStatusCode.BadRequest
+              && (await PutJ($"api/characters/{mc}/profile", new { @class = "Dragon" })).Status == HttpStatusCode.BadRequest
+              && (await PutJ($"api/characters/{mc}/profile", new { caption = "bad caption!" })).Status == HttpStatusCode.BadRequest
+              && (await PutJ($"api/characters/{mc}/profile", new { })).Status == HttpStatusCode.BadRequest
+              && (await PutJ($"api/characters/{botChar}/profile", new { caption = "Online" })).Status == HttpStatusCode.Conflict,
+            "character profile refuses a hair type the class lacks, unknown classes, bad captions, empty edits and online characters");
+        var mateAcc = (await ReadJson(await Get(http, "api/accounts?q=" + MateEmail, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+        var offlineWatch = System.Diagnostics.Stopwatch.StartNew();
+        bool mateOffline = await WaitUntil(async () => !(await ReadJson(await Get(http, $"api/accounts/{mateAcc}", token))).GetProperty("account").GetProperty("online").GetBoolean(), TimeSpan.FromSeconds(10));
+        Check(mateOffline, $"the mate account (its bot disconnected long ago) shows offline (after {offlineWatch.ElapsedMilliseconds} ms)");
+        var ap = await PutJ($"api/accounts/{mateAcc}/profile", new { realName = "Mate Tester", birthDate = "1990-05-06T00:00:00", referral = GameEmail, email = "mate2@test.local" });
+        Check(ap.Status == HttpStatusCode.OK && ap.Body.GetProperty("email").GetString() == "mate2@test.local" && ap.Body.GetProperty("referral").GetString()!.Equals(GameEmail, StringComparison.OrdinalIgnoreCase)
+              && ap.Body.GetProperty("realName").GetString() == "Mate Tester", $"offline account: e-mail, real name, birth date and referral edited ({ap.Status} {ap.Body})");
+        int botAcc = (await ReadJson(await Get(http, "api/accounts?q=" + GameEmail, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+        Check((await PutJ($"api/accounts/{mateAcc}/profile", new { email = GameEmail })).Status == HttpStatusCode.Conflict
+              && (await PutJ($"api/accounts/{botAcc}/profile", new { email = "botnew@test.local" })).Status == HttpStatusCode.Conflict
+              && (await PutJ($"api/accounts/{mateAcc}/profile", new { email = "not an email" })).Status == HttpStatusCode.BadRequest
+              && (await PutJ($"api/accounts/{mateAcc}/profile", new { referral = "mate2@test.local" })).Status == HttpStatusCode.BadRequest,
+            "account profile refuses a taken e-mail, changing a logged-in account's e-mail, bad e-mails and self-referral");
+        await PutJ($"api/accounts/{mateAcc}/profile", new { email = MateEmail, referral = "" });
+    }
+
+    // P5-2 castles: owner, siege start / end, release (official data has castles).
+    {
+        var castles = (await ReadJson(await Get(http, "api/castles", token))).EnumerateArray().ToList();
+        if (castles.Count == 0) Console.WriteLine("  skip castle checks: no castles in this data");
+        else
+        {
+            int ci = castles[0].GetProperty("index").GetInt32();
+            string cname = castles[0].GetProperty("name").GetString()!;
+            var cg = await Post("api/guilds", new { name = "CastleGuild", leader = MateCharacter });
+            int cgi = cg.Body.GetProperty("index").GetInt32();
+            bot.Drain<S.GuildCastleInfo>();
+            var own = await Post($"api/castles/{ci}/owner", new { guild = cgi });
+            var ownPkt = await bot.WaitAsync<S.GuildCastleInfo>(p => p.Index == ci, TimeSpan.FromSeconds(5));
+            var row = (await ReadJson(await Get(http, "api/castles", token))).EnumerateArray().First(c => c.GetProperty("index").GetInt32() == ci);
+            Check(own.Status == HttpStatusCode.OK && ownPkt.Owner == "CastleGuild" && row.GetProperty("owner").GetProperty("name").GetString() == "CastleGuild",
+                $"castle owner: {cname} goes to CastleGuild and online players are told");
+            var other = await Post("api/guilds", new { name = "OtherGuild", leader = GameCharacter });
+            var own2 = await Post($"api/castles/{ci}/owner", new { guild = other.Body.GetProperty("index").GetInt32() });
+            var list2 = (await ReadJson(await Get(http, "api/guilds?q=Guild", token))).GetProperty("items").EnumerateArray().ToList();
+            Check(own2.Status == HttpStatusCode.OK && list2.Count(g => g.GetProperty("castle").ValueKind == JsonValueKind.String && g.GetProperty("castle").GetString() == cname) == 1,
+                "a new owner replaces the old one (never two owners)");
+            bot.Drain<S.GuildConquestStarted>();
+            var siege = await Post($"api/castles/{ci}/start", new { });
+            var started = await bot.WaitAsync<S.GuildConquestStarted>(p => p.Index == ci, TimeSpan.FromSeconds(10));
+            Check(siege.Status == HttpStatusCode.OK && siege.Body.GetProperty("atWar").GetBoolean() && started != null, "start a siege now: it runs and players are told");
+            Check((await Post($"api/castles/{ci}/start", new { })).Status == HttpStatusCode.Conflict
+                  && (await Post($"api/castles/{ci}/owner", new { guild = cgi })).Status == HttpStatusCode.Conflict
+                  && (await Post($"api/guilds/{other.Body.GetProperty("index").GetInt32()}/disband", new { })).Status == HttpStatusCode.Conflict,
+                "during a siege: no second start, no owner change, no disbanding a guild in it");
+            bot.Drain<S.GuildConquestFinished>();
+            var end = await Post($"api/castles/{ci}/end", new { });
+            var ended = await bot.WaitAsync<S.GuildConquestFinished>(p => p.Index == ci, TimeSpan.FromSeconds(10));
+            Check(end.Status == HttpStatusCode.OK && !end.Body.GetProperty("atWar").GetBoolean() && ended != null
+                  && (await Post($"api/castles/{ci}/end", new { })).Status == HttpStatusCode.Conflict, "end the siege now; ending again is refused");
+            var release = await Post($"api/castles/{ci}/owner", new { guild = (int?)null });
+            Check(release.Status == HttpStatusCode.OK && release.Body.GetProperty("owner").ValueKind == JsonValueKind.Null, "release the castle: no owner");
+            await Post($"api/guilds/{cgi}/disband", new { });
+            await Post($"api/guilds/{other.Body.GetProperty("index").GetInt32()}/disband", new { });
         }
     }
     Check((await Post($"api/players/{idx}/message", new { text = new string('x', 201) })).Status == HttpStatusCode.BadRequest && (await Post("api/players/announce", new { text = "  " })).Status == HttpStatusCode.BadRequest, "empty or over-long text is rejected");
@@ -1886,6 +2291,28 @@ async Task RunGameChecks(TestServer server)
     Check((await ItemCall(HttpMethod.Post, $"api/items/{itemIdx}/stats", new { stat = "NoSuchStat", amount = 1 })).Status == HttpStatusCode.BadRequest
           && (await ItemCall(HttpMethod.Post, $"api/items/{itemIdx}/stats", new { stat = "MaxDC", amount = 0 })).Status == HttpStatusCode.BadRequest, "unknown stat or zero amount is refused");
     Check((await ItemCall(HttpMethod.Get, "api/items/99999999")).Status == HttpStatusCode.NotFound && (await ItemCall(HttpMethod.Delete, $"api/items/{itemIdx}/stats/99999999")).Status == HttpStatusCode.NotFound, "missing item or stat is 404");
+    // P5-6: delete an item an online player carries: their bag loses it at once.
+    {
+        var lk = (await ReadJson(await Get(http, "api/lookup/items?q=potion", token))).EnumerateArray().FirstOrDefault(i => !i.GetProperty("currency").GetBoolean());
+        if (lk.ValueKind == JsonValueKind.Object)
+        {
+            int infoIdx = lk.GetProperty("index").GetInt32();
+            bot.Drain<S.ItemsGained>();
+            await Post($"api/players/{idx}/give", new { item = infoIdx.ToString(), count = 1 });
+            await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == infoIdx), TimeSpan.FromSeconds(5));
+            var bagNow = (await ReadJson(await Get(http, $"api/characters/{idx}", token))).GetProperty("inventory").EnumerateArray().ToList();
+            var victim = bagNow.Last(i => i.GetProperty("name").GetString() == lk.GetProperty("name").GetString());
+            int victimIdx = victim.GetProperty("index").GetInt32();
+            int victimSlot = int.Parse(victim.GetProperty("slot").GetString()!) - 1;
+            bot.Drain<S.ItemChanged>();
+            var del = await ItemCall(HttpMethod.Delete, $"api/items/{victimIdx}");
+            var gone = await bot.WaitAsync<S.ItemChanged>(p => p.Link.GridType == GridType.Inventory && p.Link.Slot == victimSlot, TimeSpan.FromSeconds(5));
+            Check(del.Status == HttpStatusCode.OK && del.Body.GetProperty("online").GetBoolean() && gone.Success && gone.Link.Count == 0
+                  && !(await ReadJson(await Get(http, $"api/characters/{idx}", token))).GetProperty("inventory").EnumerateArray().Any(i => i.GetProperty("index").GetInt32() == victimIdx),
+                "P5-6 online: delete an item from the bag; the client removes it (ItemChanged count 0)");
+            Check((await ItemCall(HttpMethod.Delete, $"api/items/{victimIdx}")).Status == HttpStatusCode.NotFound, "deleting it again is 404");
+        }
+    }
 
     // An equipped item: the character's stats are recalculated and sent (StatsUpdate). Give a starter weapon and let the
     // bot put it on with the client's own move packet.
@@ -2213,6 +2640,9 @@ async Task RunGameChecks(TestServer server)
     Check(offline.Status == HttpStatusCode.OK && !offline.Body.GetProperty("online").GetBoolean() && offline.Body.GetProperty("maxDurability").GetInt32() == 5000
           && offline.Body.GetProperty("colour").GetString() == "#123456" && offline.Body.GetProperty("expireTime").GetString() == "1.02:03:04", "offline: max durability, colour and expiry edited");
     Check((await ItemCall(HttpMethod.Put, $"api/items/{itemIdx}", new { currentDurability = 6000 })).Status == HttpStatusCode.BadRequest, "durability above the max is refused");
+    var offDel = await ItemCall(HttpMethod.Delete, $"api/items/{itemIdx}");
+    Check(offDel.Status == HttpStatusCode.OK && !offDel.Body.GetProperty("online").GetBoolean() && (await ItemCall(HttpMethod.Get, $"api/items/{itemIdx}")).Status == HttpStatusCode.NotFound,
+        "P5-6 offline: delete an item; it is gone");
 
     // Ban while online: disconnected as Banned, and the next login is refused.
     await using (var bot2 = await GameBot.ConnectAsync(server.GamePort))

@@ -35,6 +35,7 @@ namespace Server.WebAdmin
             g.MapPost("/{index:int}/stats", (int index, StatRequest body, HttpContext c) => GameThread.Run(() => AddStat(index, body, c)));
             g.MapPut("/{index:int}/stats/{stat:int}", (int index, int stat, StatRequest body, HttpContext c) => GameThread.Run(() => ChangeStat(index, stat, body, c)));
             g.MapDelete("/{index:int}/stats/{stat:int}", (int index, int stat, HttpContext c) => GameThread.Run(() => RemoveStat(index, stat, c)));
+            g.MapDelete("/{index:int}", (int index, HttpContext c) => GameThread.Run(() => DeleteItem(index, c)));
             g.MapGet("/meta", () => Results.Ok(new
             {
                 stats = Enum.GetNames(typeof(Stat)),
@@ -61,6 +62,44 @@ namespace Server.WebAdmin
                 return item.Slot >= Globals.PartsStorageOffset ? new Live(sp, GridType.PartsStorage, item.Slot - Globals.PartsStorageOffset) : new Live(sp, GridType.Storage, item.Slot);
             if (item.Companion?.Account?.Connection?.Player != null || item.Mail?.Account?.Connection?.Player != null) blocked = true;
             return null;
+        }
+
+        /// <summary>
+        /// P5-6: deletes an item. An online owner's client loses it from the bag, equipment or storage at once (stats and
+        /// looks are recalculated); items on the market, in a refine, in mail or a companion of an online player are refused.
+        /// </summary>
+        private static IResult DeleteItem(int index, HttpContext context)
+        {
+            UserItem item = Find(index);
+            if (item == null) return GameThread.NotFound("Item");
+            if (item.Auction != null) return GameThread.Error(StatusCodes.Status409Conflict, "on_market", "The item is listed on the market; take the listing down instead.");
+            if (item.Refine != null) return GameThread.Error(StatusCodes.Status409Conflict, "in_refine", "The item is being refined.");
+            Live live = Locate(item, out bool blocked);
+            if (blocked) return GameThread.Error(StatusCodes.Status409Conflict, "owner_online", "The owner is online and this item is where the web cannot update their client; disconnect them first.");
+            if (item.Guild != null && item.Guild.Members.Any(m => m.Account?.Connection?.Player != null))
+                return GameThread.Error(StatusCodes.Status409Conflict, "owner_online", "Guild members are online and may have the guild storage open; try when they are offline.");
+            string what = $"{item.Info?.ItemName} x{item.Count} ({Owner(item)})";
+            if (live != null)
+            {
+                UserItem[] array = live.Grid switch
+                {
+                    GridType.Inventory => live.Player.Inventory,
+                    GridType.Equipment => live.Player.Equipment,
+                    GridType.Storage => live.Player.Storage,
+                    GridType.PartsStorage => live.Player.PartsStorage,
+                    _ => null,
+                };
+                if (array == null || live.Slot < 0 || live.Slot >= array.Length || array[live.Slot] != item)
+                    return GameThread.Error(StatusCodes.Status409Conflict, "owner_online", "The online player's item is not where expected; disconnect them first.");
+                array[live.Slot] = null;
+                item.Delete();
+                live.Player.Enqueue(new S.ItemChanged { Link = new CellLinkInfo { GridType = live.Grid, Slot = live.Slot, Count = 0 }, Success = true });
+                live.Player.RefreshStats();
+                if (live.Grid == GridType.Equipment) live.Player.SendShapeUpdate();
+            }
+            else item.Delete();
+            SEnvir.Log($"[Web Admin] Item deleted: {what}; by {GameThread.Who(context)}");
+            return Results.Ok(new { deleted = index, online = live != null });
         }
 
         private static string Owner(UserItem i) =>

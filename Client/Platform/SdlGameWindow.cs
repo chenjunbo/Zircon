@@ -65,7 +65,8 @@ namespace Client.Platform
             ? Math.Clamp(Config.UIScalePercent / 100F, 1F, 3F)
             : 1F;
 
-        public float TextRasterScale => WindowScale * UIScale;
+        public float TextRasterScale => Client.Platform.WindowScaling.TextScale(WindowScale, Config.FullScreen || Config.Borderless, ClientSize,
+            DXControl.ActiveScene?.Size ?? Config.GameSize) * UIScale;
 
         private float WindowDpi()
         {

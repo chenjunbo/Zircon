@@ -140,7 +140,7 @@
         if (f.readOnly) badges.appendChild(el('span', 'badge', t('cfg.readOnly')));
         if (f.secret) badges.appendChild(el('span', 'badge accent', t('cfg.secret')));
         cell.appendChild(badges);
-        if (fieldErrors[f.name]) cell.appendChild(el('span', 'field-error', fieldErrors[f.name]));
+        if (fieldErrors[f.name]) cell.appendChild(el('span', 'field-error', I18n.msg(fieldErrors[f.name])));
         row.append(lab, cell);
         row.addEventListener('input', () => row.classList.add('changed'));
         grid.appendChild(row);

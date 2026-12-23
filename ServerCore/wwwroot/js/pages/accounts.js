@@ -283,6 +283,76 @@
       pw.append(pin, doPw);
       actions.appendChild(pw);
 
+      // profile: e-mail, real name, birth date, referral (the old manager's editable columns)
+      const prof = actionBlock('acc.profile');
+      const pfm = el('div', 'db-form');
+      const fld = (label, node) => { const w = el('div', 'db-field'); w.append(el('label', null, t(label)), node); pfm.appendChild(w); return node; };
+      const pMail = fld('acc.email', el('input', 'filter')); pMail.value = a.email || '';
+      const pReal = fld('acc.realName', el('input', 'filter')); pReal.value = d.realName || ''; pReal.maxLength = 20;
+      const pBirth = fld('acc.birthDate', el('input', 'filter')); pBirth.type = 'date'; pBirth.value = d.birthDate ? String(d.birthDate).slice(0, 10) : '';
+      const pRef = fld('acc.referral', el('input', 'filter')); pRef.value = d.referral || ''; pRef.placeholder = t('acc.referralHint');
+      const pSave = button(t('ud.save'), 'btn btn-primary');
+      pSave.addEventListener('click', async () => {
+        const body = {};
+        if (pMail.value.trim() !== (a.email || '')) body.email = pMail.value.trim();
+        if (pReal.value !== (d.realName || '')) body.realName = pReal.value;
+        if (pBirth.value && pBirth.value !== (d.birthDate ? String(d.birthDate).slice(0, 10) : '')) body.birthDate = pBirth.value + 'T00:00:00';
+        if (pRef.value.trim() !== (d.referral || '')) body.referral = pRef.value.trim();
+        result.classList.remove('error');
+        if (!Object.keys(body).length) { result.textContent = t('ie.nothing'); return; }
+        try { await Api.put('api/accounts/' + a.index + '/profile', body); await loadDetail(); detail.querySelector('.action-result').textContent = t('ie.saved'); load(); }
+        catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
+      });
+      prof.append(pfm, pSave, el('p', 'muted small', t('acc.profileHint')));
+      actions.appendChild(prof);
+
+      // companions (P5-7)
+      const comp = actionBlock('cmp.title');
+      comp.classList.add('wide');
+      const compBody = el('div');
+      comp.appendChild(compBody);
+      actions.appendChild(comp);
+      (async () => {
+        try {
+          const [list, types] = await Promise.all([Api.get('api/accounts/' + a.index + '/companions'), Api.get('api/lookup/companions')]);
+          const giveRow = el('div', 'toolbar');
+          const gType = el('select', 'select'); gType.setAttribute('aria-label', t('cmp.type'));
+          for (const ty of types) { const o = el('option', null, ty.name + (ty.available ? '' : ' · ' + t('cmp.locked'))); o.value = String(ty.index); gType.appendChild(o); }
+          const gName = el('input', 'filter'); gName.placeholder = t('cmp.newName'); gName.setAttribute('aria-label', t('cmp.newName'));
+          const gBtn = button(t('cmp.give'));
+          gBtn.addEventListener('click', async () => {
+            result.classList.remove('error');
+            try { await Api.post('api/accounts/' + a.index + '/companions', { type: gType.value, name: gName.value.trim() }); await loadDetail(); detail.querySelector('.action-result').textContent = t('cmp.given'); }
+            catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
+          });
+          giveRow.append(gType, gName, gBtn);
+          compBody.appendChild(giveRow);
+          if (!list.length) { compBody.appendChild(el('p', 'muted', t('cmp.none'))); return; }
+          for (const c of list) {
+            const row = el('div', 'toolbar');
+            const nm = el('input', 'filter'); nm.value = c.name; nm.setAttribute('aria-label', t('chr.name'));
+            const lv = el('input', 'filter short'); lv.type = 'number'; lv.min = '1'; lv.max = String(c.maxLevel); lv.value = String(c.level); lv.title = t('acc.level'); lv.setAttribute('aria-label', t('acc.level'));
+            const ex = el('input', 'filter short'); ex.type = 'number'; ex.min = '0'; ex.value = String(c.experience); ex.title = t('rnk.exp'); ex.setAttribute('aria-label', t('rnk.exp'));
+            const hu = el('input', 'filter short'); hu.type = 'number'; hu.min = '0'; hu.max = String(c.maxHunger); hu.value = String(c.hunger); hu.title = t('cmp.hunger'); hu.setAttribute('aria-label', t('cmp.hunger'));
+            const save = button(t('ud.save'), 'btn btn-small btn-primary');
+            save.addEventListener('click', async () => {
+              const body = {};
+              if (nm.value.trim() !== c.name) body.name = nm.value.trim();
+              if (Number(lv.value) !== c.level) body.level = Number(lv.value);
+              if (Number(ex.value) !== c.experience) body.experience = Number(ex.value);
+              if (Number(hu.value) !== c.hunger) body.hunger = Number(hu.value);
+              result.classList.remove('error');
+              try { await Api.put('api/companions/' + c.index, body); result.textContent = t('ie.saved'); }
+              catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
+            });
+            const info = t('cmp.info', { type: c.type || '?', exp: c.maxExperience, hunger: c.maxHunger, items: c.items.length })
+              + (c.outWith ? ' · ' + t('cmp.outWith', { name: c.outWith }) : '') + (c.active ? ' · ' + t('gld.online') : '');
+            row.append(nm, el('span', 'muted', t('acc.level')), lv, el('span', 'muted', t('rnk.exp')), ex, el('span', 'muted', t('cmp.hunger')), hu, save);
+            compBody.append(row, el('p', 'muted small', info));
+          }
+        } catch (err) { compBody.appendChild(el('p', 'muted', Api.errorText(err))); }
+      })();
+
       // kick
       if (a.online) {
         const kick = actionBlock('acc.kick');

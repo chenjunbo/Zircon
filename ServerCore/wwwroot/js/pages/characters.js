@@ -218,6 +218,41 @@
         if (c.online) delBox.appendChild(el('p', 'muted small', t('chr.deleteOnline')));
         actions.appendChild(delBox);
 
+        // profile (offline): name, class, gender, hair, caption, experience, account — the old manager's editable columns
+        const pBox = el('div', 'action-box wide');
+        pBox.appendChild(el('h3', null, t('chr.profile')));
+        const pf = el('div', 'db-form');
+        const fld = (label, node) => { const w = el('div', 'db-field'); w.append(el('label', null, t(label)), node); pf.appendChild(w); return node; };
+        const pName = fld('chr.name', el('input', 'filter')); pName.value = c.name;
+        const sel = (vals, cur, prefix) => { const s = el('select', 'select'); for (const v of vals) { const o = el('option', null, t(prefix + v)); o.value = v; if (v === cur) o.selected = true; s.appendChild(o); } return s; };
+        const pClass = fld('acc.class', sel(['Warrior', 'Wizard', 'Taoist', 'Assassin'], c.class, 'class.'));
+        const pGender = fld('chr.gender', sel(['Male', 'Female'], c.gender, 'gender.'));
+        const pHair = fld('chr.hairType', el('input', 'filter short')); pHair.type = 'number'; pHair.min = '0'; pHair.value = String(d.hairType);
+        const pColour = fld('chr.hairColour', el('input')); pColour.type = 'color'; pColour.value = d.hairColour || '#000000';
+        const pCaption = fld('chr.caption', el('input', 'filter')); pCaption.value = d.caption || ''; pCaption.maxLength = 25;
+        const pExp = fld('chr.experience', el('input', 'filter')); pExp.type = 'number'; pExp.min = '0'; pExp.value = String(d.experience);
+        const pAcc = fld('chr.ownerAccount', el('input', 'filter')); pAcc.value = c.account || '';
+        const pSave = button(t('ud.save'), 'btn btn-primary');
+        pSave.disabled = c.online;
+        pSave.addEventListener('click', async () => {
+          result.classList.remove('error');
+          try {
+            if (pName.value.trim() !== c.name) await Api.post('api/characters/' + c.index + '/rename', { name: pName.value.trim() });
+            const body = {};
+            if (pClass.value !== c.class) body.class = pClass.value;
+            if (pGender.value !== c.gender) body.gender = pGender.value;
+            if (Number(pHair.value) !== d.hairType || pColour.value.toUpperCase() !== (d.hairColour || '').toUpperCase()) { body.hairType = Number(pHair.value); body.hairColour = pColour.value; }
+            if (pCaption.value !== (d.caption || '')) body.caption = pCaption.value;
+            if (String(pExp.value) !== String(d.experience)) body.experience = Number(pExp.value);
+            if (pAcc.value.trim() && pAcc.value.trim() !== (c.account || '')) body.account = pAcc.value.trim();
+            if (Object.keys(body).length) await Api.put('api/characters/' + c.index + '/profile', body);
+            await loadDetail(t('ie.saved')); load();
+          } catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
+        });
+        pBox.append(pf, pSave);
+        if (c.online) pBox.appendChild(el('p', 'muted small', t('chr.profileOnline')));
+        actions.appendChild(pBox);
+
         if (c.online) {
           const kBox = el('div', 'action-box');
           kBox.appendChild(el('h3', null, t('acc.kick')));

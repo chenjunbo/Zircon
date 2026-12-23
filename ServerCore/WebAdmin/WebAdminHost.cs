@@ -100,6 +100,16 @@ namespace Server.WebAdmin
             AccountEndpoints.Map(app);
             CharacterEndpoints.Map(app);
             PlayerEndpoints.Map(app);
+            GuildEndpoints.Map(app);
+            CastleEndpoints.Map(app);
+            MailEndpoints.Map(app);
+            MarketEndpoints.Map(app);
+            PlayerOpsEndpoints.Map(app);
+            ProfileEndpoints.Map(app);
+            RankingEndpoints.Map(app);
+            ScheduledAnnouncements.Map(app);
+            CompanionEndpoints.Map(app);
+            InstanceEndpoints.Map(app);
             ConfigEndpoints.Map(app);
             UserDataEndpoints.Map(app);
             EncryptionEndpoints.Map(app);

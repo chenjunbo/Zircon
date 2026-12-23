@@ -71,6 +71,20 @@
         if (!Object.keys(values).length) { result.className = 'action-result'; result.textContent = t('ie.nothing'); return; }
         await call(() => Api.put('api/items/' + it.index, values), t('ie.saved'));
       });
+      // P5-6: delete the item (two clicks); an online owner's client loses it at once
+      const btnDel = button(t('ie.delete'), 'btn btn-danger');
+      bar.appendChild(btnDel);
+      let delArmed = false;
+      btnDel.addEventListener('click', async () => {
+        if (!delArmed) { delArmed = true; btnDel.textContent = t('acc.confirm2'); setTimeout(() => { delArmed = false; btnDel.textContent = t('ie.delete'); }, 4000); return; }
+        delArmed = false;
+        try {
+          await Api.del('api/items/' + it.index);
+          container.textContent = '';
+          container.appendChild(el('p', 'action-result', t('ie.deleted')));
+          if (onChanged) onChanged();
+        } catch (err) { result.className = 'action-result error'; result.textContent = Api.errorText(err); }
+      });
 
       // ---------- stats ----------
       container.appendChild(el('h4', null, t('ie.stats')));
@@ -118,7 +132,7 @@
         if (onChanged) onChanged();
       } catch (err) {
         const fields = err.body && err.body.fields;
-        paint(item, Api.errorText(err) + (fields ? ' ' + Object.entries(fields).map(([k, v]) => t('ie.f.' + k) + ': ' + v).join('；') : err.code === 'owner_online' ? ' ' + err.body.message : ''), true);
+        paint(item, Api.errorText(err) + (fields ? ' ' + Object.entries(fields).map(([k, v]) => t('ie.f.' + k) + ': ' + I18n.msg(v)).join('；') : err.code === 'owner_online' && I18n.current() !== 'zh' ? ' ' + err.body.message : ''), true);
       }
     }
   }

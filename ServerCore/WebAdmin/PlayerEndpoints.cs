@@ -161,7 +161,9 @@ namespace Server.WebAdmin
 
             ItemInfo item = int.TryParse(body.Item, out int itemIndex)
                 ? SEnvir.ItemInfoList.Binding.FirstOrDefault(i => i.Index == itemIndex)
-                : SEnvir.GetItemInfo(body.Item?.Trim());
+                // The full name as listed (with spaces); then the game's @make form (spaces removed).
+                : SEnvir.ItemInfoList.Binding.FirstOrDefault(i => string.Equals(i.ItemName?.Trim(), body.Item?.Trim(), StringComparison.OrdinalIgnoreCase))
+                  ?? SEnvir.GetItemInfo(body.Item?.Trim().Replace(" ", ""));
             if (item == null) return GameThread.NotFound("Item");
 
             // Same as @make: currency items add to the wallet, everything else goes into the bag in stacks.
@@ -270,6 +272,8 @@ namespace Server.WebAdmin
                 return GameThread.Invalid($"Level must be 0–{Globals.MagicMaxLevel}.");
             MagicInfo info = FindMagic(body.Magic);
             if (info == null) return GameThread.NotFound("Magic");
+            if (info.RequiredClass != RequiredClass.None && ((int)info.RequiredClass & (1 << (int)player.Class)) == 0)
+                return GameThread.Error(StatusCodes.Status409Conflict, "wrong_class", $"{info.Name} is a {info.RequiredClass} skill; the player is a {player.Class}.");
             if (!ClientDataVisibility.Knows(player, info)) // decision 12
                 return GameThread.Error(StatusCodes.Status409Conflict, "client_lacks_data", "This skill was added after the player's game data; they get it once their client has the new data (log in again).");
 
@@ -347,6 +351,7 @@ namespace Server.WebAdmin
 
             var targets = SEnvir.Objects.OfType<MonsterObject>()
                 .Where(m => m.Node != null && m.PetOwner == null && m is not Server.Models.Monsters.Guard
+                            && m is not Server.Models.Monsters.CastleObject // gates, flags, castle guards and lords belong to the castle
                             && (mapInfo == null || m.CurrentMap?.Info == mapInfo)
                             && (info == null || m.MonsterInfo == info))
                 .ToList();

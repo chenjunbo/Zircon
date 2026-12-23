@@ -106,5 +106,24 @@ var screens = WF.Screen.AllScreens;
 Check(displays.Length == screens.Length && displays.Zip(screens).All(p => p.First.DeviceName == p.Second.DeviceName && p.First.Bounds == p.Second.Bounds && p.First.WorkingArea == p.Second.WorkingArea && p.First.Primary == p.Second.Primary),
     $"DisplayScreen lists the displays as WinForms does ({displays.Length}: {string.Join(", ", displays.Select(d => d.ToString()))})");
 Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.PrimaryScreen.DeviceName, "and the same primary display");
+// P4-9: text is rasterised at the screen's pixels in full screen (the frame is stretched from the game size).
+{
+    float Scale(float w, bool fs, int cw, int ch, int gw, int gh) => Client.Platform.WindowScaling.TextScale(w, fs, new System.Drawing.Size(cw, ch), new System.Drawing.Size(gw, gh));
+    Check(Scale(1.5F, false, 1536, 1152, 1024, 768) == 1.5F, "windowed: text scale is the window scale");
+    Check(Math.Abs(Scale(1F, true, 2984, 1961, 1280, 1024) - 1961F / 1024F) < 0.001F, "full screen 2984x1961 over 1280x1024: text drawn at the smaller stretch (1.91, fits its box)");
+    Check(Math.Abs(Scale(1F, true, 3840, 2160, 1920, 1080) - 2F) < 0.001F, "4K over 1920x1080: text drawn at 2x");
+    Check(Scale(1F, true, 1024, 768, 1024, 768) == 1F && Scale(1F, true, 800, 600, 1024, 768) == 1F, "full screen at the game size or smaller: scale 1");
+    Check(Scale(1F, true, 7680, 4320, 1024, 768) == Client.Platform.WindowScaling.MaxTextScale, "very large screens are capped at 4");
+    Check(Scale(1.25F, true, 0, 0, 1024, 768) == 1.25F, "no client size yet: the window scale");
+}
+// P4-9: Chinese interface with the built-in default font uses an installed Chinese font; a chosen font stays.
+{
+    string Pick(string f, string l, params string[] installed) => Client.Platform.DefaultFont.Pick(f, l, installed);
+    Check(Pick("Microsoft Sans Serif", "Chinese", "Arial", "Microsoft YaHei", "SimSun") == "Microsoft YaHei", "Chinese + default font: Microsoft YaHei");
+    Check(Pick("Microsoft Sans Serif", "English", "Microsoft YaHei") == "Microsoft Sans Serif", "English keeps the default font");
+    Check(Pick("Tahoma", "Chinese", "Microsoft YaHei") == "Tahoma", "a font the player chose is kept");
+    Check(Pick("Microsoft Sans Serif", "Chinese", "Arial") == "Microsoft Sans Serif", "no Chinese font installed: unchanged");
+    Check(Client.Platform.DefaultFont.InstalledFamilies().Any(), "installed font families can be listed (SkiaSharp)");
+}
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

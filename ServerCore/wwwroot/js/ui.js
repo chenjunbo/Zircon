@@ -39,8 +39,30 @@
   function time(iso) { return iso ? new Date(iso).toLocaleTimeString() : '–'; }
   function dateTime(iso) { return iso ? new Date(iso).toLocaleString() : '–'; }
 
+  // A search box with suggestions from a lookup API (rows -> option value / label).
+  function lookupInput(path, placeholder, label, format) {
+    const input = el('input', 'filter');
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', placeholder);
+    const list = el('datalist');
+    list.id = 'dl-' + Math.random().toString(36).slice(2);
+    input.setAttribute('list', list.id);
+    let timer = null;
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        try {
+          const rows = await Api.get(path + '?q=' + encodeURIComponent(input.value.trim()));
+          list.textContent = '';
+          for (const r of rows) { const o = el('option'); o.value = label(r); o.label = format(r); list.appendChild(o); }
+        } catch { /* lookups are best effort */ }
+      }, 250);
+    });
+    return { input, list };
+  }
+
   window.Ui = {
-    el, button, bytes, number, duration, time, dateTime,
+    el, button, bytes, number, duration, time, dateTime, lookupInput,
     page(id, render) { pages[id] = { render }; },
     pages,
   };

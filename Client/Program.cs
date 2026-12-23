@@ -23,6 +23,7 @@ namespace Client
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
+            Config.FontName = Client.Platform.DefaultFont.Pick(Config.FontName, Config.Language, Client.Platform.DefaultFont.InstalledFamilies());
             Client.Platform.MirText.Engine = Client.Platform.MirText.Parse(Config.TextEngine);
             Client.Platform.PlatformServices.OwnTextEditor = Client.Platform.PlatformServices.ParseOwnTextEditor(Config.TextInput);
             Client.Platform.PlatformServices.Clipboard = new Client.Platform.WinFormsClipboard();

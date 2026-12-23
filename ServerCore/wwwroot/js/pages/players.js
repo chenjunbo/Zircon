@@ -1,6 +1,7 @@
 // Online players: list, announcement, and per-player message / teleport / give item / level / chat ban / kick.
 (function () {
   const { el, button, number, duration } = Ui;
+  const secs = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + 'h ' : '') + m + 'm ' + (s % 60) + 's'; };
   const t = (k, v) => I18n.t(k, v);
   function cls(c) { const k = 'class.' + c; const v = t(k); return v === k ? c : v; }
 
@@ -42,6 +43,32 @@
     const annResult = el('p', 'action-result');
     annPanel.append(annBar, annResult);
     root.appendChild(annPanel);
+
+    // clear the monsters of any map (no player needs to be there)
+    const clrPanel = el('section', 'panel');
+    clrPanel.appendChild(el('h2', null, t('ply.clearAnyMap')));
+    const clrBar = el('div', 'toolbar');
+    const clrMap = lookupInput('api/lookup/maps', t('ply.map'), r => r.fileName, r => r.description + ' (' + r.fileName + ')');
+    const clrBtn = button(t('ply.clearMap'), 'btn btn-danger');
+    const clrResult = el('p', 'action-result');
+    let clrArmed = false;
+    clrBtn.addEventListener('click', async () => {
+      clrResult.classList.remove('error');
+      const key = clrMap.input.value.trim();
+      if (!key) { clrResult.classList.add('error'); clrResult.textContent = t('ply.needMap'); return; }
+      if (!clrArmed) { clrArmed = true; clrBtn.textContent = t('acc.confirm2'); setTimeout(() => { clrArmed = false; clrBtn.textContent = t('ply.clearMap'); }, 4000); return; }
+      clrArmed = false; clrBtn.textContent = t('ply.clearMap');
+      try {
+        const maps = await Api.get('api/lookup/maps?q=' + encodeURIComponent(key));
+        const m = maps.find(x => x.fileName === key) || (maps.length === 1 ? maps[0] : null);
+        if (!m) { clrResult.classList.add('error'); clrResult.textContent = t('ply.mapAmbiguous'); return; }
+        const r = await Api.post('api/world/clear-monsters', { map: m.index });
+        clrResult.textContent = t('ply.clearedMap', { n: r.cleared, map: r.map });
+      } catch (err) { clrResult.classList.add('error'); clrResult.textContent = Api.errorText(err); }
+    });
+    clrBar.append(clrMap.input, clrMap.list, clrBtn);
+    clrPanel.append(clrBar, el('p', 'muted small', t('ply.clearAnyMapHint')), clrResult);
+    root.appendChild(clrPanel);
     annBtn.addEventListener('click', async () => {
       if (!annText.value.trim()) return;
       try {
@@ -206,7 +233,12 @@
         act('api/world/clear-monsters', { monster: mob.input.value.trim() }, r => t('ply.clearedKind', { n: r.cleared, monster: r.monster }));
       });
       const clearMap = button(t('ply.clearMap'), 'btn btn-danger');
-      clearMap.addEventListener('click', () => act('api/world/clear-monsters', { map: p.mapIndex }, r => t('ply.clearedMap', { n: r.cleared, map: r.map })));
+      let clearArmed = false;
+      clearMap.addEventListener('click', () => {
+        if (!clearArmed) { clearArmed = true; clearMap.textContent = t('acc.confirm2'); setTimeout(() => { clearArmed = false; clearMap.textContent = t('ply.clearMap'); }, 4000); return; }
+        clearArmed = false; clearMap.textContent = t('ply.clearMap');
+        act('api/world/clear-monsters', { map: p.mapIndex }, r => t('ply.clearedMap', { n: r.cleared, map: r.map }));
+      });
       wBox.append(mob.input, mob.list, mCount, mRange, spawnBtn, clearKind, clearMap);
       wBox.appendChild(el('p', 'muted small', t('ply.monstersHint')));
 
@@ -216,6 +248,64 @@
       const lBtn = button(t('acc.apply'));
       lBtn.addEventListener('click', () => act('api/characters/' + p.index + '/level', { level: Number(lv.value) }, t('chr.levelOk')));
       lBox.append(lv, lBtn);
+
+      // currencies (set or change)
+      const cuBox = box('ply.currencyBox');
+      const cuSel = el('select', 'select'); cuSel.setAttribute('aria-label', t('ply.currency'));
+      const cuAmt = el('input', 'filter'); cuAmt.type = 'number'; cuAmt.value = '0'; cuAmt.setAttribute('aria-label', t('ie.amount'));
+      const cuAdd = button(t('ply.currencyAdd')), cuSet = button(t('ply.currencySet'));
+      const cuNow = el('p', 'muted small');
+      cuAdd.addEventListener('click', () => act('api/players/' + p.index + '/currency', { currency: cuSel.value, add: Number(cuAmt.value) }, r => t('ply.currencyOk', { c: r.currency, a: number(r.before), b: number(r.amount) })));
+      cuSet.addEventListener('click', () => act('api/players/' + p.index + '/currency', { currency: cuSel.value, set: Number(cuAmt.value) }, r => t('ply.currencyOk', { c: r.currency, a: number(r.before), b: number(r.amount) })));
+      cuBox.append(cuSel, cuAmt, cuAdd, cuSet, cuNow);
+
+      // PK points, revive / heal
+      const pkBox = box('ply.pkBox');
+      const pkIn = el('input', 'filter short'); pkIn.type = 'number'; pkIn.min = '0'; pkIn.setAttribute('aria-label', t('ply.pk'));
+      const pkBtn = button(t('acc.apply'));
+      pkBtn.addEventListener('click', () => act('api/players/' + p.index + '/pk', { points: Number(pkIn.value) }, r => t('ply.pkOk', { n: r.pk })));
+      const rev = button(t('ply.revive'));
+      rev.addEventListener('click', () => act('api/players/' + p.index + '/revive', {}, r => t(r.revived ? 'ply.revived' : 'ply.healed')));
+      const pkNow = el('p', 'muted small');
+      pkBox.append(pkIn, pkBtn, rev, pkNow);
+
+      // buffs
+      const bBox = box('ply.buffs');
+      const bList = el('ul', 'plain');
+      const bType = el('select', 'select'); bType.setAttribute('aria-label', t('ply.buffType'));
+      const bMin = el('input', 'filter short'); bMin.type = 'number'; bMin.min = '1'; bMin.value = '60'; bMin.setAttribute('aria-label', t('ply.buffMinutes')); bMin.title = t('ply.buffMinutes');
+      const bStat = el('select', 'select'); bStat.setAttribute('aria-label', t('ie.stat'));
+      const bVal = el('input', 'filter short'); bVal.type = 'number'; bVal.value = '0'; bVal.setAttribute('aria-label', t('ie.amount'));
+      const bAdd = button(t('ply.buffAdd'));
+      bAdd.addEventListener('click', () => {
+        const stats = {}; if (bStat.value && Number(bVal.value)) stats[bStat.value] = Number(bVal.value);
+        act('api/players/' + p.index + '/buffs', { type: bType.value, minutes: Number(bMin.value), stats }, t('ply.buffAdded'));
+      });
+      bBox.append(bList, bType, bMin, bStat, bVal, bAdd, el('p', 'muted small', t('ply.buffHint')));
+
+      (async () => {
+        try {
+          const [state, curs, buffs] = await Promise.all([Api.get('api/players/' + p.index + '/state'), Api.get('api/lookup/currencies'), Api.get('api/lookup/buffs')]);
+          for (const c of state.currencies) { const o = el('option', null, c.name); o.value = String(c.index); cuSel.appendChild(o); }
+          cuNow.textContent = state.currencies.map(c => c.name + ' ' + number(c.amount)).join(' · ');
+          pkIn.value = String(state.pk);
+          pkNow.textContent = t('ply.pkNow', { n: state.pk, red: state.redPoint, hp: number(state.hp), maxHp: number(state.maxHp), mp: number(state.mp), maxMp: number(state.maxMp) }) + (state.dead ? ' · ' + t('ply.isDead') : '');
+          const nameOf = v => (window.DbNames && DbNames.value) ? DbNames.value('BuffType', v) : v;
+          for (const b of buffs.types) { if (b === 'PKPoint') continue; const o = el('option', null, nameOf(b)); o.value = b; bType.appendChild(o); }
+          const none = el('option', null, t('ply.noStat')); none.value = ''; bStat.appendChild(none);
+          for (const s of buffs.stats) { const o = el('option', null, (window.DbNames && DbNames.value) ? DbNames.value('Stat', s) : s); o.value = s; bStat.appendChild(o); }
+          if (!state.buffs.length) bList.appendChild(el('li', 'muted', t('ply.noBuffs')));
+          for (const b of state.buffs) {
+            const li = el('li');
+            const stats = Object.entries(b.stats).map(([k, v]) => ((window.DbNames && DbNames.value) ? DbNames.value('Stat', k) : k) + ' ' + v).join(', ');
+            li.append(nameOf(b.type) + (b.remaining == null ? '' : ' · ' + secs(b.remaining)) + (stats ? ' · ' + stats : '') + ' ');
+            const rm = button(t('mail.removeItem'), 'btn btn-small');
+            rm.addEventListener('click', () => act('api/players/' + p.index + '/buffs/remove', { type: b.type }, t('ply.buffRemoved')));
+            li.appendChild(rm);
+            bList.appendChild(li);
+          }
+        } catch (err) { cuNow.textContent = Api.errorText(err); }
+      })();
 
       // chat ban + kick
       const kBox = box('ply.discipline');

@@ -242,3 +242,14 @@ tr.clickable:hover { background: var(--accent-soft); }
 
 .plugin-action { border-top: 1px solid var(--border); padding: 8px 0; }
 .plugin-action:first-of-type { border-top: 0; }
+
+/* Guilds page (P5-1) */
+.db-field.wide { grid-column: 1 / -1; }
+.actions-cell { white-space: nowrap; }
+.actions-cell .btn + .btn { margin-left: 4px; }
+td .check.small { margin-right: 8px; font-size: 12px; }
+.db-field textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); font: inherit; font-size: 13px; background: var(--surface); }
+.castle-list { display: flex; flex-direction: column; gap: 12px; }
+ul.plain { list-style: none; padding: 0; margin: 0 0 8px; }
+ul.plain li { padding: 4px 0; }
+.action-box.wide { grid-column: 1 / -1; flex-basis: 100%; }

@@ -76,8 +76,9 @@
   function errorText(err) {
     if (!(err instanceof ApiError)) return I18n.t('error.network');
     if (err.code === 'locked_out') return I18n.t('error.locked_out', { s: err.body.retryAfterSeconds });
-    if (err.code === 'invalid') return I18n.t('error.invalid', { msg: (err.body && err.body.message) || '' });
-    if (err.code && I18n.t('error.' + err.code) !== 'error.' + err.code) return I18n.t('error.' + err.code);
+    const msg = I18n.msg ? I18n.msg((err.body && err.body.message) || '') : ((err.body && err.body.message) || '');
+    if (err.code === 'invalid') return I18n.t('error.invalid', { msg });
+    if (err.code && I18n.t('error.' + err.code) !== 'error.' + err.code) return I18n.t('error.' + err.code, { msg });
     return I18n.t('error.generic', { code: err.status });
   }
 
