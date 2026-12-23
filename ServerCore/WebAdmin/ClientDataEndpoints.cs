@@ -106,7 +106,7 @@ namespace Server.WebAdmin
                 {
                     foreach (SConnection con in SEnvir.Connections)
                         if (con.Stage != GameStage.None && con.Stage != GameStage.Disconnected)
-                            con.Enqueue(new Library.Network.ServerPackets.ZClientDataAvailable { DataVersion = version });
+                            con.Enqueue(new Library.Network.ServerPackets.ZClientDataAvailable { DataVersion = version, HotReload = Config.ClientDataHotReload });
                 });
             }
             catch (Exception ex) { SEnvir.Log($"[Client Data] Could not announce the new data: {ex.Message}"); }

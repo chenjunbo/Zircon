@@ -1053,9 +1053,14 @@ namespace Server.Models
 
             return CanBeSeenBy(ob);
         }
+        /// <summary>Decision 12: the data row a client needs to show this object (held back from clients that lack it).</summary>
+        public virtual MirDB.DBObject ClientDataRow => null;
+
         public virtual bool CanBeSeenBy(PlayerObject ob)
         {
             if (ob == this) return true;
+
+            if (!ClientDataVisibility.Knows(ob, ClientDataRow)) return false;
 
             if (CurrentMap != ob.CurrentMap)
                 return false;

@@ -161,6 +161,9 @@ namespace Server.WebAdmin
                 return Results.Ok(new { given = currency.Amount - before, requested = body.Count, currency = true, item = item.ItemName });
             }
 
+            if (!ClientDataVisibility.Knows(player, item)) // decision 12
+                return GameThread.Error(StatusCodes.Status409Conflict, "client_lacks_data", "This item was added after the player's game data; they get it once their client has the new data (log in again).");
+
             long left = body.Count, given = 0;
             int stack = Math.Max(1, item.StackSize);
             while (left > 0)

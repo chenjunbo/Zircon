@@ -551,6 +551,8 @@ namespace Client.Scenes
             {
                 StartGameAttempted = true;
 
+                // Decision 12: tell the server which game data this client uses, so it holds back rows the client lacks.
+                CEnvir.Enqueue(new C.ZZClientDataVersion { DataVersion = CEnvir.ClientSystemDatabaseVersion });
                 CEnvir.Enqueue(new C.StartGame
                 {
                     CharacterIndex = SelectedButton.SelectInfo.CharacterIndex

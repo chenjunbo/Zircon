@@ -1247,7 +1247,7 @@ namespace Server.Models
                 }
             }
 
-            if (NPCPage != null)
+            if (NPCPage != null && ClientDataVisibility.Knows(con, NPCPage))
                 con.Enqueue(new S.NPCResponse { ObjectID = NPC.ObjectID, Index = NPCPage.Index });
 
 
@@ -2818,6 +2818,11 @@ namespace Server.Models
 
         public override bool Teleport(Map map, Point location, bool leaveEffect = true, bool enterEffect = true)
         {
+            if (map != null && !ClientDataVisibility.Knows(this, map.Info)) // decision 12: a map added after the client's data
+            {
+                Connection?.ReceiveChat("这张地图是新加的，重新登录（更新游戏数据）后才能进入。", MessageType.System);
+                return false;
+            }
             CancelCrafting();
             bool res = base.Teleport(map, location, leaveEffect, enterEffect);
 
@@ -6140,6 +6145,7 @@ namespace Server.Models
             foreach (ItemCheck check in checks)
             {
                 if (check?.Info == null || check.Count <= 0) return false;
+                if (!ClientDataVisibility.Knows(this, check.Info)) return false; // decision 12: the client does not have this item yet
 
                 if ((check.Flags & UserItemFlags.QuestItem) == UserItemFlags.QuestItem) continue;
 

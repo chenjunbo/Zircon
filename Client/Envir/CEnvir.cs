@@ -77,11 +77,16 @@ namespace Client.Envir
         private static volatile string _clientDataMessage;
 
         /// <summary>Asks the server for the tables that differ from the local System.db.</summary>
-        public static void BeginClientDataUpdate(bool reloadAfter)
+        private static bool _clientDataMergeInGame;
+        private static volatile MirDB.Session _clientDataMergeSession;
+        private static string _clientDataMergeVersion;
+
+        public static void BeginClientDataUpdate(bool reloadAfter, bool mergeInGame = false)
         {
             if (ClientData != null || Connection == null) return;
             ClientData = new ClientDataReceiver();
             _clientDataReloadAfter = reloadAfter;
+            _clientDataMergeInGame = mergeInGame && !reloadAfter;
             CConnection connection = Connection;
             Task.Run(() => connection.Enqueue(ClientDataReceiver.Request(SystemDbPath)));
         }
@@ -106,6 +111,22 @@ namespace Client.Envir
             string version = ClientData?.DataVersion;
             ClientData = null;
             if (!ok) _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, error);
+            else if (_clientDataMergeInGame)
+            {
+                // Decision 12 ③: read the new file on this (background) thread; the main thread adds its new rows.
+                try
+                {
+                    string folder = Path.Combine(Path.GetTempPath(), "ZirconClientData-" + Guid.NewGuid().ToString("N")) + Path.DirectorySeparatorChar;
+                    Directory.CreateDirectory(folder);
+                    File.Copy(SystemDbPath, Path.Combine(folder, "System.db"));
+                    var session = new MirDB.Session(SessionMode.System, folder, Path.Combine(folder, "Backup") + Path.DirectorySeparatorChar) { BackUp = false };
+                    session.Initialize(Assembly.GetAssembly(typeof(ItemInfo)));
+                    _clientDataMergeVersion = session.SystemDatabaseVersion;
+                    _clientDataMergeSession = session;
+                    try { Directory.Delete(folder, true); } catch { }
+                }
+                catch (Exception ex) { _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, ex.Message); }
+            }
             else if (!_clientDataReloadAfter) _clientDataMessage = string.Format(Language.ClientDataUpdatedNextLogin, version);
             if (_clientDataReloadAfter) _clientDataReloadPending = true; // load the new (or, after a failure, the old) data
         }
@@ -113,6 +134,20 @@ namespace Client.Envir
         /// <summary>On the main thread: load the updated data at the login screen, or tell the player in game.</summary>
         private static void ProcessClientData()
         {
+            MirDB.Session merge = _clientDataMergeSession;
+            if (merge != null)
+            {
+                _clientDataMergeSession = null;
+                try
+                {
+                    int added = Session == null ? 0 : ClientDataMerge.AddNewRows(Session, merge);
+                    ClientSystemDatabaseVersion = _clientDataMergeVersion;
+                    Enqueue(new Library.Network.ClientPackets.ZZClientDataVersion { DataVersion = _clientDataMergeVersion });
+                    _clientDataMessage = string.Format(Language.ClientDataLoadedInGame, _clientDataMergeVersion, added);
+                }
+                catch (Exception ex) { _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, ex.Message); }
+            }
+
             if (_clientDataReloadPending)
             {
                 _clientDataReloadPending = false;
@@ -167,6 +202,7 @@ namespace Client.Envir
                     Language = (StringMessages)ConfigReader.ConfigObjects[typeof(ChineseMessages)];
                     break;
             }
+            if (Language != null) Globals.MissingItemName = Language.ClientDataMissingItem; // decision 12
 
         }
 

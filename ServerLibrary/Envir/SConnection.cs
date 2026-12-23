@@ -299,6 +299,23 @@ namespace Server.Envir
                 SystemDatabaseVersion = SEnvir.Session?.RefreshSystemVersion(),
             });
         }
+        /// <summary>Decision 12: order number of the data version the client reported (see ClientDataVisibility).</summary>
+        public int ClientDataPosition;
+
+        public void Process(C.ZZClientDataVersion p)
+        {
+            if (Stage == GameStage.None || Stage == GameStage.Disconnected) return;
+            int position = ClientDataVisibility.Position(p.DataVersion);
+            if (position == ClientDataPosition) return;
+            ClientDataPosition = position;
+            if (Stage == GameStage.Game && Player?.CurrentMap != null)
+            {
+                // Objects it could not see before (new monsters, NPCs, items on the ground) appear now.
+                Player.RemoveAllObjects();
+                Player.AddAllObjects();
+            }
+        }
+
         private DateTime _clientDataNext;
         /// <summary>P1-23: a client asks for game data (before loading it, or after ClientDataAvailable). One request per 5 seconds.</summary>
         public void Process(C.ZClientDataRequest p)

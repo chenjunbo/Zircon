@@ -399,7 +399,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             .SelectMany(sec => sec.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("name").GetString() == name);
         int sectionCount = cfg.GetProperty("sections").GetArrayLength();
         int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
-        Check(sectionCount == 13 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        Check(sectionCount == 14 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
         Check(CfgField(cfg, "WebAdminPort").GetProperty("value").GetInt32() == server.WebPort && CfgField(cfg, "WebAdminPort").GetProperty("restart").GetString() == "process",
             "settings show current values and which need a process restart");
         var mpField = CfgField(cfg, "MasterPassword");
@@ -823,11 +823,12 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var elixirLive = await ReadJson(await Get(http, "api/lookup/items?q=Elixir", token));
         Check(elixirLive.GetArrayLength() == 1 && elixirLive[0].GetProperty("index").GetInt32() == potionIdx, "hot apply: the running game uses the new item name without a restart");
         var restart1 = hot1.GetProperty("restart").EnumerateArray().ToList();
-        Check(restart1.Any(r => r.GetProperty("type").GetString() == "ItemInfo" && r.GetProperty("reason").GetString() == "new_rows" && r.GetProperty("count").GetInt32() == 2)
-              && restart1.Any(r => r.GetProperty("type").GetString() == "MonsterInfo" && r.GetProperty("reason").GetString() == "new_rows"),
-            "hot apply: new items and monsters are listed as needing a restart (clients do not have them yet)");
-        Check(restart1.Any(r => r.GetProperty("type").GetString() == "DropInfo" && r.GetProperty("reason").GetString() == "refers_new_row"),
-            "hot apply: a new drop row pointing at a new monster is added but reported (its monster is not in the game yet)");
+        // Decision 12 ①: new items and monsters go into the running game at once; clients see them once they have the new data.
+        Check(!restart1.Any(r => r.GetProperty("type").GetString() is "ItemInfo" or "MonsterInfo") && hot1.GetProperty("heldBack").GetInt32() >= 3
+              && (await ReadJson(await Get(http, "api/lookup/items?q=Web Ring", token))).EnumerateArray().Any(r => r.GetProperty("index").GetInt32() == ringIdx),
+            $"hot apply: new items and monsters are added to the running game, held back from clients without the new data ({hot1.GetProperty("heldBack").GetInt32()} rows)");
+        Check(!restart1.Any(r => r.GetProperty("type").GetString() == "DropInfo"),
+            "hot apply: a new drop row pointing at a new monster is added too (no restart)");
         Check((await DbSend(HttpMethod.Post, "api/db/save")).StatusCode == HttpStatusCode.Conflict, "saving with nothing pending returns 409");
 
         // P1-23: the trimmed client data package, downloadable without signing in, rebuilt when System.db changes.
@@ -1438,6 +1439,36 @@ async Task RunGameChecks(TestServer server)
         }
     }
 
+    // Decision 12 ①: rows added while the bot is online are used by the server, but the bot's client only gets them
+    // once it reports game data that has them (C.ZZClientDataVersion). The bot reported nothing: it has the start data.
+    {
+        string townFile = (await Me()).GetProperty("mapFile").GetString()!;
+        var newItem = await ItemCall(HttpMethod.Post, "api/db/ItemInfo", new { values = new Dictionary<string, object> { ["ItemName"] = "D12 Gem", ["ItemType"] = "Consumable", ["StackSize"] = 10 } });
+        var newMap = await ItemCall(HttpMethod.Post, "api/db/MapInfo", new { values = new Dictionary<string, object> { ["FileName"] = townFile, ["Description"] = "D12 Test Map" } });
+        var saved = await ItemCall(HttpMethod.Post, "api/db/save");
+        int gemIndex = newItem.Body.GetProperty("row").GetProperty("index").GetInt32(), mapIndex = newMap.Body.GetProperty("row").GetProperty("index").GetInt32();
+        string newVersion = saved.Body.GetProperty("version").GetString()!;
+        Check(saved.Status == HttpStatusCode.OK && saved.Body.GetProperty("hot").GetProperty("heldBack").GetInt32() == 2,
+              $"saving with players online adds the new item and map to the game, held back from clients without them ({saved.Body.GetProperty("hot").GetProperty("heldBack")})");
+        var giveOld = await Post($"api/players/{idx}/give", new { item = gemIndex.ToString(), count = 1 });
+        Check(giveOld.Status == HttpStatusCode.Conflict && giveOld.Body.GetProperty("error").GetString() == "client_lacks_data", "a new item cannot be given to a player whose client does not have it");
+        var tpOld = await Post($"api/players/{idx}/teleport", new { map = "#" + mapIndex });
+        Check(tpOld.Status == HttpStatusCode.Conflict && (await bot.WaitAsync<S.Chat>(c => c.Text.Contains("新加的"), TimeSpan.FromSeconds(5))) != null,
+              "a new map cannot be entered by a player whose client does not have it (they are told why)");
+
+        bot.Send(new C.ZZClientDataVersion { DataVersion = newVersion });
+        await Task.Delay(500);
+        bot.Drain<S.ItemsGained>();
+        var giveNew = await Post($"api/players/{idx}/give", new { item = gemIndex.ToString(), count = 1 });
+        var gotGem = await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == gemIndex), TimeSpan.FromSeconds(5));
+        Check(giveNew.Status == HttpStatusCode.OK && gotGem != null, "once the client reports the new data version, the new item can be given");
+        var tpNew = await Post($"api/players/{idx}/teleport", new { map = "#" + mapIndex });
+        Check(tpNew.Status == HttpStatusCode.OK && (await Me()).GetProperty("map").GetString() == "D12 Test Map", "and the new map can be entered (it loads on first use)");
+        await Post($"api/players/{idx}/teleport", new { town = true });
+        bot.Send(new C.ZZClientDataVersion { DataVersion = "" }); // back to the start data for the checks below
+        await Task.Delay(300);
+    }
+
     // Teleport: another map, bad coordinates, then back to town.
     var maps = await ReadJson(await Get(http, "api/lookup/maps?q=", token));
     Check(maps.GetArrayLength() > 1, "map lookup lists maps");
@@ -1520,7 +1551,8 @@ async Task RunGameChecks(TestServer server)
             Check(on.Active && on.Skill == MagicType.None && on.StopHpPercent == 50, $"auto-hunt starts (a skill that only switches a state is not kept; {on.Message})");
             S.ObjectAttack? swing = null; S.ObjectMove? step = null;
             try { swing = await bot.WaitAsync<S.ObjectAttack>(a => a.ObjectID == self, TimeSpan.FromSeconds(45)); } catch (TimeoutException) { }
-            try { step = await bot.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(1)); } catch (TimeoutException) { }
+            // A monster may walk up to the bot first; walking shows at the latest when it goes for the next one.
+            try { step = await bot.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(15)); } catch (TimeoutException) { }
             S.ZZAutoHunt? stoppedEarly = null;
             try { stoppedEarly = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromMilliseconds(10)); } catch (TimeoutException) { }
             Check(swing != null && step != null, $"the server walks the character to a monster and attacks it ({(swing != null ? "attacked" : "no attack")}, {(step != null ? "moved" : "did not move")}{(stoppedEarly != null ? ", stopped: " + stoppedEarly.Message : "")})");
@@ -1998,6 +2030,13 @@ async Task RunGameChecks(TestServer server)
         string newVersion = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("version").GetString()!;
         var announced = await bot5.WaitAsync<S.ZClientDataAvailable>(null, TimeSpan.FromSeconds(10));
         Check(announced.DataVersion == newVersion, $"after a save, connected clients are told the new data version ({newVersion})");
+        Check(!announced.HotReload, "by default clients load the new data at the next login (decision 12 ③ switch off)");
+        await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ClientDataHotReload"] = true } });
+        await ItemCall(HttpMethod.Put, $"api/db/ItemInfo/{anyItemIdx}", new { values = new Dictionary<string, object> { ["Price"] = oldPrice + 2 } });
+        string hotVersion = (await ItemCall(HttpMethod.Post, "api/db/save")).Body.GetProperty("version").GetString()!;
+        var hotAnnounced = await bot5.WaitAsync<S.ZClientDataAvailable>(a => a.DataVersion == hotVersion, TimeSpan.FromSeconds(10));
+        Check(hotAnnounced.HotReload, "with ClientDataHotReload on, clients are told to load the new rows in game");
+        await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["ClientDataHotReload"] = false } });
         await Task.Delay(TimeSpan.FromSeconds(5.5)); // one request per 5 seconds per connection
         var (second, secondParts) = await Fetch(bot5);
         int secondKb = second.Total / 1024; bool secondDelta = second.Delta;

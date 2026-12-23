@@ -479,6 +479,8 @@ namespace Server.Envir
                 Assembly.GetAssembly(typeof(AccountInfo)) // returns assembly ServerLibrary
             );
 
+            ClientDataVisibility.Reset(Session.SystemDatabaseVersion); // decision 12
+
             MapInfoList = Session.GetCollection<MapInfo>();
             InstanceInfoList = Session.GetCollection<InstanceInfo>();
             DungeonInfoList = Session.GetCollection<DungeonInfo>();

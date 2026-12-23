@@ -912,6 +912,13 @@ namespace Library.Network.ClientPackets
         public List<Rarity> SkipRarities { get; set; }
         public List<int> SkipItems { get; set; }
     }
+    /// <summary>Decision 12: the data version the client is using (its loaded System.db); sent before entering the game
+    /// and after loading new data in game. The server shows rows added later only to clients that have them.</summary>
+    public sealed class ZZClientDataVersion : Packet
+    {
+        public ZZClientDataVersion() { ObserverPacket = false; }
+        public string DataVersion { get; set; }
+    }
     /// <summary>Decision 18: switch auto-hunt on or off and save its settings; the server answers with S.ZZAutoHunt.
     /// (Named ZZ… so it sorts after every older packet and they all keep their IDs.)</summary>
     public sealed class ZZAutoHuntSet : Packet

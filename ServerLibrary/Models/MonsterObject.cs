@@ -26,6 +26,7 @@ namespace Server.Models
                         EXPOwnerDelay = TimeSpan.FromSeconds(20);
 
         public MonsterInfo MonsterInfo;
+        public override MirDB.DBObject ClientDataRow => MonsterInfo; // decision 12
 
         protected virtual bool CanDropRewards => true;
 
@@ -1479,6 +1480,8 @@ namespace Server.Models
         public override bool CanAttackTarget(MapObject ob)
         {
             if (ob == this || ob?.Node == null || ob.Dead || !ob.Visible || ob is Guard || ob is CastleLord) return false;
+            // Decision 12: a monster added after the player's client data cannot be seen by them, so it leaves them alone.
+            if (ob is PlayerObject seenBy && !ClientDataVisibility.Knows(seenBy, MonsterInfo)) return false;
 
             switch (ob.Race)
             {

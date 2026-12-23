@@ -181,7 +181,9 @@ namespace Client.Envir
             // New game data was saved on the server: fetch the changed tables now; in game they are used from the next login.
             CEnvir.ServerSystemDatabaseVersion = p.DataVersion;
             if (ClientDataReceiver.LocalVersion(CEnvir.SystemDbPath) == p.DataVersion) return;
-            CEnvir.BeginClientDataUpdate(reloadAfter: DXControl.ActiveScene is LoginScene);
+            bool atLogin = DXControl.ActiveScene is LoginScene;
+            // Decision 12 ③: with the server's switch on, new rows are loaded in game at once.
+            CEnvir.BeginClientDataUpdate(reloadAfter: atLogin, mergeInGame: p.HotReload && GameScene.Game != null);
         }
         public void Process(G.Ping p)
         {

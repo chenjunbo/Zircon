@@ -16,6 +16,7 @@ namespace Server.Models
         public override ObjectType Race => ObjectType.NPC;
 
         public NPCInfo NPCInfo;
+        public override MirDB.DBObject ClientDataRow => NPCInfo; // decision 12
 
         public override string Name => NPCInfo.NPCName;
 
@@ -50,6 +51,13 @@ namespace Server.Models
                 }
 
                 var values = GetValues(ob, page);
+
+                if (!ClientDataVisibility.Knows(ob, page)) // decision 12: a page added after the client's data
+                {
+                    ob.Connection.ReceiveChat("这段对话是新加的，重新登录（更新游戏数据）后才能看到。", MessageType.System);
+                    ob.Enqueue(new S.NPCClose());
+                    return;
+                }
 
                 ob.NPC = this;
                 ob.NPCPage = page;

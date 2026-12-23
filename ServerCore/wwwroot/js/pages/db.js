@@ -467,6 +467,7 @@
         const h = r.hot || {};
         let msg = !h.worldRunning ? t('db.savedNow', { version: r.version })
           : t('db.savedHot', { version: r.version, fields: h.fields || 0, rows: h.rows || 0, inserted: h.inserted || 0 });
+        if (h.worldRunning && h.heldBack) msg += ' ' + t('db.hotHeldBack', { n: h.heldBack });
         if (h.worldRunning && (h.mapsRemarked || h.npcsRespawned || h.safeZoneMaps))
           msg += ' ' + t('db.hotRemarked', { maps: (h.mapsRemarked || 0) + (h.safeZoneMaps || 0), npcs: h.npcsRespawned || 0 });
         if (h.worldRunning && h.restart && h.restart.length)

@@ -14,6 +14,27 @@ namespace Library
         public static ItemInfo GoldInfo;
 
         public static DBCollection<ItemInfo> ItemInfoList;
+
+        /// <summary>Decision 12: set by the client. An item its game data does not have yet (added on the server while it
+        /// was online) is shown under this name ({0} = index) instead of breaking the client. Null on the server.</summary>
+        public static string MissingItemName;
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ItemInfo> MissingItems = new();
+
+        /// <summary>A placeholder for an item index the game data does not have (not added to ItemInfoList).</summary>
+        public static ItemInfo MissingItem(int index)
+        {
+            if (MissingItemName == null || ItemInfoList == null || index <= 0) return null;
+            return MissingItems.GetOrAdd(index, i =>
+            {
+                var info = new ItemInfo { Collection = ItemInfoList };
+                info.Index = i;
+                info.ItemName = string.Format(MissingItemName, i);
+                return info;
+            });
+        }
+
+        /// <summary>After the real row was loaded (decision 12 ③): new lookups find it.</summary>
+        public static void ForgetMissingItem(int index) => MissingItems.TryRemove(index, out _);
         public static DBCollection<MagicInfo> MagicInfoList;
         public static DBCollection<MapInfo> MapInfoList;
         public static DBCollection<InstanceInfo> InstanceInfoList;
@@ -524,7 +545,7 @@ namespace Library
         [CompleteObject]
         public void Complete()
         {
-            Info = Globals.ItemInfoList.Binding.FirstOrDefault(x => x.Index == InfoIndex);
+            Info = Globals.ItemInfoList.Binding.FirstOrDefault(x => x.Index == InfoIndex) ?? Globals.MissingItem(InfoIndex);
 
             if (Sockets != null)
                 foreach (ClientUserItemSocket socket in Sockets)

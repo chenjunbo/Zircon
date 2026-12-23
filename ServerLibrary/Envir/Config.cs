@@ -215,6 +215,12 @@ namespace Server.Envir
         public static int FishPointFailureRewardMin { get; set; } = 0;
         public static int FishPointFailureRewardMax { get; set; } = 5;
 
+        [ConfigSection("ClientData")]
+        /// <summary>Decision 12 ③: after a save, clients in the game load the new rows at once (new items, monsters,
+        /// NPCs, maps become visible to them without logging in again). Changed values still apply from the next login.
+        /// Off: they load the new data at the next login.</summary>
+        public static bool ClientDataHotReload { get; set; } = false;
+
         [ConfigSection("Patch")]
         /// <summary>Decision 17: the clean client on this server, which the web admin builds the Launcher's patch from. Empty: not used.</summary>
         public static string PatchClientFolder { get; set; } = "";

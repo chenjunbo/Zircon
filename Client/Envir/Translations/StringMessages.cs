@@ -270,6 +270,8 @@ namespace Client.Envir.Translations
         public abstract string LoginLoadingMessage { get; set; }
         public abstract string ClientDataUpdatingMessage { get; set; }
         public abstract string ClientDataUpdatedNextLogin { get; set; }
+        public abstract string ClientDataMissingItem { get; set; }
+        public abstract string ClientDataLoadedInGame { get; set; }
         public abstract string ClientDataUpdateFailed { get; set; }
         public abstract string LoginLoadingCaption { get; set; }
         public abstract string LoginDialogTitle { get; set; }

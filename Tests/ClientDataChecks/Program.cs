@@ -6,6 +6,7 @@
 using System.Collections;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Library;
 using Library.SystemModels;
 using MirDB;
 using Server.Envir;
@@ -120,12 +121,45 @@ try
     Check(pkgFile.DeltaFrom(SystemDbFile.ParseFingerprint(srcFile.Fingerprint()), out _) == null || srcFile.HeaderHash == pkgFile.HeaderHash,
         "a client with another table layout gets no delta (whole file instead)");
 
+    // Decision 12 ③: new rows of newer data are added to the data the client uses, in game; nothing else changes.
+    {
+        var inUse = Open(pkg, SessionMode.Users);
+        var newer = Open(pkg, SessionMode.System);
+        var oldItems = inUse.GetCollection<ItemInfo>();
+        int before = oldItems.Count;
+        string firstName = oldItems[0].ItemName;
+        var ring = newer.GetCollection<ItemInfo>().CreateNewObject();
+        ring.ItemName = "Merge Ring"; ring.ItemType = ItemType.Ring; ring.Rarity = Rarity.Elite;
+        var stat = newer.GetCollection<ItemInfoStat>().CreateNewObject();
+        stat.Item = ring; stat.Stat = Stat.MaxAC; stat.Amount = 5;
+        var slime = newer.GetCollection<MonsterInfo>().CreateNewObject();
+        slime.MonsterName = "Merge Slime";
+        newer.GetCollection<ItemInfo>()[0].ItemName = "Renamed In Newer";
+
+        Globals.ItemInfoList = oldItems;
+        Globals.MissingItemName = "Unknown item #{0}";
+        var placeholder = Globals.MissingItem(ring.Index);
+        Check(placeholder != null && placeholder.ItemName == $"Unknown item #{ring.Index}" && oldItems.Count == before && Globals.MissingItem(ring.Index) == placeholder,
+              "an item index the client data lacks shows as a placeholder (not added to the list)");
+
+        int added = ClientDataMerge.AddNewRows(inUse, newer);
+        var merged = oldItems.Binding.FirstOrDefault(i => i.Index == ring.Index);
+        var mergedMonster = inUse.GetCollection<MonsterInfo>().Binding.FirstOrDefault(m => m.Index == slime.Index);
+        Check(added == 3 && oldItems.Count == before + 1 && merged != null && merged.ItemName == "Merge Ring" && merged.Rarity == Rarity.Elite && mergedMonster?.MonsterName == "Merge Slime",
+              $"merging newer data adds its new rows with their index and values ({added} rows)");
+        Check(merged != null && merged.ItemStats.Count == 1 && merged.ItemStats[0].Amount == 5 && merged.Stats[Stat.MaxAC] == 5,
+              "a new row's child rows point at it and its stat totals are worked out");
+        Check(oldItems[0].ItemName == firstName, "values of rows the client already has are left as they are (from the next login)");
+        Check(Globals.MissingItem(ring.Index) != placeholder && ClientDataMerge.AddNewRows(inUse, newer) == 0, "after the merge the placeholder is dropped, and merging again adds nothing");
+        Globals.MissingItemName = null;
+    }
+
     // Packet IDs come from the sorted packet names: the update packets must take the last IDs, so every older packet
     // keeps its ID and older clients still reach the version check.
     var packetList = (List<Type>)typeof(Library.Network.Packet).GetField("Packets", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-    var updatePackets = new[] { typeof(Library.Network.ClientPackets.ZClientDataRequest), typeof(Library.Network.ServerPackets.ZClientDataPart), typeof(Library.Network.ServerPackets.ZClientDataAvailable), typeof(Library.Network.ServerPackets.ZWeaponRefineLimit), typeof(Library.Network.ServerPackets.ZPickupFilter), typeof(Library.Network.ClientPackets.ZPickupFilterSet), typeof(Library.Network.ServerPackets.ZZAutoHunt), typeof(Library.Network.ClientPackets.ZZAutoHuntSet) };
+    var updatePackets = new[] { typeof(Library.Network.ClientPackets.ZClientDataRequest), typeof(Library.Network.ServerPackets.ZClientDataPart), typeof(Library.Network.ServerPackets.ZClientDataAvailable), typeof(Library.Network.ServerPackets.ZWeaponRefineLimit), typeof(Library.Network.ServerPackets.ZPickupFilter), typeof(Library.Network.ClientPackets.ZPickupFilterSet), typeof(Library.Network.ServerPackets.ZZAutoHunt), typeof(Library.Network.ClientPackets.ZZAutoHuntSet), typeof(Library.Network.ClientPackets.ZZClientDataVersion) };
     Check(updatePackets.All(t => packetList.IndexOf(t) >= packetList.Count - updatePackets.Length),
-        $"the new packets (client data, decision 15 weapon cap, decision 18 pickup filter and auto-hunt) have the last packet IDs ({string.Join(", ", updatePackets.Select(t => $"{t.Name} {packetList.IndexOf(t)}"))} of {packetList.Count}); older packets keep theirs");
+        $"the new packets (client data, decision 15 weapon cap, decision 18 pickup filter and auto-hunt, decision 12 data version) have the last packet IDs ({string.Join(", ", updatePackets.Select(t => $"{t.Name} {packetList.IndexOf(t)}"))} of {packetList.Count}); older packets keep theirs");
 
     // The client code must not use what the package leaves out.
     string Code(string dir, string exclude = null) => string.Join("\n", Directory.GetFiles(Path.Combine(repo, dir), "*.cs", SearchOption.AllDirectories)

@@ -1576,5 +1576,7 @@ namespace Library.Network.ServerPackets
     {
         public ZClientDataAvailable() { ObserverPacket = false; }
         public string DataVersion { get; set; }
+        /// <summary>Decision 12 ③: load the new rows in game too ([System] ClientDataHotReload); otherwise from the next login.</summary>
+        public bool HotReload { get; set; }
     }
 }

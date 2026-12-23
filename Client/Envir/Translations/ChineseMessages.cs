@@ -271,6 +271,8 @@ namespace Client.Envir.Translations
         public override string LoginLoadingMessage { get; set; } = "正在加载客户端信息...\n请稍候...";
         public override string ClientDataUpdatingMessage { get; set; } = "正在更新游戏数据...\n请稍候...";
         public override string ClientDataUpdatedNextLogin { get; set; } = "游戏数据已更新到 {0}，下次登录时生效。";
+        public override string ClientDataMissingItem { get; set; } = "未知物品 #{0}（重新登录后显示）";
+        public override string ClientDataLoadedInGame { get; set; } = "已载入新游戏数据 {0}：新增 {1} 行（新物品、怪物、NPC、地图现在可见）。改动的数值下次登录生效。";
         public override string ClientDataUpdateFailed { get; set; } = "游戏数据更新失败：{0}";
         public override string LoginLoadingCaption { get; set; } = "加载中";
         public override string LoginDialogTitle { get; set; } = "输入你的邮箱和密码";

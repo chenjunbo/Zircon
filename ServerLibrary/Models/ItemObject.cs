@@ -54,9 +54,12 @@ namespace Server.Models
             Owners = null;
         }
 
+        public override MirDB.DBObject ClientDataRow => Item?.Info; // decision 12
+
         public bool CanPickUpItem(PlayerObject ob)
         {
             if (!CanAccessQuestItem(ob)) return false;
+            if (!ClientDataVisibility.Knows(ob, Item?.Info)) return false; // decision 12
 
             if (Account != null && !IsOwner(ob.Character.Account))
             {

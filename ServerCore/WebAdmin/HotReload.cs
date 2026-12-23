@@ -42,6 +42,11 @@ namespace Server.WebAdmin
             typeof(ItemInfoStat), typeof(MonsterInfoStat), typeof(DropInfo), typeof(MapInfoStat), typeof(SetInfoStat),
             typeof(InstanceInfoStat), typeof(FameInfoStat), typeof(RespawnInfo),
             typeof(SafeZoneInfo), // server-only (not in the client package); its map's safe zones are marked again
+            // Decision 12 ①: rows the client also has. The server uses them at once; clients only see or get the new items,
+            // monsters, NPCs, NPC pages and maps once their game data has them (Server.Envir.ClientDataVisibility).
+            typeof(ItemInfo), typeof(MonsterInfo), typeof(NPCInfo), typeof(NPCPage), typeof(NPCGood), typeof(NPCButton),
+            typeof(NPCCheck), typeof(NPCAction), typeof(NPCRequirement), typeof(NPCValue),
+            typeof(MapInfo), typeof(MapRegion), typeof(MovementInfo),
         };
 
         public sealed record Pending(string Type, string Reason, int Count, List<string> Examples);
@@ -60,11 +65,13 @@ namespace Server.WebAdmin
             public int NPCsRespawned { get; set; }
             public int SafeZoneMaps { get; set; }
             public int PlayersSafeZoneChanged { get; set; }
+            /// <summary>Decision 12: new items, monsters, NPCs, pages and maps held back from clients without the new data.</summary>
+            public int HeldBack { get; set; }
             public List<Applied> Applied { get; } = new();
             public List<Pending> Restart { get; } = new();
             public List<string> Errors { get; } = new();
             public string Summary => !WorldRunning ? "world not running: everything takes effect when it starts"
-                : $"applied {Fields} field(s) on {Rows} row(s), {Inserted} new row(s){(Restart.Count > 0 ? $"; needs a world restart: {string.Join(", ", Restart.Select(r => $"{r.Type} ({r.Reason}, {r.Count})"))}" : "")}{(Errors.Count > 0 ? $"; {Errors.Count} error(s)" : "")}";
+                : $"applied {Fields} field(s) on {Rows} row(s), {Inserted} new row(s){(HeldBack > 0 ? $" ({HeldBack} shown to clients once they have the new data)" : "")}{(Restart.Count > 0 ? $"; needs a world restart: {string.Join(", ", Restart.Select(r => $"{r.Type} ({r.Reason}, {r.Count})"))}" : "")}{(Errors.Count > 0 ? $"; {Errors.Count} error(s)" : "")}";
         }
 
         /// <summary>Must run on the game thread, with the editor session locked by the caller.</summary>
@@ -122,6 +129,7 @@ namespace Server.WebAdmin
                     if (!running.TryGetValue(index, out DBObject target)) continue;
                     var changes = new List<(DbEditor.Field Field, object Value)>();
                     bool restart = false, refersNew = false;
+                    bool fresh = insertedRows.Contains(target); // a row just added: every value is copied (nothing uses it yet)
                     foreach (var f in fields)
                     {
                         object want = f.Property.GetValue(source), have = f.Property.GetValue(target);
@@ -133,9 +141,9 @@ namespace Server.WebAdmin
                             || (type == typeof(QuestTask) && f.Name == nameof(QuestTask.RegionParameter))
                             || (type == typeof(NPCInfo) && f.Name == nameof(NPCInfo.Region))
                             || type == typeof(SafeZoneInfo);
-                        if (StartupTypes.Contains(type) || f.Kind == "other" || (f.Kind == "ref" && f.RefType == typeof(MapRegion) && !respawnMove && !remark)
+                        if (StartupTypes.Contains(type) || (!fresh && (f.Kind == "other" || (f.Kind == "ref" && f.RefType == typeof(MapRegion) && !respawnMove && !remark)
                             || (type == typeof(MapInfo) && f.Name == nameof(MapInfo.FileName))
-                            || (type == typeof(MapRegion) && (f.Name == nameof(MapRegion.Map) || f.Name == nameof(MapRegion.RegionType))))
+                            || (type == typeof(MapRegion) && (f.Name == nameof(MapRegion.Map) || f.Name == nameof(MapRegion.RegionType))))))
                         { restart = true; continue; }
                         if (f.Kind == "ref" && want is DBObject w)
                         {
@@ -164,7 +172,7 @@ namespace Server.WebAdmin
                     }
                     if (type == typeof(MapRegion) && !SameRegion((MapRegion)source, (MapRegion)target))
                     {
-                        if (RegionCellsLive((MapRegion)target, live))
+                        if (fresh || RegionCellsLive((MapRegion)target, live))
                         {
                             var region = (MapRegion)target;
                             regionCells.Add(((MapRegion)source, region));
@@ -258,6 +266,11 @@ namespace Server.WebAdmin
                 try { SEnvir.RefreshSystemLookups(); SEnvir.RefreshBossList(); }
                 catch (Exception ex) { report.Errors.Add("lookups: " + ex.Message); }
             }
+
+            // Decision 12: the new client rows arrived with the saved data version; clients see them once they have it.
+            var held = insertedRows.Where(r => ClientDataVisibility.GatedTypes.Contains(r.GetType())).ToList();
+            ClientDataVisibility.Register(editor.SystemDatabaseVersion, held);
+            report.HeldBack = held.Count;
 
             // Online players' totals come from item, set and map stats: recalculate them (sends the client a stats update).
             if (touched.Any(o => PlayerStatTypes.Contains(o.GetType())))
