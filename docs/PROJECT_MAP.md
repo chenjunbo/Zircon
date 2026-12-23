@@ -27,21 +27,20 @@ Launcher compiles linked `LibraryCore/ConfigReader.cs` and `LibraryCore/Time.cs`
 
 | Project / output | Responsibilities and first files | Direct consumers |
 | --- | --- | --- |
-| LibraryCore / library | `LibraryCore/Globals.cs` transfer structures and registries; `SystemModels` definitions; `Network`; `MirDB`; `Enum.cs`, `Stat.cs`, `FrameSet.cs`, `ConfigReader.cs` | Client, Server, ServerCore, ServerLibrary, PluginCore, PatchManager |
-| ServerLibrary / library | `Envir/SEnvir.cs`, `SConnection.cs`; `Models` simulation, `Models/Magics`, `Models/Monsters`; `DBModels`; configuration/commands/events | Server, ServerCore |
-| Server / WinExe | `Program.Main → SMain`; `Views` edits system and user data, diagnostics, map viewing; `Helpers` supports content operations | Operator application |
-| ServerCore / Exe | `Program.Main` loads configuration/encryption, starts SEnvir and handles console cancellation | Console host |
+| LibraryCore / library | `LibraryCore/Globals.cs` transfer structures and registries; `SystemModels` definitions; `Network`; `MirDB`; `Enum.cs`, `Stat.cs`, `FrameSet.cs`, `ConfigReader.cs` | Client, ServerCore, ServerLibrary, PluginCore, PluginStandalone, PatchManager |
+| ServerLibrary / library | `Envir/SEnvir.cs`, `SConnection.cs`; `Models` simulation, `Models/Magics`, `Models/Monsters`; `DBModels`; configuration/commands/events | ServerCore |
+| ServerCore / Exe | `Program.Main` loads configuration/encryption, starts SEnvir and the web admin (`WebAdmin/`, `wwwroot/`: dashboard, accounts, content editor, map view, settings, patches, plugins), handles console cancellation; replaced the removed DevExpress `Server` project (ROADMAP P1-21) | Console host, any OS |
 | Client / WinExe (`Zircon`) | `Program.Main → TargetForm`, graphics initialization/message loop; `Envir`, `Models`, `Scenes`, `Controls`, `UserModels` | Player application |
-| RenderingCore / library | `Rendering/IRenderingPipeline.cs`, `RenderingPipelineManager.cs`, backend directories; `Library/MirLibrary.cs`, `LibraryFormat` | Client, Server, LibraryEditor, RenderingCacheChecks |
+| RenderingCore / library | `Rendering/IRenderingPipeline.cs`, `RenderingPipelineManager.cs`, backend directories; `Library/MirLibrary.cs`, `LibraryFormat` | Client, LibraryEditor, RenderingCacheChecks |
 | LibraryEditor / WinExe | `Program.Main → LMain`; `Mir3Library.cs`, legacy readers, conversion/save option dialogs | Asset editor |
 | ImageManager / WinExe | `Program.Main → IMain`; batch WTL conversion and image-folder packing | Independent conversion application |
-| PluginCore / library | `PluginLoader`, `AbstractStart`, `AbstractPlugin`, `Types`, `Events`, `GridActions`, `Helpers/RibbonHelper` | Server, PluginStandalone |
-| PluginStandalone / Exe | `Program.Main`; configured plugin must expose an eligible standalone form | Plugin host |
+| PluginCore / library | `IServerPlugin`, `PluginLoader` (no UI, net10.0; P3-5) | ServerCore, PluginStandalone |
+| PluginStandalone / Exe | `Program.Main`: `list` / `run` plugin actions on a System.db from the command line | Plugin host |
 | Launcher / WinExe | `Program.Main → LMain`; `PatchInformation.cs`, `Config.cs`; download/check patch files and launch Zircon | Distribution application |
 | Patcher / WinExe | `Program.Main → PMain`; takes replacement source/destination arguments, waits, moves file and restarts launcher | Launcher invokes `Patcher.exe` |
 | PatchManager / WinExe | `Program.Main → PMain`; patch manifest/checksum generation and upload | Creates files consumed by Launcher |
 
-`Server` and `ServerCore` both declare `Server.Program`; they are alternate entry-point assemblies. `ServerLibrary` source uses `Server.*` namespaces, not `ServerLibrary.*`. RenderingCore's public source uses `Shared.Rendering` / `Shared.Envir`.
+`ServerLibrary` source uses `Server.*` namespaces, not `ServerLibrary.*`. RenderingCore's public source uses `Shared.Rendering` / `Shared.Envir`.
 
 ## Supporting folders and checks
 

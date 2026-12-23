@@ -45,6 +45,7 @@ namespace Server
 
             SEnvir.UseLogConsole = true;
             Server.Envir.Commands.CommandHooks.ConfigEditor = WebAdmin.ConfigEndpoints.ChangeFromGame; // @修改配置
+            WebAdmin.PluginEndpoints.LoadPlugins(); // P3-5: editor plugins (Plugin.*.dll)
             ServerControl.StartEnvironment();
 
             Console.CancelKeyPress += Console_CancelKeyPress;

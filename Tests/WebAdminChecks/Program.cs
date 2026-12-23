@@ -57,6 +57,9 @@ void Check(bool condition, string name)
 }
 
 string serverCoreDir = args.Length > 0 ? Path.GetFullPath(args[0]) : FindDefaultServerCoreDir();
+// P3-5: the sample plugin goes next to every test server.
+string samplePlugin = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "PluginSample", "bin", "Debug", "net10.0", "Plugin.Sample.dll"));
+if (File.Exists(samplePlugin)) TestServer.ExtraFiles.Add(samplePlugin);
 if (!File.Exists(Path.Combine(serverCoreDir, "ServerCore.dll")))
 {
     Console.Error.WriteLine($"ServerCore build not found in {serverCoreDir}. Build ServerCore first.");
@@ -798,6 +801,39 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             "a row's details list its child collections");
         var lookupRing = await ReadJson(await Get(http, "api/db/ItemInfo/lookup?q=ring", token));
         Check(lookupRing.EnumerateArray().Any(r => r.GetProperty("index").GetInt32() == ringIdx), "lookup finds rows for reference pickers");
+
+        // P3-5: editor plugins (Tests/PluginSample) loaded from Plugin.*.dll, their actions run on the editor session.
+        var plugins = await ReadJson(await Get(http, "api/plugins", token));
+        var sample = plugins.GetProperty("plugins").EnumerateArray().FirstOrDefault(p => p.GetProperty("name").GetString() == "Sample");
+        Check(sample.ValueKind == JsonValueKind.Object && sample.GetProperty("file").GetString() == "Plugin.Sample.dll" && sample.GetProperty("actions").GetArrayLength() == 5
+              && plugins.GetProperty("errors").GetArrayLength() == 0, $"the sample plugin is loaded with its 5 actions ({File.Exists(samplePlugin)})");
+        Check(sample.ValueKind == JsonValueKind.Object && sample.GetProperty("actions").EnumerateArray().Any(a => a.GetProperty("key").GetString() == "add-suffix" && a.GetProperty("table").GetString() == "ItemInfo" && a.GetProperty("changesData").GetBoolean()),
+              "a row action names its table and says it changes data");
+        var rep = await DbSend(HttpMethod.Post, "api/plugins/Sample/repeat", new { values = new Dictionary<string, string> { ["word"] = "ok", ["times"] = "3", ["shout"] = "true" } });
+        Check(rep.StatusCode == HttpStatusCode.OK && (await ReadJson(rep)).GetProperty("message").GetString() == "OK OK OK", "a global action runs with its parameters");
+        Check((await ReadJson(await DbSend(HttpMethod.Post, "api/plugins/Sample/repeat", new { values = new Dictionary<string, string>() }))).GetProperty("message").GetString() == "hi hi",
+              "missing parameters take their defaults");
+        Check((await DbSend(HttpMethod.Post, "api/plugins/Sample/repeat", new { values = new Dictionary<string, string> { ["times"] = "x" } })).StatusCode == HttpStatusCode.BadRequest, "a parameter of the wrong kind is refused (400)");
+        var cnt = await ReadJson(await DbSend(HttpMethod.Post, "api/plugins/Sample/count-items", new { values = new Dictionary<string, string> { ["type"] = "Ring" } }));
+        Check(cnt.GetProperty("message").GetString()!.Contains("of type Ring"), $"an action reads the editor's game data ({cnt.GetProperty("message").GetString()})");
+        var failed = await DbSend(HttpMethod.Post, "api/plugins/Sample/fail", new { });
+        var crashed = await DbSend(HttpMethod.Post, "api/plugins/Sample/crash", new { });
+        Check((int)failed.StatusCode == 422 && (await ReadJson(failed)).GetProperty("message").GetString() == "The sample says no." && (int)crashed.StatusCode == 422
+              && (await ReadJson(crashed)).GetProperty("message").GetString()!.Contains("boom"), "a failing or crashing action is reported (422), the server keeps running");
+        Check((await DbSend(HttpMethod.Post, "api/plugins/Sample/add-suffix", new { values = new Dictionary<string, string> { ["suffix"] = "!" } })).StatusCode == HttpStatusCode.BadRequest,
+              "a row action needs its table and row");
+        Check((await DbSend(HttpMethod.Post, "api/plugins/Sample/add-suffix", new { table = "ItemInfo", index = ringIdx, values = new Dictionary<string, string>() })).StatusCode == HttpStatusCode.BadRequest,
+              "a required parameter must be given");
+        var suffixed = await DbSend(HttpMethod.Post, "api/plugins/Sample/add-suffix", new { table = "ItemInfo", index = ringIdx, values = new Dictionary<string, string> { ["suffix"] = " +1" } });
+        var ringNow = (await ReadJson(await Get(http, $"api/db/ItemInfo/{ringIdx}", token))).GetProperty("row");
+        Check(suffixed.StatusCode == HttpStatusCode.OK && ringNow.GetProperty("ItemName").GetString() == "Web Ring +1" && (await ReadJson(suffixed)).GetProperty("status").GetProperty("dirty").GetBoolean(),
+              $"a row action changes the row in the editor, which then has unsaved changes ({(int)suffixed.StatusCode} {await suffixed.Content.ReadAsStringAsync()} / {ringNow.GetProperty("ItemName")})");
+        await DbSend(HttpMethod.Put, $"api/db/ItemInfo/{ringIdx}", new { values = new Dictionary<string, object> { ["ItemName"] = "Web Ring" } });
+        Check((await DbSend(HttpMethod.Post, "api/plugins/Nope/x", new { })).StatusCode == HttpStatusCode.NotFound && (await DbSend(HttpMethod.Post, "api/plugins/Sample/nope", new { })).StatusCode == HttpStatusCode.NotFound,
+              "unknown plugins and actions are 404");
+        Check((await Get(http, "api/plugins", "")).StatusCode == HttpStatusCode.Unauthorized, "the plugin list needs a login");
+        Check((await http.GetStringAsync("app.html")).Contains("js/pages/plugins.js") && (await http.GetStringAsync("js/pages/db.js")).Contains("PluginActions.forRow"),
+              "the plugins page is loaded and the content editor shows row actions");
 
         var badBatch = await DbSend(HttpMethod.Post, "api/db/ItemInfo/batch", new { rows = new object[] {
             new { index = (int?)null, values = new Dictionary<string, object> { ["ItemName"] = "Batch Gem 2" } },
@@ -1636,6 +1672,15 @@ async Task RunGameChecks(TestServer server)
             bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>();
             bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
             var on = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+            // The teleport puts the bot on a random cell, which may be in a safe zone: move it until it is not.
+            for (int tries = 0; tries < 6 && !on.Active && on.Message.Contains("安全区"); tries++)
+            {
+                await Post($"api/players/{idx}/teleport", new { map = left });
+                await Task.Delay(500);
+                bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>(); bot.Drain<S.ZZAutoHunt>();
+                bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
+                on = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+            }
             Check(on.Active && on.Skill == MagicType.None && on.StopHpPercent == 50, $"auto-hunt starts (a skill that only switches a state is not kept; {on.Message})");
             S.ObjectAttack? swing = null; S.ObjectMove? step = null;
             try { swing = await bot.WaitAsync<S.ObjectAttack>(a => a.ObjectID == self, TimeSpan.FromSeconds(45)); } catch (TimeoutException) { }

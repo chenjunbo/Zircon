@@ -1,30 +1,38 @@
 # Content, editors and distribution
 
-## Game data editing is in Server
+## Game data editing is in the web admin
 
-`Server/Program.cs → Server/SMain.cs` hosts DevExpress views and creates a **System-mode editor Session**. `ServerLibrary/Envir/SEnvir.cs` creates the simulation's Users-mode Session, which also reads system definitions. Do not confuse those independently loaded instances.
+The old DevExpress `Server` project was removed (ROADMAP P1-21). Game data is edited in the **web admin** of the headless
+server (`ServerCore`). `ServerCore/WebAdmin/DbEditor.cs` opens its own **System-mode editor Session**, independent of the
+Users-mode Session that `ServerLibrary/Envir/SEnvir.cs` creates for the simulation. Do not confuse the two.
 
-| Change | Editor source | Shared roots |
+| Change | Where | Shared roots |
 | --- | --- | --- |
-| Item property/stats | `Server/Views/ItemInfoView.cs`, `.Designer.cs`, `ItemInfoStatView.cs` | ItemInfo, ItemInfoStat, SetInfo |
-| Magic | `Server/Views/MagicInfoView.cs` and designer | MagicInfo |
-| Monster/drop/spawn | `Server/Views/MonsterInfoView.cs`, `DropInfoView.cs`, `RespawnInfoView.cs` and designers | MonsterInfo, DropInfo, RespawnInfo |
-| Maps/instances/dungeons | `Server/Views/MapInfoView.cs`, `InstanceInfoView.cs`, `DungeonInfoView.cs` | MapInfo, InstanceInfo, DungeonInfo |
-| NPC pages/commands | `Server/Views/NPCInfoView.cs` and related NPC views | `LibraryCore/SystemModels/NPCInfo.cs` |
-| Quests/milestones/help | `Server/Views/QuestInfoView.cs`, `MilestoneInfoView.cs`, `HelpInfoView.cs` | QuestInfo, MilestoneInfo, HelpInfo |
-| Crafting | `Server/Views/CraftingInfoView.cs` and designer | CraftingRecipeInfo, CraftingIngredientInfo, CraftingLevelInfo |
-| Companions/castles/events | `Server/Views/CompanionInfoView.cs`, `CastleInfoView.cs`, `EventInfoView.cs` | corresponding SystemModels |
-| Accounts/characters | `Server/Views/AccountView.cs`, `CharacterView.cs` | ServerLibrary DBModels; inspect user-session handling |
+| Any SystemModel table (items, monsters, maps, NPCs, quests, crafting, events...) | content editor: `ServerCore/WebAdmin/DbEditor.cs`, `DbEditorEndpoints.cs`, `wwwroot/js/pages/db.js` (tables grouped into pages by `GROUPS`) | `LibraryCore/SystemModels` |
+| Item editing with stats and user items | `ItemEndpoints.cs`, `js/pages/itemeditor.js` | ItemInfo, ItemInfoStat, UserItem |
+| Map regions (cells) and the map picture | `MapViewEndpoints.cs`, `MapArt.cs`, `js/pages/mapview.js` | MapInfo, MapRegion |
+| Accounts / characters / online players | `AccountEndpoints.cs`, `CharacterEndpoints.cs`, `PlayerEndpoints.cs` | ServerLibrary DBModels (Users.db) |
+| Plugin actions | `PluginEndpoints.cs`, `js/pages/plugins.js`; see [PLUGINS](PLUGINS.md) | any |
 
-Canonical example: [ItemInfoView](CANONICAL_EXAMPLES.md#systemmodel-editor). It binds `SMain.Session.GetCollection<ItemInfo>().Binding`, configures enum/lookups and invokes `Session.Save(true)`. Designer files define visible columns and editors, so adding a model property does not prove it is editable. `CraftingInfoView` also validates ingredient-row limits/duplicates and imports/exports recipe or level data according to the selected tab.
-
-`Server/Helpers/JsonImporter.cs` and `Server/Helpers/JsonExporter.cs` support content import/export. Follow existing model associations and lookup rules; JSON exports are not the network format. SMain's insertion helpers can shift identities and mark references modified; do not assume definition indices are stable after content restructuring.
+Every field the editor knows (`DbEditor.Fields`) is editable; a new model property appears without extra UI work.
+Reference fields use pickers (`/api/db/{table}/lookup`, with `unusedBy=Table.Field` to hide rows already used by that
+field, as the old MovementInfo window's "Hide Used Sources / Destinations"). Rows can be added, inserted after a row
+(user data references are shifted, as the old `SMain.InsertRowAfterFocusedObject` did), deleted with reference checks,
+and exported / imported as JSON (`DbEditor.ExportJson` / `ImportJson`). Insertion shifts indices: do not assume
+definition indices are stable after restructuring.
 
 ## How definitions reach runtime
 
-Editor save → MirDB System.db. `Server/Views/ConfigView.cs: SyncronizeLocalButton_Click` explicitly saves the editor Session and copies System.db to `Config.ClientPath/Data`. `Client/Envir/CEnvir.LoadDatabase` populates Globals from that client database. `GeneralPackets.GoodVersion` carries a system-database version; `Client/Scenes/LoginScene.cs: UpdateSystemDatabaseVersionLabel` compares/displays it. This is not automatic replacement of definitions through the game connection. Distribution can use the patching path below.
+Editor save → MirDB System.db (`POST /api/db/save`). With the world running, the save is applied to the running game
+(`ServerCore/WebAdmin/HotReload.cs`, ROADMAP P1-24 and decision 12): changed fields, new rows (held back from clients that
+do not have that data version yet), rebuilt spawns, NPCs, movements. Clients get the new data through the client data
+package (`ClientDataEndpoints.cs`, P1-23): connected clients are told the new version and download only changed tables.
+`api/sync/local` still copies System.db into a client folder; `GeneralPackets.GoodVersion` carries the system-database
+version the client compares.
 
-For remote **server** content upload, start at `Server/Views/SyncForm.cs`; [NETWORKING](NETWORKING.md#separate-http-paths) owns endpoint validation and reload boundaries. Uploading System.db does not reload live collections.
+For remote **server** content upload use `api/sync/remote` (`SyncEndpoints.cs`, replaces SyncForm);
+[NETWORKING](NETWORKING.md#separate-http-paths) owns the receiving endpoint. Uploading System.db there does not reload
+live collections on the receiving server.
 
 ## Image tools and supporting binaries
 

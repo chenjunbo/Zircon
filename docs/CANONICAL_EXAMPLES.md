@@ -150,14 +150,14 @@ Start at: `OnLibraryFileChanged` and `DrawControl`; `ExitDialog()` sets `Library
 
 ### SystemModel editor
 
-Purpose: Bind shared item definitions to the editor session and expose editable columns.
-Use as reference when: Adding a SystemModel editor or an editable definition field.
-File: `Server/Views/ItemInfoView.cs` and `.Designer.cs`.
-Start at: `ItemInfoView()` collection binding and designer `InitializeComponent`; see [CONTENT_AND_EDITORS](CONTENT_AND_EDITORS.md).
+Purpose: Edit any shared definition table in the web admin.
+Use as reference when: Adding a SystemModel table or field (no UI work: the editor reads the model's properties).
+File: `ServerCore/WebAdmin/DbEditor.cs`, `DbEditorEndpoints.cs`, `ServerCore/wwwroot/js/pages/db.js`.
+Start at: `DbEditor.Fields` (which properties are editable) and `GROUPS` in db.js (which page lists the table); see [CONTENT_AND_EDITORS](CONTENT_AND_EDITORS.md).
 
 ### Plugin host integration
 
-Purpose: Connect plugin log/view/map events and load plugins into the editor host.
-Use as reference when: Integrating the existing editor plugin loader, not implementing gameplay hooks.
-File: `Server/SMain.cs`.
-Start at: `SMain()` subscriptions to `PluginLoader.Instance` and `PluginLoader.LoadPlugins`; see [PLUGINS](PLUGINS.md) for contracts and the absence of an in-solution concrete extension example.
+Purpose: Load editor plugins and offer their actions.
+Use as reference when: Writing or hosting an editor plugin, not implementing gameplay hooks.
+File: `ServerCore/WebAdmin/PluginEndpoints.cs`, `PluginStandalone/Program.cs`; example plugin `Tests/PluginSample/SamplePlugin.cs`.
+Start at: `PluginEndpoints.LoadPlugins` and `PluginLoader.Run`; see [PLUGINS](PLUGINS.md).

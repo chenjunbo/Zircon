@@ -24,5 +24,6 @@
   <ItemGroup>
     <ProjectReference Include="..\LibraryCore\LibraryCore.csproj" />
     <ProjectReference Include="..\ServerLibrary\ServerLibrary.csproj" />
+    <ProjectReference Include="..\PluginCore\PluginCore.csproj" />
   </ItemGroup>
 </Project>

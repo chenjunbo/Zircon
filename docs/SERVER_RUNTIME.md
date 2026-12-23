@@ -2,7 +2,7 @@
 
 ## Entry and central ownership
 
-Start with `ServerLibrary/Envir/SEnvir.cs`, `SConnection.cs`, `ServerLibrary/Models/MapObject.cs` and `Map.cs`. Both `Server/Program.cs → SMain` and `ServerCore/Program.cs` host this simulation; ServerCore is not a second implementation of combat.
+Start with `ServerLibrary/Envir/SEnvir.cs`, `SConnection.cs`, `ServerLibrary/Models/MapObject.cs` and `Map.cs`. `ServerCore/Program.cs` hosts this simulation (the DevExpress `Server` host was removed); ServerCore is not a second implementation of combat.
 
 `SEnvir` is process-global state: Session and system/user collections, connections/new-connection queue, maps/instances, Players, linked-list Objects, ActiveObjects, Random, Now, rankings, conquest wars, event handling, logs and network listeners. `StartServer` starts its environment thread. Startup initializes data, calls `StartEnvir`, creates/loads maps and associated regions/movements/NPCs, and starts networking and WebServer. `StopEnvir` unwinds world state and registries. See individual methods rather than reading the whole file.
 

@@ -31,7 +31,7 @@ Paths are repository-relative. **P** = `ServerLibrary/Models/PlayerObject.cs`; *
 | Recipe crafting | [CRAFTING_COMPANIONS_AND_ACTIVITIES](gameplay/CRAFTING_COMPANIONS_AND_ACTIVITIES.md#recipe-crafting) | `ServerLibrary/Models/PlayerObject.Crafting.cs` | `Views/CraftingDialogs.cs` |
 | Companions, combat pets and mounts | [CRAFTING_COMPANIONS_AND_ACTIVITIES](gameplay/CRAFTING_COMPANIONS_AND_ACTIVITIES.md#companions-combat-pets-and-mounts) | `P.CompanionAdopt / CompanionSpawn` | `Views/CompanionDialog.cs; Views/HorseTameDialog.cs` |
 | Fishing and mining | [CRAFTING_COMPANIONS_AND_ACTIVITIES](gameplay/CRAFTING_COMPANIONS_AND_ACTIVITIES.md#fishing-and-mining) | `P.FishingCast / Mining` | `Views/FishingDialog.cs; Client/Models/UserObject.cs` |
-| Configuration, keys and help | [CRAFTING_COMPANIONS_AND_ACTIVITIES](gameplay/CRAFTING_COMPANIONS_AND_ACTIVITIES.md#configuration-keys-and-help) | `Server/Views/HelpInfoView.cs for help content; preferences local` | `Client/UserModels/KeyBindInfo.cs; CEnvir.GetKeyAction` |
+| Configuration, keys and help | [CRAFTING_COMPANIONS_AND_ACTIVITIES](gameplay/CRAFTING_COMPANIONS_AND_ACTIVITIES.md#configuration-keys-and-help) | `HelpInfo in the web admin content editor for help content; preferences local` | `Client/UserModels/KeyBindInfo.cs; CEnvir.GetKeyAction` |
 
 ## Scope
 

@@ -27,7 +27,7 @@ Start at the selected feature's anchors; packet lists are entry points, not exha
 * **Definitions / persistence:** Defs MilestoneInfo.cs; DB UserMilestone.cs; Globals.ClientUserMilestone; cross-feature LogMilestone call sites.
 * **Server / client:** `Models/PlayerObject.Milestone.cs`: LogMilestone/CheckMilestones/MilestoneClaim; Views QuestDialog.cs includes milestone presentation and MilestoneAchievedDialog.
 * **Packets / flow:** C.MilestoneNotify/Active/Claim; S.UserMilestones/MilestoneEarned. Logs/checks can run as consequences of other gameplay rather than a direct request.
-* **Start here:** PlayerObject.Milestone.cs; MilestoneInfo.cs; UserMilestone.cs; QuestDialog.cs; Server/Views/MilestoneInfoView.cs.
+* **Start here:** PlayerObject.Milestone.cs; MilestoneInfo.cs; UserMilestone.cs; QuestDialog.cs; MilestoneInfo in the web admin content editor.
 
 ## Currency, discipline, fame and character progression
 

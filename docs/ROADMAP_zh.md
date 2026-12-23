@@ -20,10 +20,11 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 575，其中 253 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 588，其中 253 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 10）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
+| T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 21）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
@@ -292,7 +293,7 @@
   - 验收（Docker Desktop / WSL2 实测）：镜像构建成功；用官方 System.db 和 248 张地图启动成功；宿主机访问 Web 后台 `/api/health` 正常；通过 Web 后台改配置，写回了数据卷里的 Server.ini；机器人从宿主机连进容器，注册、（后台手动激活后）登录、建角色、进游戏，在线列表显示在比奇城；`docker stop` 发 SIGTERM，1 秒内存档退出，Users.db 落盘，重启容器后角色还在；容器里没有带反斜杠的文件名。Windows 上全部回归测试照常通过。
   - 说明：从容器外连接的 IP 不算本机，新账号需要邮件激活或在后台手动激活（原有逻辑，未改）。
   - 验收：Linux 容器（WSL2 / Docker Desktop）启动成功，Web 后台能访问，客户端能连上
-- [ ] **P1-21 下线 `Server` 项目**：确认 1B 和 1C 全部完成之后，从 sln 移除 `Server`（WinForms + DevExpress）。`PluginCore` 的处置放到阶段 3。
+- [x] **P1-21 下线 `Server` 项目**（2026-12-23 已做：逐窗口对照后补齐缺口，再从 sln 移除并删除 `Server` 目录；文档里指向旧窗口的地方都改成网页后台）：确认 1B 和 1C 全部完成之后，从 sln 移除 `Server`（WinForms + DevExpress）。`PluginCore` 的处置放到阶段 3。
   - 验收：sln 里不再有 `Server` 项目；T-BUILD；把运营操作手册更新到 `docs/SERVER_RUNTIME.md`
 
 ---
@@ -329,7 +330,7 @@
 | **P3-2** | `Patcher` | 本质就是"等待、移动文件、重启启动器"，改成控制台程序或者合并进 Launcher。**已做**：去掉 DevExpress（原来是 DevExpress 的等待窗口），改成普通 WinForms 小窗口（标题、说明文字、滚动进度条），参数和步骤不变：等 5 秒 → 删除旧启动器 → 等 3 秒 → 把新文件移过去 → 启动；也去掉了没用到的 SqlClient、DataSetExtensions 包。注意：上游启动器实际用的是内嵌在 `Launcher/Resources/Patcher.exe` 的旧版文件（11 KB，初始提交时就有），不是这个项目编出来的；P3-1 重写启动器时再决定换成新的还是合并进去。测试：用临时文件实测——新文件替换了旧启动器并被启动，9 秒后自己退出 | [x] |
 | **P3-3** | `PatchManager` | 改成命令行工具（生成清单和校验和、上传），或者集成到 Web 后台。**第 1 步已做**：先去掉 DevExpress，控件换成普通 WinForms 控件（文本框、勾选框、下拉框、按钮、进度条），生成补丁和上传的代码不变；原来「Clean Client」输入框右边的按钮没有绑定任何操作，去掉了。去掉 DevExpress 皮肤和没用到的 SqlClient、DataSetExtensions 包。测试：编译 0 错误 0 警告；启动后窗口「Patch Manager」正常打开（没有实际上传补丁）。要不要再改成命令行或做进 Web 后台，见「待你决定」第 17 条 | [~] |
 | **P3-4** | `ImageManager` | 改成普通 WinForms 或命令行（它本来就是批处理转换）。**已做**：DevExpress 控件换成普通 WinForms 控件（选目录的 ButtonEdit 换成文本框 + 「...」按钮，其余一一对应），界面布局、按钮和转换代码不变；去掉 DevExpress 皮肤和没用到的 SqlClient、DataSetExtensions 包。测试：编译 0 错误 0 警告；启动后窗口「Image Manager」正常打开（转换代码没改，没有用真实 WTL 文件跑） | [x] |
-| **P3-5** | `PluginCore` / `PluginStandalone` | 插件接口里用到了 DevExpress 的 Ribbon（`Helpers/RibbonHelper`）和 GridActions。改成无 UI 的插件接口，插件的页面通过 Web 后台扩展。**会破坏现有第三方插件**，需要在文档里说明 | [ ] |
+| **P3-5** | `PluginCore` / `PluginStandalone` | 插件接口里用到了 DevExpress 的 Ribbon（`Helpers/RibbonHelper`）和 GridActions。改成无 UI 的插件接口，插件的页面通过 Web 后台扩展。**会破坏现有第三方插件**，需要在文档里说明 **已做（2026-12-23）**：`PluginCore` 改成无界面、跨平台（net10.0）的 `IServerPlugin`（名称、说明、`Initialize(IPluginHost)`、`GetActions()`）；插件提供「操作」：全局操作或针对某张表一行的操作，带参数（文本/整数/真假，默认值、必填），在内容编辑器的会话上执行，`ChangesData` 的操作执行后编辑器标为未保存。`ServerCore` 启动时加载 `Plugin.*.dll`（程序目录、工作目录和它们的 `Plugins` 文件夹）；网页后台新增「插件」页（全局操作），内容编辑器的行详情里显示这张表的插件操作；接口 `GET /api/plugins`、`POST /api/plugins/{插件}/{操作}`；每次执行记日志（谁执行的）；插件抛异常只报告不影响服务器。`PluginStandalone` 改成命令行：`list` / `run 插件 操作 [--row 表:编号] [参数=值] [--save]`，不加 `--save` 不写文件。示例插件 `Tests/PluginSample`。**旧插件（AbstractStart、IPluginForm、SetupMenu、表格按钮）不能再加载，要按新接口改写**，见 `docs/PLUGINS.md`。 | [x] |
 | **P3-6** | 收尾 | 全仓库 `grep -ri devexpress` 结果为 0；从 `Directory.Packages.props` / csproj 中移除对应包 | [ ] |
 
 验收：T-BUILD；每个工具实际跑一遍主流程；P3-6 的 grep 结果为空。
@@ -466,3 +467,4 @@
 | 2026-12-23 | 决定 12（P1-24 第 3 步其余） | 运行中新增物品/怪物/NPC/地图直接生效，只对数据版本一致的客户端可见/可获得；客户端游戏中载入新增行（开关默认关）；未知物品占位 | T-WEB：546（新增 8 项：保存后新物品新地图进游戏并暂不显示给旧客户端、旧客户端不能获得新物品、不能进新地图并收到提示、报新版本后能获得、能进新地图（第一次用到时加载）、通知默认不带热加载、开关打开后带热加载；Run A 原来「新物品新怪物要重启」改为直接加入；挂机测试等移动的时间放宽，避免怪物自己走过来时误报）；T-CDATA 29（新增 5 项：未知物品占位、合并新增行带编号和数值、子行和属性合计、已有行不变、合并后占位去掉且再合并为 0）；T-ITEM 6735；T-MIRDB 10；T-MAP 14；Client 编译 0 错误 |
 | 2026-12-23 | 决定 13 剩下的命令 | `@身份`/`@管理`、`@修改密码`、`@修改配置`；配置页的校验和应用抽成公用（`ConfigEndpoints.ChangeFromGame`，游戏里通过 `CommandHooks.ConfigEditor` 调用）；聊天日志隐藏密码 | T-WEB：563（新增 17 项：设级别、数字/true 写法、不能给自己的级别、不能改自己、未知级别、别名；密码规则、改别人密码后能用新密码登录、聊天日志不含密码；改配置并写进 Server.ini、负数被拒、类型不对被拒、敏感和网页后台设置被拒、未知配置；运营者不能改同级的密码、@身份需要管理员、能改自己的密码不掉线）；服务端 sln 编译 0 错误 |
 | 2026-12-23 | 和旧服务端逐项对照后补缺 | 地图画面底图（服务端解码 .Zl，`WebAdminClientPath`）；内容编辑器引用选择框「隐藏已被其他行用作这一项的」（`lookup?unusedBy=表.字段`，传送表的起点/终点区域，对应旧窗口 Hide Used Sources/Destinations）；仪表盘加「本轮处理的对象」（旧状态栏 Process Count） | T-WEB：575（新增 12 项：未设客户端文件夹时说明原因、设置后可画、PNG 尺寸和 3:2、地表 98% 有画面、物体层不同、大图限制、需要登录、地砖像素和独立解码的 DXT1 颜色一致、页面有底图选项；unusedBy 去掉已用区域、错误字段 400；编辑器和仪表盘有对应代码）；服务端 sln 0 错误 |
+| 2026-12-23 | P3-5、P1-21 | 插件改成无界面接口（网页「插件」页、编辑器行操作、命令行 PluginStandalone、示例插件）；删除旧 DevExpress `Server` 项目，文档改指向网页后台 | T-PLUGIN：15（新增：只找 Plugin.*.dll、加载和初始化、坏文件报告、参数按类型检查和默认值、必填、失败和崩溃变成消息、插件文件夹；命令行 list、全局操作读官方数据、不加 --save 不写、加 --save 写入、缺行/错行 2、失败 1、未知插件命令目录 2）；T-WEB：588（新增 13 项插件：加载 5 个操作、行操作带表名、带参数执行、默认值、类型错误 400、读编辑器数据、失败和崩溃 422、行操作要表和行、必填、改行后编辑器未保存、未知 404、要登录、页面已加载；挂机测试被传送到安全区时重新传送，修正不稳定）；T-CDATA 29、T-ITEM 6735、T-MIRDB 10、T-MAP 14、T-PATCH 10；sln 0 错误 |

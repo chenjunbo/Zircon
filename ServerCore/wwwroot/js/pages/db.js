@@ -327,6 +327,14 @@
         editor.appendChild(el('p')).appendChild(a);
       }
 
+      // P3-5: actions that plugins offer for rows of this table.
+      if (window.PluginActions) {
+        const holder = el('div');
+        editor.appendChild(holder);
+        PluginActions.forRow(type, row.index, say, r => { if (r.changed) { loadRows(); openRow(row.index); } })
+          .then(section => { if (section) holder.appendChild(section); });
+      }
+
       const actions = el('div', 'toolbar');
       const btnApply = button(t('db.apply'), 'btn btn-primary');
       const btnInsert = button(t('db.insertAfter'), 'btn');

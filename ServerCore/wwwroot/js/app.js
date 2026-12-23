@@ -32,6 +32,7 @@
       { id: 'config', label: 'nav.config' },
       { id: 'diagnostics', label: 'nav.diagnostics' },
       { id: 'patch', label: 'nav.patch' },
+      { id: 'plugins', label: 'nav.plugins' },
     ] },
   ];
 

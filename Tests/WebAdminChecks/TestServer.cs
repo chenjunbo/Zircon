@@ -18,6 +18,9 @@ sealed class TestServer : IAsyncDisposable
     public bool HasExited => _process.HasExited;
     public HttpClient Http { get; private init; } = null!;
 
+    /// <summary>Files copied into every server folder (P3-5: the sample plugin).</summary>
+    public static readonly List<string> ExtraFiles = new();
+
     private Process _process = null!;
     private readonly StringBuilder _output = new();
 
@@ -47,6 +50,7 @@ sealed class TestServer : IAsyncDisposable
     {
         string folder = Path.Combine(Path.GetTempPath(), "ZirconWebAdminChecks-" + Guid.NewGuid().ToString("N"));
         CopyDirectory(serverCoreDir, folder);
+        foreach (string extra in ExtraFiles) File.Copy(extra, Path.Combine(folder, Path.GetFileName(extra)), true);
         return folder;
     }
 

@@ -18,7 +18,7 @@ Start at the selected feature's anchors; packet lists are entry points, not exha
 
 ### Usually required
 
-* **Definition property:** `LibraryCore/SystemModels/ItemInfo.cs`, actual rule consumers, `Server/Views/ItemInfoView.cs` / `.Designer.cs` if editable and updated System.db distribution; `GameScene.CreateItemLabel` if shown in the tooltip.
+* **Definition property:** `LibraryCore/SystemModels/ItemInfo.cs`, actual rule consumers and updated System.db distribution; `GameScene.CreateItemLabel` if shown in the tooltip.
 * **Per-instance property:** `ServerLibrary/DBModels/UserItem.cs` and its mutation sites. For client-visible values, follow `UserItem.ToClientInfo` → `LibraryCore/Globals.cs: ClientUserItem` (and copies) → initial/runtime updates in CConnection; inspect relevant display code.
 
 ### Usually NOT required
@@ -49,7 +49,7 @@ Start at the selected feature's anchors; packet lists are entry points, not exha
 * **Client / UI:** Views NPCDialog.cs (many related dialogs in one file), NPCSocketDialog.cs, NPCSocketCombineDialog.cs; client NPCObject for world drawing.
 * **Packets / flow:** C.NPCCall/NPCButton → server page execution → S.NPCResponse (page index + values) or NPCClose; transaction requests use C.NPCBuy/NPCSell/NPCRefine/NPCSocketItem and corresponding item/NPC updates.
 * **Important:** a client button does not authorize a transaction. NPCObject checks pages before actions and can follow success/failure pages. Recipe crafting below is a different system from NPCWeaponCraft.
-* **Start here:** NPCObject.cs; P NPCCall/NPCButton or transaction method; Defs NPCInfo.cs; Views NPCDialog.cs; `Server/Views/NPCPageView.cs`.
+* **Start here:** NPCObject.cs; P NPCCall/NPCButton or transaction method; Defs NPCInfo.cs; Views NPCDialog.cs; NPCPage in the web admin content editor.
 
 ## Trade
 

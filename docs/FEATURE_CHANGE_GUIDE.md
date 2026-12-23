@@ -16,7 +16,7 @@ Choose the branch matching the requested behavior before opening source. Follow 
   * Yes → `Client/Scenes/GameScene.cs: CreateItemLabel` or the owning dialog/`DXItemCell`; keep display-only state client-side. [Client UI](CLIENT_UI.md).
   * No → Is the value shared by every item of this definition?
     * Yes → `LibraryCore/SystemModels/ItemInfo.cs` and System.db. [Definition data](DATA_MODEL.md).
-      * Must be editable? → `Server/Views/ItemInfoView.cs` / `.Designer.cs`. [Content editors](CONTENT_AND_EDITORS.md).
+      * Must be editable? → nothing to do: the web admin content editor (`ServerCore/WebAdmin/DbEditor.cs`) shows every stored property. [Content editors](CONTENT_AND_EDITORS.md).
       * Must be displayed? → UI reads `ClientUserItem.Info`, resolved by `ClientUserItem.Complete`. [Items and economy](gameplay/ITEMS_AND_ECONOMY.md).
     * No → What lifetime does the instance value need?
       * Persist across reloads → `ServerLibrary/DBModels/UserItem.cs` with MirDB setters. [Persistence](DATA_MODEL.md).
@@ -26,7 +26,7 @@ Choose the branch matching the requested behavior before opening source. Follow 
 ### Monster change
 
 * Is the request about configured content rather than live execution?
-  * Monster attributes/AI selector/image identity → `LibraryCore/SystemModels/MonsterInfo.cs`, `MonsterInfoStat.cs`, `Server/Views/MonsterInfoView.cs`. [Content editors](CONTENT_AND_EDITORS.md).
+  * Monster attributes/AI selector/image identity → `LibraryCore/SystemModels/MonsterInfo.cs`, `MonsterInfoStat.cs`. [Content editors](CONTENT_AND_EDITORS.md).
   * Spawn or drop definitions → `RespawnInfo.cs` / `DropInfo.cs`; follow `Map.cs: SpawnInfo.DoSpawn` or server `MonsterObject.Drop` only if execution changes. [Monsters and spawning](gameplay/COMBAT_AND_MAGIC.md#monsters-and-spawning).
 * Is it live targeting/combat/AI?
   * Shared behavior → `ServerLibrary/Models/MonsterObject.cs: ProcessSearch/ProcessTarget/ShouldAttackTarget/CanAttackTarget`. [Monster runtime](SERVER_RUNTIME.md#monster-extension-pattern).
@@ -36,7 +36,7 @@ Choose the branch matching the requested behavior before opening source. Follow 
 ### Magic/spell change
 
 * Is it data rather than execution?
-  * Shared spell definition → `LibraryCore/SystemModels/MagicInfo.cs`, `Server/Views/MagicInfoView.cs`. [Content editors](CONTENT_AND_EDITORS.md).
+  * Shared spell definition → `LibraryCore/SystemModels/MagicInfo.cs`. [Content editors](CONTENT_AND_EDITORS.md).
   * Learned level/experience → `ServerLibrary/DBModels/UserMagic.cs`; if exposed, `ToClientInfo` → `Globals.cs: ClientUserMagic` and learned-state updates. [Spells and learned magic](gameplay/COMBAT_AND_MAGIC.md#spells-and-learned-magic).
 * Is it server behavior?
   * Spell-specific cast/completion/damage → `ServerLibrary/Models/MagicObject.cs` and selected `Models/Magics` class; `Wizard/FireBall.cs: MagicCast/MagicComplete` is an example. [Combat and magic](gameplay/COMBAT_AND_MAGIC.md).
@@ -47,7 +47,7 @@ Choose the branch matching the requested behavior before opening source. Follow 
 
 ### Map/world change
 
-* Is it configured world data? → `LibraryCore/SystemModels/MapInfo.cs`, MapRegion/MovementInfo/SafeZoneInfo and their Server/Views editors. [World and movement](gameplay/WORLD_AND_MOVEMENT.md).
+* Is it configured world data? → `LibraryCore/SystemModels/MapInfo.cs`, MapRegion/MovementInfo/SafeZoneInfo and the web admin content editor. [World and movement](gameplay/WORLD_AND_MOVEMENT.md).
 * Is it live server behavior?
   * Cells, occupancy or object lifecycle → `ServerLibrary/Models/Map.cs: Map/Cell`, `MapObject.CurrentCell/Spawn/Despawn`. [Server runtime](SERVER_RUNTIME.md#object-hierarchy-and-lifetime).
   * Movement/teleport rules → server `PlayerObject.Move/Teleport` and SConnection validation; follow client `UserObject` prediction/CConnection reconciliation when movement semantics change. [Movement flow](gameplay/WORLD_AND_MOVEMENT.md#movement-maps-and-teleportation).
@@ -70,7 +70,7 @@ Choose the branch matching the requested behavior before opening source. Follow 
 
 * Must the value survive reloads?
   * Yes → Which owner stores it?
-    * Shared definition → `LibraryCore/SystemModels` in System.db, edited through the System-mode `Server/SMain.cs` session. [Definition ownership](DATA_MODEL.md).
+    * Shared definition → `LibraryCore/SystemModels` in System.db, edited through the web admin's System-mode editor session (`ServerCore/WebAdmin/DbEditor.cs`). [Definition ownership](DATA_MODEL.md).
     * Server user state → `ServerLibrary/DBModels` in Users.db through `SEnvir.Session`. [MirDB mechanics](DATA_MODEL.md#mirdb-mechanics).
     * Client MirDB preference → `Client/UserModels` through `CEnvir.LoadDatabase`'s Users-mode session under Data; this is separate from server Users.db. [Client session](DATA_MODEL.md#global-registries-and-load-ownership).
   * No → What owns the value?
@@ -117,7 +117,7 @@ Source routes: [quests](gameplay/QUESTS_AND_PROGRESSION.md), [crafting](gameplay
 | Client preference/window setting | No | No | Yes: Client/UserModels | No | No | Yes: setting consumer | No | No |
 | New image library | No | No | No | No | Maybe: model draw site | Maybe: control draw site | Yes: Libraries/reader | Usually: LibraryEditor |
 | New image codec | No | No | No | No | No | Maybe: preview options | Yes: ZL reader/metadata | Yes: paired writer |
-| Editor-only presentation change | No | No | No | No | No | No: game UI | No | Yes: Server/Views |
+| Editor-only presentation change | No | No | No | No | No | No: game UI | No | Yes: ServerCore/wwwroot |
 
 Definition-only rows assume distribution through System.db; if a value becomes per-instance or needs a new runtime payload, also follow that state/packet row. Pure presentation rows assume existing authoritative timing/state; gameplay changes require the corresponding server row.
 
@@ -145,7 +145,7 @@ Definition-only rows assume distribution through System.db; if a value becomes p
 3. `PlayerObject.Magic`, learned `DBModels/UserMagic.cs`, cooldown/resource validation and delayed actions. Do not apply damage in the client effect callback.
 4. `C.Magic → SConnection.Process → PlayerObject.Magic → S.ObjectMagic/ObjectProjectile` and `CConnection.Process` handlers. Add fields only if existing action data cannot express the feature; then audit serialization on both ends.
 5. `Client/Models/PlayerObject.cs` magic cases and `MirEffect/MirProjectile/SpellObject`, plus `LibraryCore/FrameSet.cs`, Libraries.cs image mapping and `Client/Envir/DXSoundManager.cs` if audio changes.
-6. `Views/MagicDialog.cs`, MagicBarDialog and `Server/Views/MagicInfoView.cs`; author/inspect the icon/effect library in LibraryEditor and distribute assets/System.db.
+6. `Views/MagicDialog.cs`, MagicBarDialog; author/inspect the icon/effect library in LibraryEditor and distribute assets/System.db.
 
 ## Monster change
 

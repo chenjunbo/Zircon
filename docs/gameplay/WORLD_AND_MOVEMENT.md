@@ -44,4 +44,4 @@ Start at the selected feature's anchors; packet lists are entry points, not exha
 * **Definitions / state:** Defs EventInfo.cs; server `Envir/Events/EventInfoHandler.cs`, interfaces, Attributes, Actions and Triggers; SEnvir.EventHandler.
 * **Flow:** EventInfoHandler discovers concrete trigger/action implementations through interfaces plus attributes and builds name/type mappings. Runtime calls such as time/minute processing invoke configured behavior; client effects depend on the chosen action, not a universal event packet.
 * **Commands:** `ServerLibrary/Envir/Commands/PlayerCommandHandler.cs` and neighboring handlers; P.Chat and SEnvir.CommandHandler are starting call sites.
-* **Start here:** EventInfoHandler.cs; EventInfo.cs; matching action/trigger implementation; `Server/Views/EventInfoView.cs`. This is separate from PluginCore's editor-extension loader.
+* **Start here:** EventInfoHandler.cs; EventInfo.cs; matching action/trigger implementation; the event tables in the web admin content editor. This is separate from PluginCore's editor-extension loader.

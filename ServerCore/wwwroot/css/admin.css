@@ -239,3 +239,6 @@ tr.clickable:hover { background: var(--accent-soft); }
 .mv-canvas.mv-over { opacity: 0.45; }
 .mv-hover { font-variant-numeric: tabular-nums; }
 [hidden].mv-wrap, .toolbar[hidden] { display: none; }
+
+.plugin-action { border-top: 1px solid var(--border); padding: 8px 0; }
+.plugin-action:first-of-type { border-top: 0; }

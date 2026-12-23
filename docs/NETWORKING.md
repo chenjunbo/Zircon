@@ -62,7 +62,7 @@ Observers are explicit (`Observed`, `Observers`, `ObserverPacket`, client `GameS
 
 `ServerLibrary/Envir/WebServer.cs` implements HttpListener paths for account operations, payment notifications and an optional SystemDBSync upload. Account commands are queued to `WebCommandQueue` and consumed by `WebServer.Process` from SEnvir; inspect the specific callback because some account reads occur there too. These paths are separate from Packet/BaseConnection.
 
-SystemDBSync's caller is **`Server/Views/SyncForm.cs`**, which posts the editor System.db to another server with its configured sync key. The endpoint validates enablement, method/body, declared size (10 MiB limit) and key, backs up/replaces the file. It does not reload the already-created simulation collections in that handler. This is not a game-client database-download endpoint. Client definition copying/version display is documented in [CONTENT_AND_EDITORS](CONTENT_AND_EDITORS.md).
+SystemDBSync's caller is the web admin's **`ServerCore/WebAdmin/SyncEndpoints.cs`** (`POST /api/sync/remote`), which posts the saved System.db to another server with its configured sync key. The endpoint validates enablement, method/body, declared size (10 MiB limit) and key, backs up/replaces the file. It does not reload the already-created simulation collections in that handler. This is not a game-client database-download endpoint. Client definition copying/version display is documented in [CONTENT_AND_EDITORS](CONTENT_AND_EDITORS.md).
 
 ## Adding a client action
 

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- P3-5: an example editor plugin (Plugin.Sample.dll), used by T-WEB and T-PLUGIN and as the docs/PLUGINS.md example. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Plugin.Sample</AssemblyName>
+    <RootNamespace>Plugin.Sample</RootNamespace>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\PluginCore\PluginCore.csproj" Private="false" />
+    <ProjectReference Include="..\..\LibraryCore\LibraryCore.csproj" Private="false" />
+  </ItemGroup>
+</Project>

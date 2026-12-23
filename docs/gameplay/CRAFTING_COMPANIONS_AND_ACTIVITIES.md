@@ -18,7 +18,7 @@ Start at the selected feature's anchors; packet lists are entry points, not exha
 
 * **Definitions:** Defs CraftingInfo.cs: CraftingRecipeInfo, CraftingIngredientInfo, CraftingLevelInfo; ItemInfo; Stat.CraftingSuccess.
 * **Server / persistence:** `ServerLibrary/Models/PlayerObject.Crafting.cs`; CharacterInfo crafting level/experience/favourite recipe; P.Process invokes ProcessCrafting.
-* **Client / UI:** Views CraftingDialogs.cs and CharacterDialog.cs; UserObject crafting progression; GameScene registers recipe/progress boxes. Editor: Server/Views/CraftingInfoView.cs and designer.
+* **Client / UI:** Views CraftingDialogs.cs and CharacterDialog.cs; UserObject crafting progression; GameScene registers recipe/progress boxes. Editor: the web admin content editor (Crafting tables).
 * **Packets / flow:** C.CraftingStart → StartCrafting → S.CraftingStarted; ProcessCrafting on completion → item/currency changes and S.CraftingEnded. C.CraftingSetFavourite → S.CraftingState; C.CraftingCancel ends current work.
 * **Important:** server checks recipe/materials/output capacity before starting and again at completion; consumes ingredients/gold before rolling success. Valid designs have 1–5 distinct positive ingredient entries. Death/despawn cancels; auto-path is cancelled at start.
 * **Start here:** PlayerObject.Crafting.cs; CraftingInfo.cs; CraftingDialogs.cs; CConnection crafting handlers; CraftingInfoView.cs.
@@ -42,4 +42,4 @@ Start at the selected feature's anchors; packet lists are entry points, not exha
 * **Definitions / persistence:** ConfigReader and client/server Config.cs; client UserModels KeyBindInfo/WindowSetting/ChatTab settings; Defs HelpInfo.cs.
 * **Client / UI:** CEnvir.GetKeyAction/CheckKeyBinds, GameScene key handling; Controls DXConfigWindow/DXKeyBindWindow; Views HelpDialog.cs.
 * **Flow:** preferences are loaded/saved locally; HelpInfo comes through system data. A key can trigger an existing gameplay packet but adding a key binding does not inherently require a new protocol.
-* **Start here:** Client/UserModels/KeyBindInfo.cs; CEnvir.GetKeyAction; owning scene/dialog; Server/Views/HelpInfoView.cs for help content.
+* **Start here:** Client/UserModels/KeyBindInfo.cs; CEnvir.GetKeyAction; owning scene/dialog; HelpInfo in the web admin content editor for help content.

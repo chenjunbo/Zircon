@@ -110,6 +110,7 @@ namespace Server.WebAdmin
             ItemEndpoints.Map(app);
             ClientDataEndpoints.Map(app);
             PatchEndpoints.Map(app);
+            PluginEndpoints.Map(app); // P3-5
         }
 
         private static async Task<IResult> GetHealth()

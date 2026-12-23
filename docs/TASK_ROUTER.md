@@ -23,7 +23,7 @@ After [AGENTS](../AGENTS.md), choose one starting guide by intent. Source names 
 | tooltip | [Client UI](CLIENT_UI.md) | Client/Scenes/GameScene.cs: CreateItemLabel / magic hints |
 | client translation, language, localization, local UI/game message or error text | [Client UI](CLIENT_UI.md) | Owning dialog/caller → Client/Envir/Translations/StringMessages.cs and EnglishMessages.cs / ChineseMessages.cs |
 | server-generated chat, system message, rejection text | [Server runtime](SERVER_RUNTIME.md) | Sending caller / SConnection.Language → ServerLibrary/Envir/Translations/StringMessages.cs and language implementations |
-| NPC dialogue, content text | [Content/editors](CONTENT_AND_EDITORS.md#game-data-editing-is-in-server) | LibraryCore/SystemModels/NPCInfo.cs: NPCPage.Say; Server/Views/NPCPageView.cs / NPCInfoView.cs; other definition text → owning SystemModel/view |
+| NPC dialogue, content text | [Content/editors](CONTENT_AND_EDITORS.md#game-data-editing-is-in-the-web-admin) | LibraryCore/SystemModels/NPCInfo.cs: NPCPage.Say; edited in the web admin content editor; other definition text → owning SystemModel |
 | config, configuration, default setting or option (client/server files) | [Config serialization](DATA_MODEL.md#other-serialization-boundaries) | Client/Envir/Config.cs or ServerLibrary/Envir/Config.cs → LibraryCore/ConfigReader.cs section/key loading and saving |
 | persisted client preference, key bind, remembered window position | [Data model](DATA_MODEL.md#first-files-and-boundaries) | Client/UserModels/KeyBindInfo.cs / WindowSetting.cs; Client/Envir/CEnvir.cs client MirDB session, not server Users.db |
 | sound, audio, music, effect sound | [Sound/playback ownership](RENDERING_AND_ASSETS.md#resource-lifetime-and-drawing) | Client/Envir/DXSoundManager.cs mappings and triggering caller; DXSound.cs playback/cache; Tools/convert_audio_to_ogg.cmd conversion |
@@ -31,10 +31,10 @@ After [AGENTS](../AGENTS.md), choose one starting guide by intent. Source names 
 | launcher, patch, updater, client update, patch manifest | [Patching boundary](CONTENT_AND_EDITORS.md#patching-boundary) | Launcher/LMain.cs downloads/launches; Patcher/PMain.cs replaces launcher; PatchManager/PMain.cs publishes manifests/payloads; paired PatchInformation.cs files |
 | packet, sync, send, receive | [Networking](NETWORKING.md) | LibraryCore/Network packets / SConnection / CConnection |
 | DBObject, persisted, save/load | [Data model](DATA_MODEL.md) | LibraryCore/MirDB / SystemModels / ServerLibrary/DBModels by owner |
-| System.db | [Data model](DATA_MODEL.md), then [content flow](CONTENT_AND_EDITORS.md#how-definitions-reach-runtime) if distributing | LibraryCore/SystemModels / Server/Views |
+| System.db | [Data model](DATA_MODEL.md), then [content flow](CONTENT_AND_EDITORS.md#how-definitions-reach-runtime) if distributing | LibraryCore/SystemModels / ServerCore/WebAdmin/DbEditor.cs |
 | Users.db | [Data model](DATA_MODEL.md) | ServerLibrary/DBModels; Client/UserModels for client preferences |
-| editor field | [Content/editors](CONTENT_AND_EDITORS.md) | Server/Views model view and designer |
-| plugin | [Plugins](PLUGINS.md) | PluginCore / Server/SMain.cs host |
+| editor field | [Content/editors](CONTENT_AND_EDITORS.md) | ServerCore/WebAdmin/DbEditor.cs (fields are read from the model) |
+| plugin | [Plugins](PLUGINS.md) | PluginCore / ServerCore/WebAdmin/PluginEndpoints.cs host |
 
 ## Do not route by keyword alone
 

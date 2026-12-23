@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../ServerLibrary/ServerLibrary.csproj" />
+    <!-- P3-5: built so its Plugin.Sample.dll can be put next to the test servers. -->
+    <ProjectReference Include="../PluginSample/PluginSample.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../../Tools/SeedTestDatabase/Seed.cs" Link="Seed.cs" />
   </ItemGroup>
 </Project>

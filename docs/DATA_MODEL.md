@@ -4,7 +4,7 @@
 
 | Kind | Authority / consumer |
 | --- | --- |
-| Shared content definitions | `LibraryCore/SystemModels`; edited by `Server/Views`; read by server simulation and client system database |
+| Shared content definitions | `LibraryCore/SystemModels`; edited in the web admin content editor (`ServerCore/WebAdmin/DbEditor.cs`); read by server simulation and client system database |
 | Server persisted state | `ServerLibrary/DBModels`; owned by `SEnvir.Session` and runtime objects |
 | Transfer/client structures | `LibraryCore/Globals.cs`: `ClientUserItem`, `ClientUserMagic`, `ClientUserQuest`, `ClientBuffInfo`, etc.; packet serialization |
 | Client preferences | `Client/UserModels/{WindowSetting,KeyBindInfo,ChatTabPageSetting,ChatTabControlSetting}.cs`; client MirDB session |
@@ -71,12 +71,12 @@ All paths below are under `LibraryCore/SystemModels/`; several files contain mul
 
 `LibraryCore/Globals.cs` contains shared-definition collection references plus constants and transfer types. It is process-local static state, not a shared server/client memory store. `Client/Envir/CEnvir.cs: LoadDatabase` creates a Users-mode session under `Data`, initializes LibraryCore and client preference assemblies, assigns Globals collections, then marks loading complete. Its system definitions are read-only through that mode; client preferences are user data.
 
-`ServerLibrary/Envir/SEnvir.cs` owns simulation Session and its explicit system/user collection fields (`CharacterInfoList`, `UserItemList`, etc.). `Server/SMain.cs` creates its own System-mode editor Session. Do not treat editor bindings as the live simulation's object references; inspect save/reload behavior for a proposed live-edit change.
+`ServerLibrary/Envir/SEnvir.cs` owns simulation Session and its explicit system/user collection fields (`CharacterInfoList`, `UserItemList`, etc.). The web admin's `ServerCore/WebAdmin/DbEditor.cs` creates its own System-mode editor Session. Do not treat editor bindings as the live simulation's object references; inspect save/reload behavior for a proposed live-edit change.
 
 Needs verification: compatibility with any particular deployed System.db/Users.db requires those database files and a migration roundtrip; source inspection alone cannot establish their contents.
 
 ## Other serialization boundaries
 
-* Session reads/writes through `LibraryCore/Encryption.cs`. With a key configured, its writer uses AES and prepends an IV; the reader uses its existing header detection and requires the key for encrypted input. `Server/Views/DatabaseEncryptionForm.cs` initializes a Both-mode session and rewrites using the selected key. This is database encoding, not game-packet encryption. Type/namespace changes must account for the reader's header detection as well as DBMapping type names.
+* Session reads/writes through `LibraryCore/Encryption.cs`. With a key configured, its writer uses AES and prepends an IV; the reader uses its existing header detection and requires the key for encrypted input. `ServerLibrary/Envir/DatabaseEncryption.cs` (web admin settings page, `EncryptionEndpoints.cs`) checks, backs up and rewrites both files with the selected key. This is database encoding, not game-packet encryption. Type/namespace changes must account for the reader's header detection as well as DBMapping type names.
 * `LibraryCore/ConfigReader.cs` discovers `[ConfigPath]` classes, `[ConfigSection]` properties and `[ConfigPropertyIgnore]`, reading/writing section/key text. Renaming a config property/section affects the file key; inspect its conversion and culture handling, not MirDB attributes. Canonical declarations: `Client/Envir/Config.cs`, `ServerLibrary/Envir/Config.cs`.
 * Image containers and patch manifests have independent formats and paired readers/writers; see [RENDERING_AND_ASSETS](RENDERING_AND_ASSETS.md) and [CONTENT_AND_EDITORS](CONTENT_AND_EDITORS.md).
