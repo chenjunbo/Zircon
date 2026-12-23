@@ -178,6 +178,7 @@ namespace Shared.Rendering
         }
         internal static RenderingHostSettings HostSettings => Settings;
         internal static Control RenderTarget => _context?.RenderTarget;
+        internal static IRenderWindow Window => _context?.Window;
         private static RenderingHostSettings Settings => _context?.Settings ?? DefaultSettings;
         private static readonly RenderingHostSettings DefaultSettings = new();
 
@@ -549,18 +550,16 @@ namespace Shared.Rendering
                 SetActiveSession(null);
         }
 
-        public static void RunMessageLoop(Form form, Action loop)
+        /// <summary>Shows the game window (the context's) and runs <paramref name="loop"/> once per frame until it closes.</summary>
+        public static void RunMessageLoop(Action loop)
         {
             if (_activePipeline == null)
                 throw new InvalidOperationException("No rendering pipeline has been initialized.");
 
-            if (form == null)
-                throw new ArgumentNullException(nameof(form));
-
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
 
-            _activePipeline.RunMessageLoop(form, loop);
+            _activePipeline.RunMessageLoop(_context.Window, loop);
         }
 
         public static bool RenderFrame(Action drawScene)

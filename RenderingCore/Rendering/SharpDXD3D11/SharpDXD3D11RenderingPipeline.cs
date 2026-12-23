@@ -77,14 +77,17 @@ namespace Shared.Rendering.SharpDXD3D11
         {
             if (context == null)
                 throw new ArgumentNullException(nameof(context));
+            if (context.RenderTarget == null)
+                throw new NotSupportedException("The SharpDX pipelines need a WinForms game window.");
 
             SharpDXD3D11Manager.Create();
         }
 
-        public void RunMessageLoop(Form form, Action loop)
+        public void RunMessageLoop(IRenderWindow window, Action loop)
         {
-            if (form == null)
-                throw new ArgumentNullException(nameof(form));
+            // The SharpDX pipelines run only in a WinForms window (Windows).
+            Form form = (window as WinFormsRenderWindow)?.Form
+                ?? throw new NotSupportedException("The SharpDX pipelines need a WinForms game window.");
 
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));

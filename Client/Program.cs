@@ -73,7 +73,7 @@ namespace Client
 
             DXControl.ActiveScene = new LoginScene(Config.ExtendedLogin ? Config.GameSize : Config.IntroSceneSize);
 
-            RenderingPipelineManager.RunMessageLoop(CEnvir.Target, CEnvir.GameLoop);
+            RenderingPipelineManager.RunMessageLoop(CEnvir.GameLoop);
 
             CEnvir.Session?.Save(true);
             CEnvir.Unload();

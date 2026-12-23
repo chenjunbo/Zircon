@@ -156,23 +156,16 @@ namespace Shared.Rendering.SilkVulkan
             _currentTarget = _backBufferTargets.Length > 0 ? _backBufferTargets[0] : null;
         }
 
-        public void RunMessageLoop(Form form, Action loop)
+        public void RunMessageLoop(IRenderWindow window, Action loop)
         {
-            if (form == null)
-                throw new ArgumentNullException(nameof(form));
+            if (window == null)
+                throw new ArgumentNullException(nameof(window));
 
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
 
-            void Tick(object sender, EventArgs args)
+            void ApplyStartupPlacement()
             {
-                while (AppStillIdle)
-                    loop();
-            }
-
-            void ApplyStartupPlacement(object sender, EventArgs args)
-            {
-                form.Shown -= ApplyStartupPlacement;
                 Size configuredGameSize = HostSettings.GameSize;
 
                 RenderingPipelineManager.HostSettings.GameSize = RenderingPipelineManager.HostSettings.ActiveSceneSize;
@@ -184,17 +177,7 @@ namespace Shared.Rendering.SilkVulkan
                 RenderingPipelineManager.HostSettings.GameSize = configuredGameSize;
             }
 
-            Application.Idle += Tick;
-            form.Shown += ApplyStartupPlacement;
-            try
-            {
-                Application.Run(form);
-            }
-            finally
-            {
-                Application.Idle -= Tick;
-                form.Shown -= ApplyStartupPlacement;
-            }
+            window.Run(loop, ApplyStartupPlacement);
         }
 
         public bool RenderFrame(Action drawScene)
@@ -332,13 +315,13 @@ namespace Shared.Rendering.SilkVulkan
         public void SetResolution(Size size)
         {
             Size physicalSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(size, RenderingPipelineManager.GetSelectedScreen());
-            bool needsResize = _context.RenderTarget.ClientSize != physicalSize;
+            bool needsResize = _context.Window.ClientSize != physicalSize;
             if (!needsResize && size == RenderingPipelineManager.HostSettings.GameSize)
                 return;
 
             RenderingPipelineManager.HostSettings.GameSize = size;
             if (needsResize && !RenderingPipelineManager.HostSettings.FullScreen)
-                _context.RenderTarget.ClientSize = physicalSize;
+                _context.Window.ClientSize = physicalSize;
 
             ApplyWindowStyle();
             ApplyWindowBounds();
@@ -359,7 +342,7 @@ namespace Shared.Rendering.SilkVulkan
 
         private void CenterOnSelectedMonitor(bool force)
         {
-            if (_context?.RenderTarget is not Form renderForm)
+            if (_context?.Window is not { IsTopLevel: true } renderForm)
                 return;
 
             Screen selectedScreen = GetSelectedScreen();
@@ -376,7 +359,6 @@ namespace Shared.Rendering.SilkVulkan
             int x = bounds.X + (bounds.Width - renderForm.Width) / 2;
             int y = bounds.Y + (bounds.Height - renderForm.Height) / 2;
 
-            renderForm.StartPosition = FormStartPosition.Manual;
             renderForm.Location = new Point(x, y);
         }
 
@@ -1242,7 +1224,7 @@ namespace Shared.Rendering.SilkVulkan
             {
                 SType = StructureType.Win32SurfaceCreateInfoKhr,
                 Hinstance = GetModuleHandle(null),
-                Hwnd = _context.RenderTarget.Handle
+                Hwnd = _context.Window.Handle
             };
 
             Check(_win32SurfaceApi.CreateWin32Surface(_instance, in createInfo, null, out _surface), "create Win32 Vulkan surface");
@@ -3022,7 +3004,7 @@ namespace Shared.Rendering.SilkVulkan
 
         private Size GetTargetSize()
         {
-            Size size = _context.RenderTarget.ClientSize;
+            Size size = _context.Window.ClientSize;
             return new Size(Math.Max(size.Width, 1), Math.Max(size.Height, 1));
         }
 
@@ -3113,21 +3095,21 @@ namespace Shared.Rendering.SilkVulkan
 
         private void ApplyWindowStyle()
         {
-            if (_context?.RenderTarget is not Form renderForm)
+            if (_context?.Window is not { IsTopLevel: true } renderForm)
                 return;
 
-            renderForm.FormBorderStyle = (RenderingPipelineManager.HostSettings.FullScreen || RenderingPipelineManager.HostSettings.Borderless) ? FormBorderStyle.None : FormBorderStyle.FixedDialog;
+            renderForm.Frame = (RenderingPipelineManager.HostSettings.FullScreen || RenderingPipelineManager.HostSettings.Borderless) ? RenderWindowFrame.None : RenderWindowFrame.FixedDialog;
             renderForm.MaximizeBox = false;
         }
 
         private bool ApplyWindowBounds(bool forceCenter = false)
         {
-            if (_context?.RenderTarget == null)
+            if (_context?.Window == null)
                 return true;
 
             if (RenderingPipelineManager.HostSettings.FullScreen)
             {
-                if (_context.RenderTarget is not Form renderForm)
+                if (_context.Window is not { IsTopLevel: true } renderForm)
                     return false;
 
                 Screen screen = GetSelectedScreen();
@@ -3138,7 +3120,6 @@ namespace Shared.Rendering.SilkVulkan
                     return false;
 
                 screen = DisplayModeManager.GetScreenByDeviceName(deviceName, GetSelectedScreen());
-                renderForm.StartPosition = FormStartPosition.Manual;
                 renderForm.Bounds = RenderingPipelineManager.GetMonitorDisplayBounds(deviceName, screen.Bounds);
                 return true;
             }
@@ -3147,8 +3128,8 @@ namespace Shared.Rendering.SilkVulkan
 
             Screen selectedScreen = GetSelectedScreen();
             Size physicalWindowSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(RenderingPipelineManager.HostSettings.GameSize, selectedScreen);
-            if (_context.RenderTarget.ClientSize != physicalWindowSize)
-                _context.RenderTarget.ClientSize = physicalWindowSize;
+            if (_context.Window.ClientSize != physicalWindowSize)
+                _context.Window.ClientSize = physicalWindowSize;
 
             if (forceCenter || !IsWindowOnScreen(selectedScreen))
                 CenterOnSelectedMonitor(forceCenter);
@@ -3158,10 +3139,10 @@ namespace Shared.Rendering.SilkVulkan
 
         private bool IsWindowOnScreen(Screen screen)
         {
-            if (screen == null || _context?.RenderTarget == null)
+            if (screen == null || _context?.Window == null)
                 return false;
 
-            Rectangle currentBounds = _context.RenderTarget.Bounds;
+            Rectangle currentBounds = _context.Window.Bounds;
             Rectangle screenBounds = RenderingPipelineManager.GetMonitorDisplayBounds(screen);
 
             return screenBounds.IntersectsWith(currentBounds);

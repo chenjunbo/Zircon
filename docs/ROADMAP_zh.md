@@ -393,7 +393,9 @@
   - 顺带修了一个原有的小问题：DirectSound 停止时原来先把位置设回 0 再停，停下前会多播一点点，位置不在开头；现在先停再回到开头。
   - 测试：T-AUDIO 39 项（新增，见测试表）；T-EDIT 62、T-PLAT 19、T-TEXT 28、LabelRenderingChecks 通过；整个解决方案 0 错误，警告都是原有的。
   - 验收：背景音乐、技能音效、音量设置都正常
-- [ ] **P4-5 窗口和消息循环换成 Silk.NET**（Windows 上先用 Silk 加 D3D11 或 Vulkan 跑通）
+- [ ] **P4-5 窗口和消息循环换成 Silk.NET**（Windows 上先用 Silk 加 D3D11 或 Vulkan 跑通）。进行中：
+  - 第 1 步（2026-12-23）：渲染层的窗口接口 `IRenderWindow`（`RenderingCore/Rendering/RenderWindow.cs`：窗口句柄、客户区大小、位置、边框、置顶、消息循环）。Silk 的 D3D11 和 Vulkan 两条管线改走这个接口，不再直接用 WinForms 窗体；SharpDX 的两条旧管线只在 Windows 上用，继续要 WinForms 窗体（不是 WinForms 窗口时初始化会失败，自动换下一条管线）。现在的实现 `WinFormsRenderWindow` 包着原来的窗体，消息循环、启动时摆放窗口的代码原样搬进去，行为不变。测试：整个解决方案 0 错误；LabelRenderingChecks 像素对比、T-EDIT 62 通过；真实客户端（测试数据目录里）启动 12 秒正常跑游戏循环，没有新错误。
+  - 还剩：显示器（`Screen`）换成自己的类型；Silk.NET 窗口（SDL）实现 `IRenderWindow`；键盘、鼠标、输入法从 SDL 事件转成游戏的按键事件；配置开关，默认仍用 WinForms 窗口。
 - [ ] **P4-6 RenderingCore 的 Vulkan 后端跨平台化**（从 Silk 窗口创建 surface）
 - [ ] **P4-7 macOS 构建**：`osx-arm64` / `osx-x64` 发布、打包 MoltenVK、做成 .app，签名问题在这一步说明
   - 验收：在 Mac 上实际登录并进入游戏（需要你提供 Mac 测试机，或者由你来测）
@@ -502,6 +504,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-23 | P4-5 第 1 步 | 渲染层窗口接口 `IRenderWindow`，Silk D3D11/Vulkan 管线改走接口，`WinFormsRenderWindow` 包原窗体（行为不变）；`RunMessageLoop` 不再传窗体 | 解决方案 0 错误；LabelRenderingChecks 像素对比通过；T-EDIT 62；真实客户端启动 12 秒正常，无新错误 |
 | 2026-12-23 | P4-4（代码） | 声音接口（设备/声音/声道），DirectSound 和 OpenAL Soft 两种实现；非 PCM16 格式转换，MP3 用 NLayer；OpenAL 下失去焦点静音；配置 `AudioEngine=DirectSound/OpenAL`（默认 DirectSound）；修 DirectSound 停止后位置不归零 | T-AUDIO：39（新增，OpenAL 混音写进 wav 文件后分析音高/时长/音量/循环/停止/叠加/后台静音，7 种 wav 格式经 DXSound 播放，DirectSound 静音回归）；T-EDIT 62、T-PLAT 19、T-TEXT 28、LabelRenderingChecks 通过；整个解决方案 0 错误；真实客户端用 `AudioEngine=OpenAL` 待你实测 |
 | 2026-12-23 | P4-3（代码） | 自研文本框：`DXTextBox.TextBox` 改成 `ITextInput` 接口，调用方不再碰 WinForms 框；编辑逻辑 `TextEditModel`；自研框用 MirText 画字、选区、光标，支持多行换行滚动、鼠标选字、中文输入法（光标处候选窗）、剪贴板；配置 `TextInput=Native/Own`（默认 Native） | T-EDIT：62（新增，编辑逻辑 34 + 离屏窗口里的真实输入框 28，GDI 和 Skia 两种引擎各画一遍）；LabelRenderingChecks 通过；T-PLAT 19、T-TEXT 28、T-PATCH 32；整个解决方案 0 错误；真实客户端用 `TextInput=Own` 待你实测 |
 | 2026-12-23 | P4-2（代码） | SkiaSharp 文字引擎（按 GDI 规则排版、中文回退字体、模拟粗体），`DXLabel` 改走文字画布，配置 `TextEngine=GDI/Skia`（默认 GDI） | T-TEXT：28（新增）；LabelRenderingChecks 像素对比通过；T-PLAT 19；对比图人工看过；真实客户端用 Skia 待你实测 |

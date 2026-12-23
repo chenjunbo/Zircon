@@ -139,7 +139,7 @@ namespace Shared.Rendering.SilkD3D11
             _dxgi = DXGI.GetApi();
 #pragma warning restore CS0618
             CreateDevice();
-            Check(_factory.MakeWindowAssociation(_context.RenderTarget.Handle, DxgiMwaNoAltEnter), "configure D3D11 window association");
+            Check(_factory.MakeWindowAssociation(_context.Window.Handle, DxgiMwaNoAltEnter), "configure D3D11 window association");
             CreateSwapChain();
             CreateTargets();
             CreateShadersAndState();
@@ -147,22 +147,16 @@ namespace Shared.Rendering.SilkD3D11
             LoadTextures();
         }
 
-        public void RunMessageLoop(Form form, Action loop)
+        public void RunMessageLoop(IRenderWindow window, Action loop)
         {
-            if (form == null)
-                throw new ArgumentNullException(nameof(form));
+            if (window == null)
+                throw new ArgumentNullException(nameof(window));
+
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
 
-            void Tick(object sender, EventArgs args)
+            void ApplyStartupPlacement()
             {
-                while (AppStillIdle)
-                    loop();
-            }
-
-            void ApplyStartupPlacement(object sender, EventArgs args)
-            {
-                form.Shown -= ApplyStartupPlacement;
                 Size configuredGameSize = RenderingPipelineManager.HostSettings.GameSize;
 
                 RenderingPipelineManager.HostSettings.GameSize = RenderingPipelineManager.HostSettings.ActiveSceneSize;
@@ -174,17 +168,7 @@ namespace Shared.Rendering.SilkD3D11
                 RenderingPipelineManager.HostSettings.GameSize = configuredGameSize;
             }
 
-            Application.Idle += Tick;
-            form.Shown += ApplyStartupPlacement;
-            try
-            {
-                Application.Run(form);
-            }
-            finally
-            {
-                Application.Idle -= Tick;
-                form.Shown -= ApplyStartupPlacement;
-            }
+            window.Run(loop, ApplyStartupPlacement);
         }
 
         public bool RenderFrame(Action drawScene)
@@ -228,13 +212,13 @@ namespace Shared.Rendering.SilkD3D11
         public void SetResolution(Size size)
         {
             Size physicalSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(size, RenderingPipelineManager.GetSelectedScreen());
-            bool targetAlreadySized = _context.RenderTarget == null || _context.RenderTarget.ClientSize == physicalSize || RenderingPipelineManager.HostSettings.FullScreen;
+            bool targetAlreadySized = _context.Window == null || _context.Window.ClientSize == physicalSize || RenderingPipelineManager.HostSettings.FullScreen;
             if (targetAlreadySized && _backBufferSize == physicalSize && RenderingPipelineManager.HostSettings.GameSize == size)
                 return;
 
             RenderingPipelineManager.HostSettings.GameSize = size;
-            if (!RenderingPipelineManager.HostSettings.FullScreen && _context.RenderTarget != null && _context.RenderTarget.ClientSize != physicalSize)
-                _context.RenderTarget.ClientSize = physicalSize;
+            if (!RenderingPipelineManager.HostSettings.FullScreen && _context.Window != null && _context.Window.ClientSize != physicalSize)
+                _context.Window.ClientSize = physicalSize;
 
             ApplyWindowStyle();
             ApplyWindowBounds(false);
@@ -1080,7 +1064,7 @@ namespace Shared.Rendering.SilkD3D11
                 SampleDesc = new SampleDesc(1, 0),
                 BufferUsage = 0x20,
                 BufferCount = 1,
-                OutputWindow = _context.RenderTarget.Handle,
+                OutputWindow = _context.Window.Handle,
                 Windowed = new Bool32(true),
                 SwapEffect = SwapEffect.Discard,
                 Flags = DxgiSwapChainFlagAllowModeSwitch
@@ -1701,7 +1685,7 @@ namespace Shared.Rendering.SilkD3D11
 
         private Size GetTargetSize()
         {
-            Size size = _context.RenderTarget.ClientSize;
+            Size size = _context.Window.ClientSize;
             if (RenderingPipelineManager.HostSettings.FullScreen)
             {
                 Screen screen = RenderingPipelineManager.GetSelectedScreen();
@@ -1739,18 +1723,18 @@ namespace Shared.Rendering.SilkD3D11
 
         private void ApplyWindowStyle()
         {
-            if (_context?.RenderTarget is not Form form)
+            if (_context?.Window is not { IsTopLevel: true } form)
                 return;
 
             bool fullScreen = RenderingPipelineManager.HostSettings.FullScreen || RenderingPipelineManager.HostSettings.Borderless;
-            form.FormBorderStyle = fullScreen ? FormBorderStyle.None : FormBorderStyle.FixedSingle;
+            form.Frame = fullScreen ? RenderWindowFrame.None : RenderWindowFrame.FixedSingle;
             form.ControlBox = !fullScreen;
             form.TopMost = RenderingPipelineManager.HostSettings.FullScreen;
         }
 
         private void ApplyWindowBounds(bool forceCenter = false)
         {
-            if (_context?.RenderTarget is not Form form)
+            if (_context?.Window is not { IsTopLevel: true } form)
                 return;
 
             if (RenderingPipelineManager.HostSettings.FullScreen)
@@ -1763,7 +1747,6 @@ namespace Shared.Rendering.SilkD3D11
                     return;
 
                 screen = DisplayModeManager.GetScreenByDeviceName(deviceName, RenderingPipelineManager.GetSelectedScreen());
-                form.StartPosition = FormStartPosition.Manual;
                 form.Bounds = RenderingPipelineManager.GetMonitorDisplayBounds(deviceName, screen.Bounds);
                 return;
             }
@@ -1777,7 +1760,7 @@ namespace Shared.Rendering.SilkD3D11
 
         private void CenterOnSelectedMonitor(bool force)
         {
-            if (_context?.RenderTarget is not Form form)
+            if (_context?.Window is not { IsTopLevel: true } form)
                 return;
 
             Screen screen = RenderingPipelineManager.GetSelectedScreen();
@@ -1785,7 +1768,6 @@ namespace Shared.Rendering.SilkD3D11
                 return;
 
             Rectangle bounds = screen.Bounds;
-            form.StartPosition = FormStartPosition.Manual;
             form.Location = new Point(bounds.X + (bounds.Width - form.Width) / 2, bounds.Y + (bounds.Height - form.Height) / 2);
         }
 

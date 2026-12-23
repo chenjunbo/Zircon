@@ -7,11 +7,21 @@ namespace Shared.Rendering
     public sealed class RenderingPipelineContext
     {
         public RenderingPipelineContext(Control renderTarget, RenderingHostSettings settings = null)
+            : this(new WinFormsRenderWindow(renderTarget ?? throw new ArgumentNullException(nameof(renderTarget))), settings)
         {
-            RenderTarget = renderTarget ?? throw new ArgumentNullException(nameof(renderTarget));
+        }
+
+        /// <summary>P4-5: a game window of any kind (a WinForms form, or a Silk.NET window).</summary>
+        public RenderingPipelineContext(IRenderWindow window, RenderingHostSettings settings = null)
+        {
+            Window = window ?? throw new ArgumentNullException(nameof(window));
+            RenderTarget = (window as WinFormsRenderWindow)?.Control;
             Settings = settings ?? new RenderingHostSettings();
         }
 
+        /// <summary>The window the Silk pipelines draw into.</summary>
+        public IRenderWindow Window { get; }
+        /// <summary>The WinForms control the SharpDX pipelines draw into; null when the window is not a WinForms one.</summary>
         public Control RenderTarget { get; }
         public RenderingHostSettings Settings { get; }
     }

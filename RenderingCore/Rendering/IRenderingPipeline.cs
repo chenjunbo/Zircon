@@ -12,7 +12,8 @@ namespace Shared.Rendering
 
         void Initialize(RenderingPipelineContext context);
 
-        void RunMessageLoop(Form form, Action loop);
+        /// <summary>Shows the game window and runs <paramref name="loop"/> once per frame until it closes.</summary>
+        void RunMessageLoop(IRenderWindow window, Action loop);
 
         bool RenderFrame(Action drawScene);
 
