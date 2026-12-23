@@ -1497,6 +1497,50 @@ async Task RunGameChecks(TestServer server)
         Check(back.Status == HttpStatusCode.OK && after != null && before != null && before.Value.GetProperty("monsters").GetInt32() > 0 && after.Value.GetProperty("npcs").GetInt32() == before.Value.GetProperty("npcs").GetInt32()
               && after.Value.GetProperty("monsters").GetInt32() == before.Value.GetProperty("monsters").GetInt32() && after.Value.GetProperty("cells").GetInt32() == before.Value.GetProperty("cells").GetInt32(),
               $"the map loads again when the bot returns, with the same NPCs ({after?.GetProperty("npcs")}) and monsters ({after?.GetProperty("monsters")} / {before?.GetProperty("monsters")})");
+        // Decision 18: auto-hunt run by the server, on this map with monsters.
+        {
+            uint self = start.StartInformation.ObjectID;
+            var hunt0 = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5)); // sent on entering the game
+            Check(!hunt0.Allowed && !hunt0.Active && hunt0.StopHpPercent == 30, "entering the game sends the auto-hunt state: not allowed (upstream), stop at 30% HP by default");
+            bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50 });
+            var refused = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+            Check(!refused.Active && refused.Message.Contains("没有开放"), $"auto-hunt is refused while the server does not allow it ({refused.Message})");
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoHunt"] = true } });
+            Check((await bot.WaitAsync<S.ZZAutoHunt>(h => h.Allowed, TimeSpan.FromSeconds(5))).Allowed, "allowing auto-hunt tells the players in the game at once");
+
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AutoHuntBlockedMaps"] = "x," + left } });
+            bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50 });
+            var blockedMap = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+            Check(!blockedMap.Active && blockedMap.Message.Contains("不允许"), $"auto-hunt is refused on a blocked map ({blockedMap.Message})");
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AutoHuntBlockedMaps"] = "" } });
+
+            bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>();
+            bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
+            var on = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+            Check(on.Active && on.Skill == MagicType.None && on.StopHpPercent == 50, $"auto-hunt starts (a skill that only switches a state is not kept; {on.Message})");
+            S.ObjectAttack? swing = null; S.ObjectMove? step = null;
+            try { swing = await bot.WaitAsync<S.ObjectAttack>(a => a.ObjectID == self, TimeSpan.FromSeconds(45)); } catch (TimeoutException) { }
+            try { step = await bot.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(1)); } catch (TimeoutException) { }
+            S.ZZAutoHunt? stoppedEarly = null;
+            try { stoppedEarly = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromMilliseconds(10)); } catch (TimeoutException) { }
+            Check(swing != null && step != null, $"the server walks the character to a monster and attacks it ({(swing != null ? "attacked" : "no attack")}, {(step != null ? "moved" : "did not move")}{(stoppedEarly != null ? ", stopped: " + stoppedEarly.Message : "")})");
+            if (stoppedEarly == null)
+            {
+                bot.Send(new C.Move { Direction = MirDirection.Up, Distance = 1 });
+                var byHand = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+                Check(!byHand.Active && byHand.Message.Contains("自己移动"), $"moving by hand stops auto-hunt ({byHand.Message})");
+                bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50 });
+                await bot.WaitAsync<S.ZZAutoHunt>(h => h.Active, TimeSpan.FromSeconds(5));
+                await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoHunt"] = false } });
+                var off = await bot.WaitAsync<S.ZZAutoHunt>(h => !h.Active, TimeSpan.FromSeconds(5));
+                Check(!off.Allowed && off.Message.Contains("服务器关闭"), $"switching auto-hunt off on the server stops a running hunt ({off.Message})");
+            }
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoHunt"] = false } });
+            bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 30 });
+            await Task.Delay(500);
+            bot.Drain<S.ZZAutoHunt>();
+        }
+
         bot.Drain<S.MapChanged>();
         Check((await Post($"api/players/{idx}/teleport", new { town = true })).Status == HttpStatusCode.OK, "the bot goes back to town");
     }

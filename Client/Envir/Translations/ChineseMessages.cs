@@ -506,6 +506,17 @@ namespace Client.Envir.Translations
 
         public override string FilterDialogTitle { get; set; } = "过滤掉落";
         public override string PickupFilterTitle { get; set; } = "拾取设置";
+        public override string AutoHuntTitle { get; set; } = "挂机";
+        public override string AutoHuntOpenButton { get; set; } = "挂机";
+        public override string AutoHuntActive { get; set; } = "挂机中（服务器帮你找怪、攻击）";
+        public override string AutoHuntNotAllowed { get; set; } = "这个服务器没有开放挂机。";
+        public override string AutoHuntSkill { get; set; } = "使用技能：";
+        public override string AutoHuntNoSkill { get; set; } = "（不用技能，只普通攻击）";
+        public override string AutoHuntRange { get; set; } = "只在开始位置多少格内（0 = 不限）：";
+        public override string AutoHuntStopHp { get; set; } = "生命低于百分之多少停止（0 = 不停）：";
+        public override string AutoHuntStart { get; set; } = "开始挂机";
+        public override string AutoHuntStop { get; set; } = "停止挂机";
+        public override string AutoHuntHint { get; set; } = "自己移动、死亡或换地图都会停止挂机。";
         public override string PickupFilterOpenButton { get; set; } = "拾取设置";
         public override string PickupFilterAuto { get; set; } = "自动拾取（服务器帮你捡周围想要的物品）";
         public override string PickupFilterAutoOff { get; set; } = "这个服务器没有开放自动拾取。";

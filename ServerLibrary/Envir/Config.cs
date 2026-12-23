@@ -176,6 +176,12 @@ namespace Server.Envir
         /// <summary>Decision 18 ①: players may turn on auto pickup (the server picks up the items their pickup filter wants,
         /// one every half second within pickup range). Off: upstream (pickup key only).</summary>
         public static bool AllowAutoPickup { get; set; } = false;
+        /// <summary>Decision 18: players may turn on auto-hunt run by the server (find, walk to and attack monsters). Off: upstream.</summary>
+        public static bool AllowAutoHunt { get; set; } = false;
+        /// <summary>Maps where auto-hunt is not allowed: file names, descriptions or indexes, comma separated.</summary>
+        public static string AutoHuntBlockedMaps { get; set; } = "";
+        /// <summary>How far (cells) auto-hunt looks for monsters around the player.</summary>
+        public static int AutoHuntSearchRange { get; set; } = 12;
         /// <summary>P2-10 (fork 挖出的黑铁矿最小/最大纯度): purity range of ore from mining. Both 0: the item's own random purity.</summary>
         public static int MineOrePurityMin { get; set; } = 0;
         public static int MineOrePurityMax { get; set; } = 0;

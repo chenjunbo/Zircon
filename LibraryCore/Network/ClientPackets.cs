@@ -912,6 +912,15 @@ namespace Library.Network.ClientPackets
         public List<Rarity> SkipRarities { get; set; }
         public List<int> SkipItems { get; set; }
     }
+    /// <summary>Decision 18: switch auto-hunt on or off and save its settings; the server answers with S.ZZAutoHunt.
+    /// (Named ZZ… so it sorts after every older packet and they all keep their IDs.)</summary>
+    public sealed class ZZAutoHuntSet : Packet
+    {
+        public bool Active { get; set; }
+        public MagicType Skill { get; set; }
+        public int Range { get; set; }
+        public int StopHpPercent { get; set; }
+    }
     /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
     public sealed class ZClientDataRequest : Packet
     {

@@ -357,6 +357,8 @@ namespace Server.Models
             ProcessGroup();
 
             AutoPathService.Instance.Process(this);
+
+            ProcessAutoHunt(); // decision 18
         }
         public override void ProcessAction(DelayedAction action)
         {

@@ -48,7 +48,7 @@ namespace Client.Scenes.Views
                 ButtonType = ButtonType.SmallButton,
                 Size = new Size(80, SmallButtonHeight)
             };
-            filterButton.Location = new Point(40, Size.Height - 30);
+            filterButton.Location = new Point(8, Size.Height - 30);
 
             // Decision 18 ①: the pickup filter has its own window.
             DXButton pickupButton = new DXButton
@@ -58,8 +58,19 @@ namespace Client.Scenes.Views
                 ButtonType = ButtonType.SmallButton,
                 Size = new Size(80, SmallButtonHeight)
             };
-            pickupButton.Location = new Point(146, Size.Height - 30);
+            pickupButton.Location = new Point(93, Size.Height - 30);
             pickupButton.MouseClick += (o, e) => GameScene.Game.PickupFilterBox.Visible = !GameScene.Game.PickupFilterBox.Visible;
+
+            // Decision 18: auto-hunt run by the server.
+            DXButton huntButton = new DXButton
+            {
+                Parent = this,
+                Label = { Text = CEnvir.Language.AutoHuntOpenButton, },
+                ButtonType = ButtonType.SmallButton,
+                Size = new Size(80, SmallButtonHeight)
+            };
+            huntButton.Location = new Point(178, Size.Height - 30);
+            huntButton.MouseClick += (o, e) => GameScene.Game.AutoHuntBox.Visible = !GameScene.Game.AutoHuntBox.Visible;
             filterButton.MouseClick += (o, e) =>
             {
                 List<string> dropItems = new List<string>();

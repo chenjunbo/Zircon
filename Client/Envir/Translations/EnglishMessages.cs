@@ -507,6 +507,17 @@ namespace Client.Envir.Translations
 
         public override string FilterDialogTitle { get; set; } = "Filter Drop";
         public override string PickupFilterTitle { get; set; } = "Pickup Filter";
+        public override string AutoHuntTitle { get; set; } = "Auto Hunt";
+        public override string AutoHuntOpenButton { get; set; } = "Auto Hunt...";
+        public override string AutoHuntActive { get; set; } = "Hunting (the server finds and attacks monsters for you)";
+        public override string AutoHuntNotAllowed { get; set; } = "Auto-hunt is not enabled on this server.";
+        public override string AutoHuntSkill { get; set; } = "Skill to cast:";
+        public override string AutoHuntNoSkill { get; set; } = "(none: hit only)";
+        public override string AutoHuntRange { get; set; } = "Stay within cells of the start (0 = anywhere):";
+        public override string AutoHuntStopHp { get; set; } = "Stop when HP below % (0 = never):";
+        public override string AutoHuntStart { get; set; } = "Start";
+        public override string AutoHuntStop { get; set; } = "Stop";
+        public override string AutoHuntHint { get; set; } = "Moving by hand, dying or changing map stops it.";
         public override string PickupFilterOpenButton { get; set; } = "Pickup...";
         public override string PickupFilterAuto { get; set; } = "Auto pickup (the server picks up wanted items around you)";
         public override string PickupFilterAutoOff { get; set; } = "Auto pickup is not enabled on this server.";

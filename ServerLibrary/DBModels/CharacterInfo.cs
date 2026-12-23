@@ -919,6 +919,48 @@ namespace Server.DBModels
         }
         private bool _AutoPickup;
 
+        /// <summary>Decision 18: the skill auto-hunt casts at the target (None: hit only).</summary>
+        public MagicType AutoHuntSkill
+        {
+            get { return _AutoHuntSkill; }
+            set
+            {
+                if (_AutoHuntSkill == value) return;
+                var oldValue = _AutoHuntSkill;
+                _AutoHuntSkill = value;
+                OnChanged(oldValue, value, "AutoHuntSkill");
+            }
+        }
+        private MagicType _AutoHuntSkill;
+
+        /// <summary>Decision 18: stay within this many cells of where auto-hunt started (0: follow monsters anywhere on the map).</summary>
+        public int AutoHuntRange
+        {
+            get { return _AutoHuntRange; }
+            set
+            {
+                if (_AutoHuntRange == value) return;
+                var oldValue = _AutoHuntRange;
+                _AutoHuntRange = value;
+                OnChanged(oldValue, value, "AutoHuntRange");
+            }
+        }
+        private int _AutoHuntRange;
+
+        /// <summary>Decision 18: stop auto-hunt when HP falls below this percentage (0: never).</summary>
+        public int AutoHuntStopHp
+        {
+            get { return _AutoHuntStopHp; }
+            set
+            {
+                if (_AutoHuntStopHp == value) return;
+                var oldValue = _AutoHuntStopHp;
+                _AutoHuntStopHp = value;
+                OnChanged(oldValue, value, "AutoHuntStopHp");
+            }
+        }
+        private int _AutoHuntStopHp = 30;
+
         public Dictionary<RequiredClass, int> CurrentRank = new();
         public Dictionary<RequiredClass, int> RankChange = new();
 

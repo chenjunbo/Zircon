@@ -161,6 +161,12 @@ namespace Client.Envir
         {
             CEnvir.ClientDataPart(p);
         }
+        public void Process(S.ZZAutoHunt p)
+        {
+            if (GameScene.Game == null) return;
+            GameScene.Game.AutoHuntActive = p.Active;
+            GameScene.Game.AutoHuntBox?.Update(p);
+        }
         public void Process(S.ZPickupFilter p)
         {
             GameScene.Game?.PickupFilterBox?.Update(p);
@@ -1293,6 +1299,9 @@ namespace Client.Envir
                 MapObject.User.ServerTime = DateTime.MinValue;
 
                 MapObject.User.NextActionTime += p.Slow;
+                // Decision 18: the server attacked for the auto-hunt; show the swing.
+                if (GameScene.Game.AutoHuntActive)
+                    MapObject.User.ActionQueue.Add(new ObjectAction(MirAction.Attack, p.Direction, p.Location, p.TargetID, p.AttackMagic, p.AttackElement));
                 return;
             }
 
@@ -1370,6 +1379,9 @@ namespace Client.Envir
                 MapObject.User.MagicCast = p.Cast;
                 MapObject.User.NextActionTime += p.Slow;
                 MapObject.User.AttackElement = p.AttackElement;
+                // Decision 18: the server cast for the auto-hunt; show the spell.
+                if (GameScene.Game.AutoHuntActive)
+                    MapObject.User.ActionQueue.Add(new ObjectAction(MirAction.Spell, p.Direction, p.CurrentLocation, p.Type, p.Targets, p.Locations, p.Cast, p.AttackElement));
                 return;
             }
 

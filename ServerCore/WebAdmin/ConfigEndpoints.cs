@@ -246,7 +246,7 @@ namespace Server.WebAdmin
                 errors[nameof(Config.FishPointFailureRewardMin)] = "must not be above FishPointFailureRewardMax";
             if ((int)After(nameof(Config.MineOrePurityMin)) > (int)After(nameof(Config.MineOrePurityMax)) && (int)After(nameof(Config.MineOrePurityMax)) > 0)
                 errors[nameof(Config.MineOrePurityMin)] = "must not be above MineOrePurityMax";
-            foreach (string name in new[] { nameof(Config.UnloadIdleMapsMinutes), nameof(Config.DropMinArmourLevel), nameof(Config.DropMinWeaponLevel), nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.WeaponRefineCap), nameof(Config.WeaponRefineCapRarityStep), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
+            foreach (string name in new[] { nameof(Config.UnloadIdleMapsMinutes), nameof(Config.AutoHuntSearchRange), nameof(Config.DropMinArmourLevel), nameof(Config.DropMinWeaponLevel), nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.WeaponRefineCap), nameof(Config.WeaponRefineCapRarityStep), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
                 if ((int)After(name) < 0) errors[name] = "must not be negative (0 turns it off)";
 
             var current = (AdminSession)context.Items[AdminTokenHandler.TokenItem];
@@ -270,6 +270,8 @@ namespace Server.WebAdmin
                     SEnvir.BroadcastWeaponRefineLimit(); // decision 15
                 if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoPickup)) && SEnvir.Started)
                     SEnvir.BroadcastPickupFilters(); // decision 18
+                if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoHunt)) && SEnvir.Started)
+                    SEnvir.BroadcastAutoHunt(); // decision 18
             }
 
             if (state == EnvironmentState.Running)

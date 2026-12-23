@@ -447,6 +447,7 @@ namespace Server.Envir
                   return;
               }*/
 
+            if (Player.AutoHunting) Player.StopAutoHunt("你自己移动了，挂机已停止。"); // decision 18
             Player.Move(p.Direction, p.Distance);
         }
         public void Process(C.AutoPathStart p)
@@ -1546,6 +1547,13 @@ namespace Server.Envir
             if (Stage != GameStage.Game) return;
 
             Player.JoinInstance(p);
+        }
+
+        public void Process(C.ZZAutoHuntSet p)
+        {
+            if (Stage != GameStage.Game) return;
+
+            Player.SetAutoHunt(p);
         }
 
         public void Process(C.ZPickupFilterSet p)

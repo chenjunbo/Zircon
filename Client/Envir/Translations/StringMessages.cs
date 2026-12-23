@@ -504,6 +504,17 @@ namespace Client.Envir.Translations
 
         public abstract string FilterDialogTitle { get; set; }
         public abstract string PickupFilterTitle { get; set; }
+        public abstract string AutoHuntTitle { get; set; }
+        public abstract string AutoHuntOpenButton { get; set; }
+        public abstract string AutoHuntActive { get; set; }
+        public abstract string AutoHuntNotAllowed { get; set; }
+        public abstract string AutoHuntSkill { get; set; }
+        public abstract string AutoHuntNoSkill { get; set; }
+        public abstract string AutoHuntRange { get; set; }
+        public abstract string AutoHuntStopHp { get; set; }
+        public abstract string AutoHuntStart { get; set; }
+        public abstract string AutoHuntStop { get; set; }
+        public abstract string AutoHuntHint { get; set; }
         public abstract string PickupFilterOpenButton { get; set; }
         public abstract string PickupFilterAuto { get; set; }
         public abstract string PickupFilterAutoOff { get; set; }

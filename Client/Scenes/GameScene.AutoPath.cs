@@ -112,7 +112,7 @@ namespace Client.Scenes
 
         public bool TryQueueAutoPathMove(MirDirection direction, Point location, int distance, TimeSpan slow, bool mapChanged)
         {
-            if ((AutoPathRoute == null && !_AutoPathCancelPending) || User == null) return false;
+            if ((AutoPathRoute == null && !_AutoPathCancelPending && !AutoHuntActive) || User == null) return false;
 
             if (mapChanged)
             {

@@ -160,6 +160,7 @@ namespace Client.UserModels
         GameStoreBox,
         ConsignmentBox,
         CraftingBox,
-        PickupFilterBox
+        PickupFilterBox,
+        AutoHuntBox
     }
 }

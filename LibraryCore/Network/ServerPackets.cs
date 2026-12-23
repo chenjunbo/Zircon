@@ -1560,6 +1560,17 @@ namespace Library.Network.ServerPackets
         public List<Rarity> SkipRarities { get; set; }
         public List<int> SkipItems { get; set; }
     }
+    /// <summary>Decision 18: auto-hunt state and settings (on entering the game, on every change and when it stops, with the reason).</summary>
+    public sealed class ZZAutoHunt : Packet
+    {
+        public bool Allowed { get; set; }
+        public bool Active { get; set; }
+        public MagicType Skill { get; set; }
+        public int Range { get; set; }
+        public int StopHpPercent { get; set; }
+        public Point Center { get; set; }
+        public string Message { get; set; }
+    }
     /// <summary>Server → online clients: the game data was saved with a new version.</summary>
     public sealed class ZClientDataAvailable : Packet
     {

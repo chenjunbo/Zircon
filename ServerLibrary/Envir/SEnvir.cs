@@ -4111,6 +4111,7 @@ namespace Server.Envir
                 player.StartGame();
                 con.Enqueue(WeaponRefineLimitPacket()); // decision 15
                 con.Enqueue(player.PickupFilterPacket()); // decision 18
+                con.Enqueue(player.AutoHuntPacket());
                 return;
             }
 
@@ -4344,6 +4345,14 @@ namespace Server.Envir
             foreach (SConnection con in Connections)
                 if (con.Stage == GameStage.Game && con.Player != null)
                     con.Enqueue(con.Player.PickupFilterPacket());
+        }
+
+        /// <summary>Decision 18: tells every player whether auto-hunt is allowed now (running hunts stop by themselves when it is not).</summary>
+        public static void BroadcastAutoHunt()
+        {
+            foreach (SConnection con in Connections)
+                if (con.Stage == GameStage.Game && con.Player != null && !con.Player.AutoHunting)
+                    con.Enqueue(con.Player.AutoHuntPacket());
         }
 
         private static DateTime NextIdleMapCheck;

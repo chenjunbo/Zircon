@@ -245,6 +245,9 @@ namespace Client.Scenes
         public CharacterDialog CharacterBox;
         public FilterDropDialog FilterDropBox;
         public PickupFilterDialog PickupFilterBox;
+        public AutoHuntDialog AutoHuntBox;
+        /// <summary>Decision 18: the server is hunting for this character; its moves, attacks and spells are shown as they come.</summary>
+        public bool AutoHuntActive;
         public ExitDialog ExitBox;
         public ChatTextBox ChatTextBox;
         public BeltDialog BeltBox;
@@ -622,6 +625,12 @@ namespace Client.Scenes
             };
 
             PickupFilterBox = new PickupFilterDialog
+            {
+                Parent = this,
+                Visible = false,
+            };
+
+            AutoHuntBox = new AutoHuntDialog
             {
                 Parent = this,
                 Visible = false,
