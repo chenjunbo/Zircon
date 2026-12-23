@@ -487,6 +487,31 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var dropOk = await PutConfig(token, new Dictionary<string, object> { ["DropMinArmourLevel"] = 20, ["DropCommonPlainItems"] = false });
         Check(dropOk.StatusCode == HttpStatusCode.OK && (await ReadJson(dropOk)).GetProperty("restart").ValueKind == JsonValueKind.Null, "drop filters apply without a restart");
         await PutConfig(token, new Dictionary<string, object> { ["DropMinArmourLevel"] = 0, ["DropCommonPlainItems"] = true });
+        // The fork's two hard-coded drop changes, as settings that default to upstream.
+        Check(CfgField(cfg, "DropCommonPoisonsAmuletsTorches").GetProperty("value").GetBoolean() && CfgField(cfg, "BossDropRateLevel").GetProperty("value").GetInt32() == 0
+              && CfgField(cfg, "BossDropRate").GetProperty("value").GetInt32() == 0, "common poisons/amulets/torches drop and bosses use the base drop rate by default (upstream)");
+        Check(await Rejected(new Dictionary<string, object> { ["BossDropRateLevel"] = -1 }, "BossDropRateLevel") && await Rejected(new Dictionary<string, object> { ["BossDropRate"] = -101 }, "BossDropRate"),
+            "a negative boss level and a boss drop rate below -100% are rejected");
+        Check(await Rejected(new Dictionary<string, object> { ["MaxViewRange"] = 0 }, "MaxViewRange") && await Rejected(new Dictionary<string, object> { ["MaxActionRange"] = 0 }, "MaxActionRange"),
+            "view and action ranges must be at least 1 cell");
+        var forkDrops = await PutConfig(token, new Dictionary<string, object> { ["DropCommonPoisonsAmuletsTorches"] = false, ["BossDropRateLevel"] = 250, ["BossDropRate"] = 50 });
+        Check(forkDrops.StatusCode == HttpStatusCode.OK && (await ReadJson(forkDrops)).GetProperty("restart").ValueKind == JsonValueKind.Null, "the fork's drop settings apply without a restart");
+        await PutConfig(token, new Dictionary<string, object> { ["DropCommonPoisonsAmuletsTorches"] = true, ["BossDropRateLevel"] = 0, ["BossDropRate"] = 0 });
+        {
+            // What the filters cover (the same code Drop uses).
+            bool Common(ItemType t) => Server.Models.MonsterObject.IsCommonPoisonAmuletTorch(t, Rarity.Common);
+            bool covers = Common(ItemType.Poison) && Common(ItemType.Amulet) && Common(ItemType.Torch) && !Common(ItemType.Weapon) && !Common(ItemType.Consumable)
+                && !Server.Models.MonsterObject.IsCommonPoisonAmuletTorch(ItemType.Amulet, Rarity.Superior);
+            Check(covers, "the filter takes common poisons, amulets and torches only (not other types, not better qualities)");
+            int savedLevel = Server.Envir.Config.BossDropRateLevel;
+            Server.Envir.Config.BossDropRateLevel = 0;
+            bool off = !Server.Models.MonsterObject.UsesBossDropRate(true, 250);
+            Server.Envir.Config.BossDropRateLevel = 250;
+            bool on = Server.Models.MonsterObject.UsesBossDropRate(true, 250) && Server.Models.MonsterObject.UsesBossDropRate(true, 260)
+                && !Server.Models.MonsterObject.UsesBossDropRate(true, 120) && !Server.Models.MonsterObject.UsesBossDropRate(false, 250);
+            Server.Envir.Config.BossDropRateLevel = savedLevel;
+            Check(off && on, "the boss drop rate applies only when set, only to bosses at or above the level (not normal monsters)");
+        }
         Check(await Rejected(new Dictionary<string, object> { ["UserBackupIntervalMinutes"] = 0 }, "UserBackupIntervalMinutes") && await Rejected(new Dictionary<string, object> { ["RankingTopLimit"] = -1 }, "RankingTopLimit"),
             "a backup interval of 0 and a negative ranking limit are rejected");
 
@@ -680,6 +705,15 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         string iniEnc = File.ReadAllText(Path.Combine(server.Folder, "Server.ini"));
         string keyLine = iniEnc.Split('\n').Select(l => l.Trim()).First(l => l.StartsWith("EncryptionKey="));
         Check(iniEnc.Contains("EncryptionEnabled=True") && keyLine.Length > "EncryptionKey=".Length + 40, "Server.ini holds the new setting and key");
+        string usersKeyLine = iniEnc.Split('\n').Select(l => l.Trim()).First(l => l.StartsWith("UsersEncryptionKey="));
+        string sysKey = keyLine.Substring("EncryptionKey=".Length), usrKey = usersKeyLine.Substring("UsersEncryptionKey=".Length);
+        Check(usrKey.Length > 40 && usrKey != sysKey && encOnBody.GetProperty("status").GetProperty("usersKeySeparate").GetBoolean()
+              && encOnBody.GetProperty("status").GetProperty("usersFingerprint").GetString() != fp1,
+            "risk 9: Users.db gets its own key (UsersEncryptionKey), not the System.db key that clients receive");
+        Check(Library.Encryption.KeyReads(Path.Combine(dbFolder, "System.db"), Convert.FromBase64String(sysKey))
+              && !Library.Encryption.KeyReads(Path.Combine(dbFolder, "Users.db"), Convert.FromBase64String(sysKey))
+              && Library.Encryption.KeyReads(Path.Combine(dbFolder, "Users.db"), Convert.FromBase64String(usrKey)),
+            "the System.db key cannot open Users.db; its own key can");
         Check((await PostEnc(new { enabled = true })).StatusCode == HttpStatusCode.Conflict, "enabling again changes nothing (409)");
         Check(!(await ReadJson(await Get(http, "api/config", token))).GetRawText().Contains(keyLine.Substring("EncryptionKey=".Length)), "the settings page does not reveal the key either");
 
@@ -695,8 +729,8 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Directory.CreateDirectory(tmp);
         File.Copy(Path.Combine(dbFolder, "System.db"), Path.Combine(tmp, "System.db"));
         File.Copy(usersPath, Path.Combine(tmp, "Users.db"));
-        Server.Envir.DatabaseEncryption.Rewrite(Convert.FromBase64String(keyLine.Substring("EncryptionKey=".Length)), Server.Envir.DatabaseEncryption.NewKey(), tmp);
-        Library.Encryption.SetKey(null);
+        Server.Envir.DatabaseEncryption.Rewrite(Convert.FromBase64String(sysKey), Server.Envir.DatabaseEncryption.NewKey(), Convert.FromBase64String(usrKey), Server.Envir.DatabaseEncryption.NewKey(), tmp);
+        Library.Encryption.SetKey(null); Library.Encryption.SetUsersKey(null);
         File.Copy(Path.Combine(tmp, "Users.db"), usersPath, true);
         Directory.Delete(tmp, true);
         Check(!File.ReadAllBytes(usersPath).SequenceEqual(goodUsers), "test setup: Users.db re-encrypted with another key");
@@ -710,9 +744,13 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
 
         var rekey = await ReadJson(await PostEnc(new { enabled = true, newKey = true }));
         Check(rekey.GetProperty("status").GetProperty("fingerprint").GetString() != fp1, "re-keying gives a new key fingerprint");
+        string iniRekey = File.ReadAllText(Path.Combine(server.Folder, "Server.ini"));
+        Check(!iniRekey.Contains("UsersEncryptionKey=" + usrKey) && rekey.GetProperty("status").GetProperty("usersKeySeparate").GetBoolean(), "re-keying gives Users.db a new key of its own too");
         var encOff = await ReadJson(await PostEnc(new { enabled = false }));
         Check(!encOff.GetProperty("status").GetProperty("enabled").GetBoolean() && encOff.GetProperty("status").GetProperty("system").GetString() == "plain"
               && encOff.GetProperty("status").GetProperty("users").GetString() == "plain", "disabling stores both files plain again");
+        string iniOff = File.ReadAllText(Path.Combine(server.Folder, "Server.ini"));
+        Check(iniOff.Split('\n').Select(l => l.Trim()).Any(l => l == "UsersEncryptionKey=") && !encOff.GetProperty("status").GetProperty("usersKeySeparate").GetBoolean(), "disabling clears the Users.db key as well");
         await Send(http, HttpMethod.Post, "api/server/start", token);
         Check(await WaitState("running", 60) && (await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, "the world runs again on the plain database");
         var encLog = await ReadJson(await Get(http, "api/logs/system?limit=300", token));
@@ -1671,6 +1709,9 @@ async Task RunGameChecks(TestServer server)
             Check(!blockedMap.Active && blockedMap.Message.Contains("不允许"), $"auto-hunt is refused on a blocked map ({blockedMap.Message})");
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AutoHuntBlockedMaps"] = "" } });
 
+            // View range 40 wakes about 5x as many monsters around the level-1 bot, and the pack can take it below the 50% stop
+            // before it walks anywhere; this check is about auto-hunt itself, so run it with the old 18 cells.
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MaxViewRange"] = 18 } });
             bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>();
             bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
             var on = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
@@ -1690,6 +1731,7 @@ async Task RunGameChecks(TestServer server)
             try { step = await bot.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(15)); } catch (TimeoutException) { }
             S.ZZAutoHunt? stoppedEarly = null;
             try { stoppedEarly = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromMilliseconds(10)); } catch (TimeoutException) { }
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MaxViewRange"] = 40 } });
             Check(swing != null && step != null, $"the server walks the character to a monster and attacks it ({(swing != null ? "attacked" : "no attack")}, {(step != null ? "moved" : "did not move")}{(stoppedEarly != null ? ", stopped: " + stoppedEarly.Message : "")})");
             if (stoppedEarly == null)
             {

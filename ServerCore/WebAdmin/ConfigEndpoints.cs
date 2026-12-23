@@ -24,11 +24,11 @@ namespace Server.WebAdmin
 
         /// <summary>Never sent to the browser; a new value may be written.</summary>
         public static readonly HashSet<string> Secrets = new(StringComparer.Ordinal)
-            { nameof(Config.MasterPassword), nameof(Config.SyncKey), nameof(Config.MailPassword), nameof(Config.EncryptionKey), nameof(Config.WebHookUrl) };
+            { nameof(Config.MasterPassword), nameof(Config.SyncKey), nameof(Config.MailPassword), nameof(Config.EncryptionKey), nameof(Config.UsersEncryptionKey), nameof(Config.WebHookUrl) };
 
         /// <summary>Database encryption is changed through its own flow (P1-13), never as a plain setting.</summary>
         public static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal)
-            { nameof(Config.EncryptionEnabled), nameof(Config.EncryptionKey) };
+            { nameof(Config.EncryptionEnabled), nameof(Config.EncryptionKey), nameof(Config.UsersEncryptionKey) };
 
         /// <summary>Read once when the process starts (the web admin listener itself).</summary>
         public static readonly HashSet<string> NeedsProcessRestart = new(StringComparer.Ordinal)
@@ -346,8 +346,11 @@ namespace Server.WebAdmin
                 errors[nameof(Config.FishPointFailureRewardMin)] = "must not be above FishPointFailureRewardMax";
             if ((int)After(nameof(Config.MineOrePurityMin)) > (int)After(nameof(Config.MineOrePurityMax)) && (int)After(nameof(Config.MineOrePurityMax)) > 0)
                 errors[nameof(Config.MineOrePurityMin)] = "must not be above MineOrePurityMax";
-            foreach (string name in new[] { nameof(Config.UnloadIdleMapsMinutes), nameof(Config.AutoHuntSearchRange), nameof(Config.DropMinArmourLevel), nameof(Config.DropMinWeaponLevel), nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.WeaponRefineCap), nameof(Config.WeaponRefineCapRarityStep), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax) })
+            foreach (string name in new[] { nameof(Config.UnloadIdleMapsMinutes), nameof(Config.AutoHuntSearchRange), nameof(Config.DropMinArmourLevel), nameof(Config.DropMinWeaponLevel), nameof(Config.RankingTopLimit), nameof(Config.WeaponRefineMaxChanceBase), nameof(Config.WeaponRefineChanceBase), nameof(Config.WeaponRefineChancePerLevel), nameof(Config.WeaponRefineCap), nameof(Config.WeaponRefineCapRarityStep), nameof(Config.ConnectionLimit), nameof(Config.PetChaseRange), nameof(Config.MinCommonPotionDropPrice), nameof(Config.MineOrePurityMin), nameof(Config.MineOrePurityMax), nameof(Config.BossDropRateLevel) })
                 if ((int)After(name) < 0) errors[name] = "must not be negative (0 turns it off)";
+            foreach (string name in new[] { nameof(Config.MaxViewRange), nameof(Config.MaxActionRange) })
+                if ((int)After(name) < 1) errors[name] = "must be at least 1 cell";
+            if ((int)After(nameof(Config.BossDropRate)) < -100) errors[nameof(Config.BossDropRate)] = "must not be below -100 (no drops)";
         }
     }
 }

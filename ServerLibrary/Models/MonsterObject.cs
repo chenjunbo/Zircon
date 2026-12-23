@@ -2874,6 +2874,16 @@ namespace Server.Models
             Drop(owner, players, rate, null);
         }
 
+        /// <summary>P2-10: a boss whose drops use <see cref="Config.BossDropRate"/> instead of the killer's base drop rate.</summary>
+        public static bool UsesBossDropRate(MonsterInfo info) => info != null && UsesBossDropRate(info.IsBoss, info.Level);
+        public static bool UsesBossDropRate(bool isBoss, int level) =>
+            Config.BossDropRateLevel > 0 && isBoss && level >= Config.BossDropRateLevel;
+
+        /// <summary>P2-10: what <see cref="Config.DropCommonPoisonsAmuletsTorches"/> off keeps from dropping.</summary>
+        public static bool IsCommonPoisonAmuletTorch(ItemInfo info) => IsCommonPoisonAmuletTorch(info.ItemType, info.Rarity);
+        public static bool IsCommonPoisonAmuletTorch(ItemType type, Rarity rarity) =>
+            rarity == Rarity.Common && type is ItemType.Poison or ItemType.Amulet or ItemType.Torch;
+
         /// <summary>P2-10: common low-level gear the server is set not to drop.</summary>
         public static bool IsLowGear(ItemInfo info)
         {
@@ -2900,7 +2910,8 @@ namespace Server.Models
 
             rate *= 1M + owner.Stats[Stat.DropRate] / 100M;
 
-            rate *= 1M + owner.Stats[Stat.BaseDropRate] / 100M;
+            // P2-10 (fork Boss掉落倍率): top bosses use a set bonus instead of the killer's base drop rate.
+            rate *= 1M + (UsesBossDropRate(MonsterInfo) ? Config.BossDropRate : owner.Stats[Stat.BaseDropRate]) / 100M;
 
             if (PetOwner == null && CurrentMap != null)
                 rate *= 1M + MapDropRate / 100M;
@@ -2922,6 +2933,9 @@ namespace Server.Models
                     && drop.Item.Rarity == Rarity.Common && drop.Item.Price < Config.MinCommonPotionDropPrice) continue;
 
                 if (drop.EasterEvent && !EasterEventMob) continue;
+
+                // P2-10 (fork): no common poisons, amulets or torches.
+                if (!Config.DropCommonPoisonsAmuletsTorches && IsCommonPoisonAmuletTorch(drop.Item)) continue;
 
                 // P2-10: plain common items of type Nothing.
                 if (!Config.DropCommonPlainItems && drop.Item.ItemType == ItemType.Nothing && drop.Item.Rarity == Rarity.Common && drop.Item.ItemEffect == ItemEffect.None) continue;

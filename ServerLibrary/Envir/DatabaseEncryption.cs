@@ -49,17 +49,28 @@ namespace Server.Envir
         /// (null = plain). Leaves <see cref="Library.Encryption"/> set to the key the files now use.
         /// </summary>
         /// <returns>The backup folder holding the previous files.</returns>
-        public static string Rewrite(byte[] oldKey, byte[] newKey, string root = null)
+        public static string Rewrite(byte[] oldKey, byte[] newKey, string root = null) => Rewrite(oldKey, newKey, null, null, root);
+
+        /// <summary>
+        /// As <see cref="Rewrite(byte[], byte[], string)"/>, with Users.db's own keys: <paramref name="oldUsersKey"/> /
+        /// <paramref name="newUsersKey"/> null means Users.db uses the System.db key (old / new). Leaves
+        /// <see cref="Library.Encryption"/> set to the keys the files now use.
+        /// </summary>
+        public static string Rewrite(byte[] oldKey, byte[] newKey, byte[] oldUsersKey, byte[] newUsersKey, string root = null)
         {
+            if (newKey == null) newUsersKey = null; // plain files: no key at all
+            void Use(byte[] system, byte[] users) { Library.Encryption.SetKey(system); Library.Encryption.SetUsersKey(users); }
+
             // MirDB builds file paths as Root + "System.db", so the folder must end with a separator.
             root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root ?? DefaultRoot)) + Path.DirectorySeparatorChar;
             string systemPath = Path.Combine(root, "System.db"), usersPath = Path.Combine(root, "Users.db");
             if (!File.Exists(systemPath)) throw new FileNotFoundException("System.db was not found.", systemPath);
 
-            Library.Encryption.SetKey(oldKey);
-            foreach (string path in new[] { systemPath, usersPath })
-                if (File.Exists(path) && !Library.Encryption.CurrentKeyReads(path))
-                    throw new InvalidDataException($"{Path.GetFileName(path)} cannot be read with the current key; nothing was changed.");
+            Use(oldKey, oldUsersKey);
+            if (!Library.Encryption.CurrentKeyReads(systemPath))
+                throw new InvalidDataException("System.db cannot be read with the current key; nothing was changed.");
+            if (File.Exists(usersPath) && !Library.Encryption.CurrentUsersKeyReads(usersPath))
+                throw new InvalidDataException("Users.db cannot be read with the current key; nothing was changed.");
 
             string backup = Path.Combine(root, "EncryptionBackup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
             Directory.CreateDirectory(backup);
@@ -68,13 +79,13 @@ namespace Server.Envir
 
             try
             {
-                Library.Encryption.SetKey(oldKey);
+                Use(oldKey, oldUsersKey);
                 var session = new Session(SessionMode.Both, root) { BackUp = false };
                 session.Initialize(Assemblies);
                 if (!session.SystemDatabaseExists) throw new InvalidDataException("System.db was not loaded from " + root);
                 var before = Counts(session);
 
-                Library.Encryption.SetKey(newKey);
+                Use(newKey, newUsersKey);
                 session.RewriteAll();
 
                 var check = new Session(SessionMode.Both, root) { BackUp = false };
@@ -88,6 +99,9 @@ namespace Server.Envir
                 if (Library.Encryption.IsEncryptedFile(systemPath) != expectEncrypted ||
                     (File.Exists(usersPath) && Library.Encryption.IsEncryptedFile(usersPath) != expectEncrypted))
                     throw new InvalidDataException("Rewritten database files are not in the expected format.");
+                // Each file opens with its own key only (a split Users.db must not open with the key clients get).
+                if (newKey != null && File.Exists(usersPath) && newUsersKey != null && Library.Encryption.KeyReads(usersPath, newKey))
+                    throw new InvalidDataException("Users.db still opens with the System.db key.");
 
                 return backup;
             }
@@ -96,7 +110,7 @@ namespace Server.Envir
                 File.Copy(Path.Combine(backup, "System.db"), systemPath, true);
                 string usersBackup = Path.Combine(backup, "Users.db");
                 if (File.Exists(usersBackup)) File.Copy(usersBackup, usersPath, true);
-                Library.Encryption.SetKey(oldKey);
+                Use(oldKey, oldUsersKey);
                 throw;
             }
         }

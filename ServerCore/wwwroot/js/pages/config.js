@@ -84,8 +84,11 @@
       try { st = await Api.get('api/encryption'); } catch (err) { res.classList.add('error'); res.textContent = Api.errorText(err); return; }
       if (active !== ENC) return;
       const fileText = v => t('enc.file.' + v);
+      const usersKey = !st.enabled ? '–' : st.usersKeySeparate ? st.usersFingerprint : t('enc.usersShared');
       for (const [k, v] of [['enc.state', st.enabled ? t('enc.on') : t('enc.off')], ['enc.fingerprint', st.fingerprint || '–'],
+        ['enc.usersFingerprint', usersKey],
         ['enc.systemFile', fileText(st.system)], ['enc.usersFile', fileText(st.users)]]) info.append(el('dt', null, t(k)), el('dd', null, v));
+      if (st.enabled && !st.usersKeySeparate) body.appendChild(el('p', 'action-result error', t('enc.splitHint')));
 
       const actions = el('div', 'toolbar');
       const run = async (payload, okKey) => {

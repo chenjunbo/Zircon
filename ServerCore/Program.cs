@@ -40,8 +40,17 @@ namespace Server
             if (Config.EncryptionEnabled && SEnvir.CryptoKey == null)
                 throw new ApplicationException($"Encryption is enabled but not specified key [System] => DatabaseKey");
 
+            if (!string.IsNullOrEmpty(Config.UsersEncryptionKey))
+            {
+                SEnvir.UsersCryptoKey = DatabaseEncryption.ParseKey(Config.UsersEncryptionKey)
+                    ?? throw new ApplicationException("Invalid format [System] UsersEncryptionKey, expected a base64 with 32 bytes");
+            }
+
             if (Config.EncryptionEnabled)
+            {
                 Encryption.SetKey(SEnvir.CryptoKey);
+                Encryption.SetUsersKey(SEnvir.UsersCryptoKey);
+            }
 
             SEnvir.UseLogConsole = true;
             Server.Envir.Commands.CommandHooks.ConfigEditor = WebAdmin.ConfigEndpoints.ChangeFromGame; // @修改配置

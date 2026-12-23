@@ -389,6 +389,8 @@ namespace Server.Envir
         }
 
         public static byte[] CryptoKey { get; set; }
+        /// <summary>Users.db's own key; null = Users.db uses <see cref="CryptoKey"/>. Never sent to clients.</summary>
+        public static byte[] UsersCryptoKey { get; set; }
 
         public static LinkedList<CharacterInfo> Rankings;
         public static HashSet<CharacterInfo> TopRankings;
@@ -462,12 +464,11 @@ namespace Server.Envir
             Random = new Random();
 
             // A wrong AES key does not fail on its own: it reads garbage, which the next save would write over Users.db.
-            foreach (string file in new[] { "System.db", "Users.db" })
-            {
-                string path = Path.Combine(DatabaseEncryption.DefaultRoot, file);
-                if (File.Exists(path) && !Library.Encryption.CurrentKeyReads(path))
-                    throw new ApplicationException($"{file} is encrypted and cannot be read with the configured key ([System] EncryptionEnabled / EncryptionKey).");
-            }
+            string systemFile = Path.Combine(DatabaseEncryption.DefaultRoot, "System.db"), usersFile = Path.Combine(DatabaseEncryption.DefaultRoot, "Users.db");
+            if (File.Exists(systemFile) && !Library.Encryption.CurrentKeyReads(systemFile))
+                throw new ApplicationException("System.db is encrypted and cannot be read with the configured key ([System] EncryptionEnabled / EncryptionKey).");
+            if (File.Exists(usersFile) && !Library.Encryption.CurrentUsersKeyReads(usersFile))
+                throw new ApplicationException("Users.db is encrypted and cannot be read with the configured key ([System] EncryptionEnabled / UsersEncryptionKey, or EncryptionKey when that is empty).");
 
             Session = new Session(SessionMode.Users)
             {

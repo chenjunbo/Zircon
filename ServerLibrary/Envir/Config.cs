@@ -45,6 +45,9 @@ namespace Server.Envir
         public static TimeSpan DBSaveDelay { get; set; } = TimeSpan.FromMinutes(5);
         public static bool EncryptionEnabled { get; set; } = false;
         public static string EncryptionKey { get; set; } = string.Empty;
+        /// <summary>Users.db's own key (base64, 32 bytes). Clients get EncryptionKey to read System.db, so Users.db must not
+        /// use it. Empty: Users.db uses EncryptionKey (servers encrypted before the keys were split); re-key to split.</summary>
+        public static string UsersEncryptionKey { get; set; } = string.Empty;
 
         [ConfigSection("Control")]
         public static bool AllowLogin { get; set; } = true;
@@ -148,6 +151,13 @@ namespace Server.Envir
         public static int DropMinWeaponLevel { get; set; } = 0;
         /// <summary>P2-10 (fork DropNothingTypeCommonItem): drop common items of type Nothing that have no effect (true: upstream).</summary>
         public static bool DropCommonPlainItems { get; set; } = true;
+        /// <summary>P2-10 (fork, hard-coded there): drop common poisons, amulets and torches (true: upstream; the fork never drops them).</summary>
+        public static bool DropCommonPoisonsAmuletsTorches { get; set; } = true;
+        /// <summary>P2-10 (fork Boss掉落倍率, for level 250 bosses): bosses of at least this level do not use the killer's base
+        /// drop rate bonus (Stat.BaseDropRate) but <see cref="BossDropRate"/> instead. 0: off (upstream); the fork uses 250.</summary>
+        public static int BossDropRateLevel { get; set; } = 0;
+        /// <summary>P2-10: the drop rate bonus in percent for those bosses (fork default 0 = no bonus).</summary>
+        public static int BossDropRate { get; set; } = 0;
         public static TimeSpan HarvestDuration { get; set; } = TimeSpan.FromMinutes(5);
         public static int MysteryShipRegionIndex { get; set; } = 0;
         public static int LairRegionIndex { get; set; } = 0;

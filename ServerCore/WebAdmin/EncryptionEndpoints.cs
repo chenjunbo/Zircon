@@ -39,6 +39,9 @@ namespace Server.WebAdmin
                 enabled = Config.EncryptionEnabled,
                 keySet = SEnvir.CryptoKey != null,
                 fingerprint = DatabaseEncryption.Fingerprint(SEnvir.CryptoKey),
+                // Users.db has its own key, never sent to clients (false on servers encrypted before the split: re-key).
+                usersKeySeparate = SEnvir.UsersCryptoKey != null,
+                usersFingerprint = DatabaseEncryption.Fingerprint(SEnvir.UsersCryptoKey ?? SEnvir.CryptoKey),
                 system = FileState(Path.Combine(root, "System.db")),
                 users = FileState(Path.Combine(root, "Users.db")),
                 worldStopped = ServerControl.State == EnvironmentState.Stopped,
@@ -50,6 +53,7 @@ namespace Server.WebAdmin
             if (body == null) return GameThread.Invalid("No request body.");
 
             byte[] oldKey = Config.EncryptionEnabled ? SEnvir.CryptoKey : null;
+            byte[] oldUsersKey = Config.EncryptionEnabled ? SEnvir.UsersCryptoKey : null;
             byte[] newKey = null;
             if (body.Enabled)
             {
@@ -62,7 +66,11 @@ namespace Server.WebAdmin
                 else newKey = SEnvir.CryptoKey ?? DatabaseEncryption.NewKey();
             }
 
-            if (Config.EncryptionEnabled == body.Enabled && (!body.Enabled || newKey.AsSpan().SequenceEqual(SEnvir.CryptoKey)))
+            // Users.db always gets its own key: a new one with a new System.db key, else the one it has (or a new one when it had none).
+            byte[] newUsersKey = !body.Enabled ? null
+                : body.NewKey || oldUsersKey == null ? DatabaseEncryption.NewKey() : oldUsersKey;
+
+            if (Config.EncryptionEnabled == body.Enabled && (!body.Enabled || (newKey.AsSpan().SequenceEqual(SEnvir.CryptoKey) && oldUsersKey != null)))
                 return GameThread.Error(StatusCodes.Status409Conflict, "no_change", "The database already uses this setting.");
 
             // The game data editor keeps its own copy of System.db; it must be reloaded after the files are rewritten.
@@ -78,7 +86,7 @@ namespace Server.WebAdmin
                 // Rewriting can take a while on large databases; keep it off the request thread pool's hot path.
                 bool ran = await Task.Run(() => ServerControl.RunWhileStopped(() =>
                 {
-                    try { backup = DatabaseEncryption.Rewrite(oldKey, newKey); }
+                    try { backup = DatabaseEncryption.Rewrite(oldKey, newKey, oldUsersKey, newUsersKey); }
                     catch (Exception ex) { failure = ex; }
                 }));
 
@@ -92,10 +100,12 @@ namespace Server.WebAdmin
                 Config.EncryptionEnabled = body.Enabled;
                 Config.EncryptionKey = newKey == null ? string.Empty : Convert.ToBase64String(newKey);
                 SEnvir.CryptoKey = newKey;
+                Config.UsersEncryptionKey = newUsersKey == null ? string.Empty : Convert.ToBase64String(newUsersKey);
+                SEnvir.UsersCryptoKey = newUsersKey;
                 ConfigReader.Save(typeof(Config).Assembly);
 
                 string what = !body.Enabled ? "disabled" : oldKey == null ? "enabled" : "key changed";
-                SEnvir.Log($"[Web Admin] Database encryption {what} (key {DatabaseEncryption.Fingerprint(newKey) ?? "none"}); backup in {backup}; by {GameThread.Who(context)}");
+                SEnvir.Log($"[Web Admin] Database encryption {what} (key {DatabaseEncryption.Fingerprint(newKey) ?? "none"}, Users.db key {DatabaseEncryption.Fingerprint(newUsersKey) ?? "none"}); backup in {backup}; by {GameThread.Who(context)}");
                 return Results.Ok(new { status = Status(), backup });
             }
             finally { Busy.Release(); }

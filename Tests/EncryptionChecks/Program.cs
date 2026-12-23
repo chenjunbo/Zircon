@@ -116,6 +116,33 @@ try
     DatabaseEncryption.Rewrite(key, null, root);
     Encryption.SetKey(null);
 
+    // Users.db with its own key (risk 9): the key clients get (System.db's) must not open Users.db.
+    byte[] usersKey = DatabaseEncryption.NewKey();
+    DatabaseEncryption.Rewrite(null, key, null, usersKey, root);
+    Check(Encryption.IsEncryptedFile(systemDb) == true && Encryption.IsEncryptedFile(usersDb) == true, "split keys: both files are encrypted");
+    Check(Encryption.KeyReads(systemDb, key) && !Encryption.KeyReads(usersDb, key), "the System.db key (sent to clients) reads System.db but not Users.db");
+    Check(Encryption.KeyReads(usersDb, usersKey) && !Encryption.KeyReads(systemDb, usersKey), "Users.db opens only with its own key");
+    Encryption.SetKey(key); Encryption.SetUsersKey(usersKey);
+    var split = Open(root);
+    Check(split.GetCollection<AccountInfo>().Count == 2 && split.GetCollection<CharacterInfo>().Count == 2 && split.GetCollection<ItemInfo>().Count > 0,
+        "the server opens both with their keys (accounts, characters and game data all there)");
+    Encryption.SetUsersKey(null);
+    bool clientOnly;
+    try { var leaked = Open(root); clientOnly = leaked.GetCollection<AccountInfo>().Count == 2; } catch { clientOnly = false; }
+    Check(!Encryption.CurrentUsersKeyReads(usersDb) && !clientOnly, "with only the client's key, Users.db's accounts cannot be read");
+    // Splitting a server encrypted the old way (one key for both).
+    DatabaseEncryption.Rewrite(key, null, usersKey, null, root);
+    DatabaseEncryption.Rewrite(null, key, root);
+    Check(Encryption.KeyReads(usersDb, key), "old way: one key for both files");
+    DatabaseEncryption.Rewrite(key, key, null, usersKey, root);
+    Check(Encryption.KeyReads(systemDb, key) && !Encryption.KeyReads(usersDb, key) && Encryption.KeyReads(usersDb, usersKey), "re-keying an old server gives Users.db its own key, System.db's key unchanged");
+    bool wrongUsers;
+    try { DatabaseEncryption.Rewrite(key, null, key2, null, root); wrongUsers = false; } catch (InvalidDataException) { wrongUsers = true; }
+    Check(wrongUsers && Encryption.KeyReads(usersDb, usersKey), "a wrong Users.db key is refused and nothing changes");
+    DatabaseEncryption.Rewrite(key, null, usersKey, null, root);
+    Check(Encryption.IsEncryptedFile(systemDb) == false && Encryption.IsEncryptedFile(usersDb) == false, "turning encryption off stores both plain");
+    Encryption.SetKey(null); Encryption.SetUsersKey(null);
+
     Check(DatabaseEncryption.ParseKey(Convert.ToBase64String(new byte[32])) != null && DatabaseEncryption.ParseKey(Convert.ToBase64String(new byte[16])) == null
           && DatabaseEncryption.ParseKey("%%%") == null, "keys must be base64 of 32 bytes");
     Check(DatabaseEncryption.Fingerprint(key)!.Length == 8 && DatabaseEncryption.Fingerprint(key) != DatabaseEncryption.Fingerprint(key2), "fingerprints are short and differ per key");
@@ -128,6 +155,7 @@ catch (Exception ex)
 finally
 {
     Encryption.SetKey(null);
+    Encryption.SetUsersKey(null);
     foreach (var f in folders) try { Directory.Delete(f, true); } catch { }
 }
 

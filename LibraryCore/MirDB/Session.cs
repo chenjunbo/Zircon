@@ -205,7 +205,7 @@ namespace MirDB
 
             if (!File.Exists(UsersPath)) return;
 
-            using (BinaryReader reader = Library.Encryption.GetReader(File.OpenRead(UsersPath)))
+            using (BinaryReader reader = Library.Encryption.GetUsersReader(File.OpenRead(UsersPath)))
             {
                 int count = reader.ReadInt32();
 
@@ -328,7 +328,7 @@ namespace MirDB
             if (!Directory.Exists(Root))
                 Directory.CreateDirectory(Root);
 
-            using (BinaryWriter writer = Library.Encryption.GetWriter(File.Create(UsersPath + TempExtension)))
+            using (BinaryWriter writer = Library.Encryption.GetUsersWriter(File.Create(UsersPath + TempExtension)))
             {
                 writer.Write(UsersHeader);
 

@@ -9,11 +9,16 @@ namespace Library
     public class Encryption
     {
         private static byte[] _cryptoKey = null;
+        private static byte[] _usersKey = null;
 
-        private static bool HasCryptoKey
-        {
-            get { return _cryptoKey != null && _cryptoKey.Length > 0; }
-        }
+        private static bool HasCryptoKey => HasKey(_cryptoKey);
+        private static bool HasKey(byte[] key) => key != null && key.Length > 0;
+
+        /// <summary>
+        /// The key Users.db is read and written with: its own key when one is set (the server never sends it to clients,
+        /// unlike the System.db key), otherwise the System.db key, as before the keys were split.
+        /// </summary>
+        public static byte[] UsersKey => HasKey(_usersKey) ? _usersKey : _cryptoKey;
 
         private readonly static Aes _algorithm;
 
@@ -46,12 +51,17 @@ namespace Library
         /// True if the current key reads the file: it is plain, or it decrypts to a valid header.
         /// A wrong AES key does not fail by itself; it yields garbage, so check before trusting a read.
         /// </summary>
-        public static bool CurrentKeyReads(string path)
+        public static bool CurrentKeyReads(string path) => KeyReads(path, _cryptoKey);
+
+        /// <summary>As <see cref="CurrentKeyReads"/>, with the key Users.db uses.</summary>
+        public static bool CurrentUsersKeyReads(string path) => KeyReads(path, UsersKey);
+
+        public static bool KeyReads(string path, byte[] key)
         {
             using FileStream stream = File.OpenRead(path);
             if (stream.Length < 21) return false;
             if (!IsEncrypted(stream)) return true;
-            if (!HasCryptoKey || stream.Length < 16 + 32) return false;
+            if (!HasKey(key) || stream.Length < 16 + 32) return false;
 
             stream.Seek(0, SeekOrigin.Begin);
             var iv = new byte[16];
@@ -60,7 +70,7 @@ namespace Library
             stream.ReadExactly(block, 0, 32);
 
             using Aes aes = Aes.Create();
-            aes.Key = _cryptoKey;
+            aes.Key = key;
             byte[] plain = aes.DecryptCbc(block, iv, PaddingMode.None);
             return LooksLikePlainHeader(plain);
         }
@@ -74,11 +84,14 @@ namespace Library
             return IsEncrypted(stream);
         }
 
-        public static BinaryReader GetReader(Stream stream)
+        public static BinaryReader GetReader(Stream stream) => GetReader(stream, _cryptoKey);
+        public static BinaryReader GetUsersReader(Stream stream) => GetReader(stream, UsersKey);
+
+        public static BinaryReader GetReader(Stream stream, byte[] key)
         {
             var isEncrypted = IsEncrypted(stream);
 
-            if (isEncrypted && !HasCryptoKey)
+            if (isEncrypted && !HasKey(key))
             {
                 stream.Dispose(); // the caller never gets a reader to dispose; do not leave the file locked
                 throw new ApplicationException("Database is encrypted but not specified Crypto Key");
@@ -93,7 +106,7 @@ namespace Library
                 var iv = new byte[16];
                 stream.ReadExactly(iv, 0, 16);
 
-                var decryptor = _algorithm.CreateDecryptor(_cryptoKey, iv);
+                var decryptor = _algorithm.CreateDecryptor(key, iv);
 
                 var decStream = new CryptoStream(stream, decryptor, CryptoStreamMode.Read);
                 reader = new BinaryReader(decStream);
@@ -106,14 +119,17 @@ namespace Library
             return reader;
         }
 
-        public static BinaryWriter GetWriter(Stream stream)
+        public static BinaryWriter GetWriter(Stream stream) => GetWriter(stream, _cryptoKey);
+        public static BinaryWriter GetUsersWriter(Stream stream) => GetWriter(stream, UsersKey);
+
+        public static BinaryWriter GetWriter(Stream stream, byte[] key)
         {
-            if (!HasCryptoKey) return new BinaryWriter(stream);
+            if (!HasKey(key)) return new BinaryWriter(stream);
 
             byte[] iv = GenerateIV(16);
             stream.Write(iv, 0, iv.Length);
 
-            var encryptor = _algorithm.CreateEncryptor(_cryptoKey, iv);
+            var encryptor = _algorithm.CreateEncryptor(key, iv);
             return new BinaryWriter(new CryptoStream(stream, encryptor, CryptoStreamMode.Write));
         }
 
@@ -130,6 +146,12 @@ namespace Library
         public static void SetKey(byte[] databaseKey)
         {
             _cryptoKey = databaseKey;
+        }
+
+        /// <summary>Users.db's own key (null: Users.db uses the System.db key).</summary>
+        public static void SetUsersKey(byte[] usersKey)
+        {
+            _usersKey = usersKey;
         }
     }
 }
