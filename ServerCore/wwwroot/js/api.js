@@ -97,7 +97,25 @@
     return data;
   }
 
+  // A binary answer (an image) as a Blob; errors as for request().
+  async function blob(path) {
+    const s = session();
+    const headers = {};
+    if (s) headers['Authorization'] = 'Bearer ' + s.token;
+    let response;
+    try { response = await fetch(path, { headers, cache: 'no-store' }); }
+    catch (e) { throw new ApiError(0, { error: 'network' }); }
+    if (response.status === 401 && s) { clear(); location.replace('index.html?reason=expired'); }
+    if (!response.ok) {
+      let data = null;
+      try { data = JSON.parse(await response.text()); } catch { data = null; }
+      throw new ApiError(response.status, data);
+    }
+    return response.blob();
+  }
+
   window.Api = {
+    blob,
     upload,
     session, save, clear, logout, errorText, scheduleRefresh, ApiError,
     get: (path, options) => request('GET', path, undefined, options),

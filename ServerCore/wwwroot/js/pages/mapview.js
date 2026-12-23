@@ -80,14 +80,22 @@
     const btnFit = button(t('mv.fit'), 'btn');
     const zoomText = el('span', 'muted');
     const hover = el('span', 'muted mv-hover');
-    zoomBar.append(btnOut, btnIn, btnFit, zoomText, hover);
+    // The old MapViewer's look: the map drawn with the client's art (Config WebAdminClientPath), under the grid.
+    const artSel = el('select'); artSel.setAttribute('aria-label', t('mv.art'));
+    for (const k of ['grid', 'floor', 'objects']) { const o = el('option', null, t('mv.art.' + k)); o.value = k; artSel.appendChild(o); }
+    artSel.hidden = true;
+    const artNote = el('span', 'muted');
+    zoomBar.append(btnOut, btnIn, btnFit, zoomText, artSel, artNote, hover);
     zoomBar.hidden = true;
     root.appendChild(zoomBar);
 
     const wrap = el('div', 'mv-wrap'); wrap.hidden = true;
+    const stack = el('div', 'mv-stack');
+    const artImg = el('img', 'mv-art'); artImg.alt = ''; artImg.hidden = true;
     const canvas = el('canvas', 'mv-canvas');
     canvas.setAttribute('role', 'img');
-    wrap.appendChild(canvas);
+    stack.append(artImg, canvas);
+    wrap.appendChild(stack);
     root.appendChild(wrap);
     wrap.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -121,6 +129,7 @@
       const old = zoom;
       zoom = Math.max(0.25, Math.min(24, z));
       canvas.style.width = (W * zoom) + 'px'; canvas.style.height = (H * zoom) + 'px';
+      artImg.style.width = (W * zoom) + 'px'; artImg.style.height = (H * zoom) + 'px';
       zoomText.textContent = t('mv.zoom', { z: zoom >= 1 ? zoom : zoom.toFixed(2) });
       if (anchor) {
         wrap.scrollLeft = (wrap.scrollLeft + anchor.x) * zoom / old - anchor.x;
@@ -201,6 +210,21 @@
       try { g = await Api.get('api/mapview/' + mapIndex); }
       catch (err) { say(Api.errorText(err) + (err.code === 'map_file_missing' || err.code === 'map_file_invalid' ? ' ' + err.body.message : ''), 'error'); return; }
       W = g.width; H = g.height; walk = fromBase64(g.walkable);
+      if (g.art == null) artSel.hidden = false;
+      else artNote.textContent = t('mv.artOff.' + g.art);
+      let artUrl = null;
+      artSel.addEventListener('change', async () => {
+        const mode = artSel.value;
+        if (mode === 'grid') { artImg.hidden = true; canvas.classList.remove('mv-over'); artNote.textContent = ''; return; }
+        artNote.textContent = t('mv.artLoading');
+        try {
+          const b = await Api.blob('api/mapview/' + mapIndex + '/art?objects=' + (mode === 'objects') + '&cellPx=' + Math.max(1, Math.min(12, Math.floor(4096 / W))));
+          if (artUrl) URL.revokeObjectURL(artUrl);
+          artUrl = URL.createObjectURL(b);
+          artImg.src = artUrl; artImg.hidden = false; canvas.classList.add('mv-over');
+          artNote.textContent = '';
+        } catch (err) { artNote.textContent = Api.errorText(err); artSel.value = 'grid'; }
+      });
       mapInput.value = g.map.label + ' #' + g.map.index;
       info.textContent = t('mv.info', { file: g.map.fileName, w: W, h: H, n: number(countBits(walk, W * H)) });
       canvas.setAttribute('aria-label', g.map.label);

@@ -241,6 +241,11 @@ namespace Server.Envir
         /// <summary>Failed logins per (IP, login name) before that pair is locked out.</summary>
         public static int WebAdminMaxFailedLogins { get; set; } = 5;
         public static TimeSpan WebAdminLockoutTime { get; set; } = TimeSpan.FromMinutes(15);
+        /// <summary>
+        /// The game client's folder (holding Data\Map Data and Map), for drawing maps in the web admin map view as the old
+        /// MapViewer did. Empty: the map view shows the walkable grid only.
+        /// </summary>
+        public static string WebAdminClientPath { get; set; } = "";
 
         [ConfigSection("WebHook")]
         /// <summary>P2-9: master switch for event notifications (HTTP POST, JSON) to WebHookUrl. Off: nothing is ever sent.</summary>

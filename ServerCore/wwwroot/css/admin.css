@@ -232,6 +232,10 @@ tr.clickable:hover { background: var(--accent-soft); }
 /* Map view */
 .mv-tools, .mv-tools + .toolbar { margin: 8px 0; align-items: center; }
 .mv-wrap { display: inline-block; max-width: 100%; vertical-align: top; overflow: auto; max-height: 72vh; border: 1px solid var(--border); border-radius: var(--radius); background: #111; cursor: crosshair; }
-.mv-canvas { display: block; image-rendering: pixelated; }
+.mv-canvas { display: block; image-rendering: pixelated; position: relative; }
+.mv-stack { position: relative; display: inline-block; }
+.mv-art { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
+.mv-art[hidden] { display: none; }
+.mv-canvas.mv-over { opacity: 0.45; }
 .mv-hover { font-variant-numeric: tabular-nums; }
 [hidden].mv-wrap, .toolbar[hidden] { display: none; }

@@ -121,7 +121,7 @@
     const groups = [
       ['dash.group.game', [
         ['state', 'dash.state'], ['players', 'dash.players'], ['connections', 'dash.connections'],
-        ['objects', 'dash.objects'], ['loops', 'dash.loops'], ['uptime', 'dash.uptime']]],
+        ['objects', 'dash.objects'], ['process', 'dash.process'], ['loops', 'dash.loops'], ['uptime', 'dash.uptime']]],
       ['dash.group.timing', [
         ['conDelay', 'dash.conDelay'], ['saveDelay', 'dash.saveDelay'], ['lastSave', 'dash.lastSave']]],
       ['dash.group.network', [
@@ -166,6 +166,7 @@
       cards.players.value.textContent = g ? number(g.players) : '–';
       cards.connections.value.textContent = g ? number(g.connections) + (g.observers ? ' (' + g.observers + ')' : '') : '–';
       cards.objects.value.textContent = g ? number(g.activeObjects) + ' / ' + number(g.objects) : '–';
+      cards.process.value.textContent = g ? number(g.processCount) : '–';
       cards.loops.value.textContent = g ? number(g.loopsPerSecond) : '–';
       cards.uptime.value.textContent = state === 'running' ? duration(d.environmentStarted) : '–';
       cards.conDelay.value.textContent = g ? number(g.connectionDelayMs) + ' ms' : '–';

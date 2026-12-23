@@ -35,7 +35,7 @@ namespace Server.WebAdmin
             g.MapPost("/save", (Delegate)((HttpContext c) => Run(s => Save(s, c))));
             g.MapPost("/discard", (HttpContext c) => { DbEditor.Discard(); SEnvir.Log($"[Web Admin] Editor changes discarded; by {GameThread.Who(c)}"); return Results.Ok(Status()); });
             g.MapGet("/{type}/schema", (string type) => WithType(type, (s, t) => Schema(t)));
-            g.MapGet("/{type}/lookup", (string type, string q) => WithType(type, (s, t) => Lookup(s, t, q)));
+            g.MapGet("/{type}/lookup", (string type, string q, string unusedBy) => WithType(type, (s, t) => Lookup(s, t, q, unusedBy)));
             g.MapGet("/{type}", (string type, string q, string sort, bool? desc, string where, int? page, int? pageSize) =>
                 WithType(type, (s, t) => List(s, t, q, sort, desc, where, page, pageSize)));
             g.MapGet("/{type}/{index:int}", (string type, int index) => WithType(type, (s, t) => Get(s, t, index)));
@@ -93,10 +93,23 @@ namespace Server.WebAdmin
             return values;
         }
 
-        private static IResult Lookup(Session s, Type t, string q)
+        private static IResult Lookup(Session s, Type t, string q, string unusedBy = null)
         {
             string needle = q?.Trim();
-            var rows = DbEditor.Objects(s, t).Select(o => new { index = o.Index, label = DbEditor.Label(o) });
+            IEnumerable<DBObject> objects = DbEditor.Objects(s, t);
+            // unusedBy=Type.Field: leave out rows that a row of that table already points at with that field
+            // (the old MovementInfo window's "Hide Used Sources / Destinations").
+            if (!string.IsNullOrEmpty(unusedBy))
+            {
+                string[] parts = unusedBy.Split('.');
+                if (parts.Length != 2 || !DbEditor.Types.TryGetValue(parts[0], out Type owner))
+                    return GameThread.Invalid("unusedBy must be Table.Field.");
+                var field = DbEditor.Fields(owner).FirstOrDefault(f => f.Name == parts[1] && f.Property.PropertyType == t);
+                if (field == null) return GameThread.Invalid($"{parts[0]}.{parts[1]} does not refer to {t.Name}.");
+                var used = DbEditor.Objects(s, owner).Select(o => field.Property.GetValue(o)).OfType<DBObject>().ToHashSet();
+                objects = objects.Where(o => !used.Contains(o));
+            }
+            var rows = objects.Select(o => new { index = o.Index, label = DbEditor.Label(o) });
             if (!string.IsNullOrEmpty(needle))
                 rows = rows.Where(r => r.label.Contains(needle, StringComparison.OrdinalIgnoreCase) || r.index.ToString() == needle);
             return Results.Ok(rows.Take(50).ToList());

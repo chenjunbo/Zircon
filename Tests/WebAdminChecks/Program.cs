@@ -1255,6 +1255,94 @@ async Task RunMapViewChecks(TestServer server, string maps)
     var page = await http.GetAsync("js/pages/mapview.js");
     Check(page.StatusCode == HttpStatusCode.OK && (await http.GetStringAsync("app.html")).Contains("js/pages/mapview.js"), "map view page is served and loaded by app.html");
     Check((await http.GetStringAsync("js/pages/diagnostics.js")).Contains("api/diagnostics/maps"), "the diagnostics page shows map loading and memory");
+
+    // The old MapViewer's look: the map drawn with the client's art, decoded on the server (WebAdminClientPath).
+    Check(grid.GetProperty("art").GetString() == "no_client_path" && (await Get(http, $"api/mapview/{mapIdx}/art", token)).StatusCode == HttpStatusCode.NotFound,
+          "without a client folder the map art is off and the grid says why");
+    string clientDir = Directory.GetParent(maps.TrimEnd(Path.DirectorySeparatorChar))!.FullName;
+    var setClient = new HttpRequestMessage(HttpMethod.Put, "api/config") { Content = JsonContent.Create(new { values = new Dictionary<string, object> { ["WebAdminClientPath"] = clientDir } }) };
+    setClient.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    await http.SendAsync(setClient);
+    Check((await ReadJson(await Get(http, $"api/mapview/{mapIdx}", token))).GetProperty("art").ValueKind == JsonValueKind.Null, "with the client folder set the grid says the art can be drawn");
+    static (int W, int H, byte[] Rgba) ReadPng(byte[] png)
+    {
+        int pos = 8, w = 0, h = 0; var idat = new MemoryStream();
+        while (pos + 8 <= png.Length)
+        {
+            int len = png[pos] << 24 | png[pos + 1] << 16 | png[pos + 2] << 8 | png[pos + 3];
+            string type = System.Text.Encoding.ASCII.GetString(png, pos + 4, 4);
+            if (type == "IHDR") { w = png[pos + 8] << 24 | png[pos + 9] << 16 | png[pos + 10] << 8 | png[pos + 11]; h = png[pos + 12] << 24 | png[pos + 13] << 16 | png[pos + 14] << 8 | png[pos + 15]; }
+            if (type == "IDAT") idat.Write(png, pos + 8, len);
+            pos += 12 + len;
+        }
+        idat.Position = 0;
+        var raw = new MemoryStream();
+        using (var z = new System.IO.Compression.ZLibStream(idat, System.IO.Compression.CompressionMode.Decompress)) z.CopyTo(raw);
+        byte[] rows = raw.ToArray(), rgba = new byte[w * h * 4];
+        for (int y = 0; y < h; y++) Buffer.BlockCopy(rows, y * (w * 4 + 1) + 1, rgba, y * w * 4, w * 4); // filter 0 rows
+        return (w, h, rgba);
+    }
+    var artRes = await Get(http, $"api/mapview/{mapIdx}/art?cellPx=4", token);
+    byte[] floorPng = await artRes.Content.ReadAsByteArrayAsync();
+    var floor = ReadPng(floorPng);
+    int lit = 0; for (int i = 0; i < floor.W * floor.H; i++) if (floor.Rgba[i * 4] + floor.Rgba[i * 4 + 1] + floor.Rgba[i * 4 + 2] > 30) lit++;
+    Check(artRes.StatusCode == HttpStatusCode.OK && artRes.Content.Headers.ContentType?.MediaType == "image/png" && floor.W == w * 4 && floor.H == h * 4 * 2 / 3,
+          $"the map art is a PNG, 4 pixels a cell wide, cells 3:2 ({floor.W}x{floor.H}, {floorPng.Length / 1024} KB)");
+    Check(lit > floor.W * floor.H / 2, $"the floor is drawn from the client's tiles ({lit * 100L / Math.Max(1, floor.W * floor.H)}% of the picture)");
+    byte[] objectsPng = await (await Get(http, $"api/mapview/{mapIdx}/art?cellPx=4&objects=true", token)).Content.ReadAsByteArrayAsync();
+    var withObjects = ReadPng(objectsPng);
+    int differ = 0; for (int i = 0; i < floor.Rgba.Length; i += 4) if (floor.Rgba[i] != withObjects.Rgba[i] || floor.Rgba[i + 1] != withObjects.Rgba[i + 1]) differ++;
+    Check(withObjects.W == floor.W && differ > 0, $"with objects, houses and trees are drawn over the floor ({differ} pixels differ)");
+    var big = ReadPng(await (await Get(http, $"api/mapview/{mapIdx}/art?cellPx=48", token)).Content.ReadAsByteArrayAsync());
+    Check(big.W <= 4096 && (long)big.W * big.H <= 16_000_000, $"a big picture is kept within 4096 pixels wide and 16 million pixels ({big.W}x{big.H})");
+    Check((await Get(http, $"api/mapview/{mapIdx}/art", "")).StatusCode == HttpStatusCode.Unauthorized, "the map art needs a login");
+    // The same tile decoded independently from the library: the first back tile of the map, at full size, matches.
+    {
+        int firstFile = file[28], firstImage = file[29] | file[30] << 8;
+        string lib = Path.Combine(clientDir, Library.PathUtil.Native(Library.Libraries.LibraryList[Library.Libraries.KROrder[firstFile]]));
+        using var br = new BinaryReader(File.OpenRead(lib));
+        int headerLen = br.ReadInt32(); var meta = new BinaryReader(new MemoryStream(br.ReadBytes(headerLen)));
+        int count = meta.ReadInt32(); int position = 0; short tw = 0, th = 0;
+        for (int i = 0; i <= firstImage && i < count; i++)
+        {
+            if (!meta.ReadBoolean()) continue;
+            int pPos = meta.ReadInt32(); short pw = meta.ReadInt16(), ph = meta.ReadInt16(); meta.ReadBytes(17); // offsets 4, shadow type 1, shadow size and offset 8, overlay size 4
+            if (i == firstImage) { position = pPos; tw = pw; th = ph; }
+        }
+        // Output pixel (0,0) at 4 pixels a cell (scale 1/12) samples source pixel (6,6): block (1,1), pixel (2,2) in it.
+        int blocksPerRow = (tw + 3) / 4;
+        br.BaseStream.Seek(position + (1 * blocksPerRow + 1) * 8, SeekOrigin.Begin);
+        byte[] block = br.ReadBytes(8);
+        int c0 = block[0] | block[1] << 8, c1 = block[2] | block[3] << 8;
+        int bits = block[4] | block[5] << 8 | block[6] << 16 | block[7] << 24, idx = (bits >> (2 * (2 * 4 + 2))) & 3;
+        int[] Rgb(int c) { int r = (c >> 11) & 31, g = (c >> 5) & 63, bl = c & 31; return new[] { r << 3 | r >> 2, g << 2 | g >> 4, bl << 3 | bl >> 2 }; }
+        int[] p0 = Rgb(c0), p1 = Rgb(c1), e = new int[3];
+        for (int k = 0; k < 3; k++)
+            e[k] = idx == 0 ? p0[k] : idx == 1 ? p1[k] : c0 > c1 ? (idx == 2 ? (2 * p0[k] + p1[k]) / 3 : (p0[k] + 2 * p1[k]) / 3) : (idx == 2 ? (p0[k] + p1[k]) / 2 : 0);
+        // Cell (0,0) may have a cell-sized middle or front piece drawn over the floor; then the check does not apply.
+        int c00 = 28 + (w / 2) * (h / 2) * 3;
+        bool overlaid = new[] { file[c00 + 3], file[c00 + 4] }.Any(f => Library.Libraries.KROrder.TryGetValue(f, out var lf) && lf != Library.LibraryFile.Tilesc);
+        Check(tw == 96 && (overlaid || (floor.Rgba[0] == e[0] && floor.Rgba[1] == e[1] && floor.Rgba[2] == e[2])),
+              $"a floor pixel is the library's DXT1 colour, decoded independently (tile {firstImage}: {e[0]},{e[1]},{e[2]}; drawn {floor.Rgba[0]},{floor.Rgba[1]},{floor.Rgba[2]}{(overlaid ? "; covered by a middle piece" : "")})");
+    }
+    var clearClient = new HttpRequestMessage(HttpMethod.Put, "api/config") { Content = JsonContent.Create(new { values = new Dictionary<string, object> { ["WebAdminClientPath"] = "" } }) };
+    clearClient.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    await http.SendAsync(clearClient);
+    Check((await http.GetStringAsync("js/pages/mapview.js")).Contains("/art?objects="), "the map view page offers the art backdrop");
+
+    // The old MovementInfo window's "Hide Used Sources / Destinations": the region picker can leave out used regions.
+    var move = (await ReadJson(await Get(http, "api/db/MovementInfo?pageSize=50", token))).GetProperty("items").EnumerateArray()
+        .First(m => m.GetProperty("SourceRegion").ValueKind == JsonValueKind.Object);
+    int usedRegion = move.GetProperty("SourceRegion").GetProperty("index").GetInt32();
+    var plain = await ReadJson(await Get(http, $"api/db/MapRegion/lookup?q={usedRegion}", token));
+    var unused = await ReadJson(await Get(http, $"api/db/MapRegion/lookup?q={usedRegion}&unusedBy=MovementInfo.SourceRegion", token));
+    Check(plain.EnumerateArray().Any(r => r.GetProperty("index").GetInt32() == usedRegion) && !unused.EnumerateArray().Any(r => r.GetProperty("index").GetInt32() == usedRegion),
+          $"lookup with unusedBy leaves out a region already used as a teleport source (#{usedRegion})");
+    Check((await Get(http, "api/db/MapRegion/lookup?q=a&unusedBy=MovementInfo.Nope", token)).StatusCode == HttpStatusCode.BadRequest
+          && (await Get(http, "api/db/MapRegion/lookup?q=a&unusedBy=ItemInfo.ItemName", token)).StatusCode == HttpStatusCode.BadRequest,
+          "unusedBy must name a field that refers to the table");
+    Check((await http.GetStringAsync("js/pages/db.js")).Contains("UNUSED_FILTERS") && (await http.GetStringAsync("js/app.js")).Contains("g.processCount"),
+          "the content editor offers the filter for MovementInfo regions; the dashboard shows the objects processed");
 }
 
 async Task RunGameChecks(TestServer server)

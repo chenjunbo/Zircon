@@ -35,6 +35,31 @@ namespace Server.WebAdmin
             g.MapGet("/{map:int}/live", (int map) => GameThread.Run(() => Live(map)));
             g.MapGet("/{map:int}/cell/{x:int}/{y:int}", (int map, int x, int y) => GameThread.Run(() => CellMarks(map, x, y)));
             g.MapPut("/region/{region:int}", (int region, RegionCellsRequest body, HttpContext c) => Run(s => PutRegion(s, region, body, c)));
+            // The map drawn with the client's art (Config.WebAdminClientPath), as a PNG under the walkable grid.
+            g.MapGet("/{map:int}/art", (int map, int? cellPx, bool? objects) => Art(map, cellPx ?? 0, objects == true));
+        }
+
+        private static async Task<IResult> Art(int map, int cellPx, bool objects)
+        {
+            string fileName = await Task.Run(() => DbEditor.Run(s => (DbEditor.Find(s, typeof(MapInfo), map) as MapInfo)?.FileName));
+            if (fileName == null) return GameThread.NotFound("Map");
+            string why = MapArt.Unavailable(fileName);
+            if (why != null)
+                return GameThread.Error(StatusCodes.Status404NotFound, why, why switch
+                {
+                    "no_client_path" => "Set WebAdminClientPath (the game client's folder) in the settings to see the map art.",
+                    "no_map_art" => "The client folder has no Data/Map Data folder.",
+                    _ => "Neither the client nor the server has this map's .map file.",
+                });
+            try
+            {
+                byte[] png = await Task.Run(() => MapArt.Render(fileName, cellPx, objects, out _, out _, out _));
+                return Results.File(png, "image/png");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException)
+            {
+                return GameThread.Error(StatusCodes.Status422UnprocessableEntity, "bad_map", ex.Message);
+            }
         }
 
         private static Task<IResult> Run(Func<Session, IResult> work) => Task.Run(() => DbEditor.Run(work));
@@ -118,6 +143,7 @@ namespace Server.WebAdmin
             return Results.Ok(new
             {
                 map = new { index = info.Index, label = DbEditor.Label(info), fileName = info.FileName },
+                art = MapArt.Unavailable(info.FileName), // null: the map can be drawn with the client's art (/art)
                 width = grid.Width,
                 height = grid.Height,
                 walkable = Bits(grid.Walkable),

@@ -32,6 +32,10 @@
     return { type: m[1] || null, index: m[2] ? Number(m[2]) : null, where: params.get('where') };
   }
   let currentPage = 'db';
+  // Reference fields whose picker can hide rows already used by the same field of another row
+  // (the old MovementInfo window's "Hide Used Sources / Destinations").
+  const UNUSED_FILTERS = { MovementInfo: ['SourceRegion', 'DestinationRegion'] };
+
   function hashFor(type, index, where) {
     const page = currentPage !== 'db' && GROUPS[currentPage].includes(type) ? currentPage : 'db';
     return '#/' + page + '/' + type + (index != null ? '/' + index : '') + (where ? '?where=' + encodeURIComponent(where) : '');
@@ -225,12 +229,19 @@
           const list = el('datalist');
           list.id = 'db-ref-' + f.name;
           node.setAttribute('list', list.id);
-          let timer = null;
+          let timer = null, hideUsed = null;
+          if ((UNUSED_FILTERS[type] || []).includes(f.name)) {
+            const wrap = el('label', 'muted db-unused');
+            hideUsed = el('input'); hideUsed.type = 'checkbox';
+            wrap.append(hideUsed, ' ', t('db.hideUsed'));
+            node.dbExtra = wrap;
+          }
           node.addEventListener('input', () => {
             clearTimeout(timer);
             timer = setTimeout(async () => {
               try {
-                const rows = await Api.get('api/db/' + f.refType + '/lookup?q=' + encodeURIComponent(node.value.replace(/#\d+\s*$/, '').trim()));
+                const rows = await Api.get('api/db/' + f.refType + '/lookup?q=' + encodeURIComponent(node.value.replace(/#\d+\s*$/, '').trim())
+                  + (hideUsed && hideUsed.checked ? '&unusedBy=' + encodeURIComponent(type + '.' + f.name) : ''));
                 list.textContent = '';
                 for (const r of rows) { const o = el('option'); o.value = r.label + ' #' + r.index; list.appendChild(o); }
               } catch { /* ignore */ }
@@ -283,6 +294,7 @@
         const cell = el('div', 'db-field' + (f.kind === 'bool' ? ' db-bool' : ''));
         cell.append(lab, node);
         if (node.dbList) cell.appendChild(node.dbList);
+        if (node.dbExtra) cell.appendChild(node.dbExtra);
         if (f.kind === 'ref' && row[f.name]) {
           const go = el('a', 'muted', '→');
           go.href = hashFor(f.refType, row[f.name].index);

@@ -289,6 +289,8 @@ namespace Server.WebAdmin
                 SEnvir.BroadcastPickupFilters(); // decision 18
             if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoHunt)) && SEnvir.Started)
                 SEnvir.BroadcastAutoHunt(); // decision 18
+            if (changes.Any(c => c.Key.Name == nameof(Config.WebAdminClientPath)))
+                MapArt.Reset();
         }
 
         private static void SaveAfter(List<KeyValuePair<Field, object>> changes)
