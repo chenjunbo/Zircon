@@ -165,7 +165,8 @@
         catch (err) {
           const fe = err.body && err.body.fields;
           result.className = 'action-result error';
-          result.textContent = Api.errorText(err) + (fe ? ' ' + Object.entries(fe).map(([k, v]) => k + ': ' + v).join('；') : err.code === 'owner_online' ? ' ' + err.body.message : '');
+          const label = k => t('ud.c.' + k) === 'ud.c.' + k ? (t('ud.' + k) === 'ud.' + k ? k : t('ud.' + k)) : t('ud.c.' + k);
+          result.textContent = Api.errorText(err) + (fe ? ' ' + Object.entries(fe).map(([k, v]) => label(k) + ': ' + I18n.msg(v)).join(I18n.current() === 'zh' ? '；' : '; ') : err.code === 'owner_online' ? ' ' + I18n.msg(err.body.message) : '');
         }
       });
       // Inline confirmation (no browser dialogs).

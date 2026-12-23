@@ -95,7 +95,7 @@ namespace Server.WebAdmin
                 connection.Player.Enqueue(new S.MarketPlaceConsignChanged { Index = info.Index, Count = 0, ObserverPacket = false });
             string seller = info.Character?.CharacterName;
             info.Delete();
-            SEnvir.Log($"[Web Admin] Market listing taken down: {name} x{count} of {seller}{(string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")")}; by {GameThread.Who(context)}");
+            SEnvir.Log($"[Web Admin] Market listing taken down: {name} x{count} of {seller}{(string.IsNullOrEmpty(reason) ? "" : " (" + GameThread.OneLine(reason) + ")")}; by {GameThread.Who(context)}");
             return Results.Ok(new { cancelled = index, item = name, count, returnedTo = seller });
         }
     }

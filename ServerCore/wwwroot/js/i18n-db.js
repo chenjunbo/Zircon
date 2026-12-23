@@ -6,8 +6,22 @@
   const zh = () => I18n.current() === 'zh';
   // Asset-like enums keep the code name next to the Chinese one; values without a name show the code name.
   const SHOW_CODE = { MagicType: true, MonsterImage: true, SoundIndex: true };
+  // Enums the web admin shows outside the data editor (item editor, buffs). Buff types that are skills use the skill's name.
+  const EXTRA = {
+    UserItemFlags: { None: '无', Locked: '锁定', Bound: '绑定', Worthless: '无价值', Refinable: '可精炼', Expirable: '限时', QuestItem: '任务物品', GameMaster: 'GM 物品', Marriage: '婚戒', NonRefinable: '不可精炼' },
+    StatSource: { None: '无', Added: '附加', Refine: '精炼', Enhancement: '强化', Other: '其他' },
+    BuffType: { None: '无', Server: '服务器加成', HuntGold: '赏金', Observable: '可被观看', Brown: '灰名', PKPoint: 'PK 值', PvPCurse: 'PK 诅咒', Redemption: '救赎',
+      Companion: '伙伴', Castle: '城堡', ItemBuff: '物品效果', ItemBuffPermanent: '永久物品效果', Ranking: '排行榜', Developer: '开发者', Veteran: '老玩家',
+      MapEffect: '地图效果', InstanceEffect: '副本效果', Guild: '行会', DeathDrops: '死亡掉落', Fame: '声望', RedGem: '红宝石', BlueGem: '蓝宝石', CursedGem: '诅咒宝石',
+      Dash: '冲撞', MagicWeakness: '魔法削弱' },
+  };
   function value(enumType, v) {
     if (!zh() || v === null || v === undefined) return v;
+    const extra = EXTRA[enumType];
+    if (extra) {
+      const skill = DB.enums.MagicType || {};
+      return String(v).split(', ').map(x => extra[x] || (enumType === 'BuffType' && skill[x]) || x).join('、');
+    }
     const names = DB.enums[enumType];
     const one = x => { const n = names && names[x]; return n ? (SHOW_CODE[enumType] ? n + ' (' + x + ')' : n) : x; };
     return String(v).split(', ').map(one).join('、'); // flags come as "A, B"
@@ -16,5 +30,7 @@
     table: n => (zh() && DB.tables[n]) ? DB.tables[n] : n,
     field: (type, n) => (zh() && (DB.tableFields[type + '.' + n] || DB.fields[n])) || n,
     value,
+    // A skill's name for display: its Chinese name in Chinese, otherwise the game data's name.
+    magic: (type, name) => { const n = zh() && DB.enums.MagicType && DB.enums.MagicType[type]; return n || name; },
   };
 })();

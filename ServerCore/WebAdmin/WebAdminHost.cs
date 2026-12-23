@@ -110,6 +110,7 @@ namespace Server.WebAdmin
             ScheduledAnnouncements.Map(app);
             CompanionEndpoints.Map(app);
             InstanceEndpoints.Map(app);
+            EventEndpoints.Map(app);
             ConfigEndpoints.Map(app);
             UserDataEndpoints.Map(app);
             EncryptionEndpoints.Map(app);

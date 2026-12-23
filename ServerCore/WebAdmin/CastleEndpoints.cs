@@ -115,6 +115,11 @@ namespace Server.WebAdmin
             if (guild != null)
             {
                 guild.Castle = c;
+                // A guild does not attack its own castle: drop its registration for this one.
+                foreach (UserConquest reg in SEnvir.UserConquestList.Binding.Where(x => x.Guild == guild && x.Castle == c).ToList())
+                {
+                    guild.Conquest = null; reg.Guild = null; reg.Castle = null; reg.Delete();
+                }
                 Tell(con => string.Format(con.Language.ConquestCapture, guild.GuildName, c.Name));
             }
             SEnvir.Broadcast(new S.GuildCastleInfo

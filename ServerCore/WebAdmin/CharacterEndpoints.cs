@@ -128,7 +128,7 @@ namespace Server.WebAdmin
                 inventory,
                 storage,
                 magics = c.Magics.Where(m => m?.Info != null).OrderBy(m => m.Info.Name)
-                    .Select(m => new { name = m.Info.Name, level = m.Level }).ToList(),
+                    .Select(m => new { name = m.Info.Name, magic = m.Info.Magic.ToString(), level = m.Level }).ToList(),
             });
         }
 

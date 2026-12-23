@@ -60,7 +60,7 @@
             const li = el('li');
             const a = el('a', null, r.guild); a.href = '#/guilds/' + r.guildIndex;
             const rm = button(t('cst.removeReg'), 'btn btn-small btn-danger');
-            rm.addEventListener('click', () => call(c.index + '/registrations/' + r.index + '/remove', {}, t('cst.regRemoved')));
+            Ui.confirmClick(rm, () => call(c.index + '/registrations/' + r.index + '/remove', {}, t('cst.regRemoved')));
             li.append(a, ' · ' + dateTime(r.warDate) + ' ', rm);
             ul.appendChild(li);
           }
@@ -72,11 +72,11 @@
         warBox.appendChild(el('h3', null, t('cst.siege')));
         if (c.atWar) {
           const end = button(t('cst.end'), 'btn btn-danger');
-          end.addEventListener('click', () => call(c.index + '/end', {}, t('cst.ended', { name: c.name })));
+          Ui.confirmClick(end, () => call(c.index + '/end', {}, t('cst.ended', { name: c.name })));
           warBox.appendChild(end);
         } else {
           const start = button(t('cst.start'), 'btn btn-primary');
-          start.addEventListener('click', () => call(c.index + '/start', {}, t('cst.started', { name: c.name })));
+          Ui.confirmClick(start, () => call(c.index + '/start', {}, t('cst.started', { name: c.name })));
           warBox.append(start, el('p', 'muted small', t('cst.startHint')));
         }
         actions.appendChild(warBox);
@@ -86,7 +86,7 @@
         const picker = await guildPicker(c.owner);
         const apply = button(t('acc.apply'));
         apply.disabled = c.atWar;
-        apply.addEventListener('click', () => call(c.index + '/owner', { guild: picker.value ? Number(picker.value) : null }, t('cst.ownerSet')));
+        Ui.confirmClick(apply, () => call(c.index + '/owner', { guild: picker.value ? Number(picker.value) : null }, t('cst.ownerSet')));
         ownBox.append(picker, apply);
         if (c.atWar) ownBox.appendChild(el('p', 'muted small', t('cst.ownerAtWar')));
         actions.appendChild(ownBox);

@@ -6,10 +6,10 @@
   let meta = null;
   const OFFLINE_ONLY = ['maxDurability', 'colour', 'expireTime'];
 
-  function select(options, value, label) {
+  function select(options, value, label, enumType) {
     const s = el('select');
     if (label) s.setAttribute('aria-label', label);
-    for (const o of options) { const op = el('option', null, o); op.value = o; s.appendChild(op); }
+    for (const o of options) { const op = el('option', null, enumType ? DbNames.value(enumType, o) : o); op.value = o; s.appendChild(op); }
     if (value != null) s.value = value;
     return s;
   }
@@ -53,7 +53,7 @@
       const flagInputs = [];
       for (const f of meta.flags) {
         const lab = el('label', 'db-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = it.flags.includes(f);
-        lab.append(cb, ' ' + f); flagBox.appendChild(lab); flagInputs.push([f, cb]);
+        lab.append(cb, ' ' + DbNames.value('UserItemFlags', f)); flagBox.appendChild(lab); flagInputs.push([f, cb]);
       }
       container.appendChild(flagBox);
       const bar = el('div', 'toolbar');
@@ -96,9 +96,9 @@
       const body = el('tbody');
       for (const s of it.stats) {
         const tr = el('tr');
-        const st = select(meta.stats, s.stat, t('ie.stat'));
+        const st = select(meta.stats, s.stat, t('ie.stat'), 'Stat');
         const am = el('input'); am.type = 'number'; am.value = s.amount; am.setAttribute('aria-label', t('ie.amount')); am.className = 'ie-amount';
-        const so = select(meta.sources, s.source, t('ie.source'));
+        const so = select(meta.sources, s.source, t('ie.source'), 'StatSource');
         const save = button(t('ie.apply'), 'btn'); const del = button(t('ie.remove'), 'btn btn-danger');
         save.addEventListener('click', () => call(() => Api.put('api/items/' + it.index + '/stats/' + s.index, { stat: st.value, amount: Number(am.value), source: so.value }), t('ie.saved')));
         del.addEventListener('click', () => call(() => Api.del('api/items/' + it.index + '/stats/' + s.index), t('ie.removed')));
@@ -109,9 +109,9 @@
       }
       {
         const tr = el('tr', 'ie-new');
-        const st = select(meta.stats, null, t('ie.stat'));
+        const st = select(meta.stats, null, t('ie.stat'), 'Stat');
         const am = el('input'); am.type = 'number'; am.value = 1; am.setAttribute('aria-label', t('ie.amount')); am.className = 'ie-amount';
-        const so = select(meta.sources, 'Added', t('ie.source'));
+        const so = select(meta.sources, 'Added', t('ie.source'), 'StatSource');
         const add = button(t('ie.add'), 'btn btn-primary');
         add.addEventListener('click', () => call(() => Api.post('api/items/' + it.index + '/stats', { stat: st.value, amount: Number(am.value), source: so.value }), t('ie.added')));
         for (const n of [st, am, so, add]) { const td = el('td'); td.appendChild(n); tr.appendChild(td); }

@@ -381,13 +381,18 @@ namespace Server.WebAdmin
                     member.Account?.Connection?.Player?.Enqueue(new S.GuildWarFinished { GuildName = name, ObserverPacket = false });
             }
             if (g.Conquest != null) { UserConquest c = g.Conquest; c.Guild = null; c.Castle = null; c.Delete(); }
-            bool hadCastle = g.Castle != null;
+            Library.SystemModels.CastleInfo castle = g.Castle;
+            bool hadCastle = castle != null;
             g.Castle = null;
             foreach (UserItem item in g.Items.Where(i => i != null).ToList()) { item.Guild = null; item.Delete(); }
             g.Delete();
             if (hadCastle)
+            {
+                // As when a castle is lost: every client repaints the castle with no owner.
+                SEnvir.Broadcast(new S.GuildCastleInfo { Index = castle.Index, Owner = string.Empty, Flag = 0, Colour = System.Drawing.Color.White });
                 foreach (SConnection con in SEnvir.Connections)
                     con.Player?.ApplyCastleBuff();
+            }
             SEnvir.Log($"[Web Admin] Guild disbanded: {name} ({members} members{(hadCastle ? ", castle released" : "")}); by {GameThread.Who(context)}");
             return Results.Ok(new { disbanded = name, members });
         }

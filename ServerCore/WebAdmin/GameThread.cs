@@ -19,6 +19,10 @@ namespace Server.WebAdmin
         public static IResult Error(int status, string error, string message) =>
             Results.Json(new { error, message }, statusCode: status);
 
+        /// <summary>Free text for a log line: line breaks become spaces, so one action is one line (no forged lines).</summary>
+        public static string OneLine(string text) =>
+            text == null ? null : System.Text.RegularExpressions.Regex.Replace(text, @"[\r\n\u0085\u2028\u2029]+", " ");
+
         public static IResult NotFound(string what) => Error(StatusCodes.Status404NotFound, "not_found", $"{what} was not found.");
         public static IResult Invalid(string message) => Error(StatusCodes.Status400BadRequest, "invalid", message);
 

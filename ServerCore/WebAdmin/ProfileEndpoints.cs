@@ -37,7 +37,8 @@ namespace Server.WebAdmin
             CharacterInfo ch = SEnvir.CharacterInfoList.Binding.FirstOrDefault(c => c.Index == index);
             if (ch == null) return GameThread.NotFound("Character");
             if (body == null) return GameThread.Invalid("No request body.");
-            if (ch.Player != null) return GameThread.Error(StatusCodes.Status409Conflict, "online", "The character is in the game; kick it first.");
+            // At character select the client holds the character list too, so the whole account must be offline.
+            if (ch.Player != null || ch.Account.Connection != null) return GameThread.Error(StatusCodes.Status409Conflict, "online", "The account is logged in; kick it first.");
 
             MirClass cls = ch.Class; MirGender gender = ch.Gender; int hair = ch.HairType; Color colour = ch.HairColour;
             if (body.Class != null && (!Enum.TryParse(body.Class, true, out cls) || !Enum.IsDefined(cls))) return GameThread.Invalid("Unknown class.");
@@ -56,6 +57,17 @@ namespace Server.WebAdmin
             if (body.Caption != null && body.Caption.Length > 0 && !Globals.CaptionReg.IsMatch(body.Caption)) return GameThread.Invalid($"The caption must be letters and digits, at most {Globals.MaxCaptionLength}.");
             if (body.Experience != null && body.Experience < 0) return GameThread.Invalid("Experience cannot be negative.");
 
+            // Worn gear must still fit the new class and gender; skills of the old class are removed below.
+            if (cls != ch.Class || gender != ch.Gender)
+            {
+                RequiredClass need = (RequiredClass)(1 << (int)cls);
+                RequiredGender needGender = gender == MirGender.Male ? RequiredGender.Male : RequiredGender.Female;
+                UserItem misfit = ch.Items.FirstOrDefault(i => i.Slot >= Globals.EquipmentOffSet && i.Info != null
+                    && ((i.Info.RequiredClass != RequiredClass.None && (i.Info.RequiredClass & need) != need) || (i.Info.RequiredGender & needGender) != needGender));
+                if (misfit != null)
+                    return GameThread.Error(StatusCodes.Status409Conflict, "gear_misfit", $"{misfit.Info.ItemName} is worn and does not fit that class or gender; take it off first.");
+            }
+
             AccountInfo target = null;
             if (body.Account != null)
             {
@@ -67,19 +79,35 @@ namespace Server.WebAdmin
                         return GameThread.Error(StatusCodes.Status409Conflict, "online", "Both accounts must be offline to move a character.");
                     if (target.Characters.Count(c => !c.Deleted) >= Globals.MaxCharacterCount)
                         return GameThread.Error(StatusCodes.Status409Conflict, "max_characters", "The target account has the most characters it can have.");
-                    if (ch.Account.GuildMember != null && ch.Account.LastCharacter == ch)
-                        ch.Account.LastCharacter = ch.Account.Characters.FirstOrDefault(c => c != ch && !c.Deleted);
+                    // Guild packets name a member by its account's LastCharacter, so a guild account keeps one character.
+                    if (ch.Account.GuildMember != null && !ch.Account.Characters.Any(c => c != ch && !c.Deleted))
+                        return GameThread.Error(StatusCodes.Status409Conflict, "guild_last_character", "It is the only character of an account in a guild; remove the account from its guild first.");
                 }
                 else target = null;
             }
 
             var changes = new System.Collections.Generic.List<string>();
-            if (cls != ch.Class) { changes.Add($"class {ch.Class}->{cls}"); ch.Class = cls; }
+            if (cls != ch.Class)
+            {
+                changes.Add($"class {ch.Class}->{cls}");
+                ch.Class = cls;
+                RequiredClass need = (RequiredClass)(1 << (int)cls);
+                var wrong = ch.Magics.Where(m => m.Info != null && m.Info.RequiredClass != RequiredClass.None && (m.Info.RequiredClass & need) != need).ToList();
+                foreach (UserMagic m in wrong) m.Delete();
+                if (wrong.Count > 0) changes.Add($"{wrong.Count} skills of the old class removed");
+            }
             if (gender != ch.Gender) { changes.Add($"gender {ch.Gender}->{gender}"); ch.Gender = gender; }
             if (hair != ch.HairType || colour != ch.HairColour) { changes.Add($"hair {ch.HairType}->{hair}"); ch.HairType = hair; ch.HairColour = colour; }
             if (body.Caption != null && body.Caption != (ch.Caption ?? "")) { changes.Add($"caption '{ch.Caption}'->'{body.Caption}'"); ch.Caption = body.Caption; }
             if (body.Experience != null && body.Experience != ch.Experience) { changes.Add($"exp {ch.Experience}->{body.Experience}"); ch.Experience = body.Experience.Value; }
-            if (target != null) { changes.Add($"account {ch.Account.EMailAddress}->{target.EMailAddress}"); ch.Account = target; }
+            if (target != null)
+            {
+                changes.Add($"account {ch.Account.EMailAddress}->{target.EMailAddress}");
+                AccountInfo from = ch.Account;
+                ch.Account = target;
+                if (from.LastCharacter == ch) from.LastCharacter = from.Characters.FirstOrDefault(c => !c.Deleted);
+                target.LastCharacter ??= ch;
+            }
             if (changes.Count == 0) return GameThread.Invalid("Nothing to change.");
             SEnvir.Log($"[Web Admin] Character {ch.CharacterName}: {string.Join(", ", changes)}; by {GameThread.Who(context)}");
             return Results.Ok(new { index, @class = ch.Class.ToString(), gender = ch.Gender.ToString(), hairType = ch.HairType, caption = ch.Caption, experience = ch.Experience, account = ch.Account.EMailAddress });

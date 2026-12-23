@@ -61,8 +61,24 @@
     return { input, list };
   }
 
+  // A button that acts on the second click within 4 seconds (the first one asks "click again to confirm").
+  function confirmClick(btn, action) {
+    const label = btn.textContent;
+    let armed = false, timer = null;
+    btn.addEventListener('click', () => {
+      if (!armed) {
+        armed = true; btn.textContent = I18n.t('acc.confirm2');
+        timer = setTimeout(() => { armed = false; btn.textContent = label; }, 4000);
+        return;
+      }
+      clearTimeout(timer); armed = false; btn.textContent = label;
+      action();
+    });
+    return btn;
+  }
+
   window.Ui = {
-    el, button, bytes, number, duration, time, dateTime, lookupInput,
+    el, button, bytes, number, duration, time, dateTime, lookupInput, confirmClick,
     page(id, render) { pages[id] = { render }; },
     pages,
   };

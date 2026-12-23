@@ -62,7 +62,7 @@ namespace Server.WebAdmin
                     Item it = _items.FirstOrDefault(x => x.Id == id);
                     if (it == null) return GameThread.NotFound("Announcement");
                     _items.Remove(it);
-                    Write();
+                    if (TryWrite() is string err) { Load(); return GameThread.Error(StatusCodes.Status500InternalServerError, "save_failed", err); }
                     SEnvir.Log($"[Web Admin] Scheduled announcement #{id} deleted; by {GameThread.Who(c)}");
                     return Results.NoContent();
                 }
@@ -75,7 +75,7 @@ namespace Server.WebAdmin
                 return await GameThread.Run(() =>
                 {
                     int sent = Broadcast(it.Text);
-                    lock (Gate) { it.LastSent = DateTime.Now; it.SentCount++; Write(); }
+                    lock (Gate) { it.LastSent = DateTime.Now; it.SentCount++; TryWrite(); }
                     SEnvir.Log($"[Web Admin] Scheduled announcement #{id} sent now to {sent}; by {GameThread.Who(c)}");
                     return Results.Ok(new { sent });
                 });
@@ -111,8 +111,8 @@ namespace Server.WebAdmin
                 it.Times = times.Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
                 if (body.Enabled != null) it.Enabled = body.Enabled.Value;
                 if (id == null) { it.Id = _items.Count == 0 ? 1 : _items.Max(x => x.Id) + 1; _items.Add(it); }
-                Write();
-                SEnvir.Log($"[Web Admin] Scheduled announcement #{it.Id} {(id == null ? "added" : "changed")} ({(it.Enabled ? "on" : "off")}, every {it.IntervalMinutes} min, at {string.Join(" ", it.Times)}): {it.Text}; by {GameThread.Who(context)}");
+                if (TryWrite() is string err) { Load(); return GameThread.Error(StatusCodes.Status500InternalServerError, "save_failed", err); }
+                SEnvir.Log($"[Web Admin] Scheduled announcement #{it.Id} {(id == null ? "added" : "changed")} ({(it.Enabled ? "on" : "off")}, every {it.IntervalMinutes} min, at {string.Join(" ", it.Times)}): {GameThread.OneLine(it.Text)}; by {GameThread.Who(context)}");
                 return Results.Ok(View(it));
             }
         }
@@ -173,17 +173,22 @@ namespace Server.WebAdmin
             {
                 if (ServerControl.State != EnvironmentState.Running || !MainThreadDispatcher.IsRunning) return;
                 List<Item> due;
-                lock (Gate) due = _items.Where(i => Due(i, now)).ToList();
+                lock (Gate)
+                {
+                    due = _items.Where(i => Due(i, now)).ToList();
+                    // Marked sent before queuing, so a slow game loop cannot make the next tick queue it again.
+                    foreach (Item i in due) i.LastSent = now;
+                }
                 if (due.Count == 0) return;
                 MainThreadDispatcher.InvokeAsync(() =>
                 {
                     foreach (Item i in due)
                     {
                         int sent = Broadcast(i.Text);
-                        lock (Gate) { i.LastSent = now; i.SentCount++; }
-                        SEnvir.Log($"[Web Admin] Scheduled announcement #{i.Id} to {sent}: {i.Text}");
+                        lock (Gate) i.SentCount++;
+                        SEnvir.Log($"[Web Admin] Scheduled announcement #{i.Id} to {sent}: {GameThread.OneLine(i.Text)}");
                     }
-                    lock (Gate) Write();
+                    lock (Gate) TryWrite();
                     return 0;
                 }).Wait(TimeSpan.FromSeconds(10));
             }
@@ -203,6 +208,13 @@ namespace Server.WebAdmin
                 }
                 catch (Exception ex) { SEnvir.Log($"[Web Admin] {FilePath} could not be read ({ex.Message}); starting with no scheduled announcements."); }
             }
+        }
+
+        /// <summary>Writes the file; returns the error text if it could not (the caller reloads the file to undo).</summary>
+        private static string TryWrite()
+        {
+            try { Write(); return null; }
+            catch (Exception ex) { SEnvir.Log("[Web Admin] Announcements.json could not be written: " + ex.Message); return "Announcements.json could not be written: " + ex.Message; }
         }
 
         private static void Write()

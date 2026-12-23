@@ -97,7 +97,13 @@ namespace Server.WebAdmin
                 live.Player.RefreshStats();
                 if (live.Grid == GridType.Equipment) live.Player.SendShapeUpdate();
             }
-            else item.Delete();
+            else
+            {
+                MailInfo mail = item.Mail;
+                item.Delete();
+                // A mail whose last attachment went shows as a plain letter.
+                if (mail != null && !mail.Items.Any(i => i != null && i != item && !i.IsTemporary)) mail.HasItem = false;
+            }
             SEnvir.Log($"[Web Admin] Item deleted: {what}; by {GameThread.Who(context)}");
             return Results.Ok(new { deleted = index, online = live != null });
         }

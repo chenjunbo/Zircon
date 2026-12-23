@@ -2,7 +2,30 @@
 // I18n.msg(text) translates each "; "-separated part it knows; unknown parts stay as they are.
 (function () {
   // [pattern, Chinese]; $1… are the captured parts. Whole-message patterns are anchored at both ends.
+  // Names the server puts in "X was not found."
+  const THING = { 'Account': '账号', 'Announcement': '公告', 'Buff': '状态', 'Castle': '城堡', 'Character': '角色', 'Companion type': '伙伴种类', 'Companion': '伙伴',
+    'Currency': '货币', 'Event': '事件', 'File': '文件', 'Guild': '行会', 'Instance': '副本', 'Item': '物品', 'Listing': '寄售物品', 'Magic': '技能', 'Mail': '邮件',
+    'Map': '地图', 'Member': '成员', 'Monster': '怪物', 'Online player': '在线玩家', 'Payment': '充值记录', 'Plugin action': '插件操作', 'Plugin': '插件',
+    'Record kind': '记录类型', 'Record': '记录', 'Referral account': '推荐人账号', 'Region': '区域', 'Registration': '攻城报名', 'Row': '行', 'Running instance': '运行中的副本',
+    'Stat': '属性', 'Table': '表' };
+  const thing = n => THING[n] || (window.DbNames ? DbNames.table(n) : n);
   const WHOLE = [
+    [/^(Character|Item) '(.*)' was not found\.$/, (m, k, n) => '找不到' + thing(k) + '“' + n + '”。'],
+    [/^(\w+) #(\d+) was not found\.$/, (m, k, n) => '找不到' + thing(k) + ' #' + n + '。'],
+    [/^([A-Z][A-Za-z ]*) was not found\.$/, (m, k) => '找不到' + thing(k) + '，可能已被删除。'],
+    [/^Both accounts must be offline to move a character\.$/, '两个账号都要离线才能移动角色。'],
+    [/^Disconnect the character first\.$/, '请先让角色下线。'],
+    [/^The account is logged in; kick it first, then rename\.$/, '账号在线（包括在选角色界面），请先踢下线再改名。'],
+    [/^The account is logged in; kick it first\.$/, '账号在线（包括在选角色界面），请先踢下线。'],
+    [/^The account is logged in; only the companion that is out can be changed now\.$/, '账号在线：现在只能修改正在跟随的伙伴（其余伙伴改了客户端看不到）。'],
+    [/^The companion is out with an online player; its name cannot change now\.$/, '伙伴正跟着在线玩家，现在不能改名。'],
+    [/^Some values are not valid\.$/, '有些值不合法，见各字段的提示。'],
+    [/^Unknown stat\.$/, '未知属性。'],
+    [/^Unknown stat source\.$/, '未知属性来源。'],
+    [/^(.+) is worn and does not fit that class or gender; take it off first\.$/, '身上穿着的 $1 不适合这个职业或性别，请先脱下。'],
+    [/^It is the only character of an account in a guild; remove the account from its guild first\.$/, '这是行会成员账号的唯一角色，请先把这个账号移出行会。'],
+    [/^Announcements\.json could not be written: (.*)$/, 'Announcements.json 写入失败：$1'],
+    [/^The player has nothing this event counts by \(no group, guild or instance\)\.$/, '这个玩家没有这个事件计数用的组队、行会或副本。'],
     [/^Amount must be a non-zero whole number\.$/, '数量必须是非零整数。'],
     [/^(Body required|No request body)\.$/, '请求内容为空。'],
     [/^Funds cannot be negative\.$/, '资金不能为负数。'],
@@ -69,6 +92,9 @@
     [/^Unknown flag (.+)\.$/, '未知的标记 $1。'],
     [/^Unknown (class|gender)\.$/, '未知的职业或性别。'],
     [/^That companion level does not exist in the game data\.$/, '游戏数据里没有这个伙伴等级。'],
+    [/^Amount must be a non-zero whole number up to (\d+) either way\.$/, '数量必须是非零整数，正负都不超过 $1。'],
+    [/^Kind must be world, player or monster\.$/, '类型只能是世界、玩家或怪物事件。'],
+    [/^Player is required for player and monster events\.$/, '玩家事件和怪物事件要指定一个在线玩家。'],
     [/^The companion name must be letters and digits \(as when adopting\)\.$/, '伙伴名字只能是字母和数字（和领养时一样）。'],
     [/^Experience must be 0–(\d+) at this level\.$/, '这一级的经验必须是 0–$1。'],
     [/^Hunger must be 0–(\d+) at this level\.$/, '这一级的饱食度必须是 0–$1。'],
@@ -117,7 +143,8 @@
     [/must be one of (.+)$/, '必须是以下之一：$1'],
     [/is out of range for (\w+)$/, '超出了 $1 的范围'],
     [/(\S+) is not a (\w+)$/, '$1 不是有效的 $2'],
-    [/(\w+) #(\d+) does not exist$/, '$1 #$2 不存在'],
+    [/(\S+) #(\d+) does not exist$/, '$1 #$2 不存在'],
+    [/^#(\d+) does not exist$/, '#$1 不存在'],
   ];
 
   function part(p) {

@@ -121,7 +121,7 @@ namespace Server.WebAdmin
 
             string what = string.Join(", ", (body.Gold > 0 ? new[] { $"{body.Gold:#,##0} gold" } : Array.Empty<string>())
                 .Concat(stacks.GroupBy(s => s.Info).Select(g => $"{g.Sum(x => x.Count)} x {g.Key.ItemName}")));
-            SEnvir.Log($"[Web Admin] Mail '{subject}' to {accounts.Count} account(s) ({body.To}){(what.Length > 0 ? " with " + what : "")}; by {GameThread.Who(context)}");
+            SEnvir.Log($"[Web Admin] Mail '{GameThread.OneLine(subject)}' to {accounts.Count} account(s) ({body.To}){(what.Length > 0 ? " with " + what : "")}; by {GameThread.Who(context)}");
             return Results.Ok(new { sent = accounts.Count, attachments = slots });
         }
     }

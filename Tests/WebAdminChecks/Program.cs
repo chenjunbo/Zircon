@@ -1634,6 +1634,12 @@ async Task RunGameChecks(TestServer server)
             await reg.LoginAsync(MateEmail, "MatePass1");
             await reg.CreateCharacterAsync(MateCharacter, MirClass.Warrior);
         }
+        // The server lets a closed connection go up to its 20 s time-out after the last data; until then the account
+        // counts as logged in (at character select), and offline-only edits are refused.
+        int mateAccount = (await ReadJson(await Get(http, "api/accounts?q=" + MateEmail, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+        var mateGone = System.Diagnostics.Stopwatch.StartNew();
+        Check(await WaitUntil(async () => !(await ReadJson(await Get(http, $"api/accounts/{mateAccount}", token))).GetProperty("account").GetProperty("online").GetBoolean(), TimeSpan.FromSeconds(40)),
+            $"the closed registration connection leaves within the server's time-out ({mateGone.ElapsedMilliseconds} ms)");
         async Task<JsonElement> Guild(int gi) => await ReadJson(await Get(http, $"api/guilds/{gi}", token));
         // A GuildUpdate matching the test, or null; on a miss the packet types seen go into the message.
         string seenTypes = "";
@@ -1867,8 +1873,13 @@ async Task RunGameChecks(TestServer server)
             var cmpList = (await ItemCall(HttpMethod.Get, $"api/accounts/{botAccount}/companions")).Body.EnumerateArray().ToList();
             Check(cmpList.Any(c => c.GetProperty("index").GetInt32() == cmpIdx && c.GetProperty("name").GetString() == "WebPet"), "the account's companions list it");
             int maxLv = cmpList.First(c => c.GetProperty("index").GetInt32() == cmpIdx).GetProperty("maxLevel").GetInt32();
-            var cEdit = await ItemCall(HttpMethod.Put, $"api/companions/{cmpIdx}", new { level = Math.Min(3, maxLv), hunger = 5, name = "WebPet2" });
-            Check(cEdit.Status == HttpStatusCode.OK && cEdit.Body.GetProperty("level").GetInt32() == Math.Min(3, maxLv) && cEdit.Body.GetProperty("hunger").GetInt32() == 5 && cEdit.Body.GetProperty("name").GetString() == "WebPet2",
+            Check((await ItemCall(HttpMethod.Put, $"api/companions/{cmpIdx}", new { hunger = 5 })).Status == HttpStatusCode.Conflict,
+                "a stored companion of a logged-in account is not changed (its client's list would go stale)");
+            // An offline account's companion can be changed freely.
+            int mateAccC = (await ItemCall(HttpMethod.Get, "api/accounts?q=" + MateEmail)).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
+            var mateC = await ItemCall(HttpMethod.Post, $"api/accounts/{mateAccC}/companions", new { type = types[0].GetProperty("index").GetInt32().ToString(), name = "MatePet" });
+            var cEdit = await ItemCall(HttpMethod.Put, $"api/companions/{mateC.Body.GetProperty("index").GetInt32()}", new { level = Math.Min(3, maxLv), hunger = 5, name = "WebPet2" });
+            Check(mateC.Status == HttpStatusCode.OK && cEdit.Status == HttpStatusCode.OK && cEdit.Body.GetProperty("level").GetInt32() == Math.Min(3, maxLv) && cEdit.Body.GetProperty("hunger").GetInt32() == 5 && cEdit.Body.GetProperty("name").GetString() == "WebPet2",
                 "edit a stored companion: level, hunger and name");
             Check((await ItemCall(HttpMethod.Put, $"api/companions/{cmpIdx}", new { level = 999 })).Status == HttpStatusCode.BadRequest
                   && (await ItemCall(HttpMethod.Put, $"api/companions/{cmpIdx}", new { hunger = -1 })).Status == HttpStatusCode.BadRequest
@@ -1892,6 +1903,31 @@ async Task RunGameChecks(TestServer server)
                   && (await ItemCall(HttpMethod.Post, $"api/instances/{ii}/cooldowns/clear")).Status == HttpStatusCode.OK,
                 "closing a copy that is not running (or an unknown instance) is 404; cooldowns can be cleared");
         }
+    }
+
+    // P5-11 events: definitions and progress; advance a world event, reset.
+    {
+        var ev = await ItemCall(HttpMethod.Get, "api/events");
+        var worldEv = ev.Body.GetProperty("world").EnumerateArray().ToList();
+        Check(ev.Status == HttpStatusCode.OK && ev.Body.TryGetProperty("player", out _) && ev.Body.TryGetProperty("monster", out _),
+            $"events: {worldEv.Count} world, {ev.Body.GetProperty("player").GetArrayLength()} player, {ev.Body.GetProperty("monster").GetArrayLength()} monster events listed");
+        var we = worldEv.FirstOrDefault(e => e.GetProperty("maxValue").GetInt32() >= 2);
+        if (we.ValueKind == JsonValueKind.Object)
+        {
+            int wi = we.GetProperty("index").GetInt32();
+            await ItemCall(HttpMethod.Post, "api/events/reset", new { kind = "world", @event = wi });
+            var adv = await ItemCall(HttpMethod.Post, $"api/events/world/{wi}/advance", new { amount = 1 });
+            Check(adv.Status == HttpStatusCode.OK && adv.Body.GetProperty("value").GetInt32() == 1, "advance a world event by 1");
+            var rs = await ItemCall(HttpMethod.Post, "api/events/reset", new { kind = "world", @event = wi });
+            var after = (await ItemCall(HttpMethod.Get, "api/events")).Body.GetProperty("world").EnumerateArray().First(e => e.GetProperty("index").GetInt32() == wi);
+            Check(rs.Status == HttpStatusCode.OK && after.GetProperty("value").GetInt32() == 0, "reset its progress to 0");
+        }
+        else Console.WriteLine("  skip world event advance: no world event with a max of 2 or more in this data");
+        Check((await ItemCall(HttpMethod.Post, "api/events/world/99999999/advance", new { amount = 1 })).Status == HttpStatusCode.NotFound
+              && (await ItemCall(HttpMethod.Post, "api/events/monster/99999999/advance", new { amount = 1, player = "x" })).Status == HttpStatusCode.NotFound
+              && (await ItemCall(HttpMethod.Post, "api/events/nope/1/advance", new { amount = 1 })).Status == HttpStatusCode.BadRequest
+              && (await ItemCall(HttpMethod.Post, "api/events/reset", new { kind = "nope", @event = 1 })).Status == HttpStatusCode.BadRequest,
+            "unknown events are 404; unknown kinds 400");
     }
 
     // P5-8 rankings: the game's order, class and online filters.
@@ -1924,6 +1960,16 @@ async Task RunGameChecks(TestServer server)
         Check(prof.Status == HttpStatusCode.OK && prof.Body.GetProperty("gender").GetString() == "Female" && prof.Body.GetProperty("hairType").GetInt32() == 3
               && prof.Body.GetProperty("caption").GetString() == "Tester" && prof.Body.GetProperty("experience").GetDecimal() == 1234, "offline character: gender, hair, caption and experience edited");
         int botChar = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
+        // A class change keeps the character playable: the old class's skills go (gear that does not fit is refused).
+        string mateClass = (await ItemCall(HttpMethod.Get, $"api/characters/{mc}")).Body.GetProperty("character").GetProperty("class").GetString();
+        string otherClass = mateClass == "Wizard" ? "Taoist" : "Wizard";
+        var clsChange = await PutJ($"api/characters/{mc}/profile", new { @class = otherClass });
+        var mateMagics = (await ItemCall(HttpMethod.Get, $"api/characters/{mc}")).Body.GetProperty("magics").EnumerateArray().Select(m => m.GetProperty("magic").GetString()).ToList();
+        var magicLookup = (await ItemCall(HttpMethod.Get, "api/lookup/magics?q=")).Body.EnumerateArray().ToList();
+        bool allFit = mateMagics.All(mm => magicLookup.Where(x => x.GetProperty("magic").GetString() == mm).All(x => x.GetProperty("class").GetString() == "None" || x.GetProperty("class").GetString().Contains(otherClass) || x.GetProperty("class").GetString() == "All"));
+        var clsBack = await PutJ($"api/characters/{mc}/profile", new { @class = mateClass });
+        Check((clsChange.Status == HttpStatusCode.OK && allFit && clsBack.Status == HttpStatusCode.OK) || (clsChange.Status == HttpStatusCode.Conflict && clsChange.Body.GetProperty("error").GetString() == "gear_misfit"),
+            $"class change {mateClass} -> {otherClass} -> back: no skill of another class stays ({mateMagics.Count} skills) or worn gear blocks it ({clsChange.Status})");
         Check((await PutJ($"api/characters/{mc}/profile", new { hairType = 40 })).Status == HttpStatusCode.BadRequest
               && (await PutJ($"api/characters/{mc}/profile", new { @class = "Dragon" })).Status == HttpStatusCode.BadRequest
               && (await PutJ($"api/characters/{mc}/profile", new { caption = "bad caption!" })).Status == HttpStatusCode.BadRequest
@@ -2188,6 +2234,10 @@ async Task RunGameChecks(TestServer server)
             // View range 40 wakes about 5x as many monsters around the level-1 bot, and the pack can take it below the 50% stop
             // before it walks anywhere; this check is about auto-hunt itself, so run it with the old 18 cells.
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MaxViewRange"] = 18 } });
+            // Even so a pack sometimes takes the level-1 bot below 50% first: a sturdy buff and a heal (both web admin
+            // actions, P5-5) keep the check about walking and attacking.
+            await Post($"api/players/{idx}/buffs", new { type = "Developer", minutes = 10, stats = new Dictionary<string, int> { ["Health"] = 5000, ["MinAC"] = 200, ["MaxAC"] = 200, ["MinMR"] = 200, ["MaxMR"] = 200 } });
+            await Post($"api/players/{idx}/revive", new { });
             bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>();
             bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
             var on = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
@@ -2224,6 +2274,7 @@ async Task RunGameChecks(TestServer server)
             bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 30 });
             await Task.Delay(500);
             bot.Drain<S.ZZAutoHunt>();
+            await Post($"api/players/{idx}/buffs/remove", new { type = "Developer" });
         }
 
         bot.Drain<S.MapChanged>();

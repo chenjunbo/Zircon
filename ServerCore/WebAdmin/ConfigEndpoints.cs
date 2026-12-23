@@ -242,7 +242,7 @@ namespace Server.WebAdmin
 
             var current = (AdminSession)context.Items[AdminTokenHandler.TokenItem];
             if (current?.Role == AdminRole.Master && parsed.Any(p => p.Key.Name == nameof(Config.WebAdminAllowMasterPassword) && (bool)p.Value == false))
-                errors[nameof(Config.WebAdminAllowMasterPassword)] = "cannot be turned off while signed in with the master password; sign in with an admin account first";
+                errors[nameof(Config.WebAdminAllowMasterPassword)] = "cannot be turned off while signed in with the master password (sign in with an admin account first)";
 
             if (errors.Count > 0)
                 return Results.Json(new { error = "invalid", message = string.Join("; ", errors.Select(e => $"{e.Key} {e.Value}")), fields = errors },

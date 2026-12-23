@@ -380,7 +380,7 @@ namespace Server.WebAdmin
             return Results.Ok(SEnvir.MagicInfoList.Binding
                 .Where(m => m.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                 .OrderBy(m => m.Name.Length).ThenBy(m => m.Name).Take(30)
-                .Select(m => new { index = m.Index, name = m.Name, @class = m.RequiredClass.ToString(), school = m.School.ToString() }).ToList());
+                .Select(m => new { index = m.Index, name = m.Name, magic = m.Magic.ToString(), @class = m.RequiredClass.ToString(), school = m.School.ToString() }).ToList());
         }
 
         private static IResult LookupItems(string q)

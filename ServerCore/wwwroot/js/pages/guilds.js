@@ -177,11 +177,11 @@
         acts.appendChild(saveM);
         if (!m.leader) {
           const lead = button(t('gld.makeLeader'), 'btn btn-small');
-          lead.addEventListener('click', () => call('POST', '/members/' + m.index + '/leader', {}, t('gld.leaderSet')));
+          Ui.confirmClick(lead, () => call('POST', '/members/' + m.index + '/leader', {}, t('gld.leaderSet')));
           acts.appendChild(lead);
         }
         const rm = button(t('gld.remove'), 'btn btn-small btn-danger');
-        rm.addEventListener('click', () => call('POST', '/members/' + m.index + '/remove', {}, t('gld.removed')));
+        Ui.confirmClick(rm, () => call('POST', '/members/' + m.index + '/remove', {}, t('gld.removed')));
         acts.appendChild(rm);
         const rc = el('td'); rc.appendChild(rank);
         tr.append(nameCell, el('td', null, m.character ? cls(m.character.class) : '–'), el('td', 'num', m.character ? number(m.character.level) : '–'),

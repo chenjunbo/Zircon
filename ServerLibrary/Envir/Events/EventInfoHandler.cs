@@ -302,6 +302,68 @@ namespace Server.Envir.Events
 
         #endregion
 
+        /// <summary>
+        /// Moves a world event's value by <paramref name="amount"/> and runs the actions it passes, exactly as a trigger
+        /// does (used by the web admin, P5-11). Returns the new value.
+        /// </summary>
+        public int AdvanceWorldEvent(WorldEventInfo info, int amount)
+        {
+            var eventLog = GetWorldEventLog(info);
+            int start = eventLog.CurrentValue;
+            int end = Math.Min(info.MaxValue, Math.Max(0, start + amount));
+            eventLog.CurrentValue = end;
+
+            foreach (WorldEventAction action in info.Actions)
+                if (start < action.TriggerValue && end >= action.TriggerValue
+                    && _actions.TryGetValue(action.Type, out IEventAction eventAction) && eventAction is IWorldEventAction worldAction)
+                    worldAction.Act(eventLog, action);
+
+            if (info.ResetWhenMax && eventLog.CurrentValue == info.MaxValue)
+                eventLog.Reset();
+
+            return eventLog.CurrentValue;
+        }
+
+        /// <summary>As <see cref="AdvanceWorldEvent"/>, for a player event counted for <paramref name="player"/>. Returns the value before and after; null when the player has no key for its tracking type.</summary>
+        public (int Before, int After)? AdvancePlayerEvent(PlayerEventInfo info, PlayerObject player, int amount)
+        {
+            var eventLog = GetPlayerEventLog(info, player);
+            if (eventLog == null) return null;
+            int start = eventLog.CurrentValue;
+            int end = Math.Min(info.MaxValue, Math.Max(0, start + amount));
+            eventLog.CurrentValue = end;
+
+            foreach (PlayerEventAction action in info.Actions)
+                if (start < action.TriggerValue && end >= action.TriggerValue
+                    && _actions.TryGetValue(action.Type, out IEventAction eventAction) && eventAction is IPlayerEventAction playerAction)
+                    playerAction.Act(player, eventLog, action);
+
+            if (info.ResetWhenMax && eventLog.CurrentValue == info.MaxValue)
+                eventLog.Reset();
+
+            return (start, eventLog.CurrentValue);
+        }
+
+        /// <summary>As <see cref="AdvanceWorldEvent"/>, for a monster event counted for <paramref name="player"/>. Returns the value before and after; null when the player has no key for its tracking type.</summary>
+        public (int Before, int After)? AdvanceMonsterEvent(MonsterEventInfo info, PlayerObject player, int amount)
+        {
+            var eventLog = GetMonsterEventLog(info, player);
+            if (eventLog == null) return null;
+            int start = eventLog.CurrentValue;
+            int end = Math.Min(info.MaxValue, Math.Max(0, start + amount));
+            eventLog.CurrentValue = end;
+
+            foreach (MonsterEventAction action in info.Actions)
+                if (start < action.TriggerValue && end >= action.TriggerValue
+                    && _actions.TryGetValue(action.Type, out IEventAction eventAction) && eventAction is IMonsterEventAction monsterAction)
+                    monsterAction.Act(player, eventLog, action);
+
+            if (info.ResetWhenMax && eventLog.CurrentValue == info.MaxValue)
+                eventLog.Reset();
+
+            return (start, eventLog.CurrentValue);
+        }
+
         #region Event Logs
 
         private static EventLog GetWorldEventLog(WorldEventInfo info)

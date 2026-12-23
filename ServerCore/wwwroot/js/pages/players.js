@@ -3,7 +3,7 @@
   const { el, button, number, duration } = Ui;
   const secs = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + 'h ' : '') + m + 'm ' + (s % 60) + 's'; };
   const t = (k, v) => I18n.t(k, v);
-  function cls(c) { const k = 'class.' + c; const v = t(k); return v === k ? c : v; }
+  function cls(c) { return String(c).split(', ').map(x => { const k = 'class.' + x; const v = t(k); return v === k ? x : v; }).join('、'); }
 
   // <datalist> fed by a lookup endpoint while typing.
   function lookupInput(path, placeholder, label, format) {
@@ -191,7 +191,7 @@
 
       // give
       const gBox = box('ply.give');
-      const item = lookupInput('api/lookup/items', t('ply.item'), r => r.name, r => r.name + ' · ' + r.type + (r.currency ? ' · ' + t('ply.currency') : ''));
+      const item = lookupInput('api/lookup/items', t('ply.item'), r => r.name, r => r.name + ' · ' + DbNames.value('ItemType', r.type) + (r.currency ? ' · ' + t('ply.currency') : ''));
       const count = el('input', 'filter short'); count.type = 'number'; count.min = '1'; count.value = '1'; count.setAttribute('aria-label', t('chr.count'));
       const gmLabel = el('label', 'check');
       const gm = el('input'); gm.type = 'checkbox'; gm.checked = true;
@@ -206,7 +206,7 @@
 
       // skill (fork: 授予技能)
       const sBox = box('ply.skill');
-      const magic = lookupInput('api/lookup/magics', t('ply.magic'), r => r.name, r => r.name);
+      const magic = lookupInput('api/lookup/magics', t('ply.magic'), r => r.name, r => DbNames.magic(r.magic, r.name) + (DbNames.magic(r.magic, r.name) !== r.name ? ' (' + r.name + ')' : '') + ' · ' + cls(r.class));
       const sLv = el('input', 'filter short'); sLv.type = 'number'; sLv.min = '0'; sLv.max = '4'; sLv.value = '3'; sLv.setAttribute('aria-label', t('ply.skillLevel'));
       const sBtn = button(t('ply.skillBtn'));
       sBtn.addEventListener('click', () => {
@@ -228,7 +228,7 @@
           r => t('ply.spawned', { n: r.spawned, monster: r.monster }));
       });
       const clearKind = button(t('ply.clearKind'), 'btn btn-danger');
-      clearKind.addEventListener('click', () => {
+      Ui.confirmClick(clearKind, () => {
         if (!mob.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMonster'); return; }
         act('api/world/clear-monsters', { monster: mob.input.value.trim() }, r => t('ply.clearedKind', { n: r.cleared, monster: r.monster }));
       });

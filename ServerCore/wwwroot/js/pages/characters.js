@@ -168,7 +168,7 @@
 
       detail.appendChild(el('h3', null, t('chr.magics')));
       const mags = el('p', 'badges');
-      for (const m of d.magics) mags.appendChild(el('span', 'badge', m.name + ' Lv' + m.level));
+      for (const m of d.magics) mags.appendChild(el('span', 'badge', DbNames.magic(m.magic, m.name) + ' Lv' + m.level));
       if (!d.magics.length) mags.appendChild(el('span', 'muted', t('chr.noMagics')));
       detail.appendChild(mags);
 

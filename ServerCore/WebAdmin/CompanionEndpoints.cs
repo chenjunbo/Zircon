@@ -111,6 +111,9 @@ namespace Server.WebAdmin
             }
             else name = null;
             if (level == uc.Level && exp == uc.Experience && hunger == uc.Hunger && name == null) return GameThread.Invalid("Nothing to change.");
+            // The client keeps its own list of the account's companions; only the one that is out gets an update packet.
+            if (live == null && uc.Account?.Connection != null)
+                return GameThread.Error(StatusCodes.Status409Conflict, "online", "The account is logged in; only the companion that is out can be changed now.");
 
             string before = $"{uc.Name} Lv{uc.Level} exp {uc.Experience} hunger {uc.Hunger}";
             uc.Level = level; uc.Experience = exp; uc.Hunger = hunger;
