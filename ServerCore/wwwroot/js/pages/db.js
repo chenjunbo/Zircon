@@ -13,7 +13,8 @@
     maps: ['MapInfo', 'MapInfoStat', 'MapRegion', 'SafeZoneInfo', 'MovementInfo', 'MineInfo', 'GuardInfo',
       'InstanceInfo', 'InstanceInfoStat', 'InstanceMapInfo', 'DungeonInfo', 'DungeonMapInfo'],
     npcs: ['NPCInfo', 'NPCPage', 'NPCAction', 'NPCButton', 'NPCCheck', 'NPCGood', 'NPCRequirement', 'NPCType', 'NPCValue',
-      'QuestInfo', 'QuestRequirement', 'QuestReward', 'QuestTask', 'QuestTaskMonsterDetails', 'StoreInfo'],
+      'QuestInfo', 'QuestRequirement', 'QuestReward', 'QuestTask', 'QuestTaskMonsterDetails'],
+    store: ['StoreInfo'],
     magics: ['BaseStat', 'MagicInfo', 'DisciplineInfo', 'FameInfo', 'FameInfoStat', 'FameInfoReward', 'MilestoneInfo', 'MilestoneInfoTask'],
     economy: ['CurrencyInfo', 'CurrencyInfoImage', 'BundleInfo', 'BundleItemInfo', 'LootBoxInfo', 'LootBoxItemInfo',
       'CraftingLevelInfo', 'CraftingRecipeInfo', 'CraftingIngredientInfo', 'FishingInfo', 'FishingDropInfo',
@@ -46,6 +47,7 @@
     if (f.kind === 'ref') return v.label + ' #' + v.index;
     if (f.kind === 'bool') return v ? t('ud.yes') : t('ud.no');
     if (f.kind === 'int' || f.kind === 'decimal' || f.kind === 'float') return number(v);
+    if (f.enumType) return DbNames.value(f.enumType, v);
     return String(v);
   }
 
@@ -54,6 +56,14 @@
     const group = GROUPS[pageId] || null;
     const route = parseHash(pageId);
     root.appendChild(el('h1', null, group ? t('nav.' + pageId) : t('db.title')));
+    if (pageId === 'store') {
+      // The in-game store: items for sale here; what players bought and topped up are player records.
+      const links = el('p', 'muted');
+      const sales = el('a', null, t('ud.sales')); sales.href = '#/userdata?kind=sales';
+      const payments = el('a', null, t('ud.payments')); payments.href = '#/userdata?kind=payments';
+      links.append(t('store.intro') + ' ', sales, ' · ', payments);
+      root.appendChild(links);
+    }
 
     const banner = el('div', 'notice notice-info db-banner');
     const bannerText = el('span');
@@ -124,7 +134,7 @@
       picker.textContent = '';
       const types = group ? group.map(name => r.types.find(x => x.name === name)).filter(Boolean) : r.types;
       for (const ty of types) {
-        const o = el('option', null, ty.name + ' (' + number(ty.count) + ')');
+        const o = el('option', null, DbNames.table(ty.name) + (DbNames.table(ty.name) !== ty.name ? ' · ' + ty.name : '') + ' (' + number(ty.count) + ')');
         o.value = ty.name;
         picker.appendChild(o);
       }
@@ -150,10 +160,11 @@
         for (const c of cols) {
           const num = c.kind === 'int' || c.kind === 'decimal' || c.kind === 'float';
           const th = el('th', num ? 'num' : null);
-          const name = c.name === 'index' ? '#' : c.name === 'label' ? t('db.label') : c.name;
+          const name = c.name === 'index' ? '#' : c.name === 'label' ? t('db.label') : DbNames.field(type, c.name);
           const b = button(name + (r.sort === c.name ? (r.desc ? ' ↓' : ' ↑') : ''), 'th-sort');
           b.addEventListener('click', () => { desc = r.sort === c.name ? !r.desc : false; sort = c.name; loadRows(); });
           th.setAttribute('aria-sort', r.sort === c.name ? (r.desc ? 'descending' : 'ascending') : 'none');
+          if (c.name !== 'index' && c.name !== 'label') b.title = c.name;
           th.appendChild(b); hr.appendChild(th);
         }
         const thead = el('thead'); thead.appendChild(hr);
@@ -218,7 +229,7 @@
         case 'bool': node = el('input'); node.type = 'checkbox'; node.checked = !!value; break;
         case 'enum':
           node = el('select');
-          for (const v of f.values) { const o = el('option', null, v); o.value = v; node.appendChild(o); }
+          for (const v of f.values) { const o = el('option', null, DbNames.value(f.enumType, v)); o.value = v; node.appendChild(o); }
           node.value = value; break;
         case 'int': case 'decimal': case 'float':
           node = el('input'); node.type = 'number'; node.step = f.kind === 'int' ? '1' : 'any'; node.value = value ?? 0; break;
@@ -281,13 +292,14 @@
       editor.textContent = '';
       editor.hidden = false;
       const row = d.row;
-      editor.appendChild(el('h2', null, type + ' #' + row.index + ' · ' + row.label));
+      editor.appendChild(el('h2', null, DbNames.table(type) + ' #' + row.index + ' · ' + row.label));
 
       const form = el('div', 'db-form');
       const inputs = [];
       for (const f of schema.fields) {
         const id = 'db-f-' + f.name;
-        const lab = el('label', null, f.name);
+        const lab = el('label', null, DbNames.field(type, f.name));
+        if (DbNames.field(type, f.name) !== f.name) { lab.title = f.name; lab.append(' ', el('span', 'muted small', f.name)); }
         lab.htmlFor = id;
         const node = input(f, row[f.name]);
         node.id = id;
@@ -314,8 +326,8 @@
         const ul = el('ul', 'db-children');
         for (const c of d.children) {
           const li = el('li');
-          if (c.via) { const a = el('a', null, c.name + ' (' + number(c.count) + ')'); a.href = hashFor(c.type, null, c.via + ':' + row.index); li.appendChild(a); }
-          else li.textContent = c.name + ' (' + number(c.count) + ')';
+          if (c.via) { const a = el('a', null, DbNames.table(c.type) + ' (' + number(c.count) + ')'); a.href = hashFor(c.type, null, c.via + ':' + row.index); li.appendChild(a); }
+          else li.textContent = DbNames.table(c.type || c.name) + ' (' + number(c.count) + ')';
           ul.appendChild(li);
         }
         editor.appendChild(ul);

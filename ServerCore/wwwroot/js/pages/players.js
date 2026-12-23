@@ -177,6 +177,39 @@
       });
       gBox.append(item.input, item.list, count, gBtn, gmLabel);
 
+      // skill (fork: 授予技能)
+      const sBox = box('ply.skill');
+      const magic = lookupInput('api/lookup/magics', t('ply.magic'), r => r.name, r => r.name);
+      const sLv = el('input', 'filter short'); sLv.type = 'number'; sLv.min = '0'; sLv.max = '4'; sLv.value = '3'; sLv.setAttribute('aria-label', t('ply.skillLevel'));
+      const sBtn = button(t('ply.skillBtn'));
+      sBtn.addEventListener('click', () => {
+        if (!magic.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMagic'); return; }
+        act('api/players/' + p.index + '/skill', { magic: magic.input.value.trim(), level: Number(sLv.value) },
+          r => t(r.added ? 'ply.skillAdded' : 'ply.skillLeveled', { magic: r.magic, level: r.level }));
+      });
+      sBox.append(magic.input, magic.list, sLv, sBtn);
+
+      // spawn near the player, clear monsters (fork: 刷怪 / 清空地图怪物 / 清空怪物类型)
+      const wBox = box('ply.monsters');
+      const mob = lookupInput('api/lookup/monsters', t('ply.monster'), r => r.name, r => r.name + ' · Lv ' + r.level + (r.boss ? ' · BOSS' : ''));
+      const mCount = el('input', 'filter short'); mCount.type = 'number'; mCount.min = '1'; mCount.max = '100'; mCount.value = '1'; mCount.setAttribute('aria-label', t('chr.count'));
+      const mRange = el('input', 'filter short'); mRange.type = 'number'; mRange.min = '0'; mRange.max = '10'; mRange.value = '3'; mRange.setAttribute('aria-label', t('ply.range')); mRange.title = t('ply.range');
+      const spawnBtn = button(t('ply.spawnBtn'));
+      spawnBtn.addEventListener('click', () => {
+        if (!mob.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMonster'); return; }
+        act('api/players/' + p.index + '/spawn', { monster: mob.input.value.trim(), count: Number(mCount.value), range: Number(mRange.value) },
+          r => t('ply.spawned', { n: r.spawned, monster: r.monster }));
+      });
+      const clearKind = button(t('ply.clearKind'), 'btn btn-danger');
+      clearKind.addEventListener('click', () => {
+        if (!mob.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMonster'); return; }
+        act('api/world/clear-monsters', { monster: mob.input.value.trim() }, r => t('ply.clearedKind', { n: r.cleared, monster: r.monster }));
+      });
+      const clearMap = button(t('ply.clearMap'), 'btn btn-danger');
+      clearMap.addEventListener('click', () => act('api/world/clear-monsters', { map: p.mapIndex }, r => t('ply.clearedMap', { n: r.cleared, map: r.map })));
+      wBox.append(mob.input, mob.list, mCount, mRange, spawnBtn, clearKind, clearMap);
+      wBox.appendChild(el('p', 'muted small', t('ply.monstersHint')));
+
       // level
       const lBox = box('chr.setLevel');
       const lv = el('input', 'filter short'); lv.type = 'number'; lv.min = '1'; lv.value = String(p.level); lv.setAttribute('aria-label', t('acc.level'));

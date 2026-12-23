@@ -582,6 +582,9 @@ namespace Client.Controls
 
                 if (CEnvir.Connection != null && CEnvir.Connection.ServerConnected)
                     CEnvir.Enqueue(new C.SelectLanguage { Language = Config.Language });
+
+                // Window text is set when a window is built, so most of it only changes after a restart.
+                DXMessageBox.Show("语言已切换，重新启动客户端后界面文字才会全部改变。\nLanguage changed: restart the client to apply it everywhere.", "Language / 语言");
             };
 
             foreach (string language in Globals.Languages)

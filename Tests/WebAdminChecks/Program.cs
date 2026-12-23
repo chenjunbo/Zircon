@@ -795,6 +795,39 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
               && itemSchema.GetProperty("fields").EnumerateArray().Any(f => f.GetProperty("name").GetString() == "ItemName" && f.GetProperty("kind").GetString() == "string"),
             "schema gives field kinds and enum values");
         Check((await Get(http, "api/db/AccountInfo", token)).StatusCode == HttpStatusCode.NotFound, "user tables are not editable here (404)");
+        {
+            // Chinese dbNames (js/i18n-db.js): every table, field and enum value has one; asset-like enums may keep code dbNames.
+            string namesJs = await http.GetStringAsync("js/i18n-db.js");
+            int from = namesJs.IndexOf("/*DATA*/") + 8, to = namesJs.IndexOf("/*END*/");
+            using var dbNames = JsonDocument.Parse(namesJs[from..to]);
+            var tables = dbNames.RootElement.GetProperty("tables"); var fieldNames = dbNames.RootElement.GetProperty("fields");
+            var tableFields = dbNames.RootElement.GetProperty("tableFields"); var enumNames = dbNames.RootElement.GetProperty("enums");
+            var exempt = new HashSet<string> { "MagicType", "MonsterImage", "SoundIndex" };
+            var missing = new List<string>();
+            int tableCount = 0, dbFieldCount = 0, valueCount = 0;
+            foreach (var ty in dbTypes.GetProperty("types").EnumerateArray())
+            {
+                string tn = ty.GetProperty("name").GetString()!; tableCount++;
+                if (!tables.TryGetProperty(tn, out _)) missing.Add(tn);
+                var sc = await ReadJson(await Get(http, $"api/db/{tn}/schema", token));
+                foreach (var f in sc.GetProperty("fields").EnumerateArray())
+                {
+                    string fname = f.GetProperty("name").GetString()!; dbFieldCount++;
+                    if (!fieldNames.TryGetProperty(fname, out _) && !tableFields.TryGetProperty(tn + "." + fname, out _)) missing.Add(tn + "." + fname);
+                    if (f.GetProperty("values").ValueKind != JsonValueKind.Array) continue;
+                    string et = f.GetProperty("enumType").GetString()!;
+                    if (exempt.Contains(et)) continue;
+                    foreach (var v in f.GetProperty("values").EnumerateArray())
+                    {
+                        valueCount++;
+                        if (!enumNames.TryGetProperty(et, out var en) || !en.TryGetProperty(v.GetString()!, out _)) missing.Add(et + "." + v.GetString());
+                    }
+                }
+            }
+            Check(missing.Count == 0, $"editor names: {tableCount} tables, {dbFieldCount} fields and {valueCount} enum values all have Chinese names{(missing.Count > 0 ? " — missing: " + string.Join(", ", missing.Distinct().Take(15)) : "")}");
+            Check(enumNames.GetProperty("Stat").GetProperty("MinAC").GetString() == "最小物防" && enumNames.GetProperty("MirClass").GetProperty("Warrior").GetString() == "战士",
+                "editor names: stats and classes read as in the game (最小物防, 战士)");
+        }
         var items0 = await DbRows("ItemInfo");
         int potionIdx = RowIndex(items0, "Test Potion"), swordIdx = RowIndex(items0, "Test Sword");
         Check((await ReadJson(await Get(http, "api/db/ItemInfo?q=potion", token))).GetProperty("matched").GetInt32() == 1, "search finds a row by name");
@@ -1510,6 +1543,44 @@ async Task RunGameChecks(TestServer server)
     var ann = await Post("api/players/announce", new { text = "server restarts soon" });
     Check(ann.Status == HttpStatusCode.OK && ann.Body.GetProperty("sent").GetInt32() == 1, "announcement sent to 1 connection");
     Check((await bot.WaitAsync<S.Chat>(c => c.Text == "server restarts soon")).Type == MessageType.Announcement, "client receives the announcement");
+
+    // The fork's web admin actions: grant a skill, spawn monsters near the player, clear monsters.
+    {
+        var magics = (await ReadJson(await Get(http, "api/lookup/magics?q=a", token))).EnumerateArray().ToList();
+        var mobs = (await ReadJson(await Get(http, "api/lookup/monsters?q=a", token))).EnumerateArray().Where(m => !m.GetProperty("boss").GetBoolean()).ToList();
+        if (magics.Count == 0 || mobs.Count == 0) Console.WriteLine($"  skip skill/spawn checks: no skills ({magics.Count}) or monsters ({mobs.Count}) in this data");
+        else
+        {
+            string magicName = magics[0].GetProperty("name").GetString()!;
+            bot.Drain<S.NewMagic>();
+            var skill = await Post($"api/players/{idx}/skill", new { magic = magicName, level = 3 });
+            var newMagic = await bot.WaitAsync<S.NewMagic>(null, TimeSpan.FromSeconds(5));
+            Check(skill.Status == HttpStatusCode.OK && skill.Body.GetProperty("level").GetInt32() == 3 && newMagic.Magic.Level == 3 && newMagic.Magic.InfoIndex == magics[0].GetProperty("index").GetInt32(),
+                $"grant skill: {magicName} level 3 reaches the client");
+            var relevel = await Post($"api/players/{idx}/skill", new { magic = magicName, level = 1 });
+            Check(relevel.Status == HttpStatusCode.OK && !relevel.Body.GetProperty("added").GetBoolean() && relevel.Body.GetProperty("level").GetInt32() == 1, $"granting a skill the player has sets its level ({relevel.Status} {(relevel.Status == HttpStatusCode.OK ? relevel.Body.ToString() : "")})");
+            Check((await Post($"api/players/{idx}/skill", new { magic = magicName, level = 9 })).Status == HttpStatusCode.BadRequest
+                  && (await Post($"api/players/{idx}/skill", new { magic = "no such skill", level = 1 })).Status == HttpStatusCode.NotFound, "skill level above 4 and unknown skills are rejected");
+
+            int mobIdx = mobs[0].GetProperty("index").GetInt32();
+            string mobName = mobs[0].GetProperty("name").GetString()!;
+            bot.Drain<S.ObjectMonster>();
+            var spawn = await Post($"api/players/{idx}/spawn", new { monster = mobIdx.ToString(), count = 3, range = 2 });
+            await Task.Delay(800);
+            var appeared = bot.Drain<S.ObjectMonster>().Where(m => m.MonsterIndex == mobIdx).ToList();
+            Check(spawn.Status == HttpStatusCode.OK && spawn.Body.GetProperty("spawned").GetInt32() == 3 && appeared.Count >= 3,
+                $"spawn: 3 {mobName} appear near the player ({appeared.Count} seen)");
+            Check((await Post($"api/players/{idx}/spawn", new { monster = mobName, count = 101 })).Status == HttpStatusCode.BadRequest
+                  && (await Post($"api/players/{idx}/spawn", new { monster = mobName, count = 1, range = 11 })).Status == HttpStatusCode.BadRequest, "spawn count over 100 or range over 10 is rejected");
+            bot.Drain<S.ObjectRemove>();
+            var clearKind = await Post("api/world/clear-monsters", new { monster = mobIdx.ToString() });
+            await Task.Delay(800);
+            var removed = bot.Drain<S.ObjectRemove>().Select(r => r.ObjectID).ToHashSet();
+            Check(clearKind.Status == HttpStatusCode.OK && clearKind.Body.GetProperty("cleared").GetInt32() >= 3 && appeared.All(m => removed.Contains(m.ObjectID)),
+                $"clear by kind: the spawned {mobName} are removed ({clearKind.Body.GetProperty("cleared").GetInt32()} on the server)");
+            Check((await Post("api/world/clear-monsters", new { })).Status == HttpStatusCode.BadRequest, "clearing needs a map or a monster");
+        }
+    }
     Check((await Post($"api/players/{idx}/message", new { text = new string('x', 201) })).Status == HttpStatusCode.BadRequest && (await Post("api/players/announce", new { text = "  " })).Status == HttpStatusCode.BadRequest, "empty or over-long text is rejected");
     Check((await Post("api/players/999999/message", new { text = "x" })).Status == HttpStatusCode.NotFound, "message to an offline character returns 404");
 
@@ -2462,6 +2533,18 @@ async Task RunGameChecks(TestServer server)
         var removed = System.Text.RegularExpressions.Regex.Match(cleared, @"已清理当前地图 (\d+) 只");
         Check(removed.Success && int.Parse(removed.Groups[1].Value) > 0 && int.Parse(removed.Groups[1].Value) <= monstersBefore + 100, // a few may spawn between the two calls
             $"@清理怪物 removes the map's monsters ({cleared}; {monstersBefore} on the map before)");
+        {
+            // Web admin: clear a map (after @清理怪物, which empties the bot's map anyway).
+            var mob = (await ReadJson(await Get(http, "api/lookup/monsters?q=a", token))).EnumerateArray().FirstOrDefault(m => !m.GetProperty("boss").GetBoolean());
+            var online = (await ReadJson(await Get(http, "api/players", token))).GetProperty("items").EnumerateArray().FirstOrDefault();
+            if (mob.ValueKind == JsonValueKind.Object && online.ValueKind == JsonValueKind.Object)
+            {
+                var spawnedHere = await Post($"api/players/{online.GetProperty("index").GetInt32()}/spawn", new { monster = mob.GetProperty("index").GetInt32().ToString(), count = 2 });
+                var clearMap = await Post("api/world/clear-monsters", new { map = online.GetProperty("mapIndex").GetInt32() });
+                Check(spawnedHere.Status == HttpStatusCode.OK && clearMap.Status == HttpStatusCode.OK && clearMap.Body.GetProperty("cleared").GetInt32() >= 2,
+                    $"clear a map: the monsters on the player's map are removed ({clearMap.Body.GetProperty("cleared").GetInt32()} cleared)");
+            }
+        }
         Check((await Gm(gm, "@保存数据库")).Contains("已开始保存"), "@保存数据库 starts a save");
 
         // Logins: an account ban by seconds, and admin-only login.

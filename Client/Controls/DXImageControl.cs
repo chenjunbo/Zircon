@@ -256,7 +256,12 @@ namespace Client.Controls
             get
             {
                 if (Library != null && Index >= 0 && !FixedSize)
-                    return Library.GetSize(Index);
+                {
+                    Size imageSize = Library.GetSize(Index);
+                    // Older client art can lack the image: keep the size set in code so the control
+                    // (and everything on it) still shows instead of collapsing to nothing.
+                    if (!imageSize.IsEmpty || base.Size.IsEmpty) return imageSize;
+                }
 
                 return base.Size;
             }

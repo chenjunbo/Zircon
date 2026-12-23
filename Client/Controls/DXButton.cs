@@ -310,7 +310,7 @@ namespace Client.Controls
             RenderTexture texture = default;
             Rectangle? sourceRectangle = null;
 
-            if (Library == null)
+            if (Library == null || !Library.HasImage(Index)) // no art for this button (older client data): draw the generated one
             {
                 if (!RenderingPipelineManager.SupportsCachedRenderTargets)
                 {

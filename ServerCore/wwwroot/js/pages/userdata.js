@@ -30,7 +30,8 @@
     detail.hidden = true;
     root.append(tabs, bar, panel, detail);
 
-    let kind = KINDS[0], page = 1, sort = null, desc = null, last = null;
+    const asked = new URLSearchParams((location.hash.split('?')[1]) || '').get('kind'); // e.g. #/userdata?kind=sales (store page)
+    let kind = KINDS.includes(asked) ? asked : KINDS[0], page = 1, sort = null, desc = null, last = null;
 
     for (const k of KINDS) {
       const b = button(t('ud.' + k), 'seg-btn');

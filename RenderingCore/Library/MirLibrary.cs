@@ -203,6 +203,9 @@ namespace Shared.Rendering
         }
 
 
+        /// <summary>True when the library holds an image at this index (waits for the library to load).</summary>
+        public bool HasImage(int index) => CheckImage(index);
+
         public Size GetSize(int index)
         {
             if (!CheckImage(index)) return Size.Empty;

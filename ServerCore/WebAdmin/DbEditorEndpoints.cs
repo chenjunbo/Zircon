@@ -77,6 +77,7 @@ namespace Server.WebAdmin
         {
             name = f.Name, kind = f.Kind, refType = f.RefType?.Name, readOnly = f.ReadOnly,
             values = f.Property.PropertyType.IsEnum ? Enum.GetNames(f.Property.PropertyType) : null,
+            enumType = f.Property.PropertyType.IsEnum ? f.Property.PropertyType.Name : null,
         };
 
         private static IResult Schema(Type t) => Results.Ok(new

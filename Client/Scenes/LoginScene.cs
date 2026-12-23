@@ -898,6 +898,24 @@ namespace Client.Scenes
                 ForgotPasswordLabel.Location = new Point(ChangePasswordButton.Location.X + 15, 38);
                 ForgotPasswordLabel.MouseClick += ForgotPasswordLabel_MouseClick;
 
+                // Older client art (Data\Interface.Zl) lacks the login panel image: draw a plain panel so the
+                // fields and buttons stay usable.
+                if (Library != null && !Library.HasImage(Index))
+                {
+                    Size = new Size(780, 95);
+                    BackColour = Constants.WindowBackColour;
+                    DrawTexture = true;
+                    Border = true;
+                    BorderColour = Color.FromArgb(198, 166, 99);
+                    EMailTextBox.Border = PasswordTextBox.Border = true;
+                    TitleLabel.Location = new Point(20, 40);
+                    bool chinese = CEnvir.Language is Client.Envir.Translations.ChineseMessages;
+                    DXLabel emailCaption = new DXLabel { Parent = this, Text = chinese ? "邮箱" : "E-Mail", ForeColour = Color.FromArgb(214, 190, 148) };
+                    emailCaption.Location = new Point(EMailTextBox.Location.X - emailCaption.Size.Width - 4, EMailTextBox.Location.Y - 1);
+                    DXLabel passwordCaption = new DXLabel { Parent = this, Text = chinese ? "密码" : "Password", ForeColour = Color.FromArgb(214, 190, 148) };
+                    passwordCaption.Location = new Point(PasswordTextBox.Location.X - passwordCaption.Size.Width - 4, PasswordTextBox.Location.Y - 1);
+                }
+
                 if (Config.RememberDetails)
                 {
                     EMailTextBox.TextBox.Text = Config.RememberedEMail;
