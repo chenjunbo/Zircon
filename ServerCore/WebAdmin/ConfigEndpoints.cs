@@ -32,7 +32,7 @@ namespace Server.WebAdmin
 
         /// <summary>Read once when the process starts (the web admin listener itself).</summary>
         public static readonly HashSet<string> NeedsProcessRestart = new(StringComparer.Ordinal)
-            { nameof(Config.EnableWebAdmin), nameof(Config.WebAdminBindAddress), nameof(Config.WebAdminPort), nameof(Config.PatchHttpPort), nameof(Config.PatchHttpBindAddress) };
+            { nameof(Config.EnableWebAdmin), nameof(Config.WebAdminBindAddress), nameof(Config.WebAdminPort), nameof(Config.PatchHttpPort), nameof(Config.PatchHttpBindAddress), nameof(Config.StatsSampleSeconds) };
 
         /// <summary>Read when the game world starts (stop and start it from the dashboard).</summary>
         public static readonly HashSet<string> NeedsWorldRestart = new(StringComparer.Ordinal)

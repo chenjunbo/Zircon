@@ -261,3 +261,20 @@ ul.plain li { padding: 4px 0; }
 /* Operation log (P5-13 item 8) */
 td.mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
 td.error { color: #b42318; }
+
+/* Trend charts (P5-13 item 10) */
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 12px; }
+.chart h2 { margin-bottom: 4px; }
+.chart-plot { position: relative; }
+.chart-plot svg { width: 100%; height: auto; display: block; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-axis { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+.chart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-cross { stroke: var(--muted); stroke-width: 1; }
+.chart-dot { stroke: var(--surface); stroke-width: 2; }
+.chart-tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 6px 8px; font-size: 12px; color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,.12); white-space: nowrap; }
+.chart-tip-time { color: var(--muted); margin-bottom: 2px; }
+.chart-key { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }

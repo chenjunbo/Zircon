@@ -83,7 +83,7 @@ var keptFolders = new List<string>();
 
 // ---------- Run A: full feature set ----------
 Console.WriteLine("Run A: health, auth flow, shutdown");
-await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPassword={MasterPassword}\r\n", "", admin, admin2, player, banned, inactive))
+await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPassword={MasterPassword}\r\n", "StatsSampleSeconds=5\r\n", admin, admin2, player, banned, inactive))
 {
     try
     {
@@ -792,6 +792,125 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         var encLog = await ReadJson(await Get(http, "api/logs/system?limit=300", token));
         var encLines = encLog.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").Where(l => l.Contains("Database encryption")).ToList();
         Check(encLines.Count >= 3 && !encLines.Any(l => l.Contains(keyLine.Substring("EncryptionKey=".Length))), "encryption changes are logged without the key");
+
+        // Database backups (P5-13 item 9)
+        {
+            Check((await http.GetAsync("api/backup")).StatusCode == HttpStatusCode.Unauthorized, "/api/backup requires login");
+            var made = await PostJson(http, "api/backup/create", token, new { note = "before test" });
+            string madeName = made.IsSuccessStatusCode ? (await ReadJson(made)).GetProperty("name").GetString()! : "";
+            string madeDir = Path.Combine(server.Folder, "Backup", "Manual", madeName);
+            Check(made.StatusCode == HttpStatusCode.OK && File.Exists(Path.Combine(madeDir, "System.db")) && File.Exists(Path.Combine(madeDir, "Users.db"))
+                  && Library.Encryption.KeyReads(Path.Combine(madeDir, "Users.db"), null), $"a manual backup of a running world saves first and copies System.db and Users.db ({made.StatusCode})");
+            var list = await ReadJson(await Get(http, "api/backup", token));
+            var first = list.GetProperty("manual").EnumerateArray().FirstOrDefault(m => m.GetProperty("name").GetString() == madeName);
+            Check(first.ValueKind == JsonValueKind.Object && first.GetProperty("note").GetString() == "before test" && list.GetProperty("state").GetString() == "running"
+                  && list.GetProperty("database").GetProperty("users").ValueKind == JsonValueKind.Object, "the backup is listed with its note, beside the current files and the world state");
+
+            var zipResp = await Get(http, "api/backup/download?kind=manual&name=" + Uri.EscapeDataString(madeName), token);
+            byte[] zipBytes = await zipResp.Content.ReadAsByteArrayAsync();
+            using (var zip = new System.IO.Compression.ZipArchive(new MemoryStream(zipBytes)))
+                Check(zipResp.StatusCode == HttpStatusCode.OK && zip.GetEntry("System.db") != null && zip.GetEntry("Users.db") != null
+                      && zip.GetEntry("Users.db")!.Length == new FileInfo(Path.Combine(madeDir, "Users.db")).Length, "a manual backup downloads as a zip of its files");
+            Check((await Get(http, "api/backup/download?kind=manual&name=..%2FDatabase", token)).StatusCode == HttpStatusCode.NotFound
+                  && (await Get(http, "api/backup/download?kind=system&name=..%5C..%5CServer.ini", token)).StatusCode == HttpStatusCode.NotFound
+                  && (await Get(http, "api/backup/download?kind=other&name=x", token)).StatusCode == HttpStatusCode.NotFound, "only backups download: no paths out of the backup folders");
+
+            var runningRestore = await PostJson(http, "api/backup/restore", token, new { kind = "manual", name = madeName, system = true, users = true });
+            Check(runningRestore.StatusCode == HttpStatusCode.Conflict && (await ReadJson(runningRestore)).GetProperty("error").GetString() == "not_stopped", "restoring while the world runs is refused (409)");
+
+            async Task<HttpResponseMessage> PutBytes(string path, byte[] bytes)
+            {
+                var req = new HttpRequestMessage(HttpMethod.Put, path) { Content = new ByteArrayContent(bytes) };
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                return await http.SendAsync(req);
+            }
+            var upOk = await PutBytes("api/backup/upload", zipBytes);
+            string upName = upOk.IsSuccessStatusCode ? (await ReadJson(upOk)).GetProperty("name").GetString()! : "";
+            var junkZip = new MemoryStream();
+            using (var z = new System.IO.Compression.ZipArchive(junkZip, System.IO.Compression.ZipArchiveMode.Create, true))
+            using (var w = new StreamWriter(z.CreateEntry("Users.db").Open())) w.Write("not a database at all, just text that is long enough");
+            var upJunk = await PutBytes("api/backup/upload", junkZip.ToArray());
+            var upNotZip = await PutBytes("api/backup/upload", System.Text.Encoding.UTF8.GetBytes("hello"));
+            Check(upOk.StatusCode == HttpStatusCode.OK && upName.Contains("upload") && upJunk.StatusCode == HttpStatusCode.BadRequest && upNotZip.StatusCode == HttpStatusCode.BadRequest,
+                  $"a downloaded zip uploads as a new manual backup; an unreadable database or a file that is not a zip is refused ({upOk.StatusCode}, {upJunk.StatusCode}, {upNotZip.StatusCode})");
+
+            // Make a change after the backup, stop, restore, and the change is gone.
+            var bakAfter = await PostJson(http, "api/backup/create", token, new { note = "after" }); // a newer state to roll back from
+            await Send(http, HttpMethod.Post, "api/server/stop", token);
+            Check(await WaitState("stopped", 30), "world stopped for the restore");
+            string usersNow = Path.Combine(dbFolder, "Users.db");
+            File.AppendAllText(usersNow, "x"); // stands for any change made after the backup
+            byte[] changedUsers = File.ReadAllBytes(usersNow);
+            var restored = await PostJson(http, "api/backup/restore", token, new { kind = "manual", name = madeName, system = true, users = true });
+            var restoredBody = restored.IsSuccessStatusCode ? await ReadJson(restored) : default;
+            string beforeDir = restored.IsSuccessStatusCode ? Path.Combine(server.Folder, "Backup", "Manual", restoredBody.GetProperty("before").GetString()!) : "";
+            Check(restored.StatusCode == HttpStatusCode.OK && File.ReadAllBytes(usersNow).SequenceEqual(File.ReadAllBytes(Path.Combine(madeDir, "Users.db")))
+                  && File.ReadAllBytes(Path.Combine(dbFolder, "System.db")).SequenceEqual(File.ReadAllBytes(Path.Combine(madeDir, "System.db")))
+                  && File.ReadAllBytes(Path.Combine(beforeDir, "Users.db")).SequenceEqual(changedUsers),
+                  $"a stopped world restores a manual backup; the files it replaced are kept as a new backup first ({restored.StatusCode})");
+
+            // Automatic backups: one file each (.db.gz); a part they do not hold, or an unreadable one, is refused.
+            string autoUsers = Path.Combine(server.Folder, "Backup", "Users");
+            Directory.CreateDirectory(autoUsers);
+            string goodGz = Path.Combine(autoUsers, "Users 9999-test.db.gz"), badGz = Path.Combine(autoUsers, "Users 9998-bad.db.gz");
+            using (var fs = File.Create(goodGz)) using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionMode.Compress)) gz.Write(changedUsers);
+            using (var fs = File.Create(badGz)) using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionMode.Compress)) gz.Write(System.Text.Encoding.UTF8.GetBytes("garbage garbage garbage garbage garbage"));
+            var autoList = await ReadJson(await Get(http, "api/backup", token));
+            var autoOk = await PostJson(http, "api/backup/restore", token, new { kind = "users", name = "Users 9999-test.db.gz", system = false, users = true });
+            var autoBad = await PostJson(http, "api/backup/restore", token, new { kind = "users", name = "Users 9998-bad.db.gz", system = false, users = true });
+            var autoWrong = await PostJson(http, "api/backup/restore", token, new { kind = "users", name = "Users 9999-test.db.gz", system = true, users = false });
+            Check(autoList.GetProperty("automatic").GetProperty("users").GetProperty("items").EnumerateArray().Any(f => f.GetProperty("name").GetString() == "Users 9999-test.db.gz")
+                  && autoOk.StatusCode == HttpStatusCode.OK && File.ReadAllBytes(usersNow).SequenceEqual(changedUsers)
+                  && autoBad.StatusCode == HttpStatusCode.BadRequest && (await ReadJson(autoBad)).GetProperty("error").GetString() == "unreadable"
+                  && autoWrong.StatusCode == HttpStatusCode.BadRequest,
+                  $"an automatic Users backup is listed and restores; an unreadable one or the wrong part is refused ({autoOk.StatusCode}, {autoBad.StatusCode}, {autoWrong.StatusCode})");
+            File.WriteAllBytes(usersNow, File.ReadAllBytes(Path.Combine(madeDir, "Users.db"))); // back to the real data for the rest of the run
+
+            var del = await PostJson(http, "api/backup/delete", token, new { name = upName });
+            Check(del.StatusCode == HttpStatusCode.OK && !Directory.Exists(Path.Combine(server.Folder, "Backup", "Manual", upName))
+                  && (await PostJson(http, "api/backup/delete", token, new { name = "../Database" })).StatusCode == HttpStatusCode.NotFound, "a manual backup can be deleted; nothing outside them");
+            await Send(http, HttpMethod.Post, "api/server/start", token);
+            Check(await WaitState("running", 60) && (await Login(http, admin.Email, admin.Password)).Status == HttpStatusCode.OK, "the world starts on the restored database and logins work");
+            var bakLog = await ReadJson(await Get(http, "api/logs/system?limit=300", token));
+            Check(bakLog.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("text").GetString() ?? "").Count(l => l.Contains("[Web Admin] Database backup made") || l.Contains("[Web Admin] Database restored")) >= 4,
+                  "backups and restores are logged");
+            Check((await http.GetStringAsync("app.html")).Contains("js/pages/backup.js"), "the backup page is loaded by app.html");
+        }
+
+        // Trend charts (P5-13 item 10): samples every 5 s in this run.
+        {
+            Check((await http.GetAsync("api/stats/history")).StatusCode == HttpStatusCode.Unauthorized, "/api/stats/history requires login");
+            JsonElement hist = default;
+            bool sampled = await WaitUntil(async () =>
+            {
+                hist = await ReadJson(await Get(http, "api/stats/history?hours=1", token));
+                return hist.GetProperty("points").EnumerateArray().Any(p => p.GetProperty("players").ValueKind == JsonValueKind.Number);
+            }, TimeSpan.FromSeconds(20));
+            var pt = sampled ? hist.GetProperty("points").EnumerateArray().Last(p => p.GetProperty("players").ValueKind == JsonValueKind.Number) : default;
+            Check(sampled && hist.GetProperty("samples").GetInt32() >= 1 && pt.GetProperty("memoryMb").GetDouble() > 0 && pt.GetProperty("cpu").ValueKind == JsonValueKind.Number
+                  && pt.GetProperty("connections").ValueKind == JsonValueKind.Number && pt.GetProperty("running").GetBoolean(),
+                  $"the server samples players, connections, CPU and memory for the trend charts ({(sampled ? hist.GetProperty("samples").GetInt32() : 0)} samples)");
+            // Older samples (as kept in the monthly file): bucketed into at most 240 points, a stopped world has no game figures.
+            string statsFile = Path.Combine(server.Folder, "Logs", $"Stats-{DateTime.UtcNow:yyyy-MM}.jsonl");
+            DateTime old = DateTime.UtcNow.AddHours(-3);
+            if (old.Month == DateTime.UtcNow.Month)
+            {
+                File.AppendAllText(statsFile, $"{{\"t\":\"{old:O}\",\"run\":true,\"p\":7,\"c\":9,\"o\":1,\"l\":100,\"cpu\":3,\"mem\":50,\"dn\":10,\"up\":20}}\n"
+                    + $"{{\"t\":\"{old.AddSeconds(1):O}\",\"run\":true,\"p\":11,\"c\":12,\"o\":1,\"l\":100,\"cpu\":5,\"mem\":50,\"dn\":10,\"up\":20}}\n"
+                    + $"{{\"t\":\"{old.AddMinutes(30):O}\",\"run\":false,\"cpu\":1,\"mem\":40}}\nnot json\n");
+                var h6 = await ReadJson(await Get(http, "api/stats/history?hours=6", token));
+                var pts = h6.GetProperty("points").EnumerateArray().ToList();
+                // (The two samples a second apart share a point unless a point boundary falls between them.)
+                var near = pts.Where(p => Math.Abs((p.GetProperty("t").GetDateTime().ToUniversalTime() - old).TotalMinutes) < 2).ToList();
+                bool oldOk = near.Count == 1 ? near[0].GetProperty("players").GetDouble() == 9 && near[0].GetProperty("playersMax").GetDouble() == 11
+                    : near.Count == 2 && near.Max(p => p.GetProperty("playersMax").GetDouble()) == 11 && near.Min(p => p.GetProperty("players").GetDouble()) == 7;
+                var stoppedPt = pts.FirstOrDefault(p => Math.Abs((p.GetProperty("t").GetDateTime().ToUniversalTime() - old.AddMinutes(30)).TotalMinutes) < 2);
+                Check(h6.GetProperty("bucketSeconds").GetDouble() == 90 && pts.Count <= 240 && oldOk
+                      && stoppedPt.ValueKind == JsonValueKind.Object && stoppedPt.GetProperty("players").ValueKind == JsonValueKind.Null && !stoppedPt.GetProperty("running").GetBoolean(),
+                      $"6 hours make 90-second points: average and peak per point, no game figures while the world was stopped, a broken line skipped ({pts.Count} points)");
+            }
+            Check((await http.GetStringAsync("app.html")).Contains("js/pages/trends.js"), "the trend page is loaded by app.html");
+        }
 
         // Diagnostics (P1-17)
         Check((await http.GetAsync("api/diagnostics/packets")).StatusCode == HttpStatusCode.Unauthorized, "/api/diagnostics requires login");

@@ -68,6 +68,7 @@ namespace Server.WebAdmin
 
             app.StartAsync().GetAwaiter().GetResult();
             _app = app;
+            StatsHistory.Start(); // P5-13 item 10: samples for the trend charts
 
             SEnvir.Log($"Web admin started: http://{address}:{Config.WebAdminPort}/");
             if (patchAddress != null) SEnvir.Log($"Patch download started: http://{patchAddress}:{patchPort}/patch/");
@@ -78,6 +79,7 @@ namespace Server.WebAdmin
             var app = _app;
             if (app == null) return;
             _app = null;
+            StatsHistory.Stop();
 
             using (var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5)))
                 app.StopAsync(timeout.Token).GetAwaiter().GetResult();
@@ -140,6 +142,8 @@ namespace Server.WebAdmin
             EncryptionEndpoints.Map(app);
             DbEditorEndpoints.Map(app);
             DiagnosticsEndpoints.Map(app);
+            BackupEndpoints.Map(app);
+            StatsHistory.Map(app);
             SyncEndpoints.Map(app);
             MapViewEndpoints.Map(app);
             ItemEndpoints.Map(app);

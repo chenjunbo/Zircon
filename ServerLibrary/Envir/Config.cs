@@ -293,6 +293,11 @@ namespace Server.Envir
         /// MapViewer did. Empty: the map view shows the walkable grid only.
         /// </summary>
         public static string WebAdminClientPath { get; set; } = "";
+        /// <summary>P5-13 item 10: seconds between the samples of the trend charts (players, connections, CPU, memory...),
+        /// kept in Logs\Stats-yyyy-MM.jsonl. 0: not sampled.</summary>
+        public static int StatsSampleSeconds { get; set; } = 60;
+        /// <summary>Months of trend samples kept (older monthly files are deleted).</summary>
+        public static int StatsKeepMonths { get; set; } = 12;
 
         [ConfigSection("WebHook")]
         /// <summary>P2-9: master switch for event notifications (HTTP POST, JSON) to WebHookUrl. Off: nothing is ever sent.</summary>
