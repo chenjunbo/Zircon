@@ -239,6 +239,25 @@ namespace Library
         }
 
         /// <summary>The top-level .app bundles that hold any of <paramref name="updated"/> (names as in the patch list).</summary>
+        /// <summary>P2-16: the Launcher's patch sites from the address a server gave: Windows uses it as is, macOS and Linux
+        /// its sub-folder for their platform (osx-arm64/, osx-x64/, linux-x64/...), as the server's patch builder writes them.
+        /// Null when it is not an http(s) address.</summary>
+        public static (string Host, string MacHost, string LinuxHost)? HostsFromBase(string patchBase, System.Runtime.InteropServices.Architecture architecture)
+        {
+            if (string.IsNullOrWhiteSpace(patchBase) || !Uri.TryCreate(patchBase.Trim(), UriKind.Absolute, out Uri uri)
+                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return null;
+            string root = patchBase.Trim();
+            if (!root.EndsWith("/")) root += "/";
+            string arch = architecture switch
+            {
+                System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+                System.Runtime.InteropServices.Architecture.X86 => "x86",
+                System.Runtime.InteropServices.Architecture.Arm => "arm",
+                _ => "x64",
+            };
+            return (root, root + "osx-" + arch + "/", root + "linux-" + arch + "/");
+        }
+
         public static List<string> AppsToSign(IEnumerable<string> updated) =>
             updated.Select(n => n.Replace('\\', '/').Split('/')[0])
                    .Where(n => n.EndsWith(".app", StringComparison.OrdinalIgnoreCase))

@@ -79,7 +79,7 @@ namespace Client.Envir
 
             if (scene != null)
             {
-                ClientLog.Write("Server disconnected us: " + p.Reason);
+                ClientLog.Write("Server disconnected us: " + p.Reason + (string.IsNullOrEmpty(p.UpdateUrl) ? "" : ", patch at " + p.UpdateUrl));
                 if (p.Reason == DisconnectReason.WrongVersion)
                 {
                     CEnvir.WrongVersion = true;
@@ -90,7 +90,7 @@ namespace Client.Envir
                         DXMessageBox box = new DXMessageBox(CEnvir.Language.GameUiWrongVersionUpdate, CEnvir.Language.GameUiDisconnectedCaption, DXMessageBoxButtons.YesNo);
                         box.YesButton.MouseClick += (o, e) =>
                         {
-                            if (LauncherStart.Start()) CEnvir.Target?.Close();
+                            if (LauncherStart.Start(p.UpdateUrl)) CEnvir.Target?.Close();
                             else DXMessageBox.Show(CEnvir.Language.GameUiWrongVersionLauncherFailed, CEnvir.Language.GameUiDisconnectedCaption);
                         };
                     }

@@ -24,18 +24,28 @@ namespace Client.Envir
             return null;
         }
 
-        /// <summary>Starts the Launcher; false when there is none or it does not start.</summary>
-        public static bool Start()
+        /// <summary>The Launcher's arguments for the patch address the server gave (P2-16); empty when there is none or
+        /// it is not an http(s) address.</summary>
+        public static string Arguments(string patchBase)
+        {
+            if (string.IsNullOrWhiteSpace(patchBase) || !Uri.TryCreate(patchBase.Trim(), UriKind.Absolute, out Uri uri)
+                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) || patchBase.Contains('"')) return "";
+            return $"--patch-base \"{patchBase.Trim()}\"";
+        }
+
+        /// <summary>Starts the Launcher, with the server's patch address when given; false when there is none or it does not start.</summary>
+        public static bool Start(string patchBase = null)
         {
             string path = Find();
+            string arguments = Arguments(patchBase);
             if (path == null) { ClientLog.Write("Launcher not found in " + Directory.GetCurrentDirectory()); return false; }
             try
             {
                 var info = path.EndsWith(".app", StringComparison.OrdinalIgnoreCase)
-                    ? new ProcessStartInfo("open", $"-n \"{path}\"") { UseShellExecute = false }
-                    : new ProcessStartInfo(path) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) };
+                    ? new ProcessStartInfo("open", $"-n \"{path}\"" + (arguments.Length > 0 ? " --args " + arguments : "")) { UseShellExecute = false }
+                    : new ProcessStartInfo(path, arguments) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) };
                 Process.Start(info);
-                ClientLog.Write("Launcher started: " + path);
+                ClientLog.Write("Launcher started: " + path + (arguments.Length > 0 ? " " + arguments : ""));
                 return true;
             }
             catch (Exception ex)

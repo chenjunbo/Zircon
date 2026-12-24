@@ -181,6 +181,30 @@ async Task LauncherChecks()
     // P4-8: Linux / macOS details (the rules; permissions themselves can only be set on those systems).
     var toSign = PatchUpdater.AppsToSign(new[] { "Zircon.app\\Contents\\MacOS\\Zircon.dll", "Zircon.app\\Contents\\Info.plist", "Data\\Interface.Zl", "Launcher.app\\Contents\\MacOS\\Launcher", "Zircon.exe" });
     Check(toSign.SequenceEqual(new[] { "Launcher.app", "Zircon.app" }), $"macOS: the apps that hold updated files are signed again, once each ({string.Join(", ", toSign)})");
+
+    // P2-16: the patch address the game server gives; each system adds its own folder.
+    var arm = PatchUpdater.HostsFromBase("https://cdn.example.com/zircon/patch", System.Runtime.InteropServices.Architecture.Arm64);
+    var x64 = PatchUpdater.HostsFromBase("http://192.168.1.5:7100/patch/", System.Runtime.InteropServices.Architecture.X64);
+    Check(arm?.Host == "https://cdn.example.com/zircon/patch/" && arm?.MacHost == "https://cdn.example.com/zircon/patch/osx-arm64/" && arm?.LinuxHost == "https://cdn.example.com/zircon/patch/linux-arm64/"
+          && x64?.MacHost == "http://192.168.1.5:7100/patch/osx-x64/" && x64?.Host == "http://192.168.1.5:7100/patch/",
+          $"the server's patch address: Windows as is, the Mac and Linux their platform folder ({arm?.MacHost}, {x64?.MacHost})");
+    Check(PatchUpdater.HostsFromBase("ftp://x/patch/", System.Runtime.InteropServices.Architecture.X64) == null && PatchUpdater.HostsFromBase("", System.Runtime.InteropServices.Architecture.X64) == null
+          && PatchUpdater.HostsFromBase("not a url", System.Runtime.InteropServices.Architecture.X64) == null, "a patch address that is not http(s) is ignored");
+
+    // The disconnect packet gained UpdateUrl: an old server's packet (without it) still reads, and an old client reads the new one.
+    var newBye = new Library.Network.GeneralPackets.Disconnect { Reason = DisconnectReason.WrongVersion, UpdateUrl = "https://cdn.example.com/p/" };
+    byte[] newBytes = newBye.GetPacketBytes();
+    var back = (Library.Network.GeneralPackets.Disconnect)Library.Network.Packet.ReceivePacket(newBytes, out byte[] rest1);
+    byte[] oldBytes = new byte[4 + 2 + 1]; // length, packet id, Reason (a byte enum)
+    BitConverter.GetBytes(oldBytes.Length).CopyTo(oldBytes, 0);
+    Array.Copy(newBytes, 4, oldBytes, 4, 2); // the packet id
+    oldBytes[6] = (byte)DisconnectReason.WrongVersion;
+    byte[] twoPackets = oldBytes.Concat(new Library.Network.GeneralPackets.Ping().GetPacketBytes()).ToArray();
+    var oldBack = (Library.Network.GeneralPackets.Disconnect)Library.Network.Packet.ReceivePacket(twoPackets, out byte[] rest2);
+    var ping = Library.Network.Packet.ReceivePacket(rest2, out byte[] rest3);
+    Check(back.Reason == DisconnectReason.WrongVersion && back.UpdateUrl == "https://cdn.example.com/p/" && rest1.Length == 0
+          && oldBack.Reason == DisconnectReason.WrongVersion && oldBack.UpdateUrl == null && ping is Library.Network.GeneralPackets.Ping && rest3.Length == 0,
+          $"the disconnect packet carries the patch address; one from an older server (no address) still reads, and the next packet after it too ({back.Reason} {back.UpdateUrl} rest {rest1.Length}; old {oldBack.Reason} {oldBack.UpdateUrl ?? "null"}; next {ping?.GetType().Name} rest {rest3.Length})");
     Check(PatchUpdater.LooksExecutable("Zircon") && PatchUpdater.LooksExecutable("Launcher") && PatchUpdater.LooksExecutable("Zircon.app\\Contents\\MacOS\\Zircon")
           && PatchUpdater.LooksExecutable("libSkiaSharp.dylib") && PatchUpdater.LooksExecutable("runtimes\\linux-x64\\native\\libSkiaSharp.so") && PatchUpdater.LooksExecutable("start.sh")
           && !PatchUpdater.LooksExecutable("Data\\Interface.Zl") && !PatchUpdater.LooksExecutable("Zircon.dll") && !PatchUpdater.LooksExecutable("Map\\0") && !PatchUpdater.LooksExecutable("Zircon.app\\Contents\\Info.plist"),

@@ -134,7 +134,8 @@ namespace Library.Network
             Buffer.BlockCopy(rawBytes, length, extra, 0, rawBytes.Length - length);
 
 
-            using (MemoryStream stream = new MemoryStream(rawBytes))
+            // Only this packet's bytes: a packet from a newer or older program with fewer fields stops at its end (below).
+            using (MemoryStream stream = new MemoryStream(rawBytes, 0, length))
             using (BinaryReader reader = new BinaryReader(stream))
             {
                 stream.Seek(4, SeekOrigin.Begin);
@@ -295,6 +296,8 @@ namespace Library.Network
             foreach (PropertyInfo item in properties)
             {
                 if (item.GetCustomAttribute<IgnorePropertyPacket>() != null) continue;
+                // P2-16: a packet written before a field was added ends early; the missing fields keep their defaults.
+                if (reader.BaseStream.Position >= reader.BaseStream.Length) break;
 
                 Func<BinaryReader, object> readAction;
                 if (!TypeRead.TryGetValue(item.PropertyType, out readAction))

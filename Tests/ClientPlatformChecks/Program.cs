@@ -186,6 +186,10 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(none && found != null && System.IO.Path.GetFileName(found) == (OperatingSystem.IsMacOS() ? "Launcher.app" : name),
           $"the Launcher beside the client is found ({System.IO.Path.GetFileName(found)}), none when it is missing");
     System.IO.Directory.Delete(dir, true);
+    // P2-16: the server's patch address goes to the Launcher; anything else is not passed.
+    Check(Client.Envir.LauncherStart.Arguments("https://cdn.example.com/patch/") == "--patch-base \"https://cdn.example.com/patch/\""
+          && Client.Envir.LauncherStart.Arguments(null) == "" && Client.Envir.LauncherStart.Arguments("file:///etc/") == "" && Client.Envir.LauncherStart.Arguments("http://a/\" --x") == "",
+          "the Launcher is started with the server's patch address (http(s) only, nothing that breaks the command line)");
 }
 // Chat channel button (2026-12-25): every channel has a Chinese name; English unchanged.
 {

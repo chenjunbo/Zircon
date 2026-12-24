@@ -59,6 +59,18 @@ namespace Launcher
                 ClientFolder = PatchUpdater.ClientFolderFor(AppContext.BaseDirectory, Config.ClientFolder);
                 Directory.CreateDirectory(ClientFolder);
             }
+            // P2-16: the game passes the patch address its server gave (version too old): used now and kept in Launcher.ini.
+            int pb = Array.IndexOf(args, "--patch-base");
+            if (pb >= 0 && host == null)
+            {
+                var hosts = pb + 1 < args.Length ? PatchUpdater.HostsFromBase(args[pb + 1], System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture) : null;
+                if (hosts == null) LauncherLog.Write("--patch-base ignored: not an http(s) address");
+                else
+                {
+                    (Config.Host, Config.MacHost, Config.LinuxHost) = hosts.Value;
+                    LauncherLog.Write("Patch site from the game server: " + Config.HostForThisSystem);
+                }
+            }
             Directory.SetCurrentDirectory(ClientFolder);
             LauncherLog.Folder = Path.Combine(ClientFolder, "Logs");
             LauncherLog.Write($"Client folder {ClientFolder}, patch site {(host ?? Config.HostForThisSystem)}");
