@@ -1,4 +1,4 @@
-﻿# P4-7: builds the macOS client as Zircon.app (Apple silicon and Intel) and packs each in a .tar.gz that keeps the
+# P4-7: builds the macOS client as Zircon.app (Apple silicon and Intel) and packs each in a .tar.gz that keeps the
 # Unix permissions (a zip made on Windows loses the executable bit). Runs on Windows or macOS with PowerShell 7.
 #
 #   pwsh Tools/BuildMacApp.ps1 [-Output artifacts/mac] [-Runtimes osx-arm64,osx-x64] [-Version 1.0.0]
@@ -87,9 +87,9 @@ function Add-TarFolder($tar, [string]$folder, [string]$top) {
     }
 }
 
-function Add-TarText($tar, [string]$name, [string]$text) {
+function Add-TarText($tar, [string]$name, [string]$text, [bool]$executable = $false) {
     $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::RegularFile, $name)
-    $entry.Mode = $plain
+    $entry.Mode = if ($executable) { $exec } else { $plain }
     $entry.DataStream = New-Object System.IO.MemoryStream(, [System.Text.Encoding]::UTF8.GetBytes($text))
     $tar.WriteEntry($entry)
 }
@@ -115,6 +115,24 @@ if ($ClientData) {
         $ini = "[Network]`nUseNetworkConfig=True`nIPAddress=$($parts[0])`nPort=$(if ($parts.Length -gt 1) { $parts[1] } else { 7000 })`n" + $ini
     }
 }
+
+# Double-clicked once after unpacking: an app built on Windows has no signature, and an Apple silicon Mac does not run it.
+# Takes off the download quarantine, signs both apps for this Mac (ad hoc, no Apple account), then opens the Launcher.
+# (The Launcher signs Zircon.app again by itself after each update.)
+$firstRun = @"
+#!/bin/bash
+cd "`$(dirname "`$0")" || exit 1
+echo "Zircon: preparing the apps for this Mac..."
+for app in Zircon.app Launcher.app; do
+  if [ -d "`$app" ]; then
+    xattr -cr "`$app"
+    codesign --force --deep --sign - "`$app" && echo "  `$app ready" || echo "  `$app: signing failed"
+  fi
+done
+chmod +x Zircon.app/Contents/MacOS/Zircon Launcher.app/Contents/MacOS/Launcher 2>/dev/null
+[ -d Launcher.app ] && open Launcher.app
+"@
+$firstRun = $firstRun.Replace("`r`n", "`n")
 
 function New-MacApp([string]$project, [string]$rid, [string]$appPath, [string]$executable, [string]$displayName, [string]$identifier, [string]$extraKeys) {
     $publish = Join-Path $Output "publish-$executable-$rid"
@@ -189,6 +207,7 @@ foreach ($rid in $Runtimes) {
         Add-TarFolder $tar $app "Zircon.app"
         Add-TarFolder $tar $launcherApp "Launcher.app"
         if ($launcherIni) { Add-TarText $tar "Launcher.ini" $launcherIni }
+        Add-TarText $tar "FirstRun.command" $firstRun $true
     }
     Write-Host "   $app"
     Write-Host "   $tarPath"
@@ -202,6 +221,7 @@ foreach ($rid in $Runtimes) {
             Add-TarFolder $tar $app "Zircon/Zircon.app"
             Add-TarFolder $tar $launcherApp "Zircon/Launcher.app"
             if ($launcherIni) { Add-TarText $tar "Zircon/Launcher.ini" $launcherIni }
+            Add-TarText $tar "Zircon/FirstRun.command" $firstRun $true
             foreach ($d in $fullData) { Add-TarFolder $tar $d[0] "Zircon/$($d[1])" }
             Add-TarText $tar "Zircon/Zircon.ini" $ini
         }

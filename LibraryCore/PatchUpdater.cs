@@ -226,8 +226,46 @@ namespace Library
             if (oldFiles.Count > 0)
                 try { File.AppendAllLines(Path.Combine(ClientFolder, OldFilesList), oldFiles); } catch (IOException) { }
 
+            if (OperatingSystem.IsMacOS())
+                foreach (string app in AppsToSign(result.Updated))
+                {
+                    Report("Signing " + app);
+                    string error = SignMacApp(Path.Combine(ClientFolder, app));
+                    if (error != null) result.Failed.Add(app + ": " + error);
+                }
+
             Report(result.Failed.Count == 0 ? "Complete" : $"Complete, {result.Failed.Count} file(s) failed");
             return result;
+        }
+
+        /// <summary>The top-level .app bundles that hold any of <paramref name="updated"/> (names as in the patch list).</summary>
+        public static List<string> AppsToSign(IEnumerable<string> updated) =>
+            updated.Select(n => n.Replace('\\', '/').Split('/')[0])
+                   .Where(n => n.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+                   .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>
+        /// macOS: a program changed inside an app has no valid signature, and an Apple silicon Mac does not run it. Signs the
+        /// app again for this Mac only (ad hoc, as "codesign --sign -"; no Apple account needed) after taking off the
+        /// download quarantine. Null when done, else the error.
+        /// </summary>
+        public static string SignMacApp(string appPath)
+        {
+            try
+            {
+                foreach (var (tool, args) in new[] { ("/usr/bin/xattr", new[] { "-cr", appPath }), ("/usr/bin/codesign", new[] { "--force", "--deep", "--sign", "-", appPath }) })
+                {
+                    var info = new System.Diagnostics.ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+                    foreach (string a in args) info.ArgumentList.Add(a);
+                    using var process = System.Diagnostics.Process.Start(info);
+                    string err = process.StandardError.ReadToEnd();
+                    process.StandardOutput.ReadToEnd();
+                    if (!process.WaitForExit(120_000)) { try { process.Kill(); } catch (Exception) { } return tool + " did not finish"; }
+                    if (process.ExitCode != 0 && tool.EndsWith("codesign")) return "codesign: " + err.Trim();
+                }
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
         }
 
         /// <summary>

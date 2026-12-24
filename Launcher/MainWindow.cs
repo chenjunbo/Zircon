@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 using Avalonia;
@@ -85,7 +86,8 @@ namespace Launcher
             updater.Progress += p => Dispatcher.UIThread.Post(() => Show(p));
             PatchUpdateResult r;
             try { r = await updater.RunAsync(repair); }
-            catch (Exception ex) { r = new PatchUpdateResult { Ok = false, Error = ex.Message }; }
+            catch (Exception ex) { r = new PatchUpdateResult { Ok = false, Error = ex.Message }; LauncherLog.Write("Update error: " + ex); }
+            LauncherLog.Write(r.Ok ? $"Update: checked {r.Checked}, updated {r.Updated.Count}, failed {r.Failed.Count}{(r.Failed.Count > 0 ? ": " + string.Join("; ", r.Failed.Take(5)) : "")}" : "Update failed: " + r.Error);
             _running = false;
             _start.IsEnabled = _repair.IsEnabled = _check.IsEnabled = true;
             if (!r.Ok) { _status.Text = Text.Status_(r.Error); return; }
@@ -122,9 +124,10 @@ namespace Launcher
             {
                 if (OperatingSystem.IsMacOS() && game.EndsWith(".app", StringComparison.OrdinalIgnoreCase)) Process.Start("open", $"\"{game}\"");
                 else Process.Start(new ProcessStartInfo(game) { UseShellExecute = false, WorkingDirectory = Program.ClientFolder });
+                LauncherLog.Write("Game started: " + game);
                 Close();
             }
-            catch (Exception ex) { _status.Text = ex.Message; }
+            catch (Exception ex) { _status.Text = ex.Message; LauncherLog.Write("Game did not start: " + ex.Message); }
         }
 
         private static void Open(string url)

@@ -1,4 +1,4 @@
-// T-PATCH (decision 17): the shared patch builder writes what the Launcher reads, compresses only what changed, and the
+﻿// T-PATCH (decision 17): the shared patch builder writes what the Launcher reads, compresses only what changed, and the
 // ServerCore command line builds the same patch.
 using System.Diagnostics;
 using System.IO.Compression;
@@ -179,6 +179,8 @@ async Task LauncherChecks()
     Check(!down.Ok && down.Error.StartsWith("The patch list could not be downloaded"), $"no list on the site: an error, nothing changed ({down.Error})");
 
     // P4-8: Linux / macOS details (the rules; permissions themselves can only be set on those systems).
+    var toSign = PatchUpdater.AppsToSign(new[] { "Zircon.app\\Contents\\MacOS\\Zircon.dll", "Zircon.app\\Contents\\Info.plist", "Data\\Interface.Zl", "Launcher.app\\Contents\\MacOS\\Launcher", "Zircon.exe" });
+    Check(toSign.SequenceEqual(new[] { "Launcher.app", "Zircon.app" }), $"macOS: the apps that hold updated files are signed again, once each ({string.Join(", ", toSign)})");
     Check(PatchUpdater.LooksExecutable("Zircon") && PatchUpdater.LooksExecutable("Launcher") && PatchUpdater.LooksExecutable("Zircon.app\\Contents\\MacOS\\Zircon")
           && PatchUpdater.LooksExecutable("libSkiaSharp.dylib") && PatchUpdater.LooksExecutable("runtimes\\linux-x64\\native\\libSkiaSharp.so") && PatchUpdater.LooksExecutable("start.sh")
           && !PatchUpdater.LooksExecutable("Data\\Interface.Zl") && !PatchUpdater.LooksExecutable("Zircon.dll") && !PatchUpdater.LooksExecutable("Map\\0") && !PatchUpdater.LooksExecutable("Zircon.app\\Contents\\Info.plist"),

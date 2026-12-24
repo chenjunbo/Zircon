@@ -22,6 +22,22 @@ namespace Launcher
         [STAThread]
         static int Main(string[] args)
         {
+            AppDomain.CurrentDomain.UnhandledException += (o, e) => LauncherLog.Write("Unhandled error: " + e.ExceptionObject);
+            TaskScheduler.UnobservedTaskException += (o, e) => LauncherLog.Write("Unobserved task error: " + e.Exception);
+            LauncherLog.Write($"Started {Environment.OSVersion} {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}, program {AppContext.BaseDirectory}, args [{string.Join(" ", args)}]");
+            try
+            {
+                return Run(args);
+            }
+            catch (Exception ex)
+            {
+                LauncherLog.Write("Failed: " + ex);
+                throw;
+            }
+        }
+
+        private static int Run(string[] args)
+        {
             int f = Array.IndexOf(args, "--folder");
             if (f >= 0)
             {
@@ -44,6 +60,8 @@ namespace Launcher
                 Directory.CreateDirectory(ClientFolder);
             }
             Directory.SetCurrentDirectory(ClientFolder);
+            LauncherLog.Folder = Path.Combine(ClientFolder, "Logs");
+            LauncherLog.Write($"Client folder {ClientFolder}, patch site {(host ?? Config.HostForThisSystem)}");
             if (host != null) { Config.Host = host; Config.MacHost = Config.LinuxHost = ""; }
             PatchUpdater.CleanUp(ClientFolder);
 
@@ -99,6 +117,7 @@ namespace Launcher
             string last = null;
             updater.Progress += p => { if (p.Status != last) { last = p.Status; Console.WriteLine(p.Status + (p.Total > 0 ? $" ({p.Done}/{p.Total} bytes)" : "")); } };
             PatchUpdateResult r = await updater.RunAsync(repair);
+            LauncherLog.Write(r.Ok ? $"Update: checked {r.Checked}, updated {r.Updated.Count}, failed {r.Failed.Count}" : "Update failed: " + r.Error);
             if (!r.Ok) { Console.Error.WriteLine(r.Error); return 1; }
             Console.WriteLine($"Checked {r.Checked} file(s), updated {r.Updated.Count}, failed {r.Failed.Count}.");
             foreach (string f in r.Failed) Console.Error.WriteLine("Failed: " + f);

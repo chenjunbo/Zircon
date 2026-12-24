@@ -22,7 +22,7 @@
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
 | T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 722，其中 362 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
-| T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 32）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
+| T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 33）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
 | T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 47）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
@@ -492,6 +492,8 @@
 20. **【已决定 2026-12-24：不需要】网页后台要不要按 GM 级别分权限？**（你选了维持现状：只把 Admin 账号给信得过的人）（2026-12-24 审计代理提出）现在任何带 Admin 标记的账号登录网页后台都有全部权限（包括改主密码、加密、推送 System.db）；决定 13 的「GM 级别」只用在游戏内命令。可选：①维持现状（只把 Admin 账号给信得过的人）；②网页后台也按 GM 级别分：例如 1–2 级只能查看和管理玩家，3 级能改游戏数据，4 级（超级管理员）才能改服务器设置、加密和推送。**建议②**，但这是新功能、要你点头。
 21. **【等你实测】几项只能在真游戏里看的效果**（审计代理列出，自动测试只测到了配置和纯计算）：P2-7/P2-10 的精炼成功率、宠物追击、便宜药水掉落、矿石纯度、武器重置冷却；P3-4 图片管理器的转换（只测到能打开窗口）；P1-20 Docker 只做过手工测试；P5-10 关闭运行中的副本。
 22. **【已决定 2026-12-24：②，已做，见 P4-9 ③】全屏时画面比例**（P4-9 剩下的部分）全屏时游戏画面（例如 1280×1024，5:4）被拉满整个屏幕（你的屏 2984×1961，约 3:2），横向会拉宽约 22%，文字已经按倍数画清楚了，但形状仍被拉宽。可选：①按比例缩放、两侧留黑边，鼠标坐标跟着换算（要改每个渲染管线的输出和所有鼠标/输入框换算，只能截图验证）；②全屏时自动选一个和屏幕同比例的游戏分辨率（例如 1536×1008），界面本来就支持不同分辨率重新排版，不留黑边、不拉伸，改动小。**建议②**（必要时再加①作为选项）。
+23. **【待你决定】Windows 防火墙放行 TCP 7100（补丁下载端口）**（2026-12-25）：服务端已在 0.0.0.0:7100 只提供补丁下载（后台页面和 API 都是 404），本机和本机局域网地址都测通了，但没有防火墙规则时 Mac 上的启动器连不进来。建议放行（和 7000 一样，只放行这一个端口）。
+24. **【等你实测】Mac 上的启动器**（2026-12-25）：你反馈 Launcher 打不开，最可能是没签名（Windows 上打的 Mac 程序没有签名，Apple 芯片的 Mac 不运行）。新包里有 `FirstRun.command`，解压后双击一次：去掉下载隔离、给 Zircon.app 和 Launcher.app 做本机签名，然后打开启动器；启动器以后每次更新完会自己重新签名 Zircon.app。还打不开的话，看客户端目录 `Logs/Launcher-日期.log`（新加的启动器日志）。
 
 ---
 
@@ -568,6 +570,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-25 | Mac 启动器打不开 | 最可能是签名（见待你决定第 24 条）。Mac 包附带 `FirstRun.command`（去隔离 + 本机签名两个 app + 打开启动器）；`PatchUpdater` 在 macOS 上更新完后对改动过的 .app 执行 `xattr -cr` 和 `codesign --force --deep --sign -`（`AppsToSign` / `SignMacApp`）；启动器写 `Logs/Launcher-日期.log`（启动、补丁地址、更新结果、启动游戏、未处理的错误）。T-PATCH +1（33） |
 | 2026-12-25 | 聊天频道按钮中文 | 聊天输入框左边的频道按钮直接显示枚举名（Local/Whisper/Group/Guild/Shout/Global/Observer），改为 `GameText.EnumText`：本地/私聊/组队/行会/喊话/全服/观战。全客户端再扫一遍，没有别的地方直接显示枚举名。T-PLAT +1（47） |
 | 2026-12-25 | P5-15 客户端检查更新；技能说明换行 | 见 P5-15。另外：技能、声望、Buff 说明原来按空格断行（每行 45 个字母），中文没有空格，整段成一行，浮窗撑满屏幕（Windows 也一样）。`Functions.BreakStringIntoLines` 改为中文字符按 2 个字母宽、可以在字与字之间断行、行首不出现「，。、！？」等；英文断行结果和原来一样。中文模式下物品说明的长行也按宽度断行。T-PORT +2（Windows 20，Linux 23）。 |
 | 2026-12-25 | Mac 输入框文字只露上半截 | Retina 改动后文字按 2 倍像素画，自绘输入框的贴图还按「点」建，行高是框高的两倍。贴图改按实际像素（`IGameWindow.PixelRatio`），输入法候选框位置换回点。Windows 上像素比为 1，不变；T-WIN 42 通过（Windows 上测不到 Retina，需你在 Mac 上确认） |
