@@ -296,8 +296,11 @@ namespace Server.Envir
         {
             if (Stage != GameStage.None) return;
 
-            if (!Functions.IsMatch(Config.ClientHash, p.ClientHash))
+            // Several client builds may be allowed (Windows, Mac); none listed or found keeps the old meaning (only a null hash).
+            bool allowed = Config.ClientHashes.Count == 0 ? Functions.IsMatch(Config.ClientHash, p.ClientHash) : Config.ClientHashes.Exists(h => Functions.IsMatch(h, p.ClientHash));
+            if (!allowed)
             {
+                SEnvir.Log($"[Version] Wrong client version from {IPAddress}");
                 SendDisconnect(new G.Disconnect { Reason = DisconnectReason.WrongVersion });
                 return;
             }

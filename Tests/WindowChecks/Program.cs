@@ -278,6 +278,19 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
     Pump();
     Check(string.Join(" | ", scene.Log) == "move Left 400,300 | wheel 120 400,300 | wheel -240 400,300", $"moves carry the held buttons; the wheel gives 120 a notch at the mouse ({string.Join(" | ", scene.Log)})");
 
+    // Cursors: a resize arrow shown for the moment goes when the mouse moves on; the window's own cursor stays.
+    game.ShowCursor(Client.Platform.MirCursor.SizeWE, false);
+    var shownArrow = game.ShownCursor;
+    motion.Motion.X = 410; Push(motion); Pump();
+    var afterMove = game.ShownCursor;
+    game.ShowCursor(Client.Platform.MirCursor.IBeam, true);
+    motion.Motion.X = 420; Push(motion); Pump();
+    var keptBeam = game.ShownCursor;
+    game.ShowCursor(Client.Platform.MirCursor.Default, true);
+    scene.Log.Clear();
+    Check(shownArrow == Client.Platform.MirCursor.SizeWE && afterMove == Client.Platform.MirCursor.Default && keptBeam == Client.Platform.MirCursor.IBeam,
+        $"a resize arrow lasts until the mouse moves on (as on Windows), a set window cursor stays ({shownArrow} -> {afterMove}; {keptBeam})");
+
     // Focus: losing it releases the modifier keys.
     Client.Envir.CEnvir.Ctrl = true;
     Event focus = default; focus.Type = (uint)EventType.Windowevent; focus.Window.WindowID = sdl.WindowId; focus.Window.Event = (byte)WindowEventID.FocusLost; Push(focus);

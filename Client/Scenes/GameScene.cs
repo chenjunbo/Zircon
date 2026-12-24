@@ -1331,14 +1331,26 @@ namespace Client.Scenes
             MonsterObject mob = MouseObject as MonsterObject;
 
             if (mob != null && mob.CompanionObject == null)
+            {
                 MonsterBox.Monster = mob;
+                _monsterBoxSeen = CEnvir.Now;
+            }
             else
             {
                 mob = FocusObject as MonsterObject;
                 if (mob != null && mob.CompanionObject == null && !FocusObject.Dead)
+                {
                     MonsterBox.Monster = mob;
+                    _monsterBoxSeen = CEnvir.Now;
+                }
+                // Neither under the mouse nor the target: the box closes a moment after the mouse leaves the monster
+                // (it used to stay until Esc).
+                else if (MonsterBox.Monster != null && CEnvir.Now - _monsterBoxSeen > TimeSpan.FromSeconds(1))
+                    MonsterBox.Monster = null;
             }
         }
+
+        private DateTime _monsterBoxSeen;
 
         public override void OnKeyPress(KeyPressEventArgs e)
         {

@@ -107,8 +107,11 @@ Check(opened >= 3 && images > 0, $"libraries: {opened} opened by Windows-style n
         var mQuest = Missing<Library.SystemModels.QuestInfo>(GameText.Quests, x => x.QuestName);
         var mNpc = Missing<Library.SystemModels.NPCInfo>(GameText.NPCs, x => x.NPCName);
         var mDesc = Missing<Library.SystemModels.ItemInfo>(GameText.ItemDescriptions, x => x.Description).Concat(Missing<Library.SystemModels.MagicInfo>(GameText.MagicDescriptions, x => x.Description)).ToList();
+        var mPages = Missing<Library.SystemModels.NPCPage>(GameText.NPCPages, x => x.Say);
+        var mQuestText = Missing<Library.SystemModels.QuestInfo>(GameText.QuestTexts, x => x.AcceptText).Concat(Missing<Library.SystemModels.QuestInfo>(GameText.QuestTexts, x => x.CompletedText)).ToList();
+        mDesc = mDesc.Concat(mPages).Concat(mQuestText).ToList();
         var all = mItems.Concat(mMagic).Concat(mMon).Concat(mMap).Concat(mQuest).Concat(mNpc).Concat(mDesc).ToList();
-        Check(all.Count == 0, $"every item, skill, monster, map, quest, NPC and description of the client's game data has a Chinese name ({session.GetCollection<Library.SystemModels.ItemInfo>().Binding.Count} items){(all.Count == 0 ? "" : "; missing: " + string.Join(", ", all.Take(10)))}");
+        Check(all.Count == 0, $"every item, skill, monster, map, quest, NPC, description, NPC dialog page and quest text of the client's game data has Chinese ({session.GetCollection<Library.SystemModels.ItemInfo>().Binding.Count} items){(all.Count == 0 ? "" : "; missing: " + string.Join(", ", all.Take(10)))}");
         Directory.Delete(copy, true);
     }
     else Console.WriteLine("  skip: no Data/System.db here for the Chinese name check");

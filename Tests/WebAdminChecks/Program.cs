@@ -1162,6 +1162,32 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
     if (failures > 0) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
 }
 
+// ---------- Client versions: several builds allowed (Windows and Mac clients are different builds) ----------
+{
+    string vdir = Path.Combine(Path.GetTempPath(), "zircon-versions-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(vdir);
+    string winDll = Path.Combine(vdir, "win.dll"), macDll = Path.Combine(vdir, "mac.dll");
+    File.WriteAllText(winDll, "windows build"); File.WriteAllText(macDll, "mac build");
+    byte[] Sha(string f) => System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f));
+    await using (var server = await TestServer.StartAsync(serverCoreDir, $"CheckVersion=True\r\nVersionPath={winDll};{macDll};{Path.Combine(vdir, "missing.dll")}\r\n", "", admin))
+    {
+        async Task<string> TryVersion(byte[] hash)
+        {
+            await using var b = await GameBot.ConnectAsync(server.GamePort);
+            await b.WaitAsync<G.CheckVersion>(null, TimeSpan.FromSeconds(10));
+            b.Send(new G.Version { ClientHash = hash });
+            try { await b.WaitAsync<G.GoodVersion>(null, TimeSpan.FromSeconds(4)); return "good"; } catch (Exception) { }
+            try { return (await b.WaitAsync<G.Disconnect>(null, TimeSpan.FromSeconds(2))).Reason.ToString(); } catch (Exception) { return "no answer"; }
+        }
+        string winAns = await TryVersion(Sha(winDll));
+        string macAns = await TryVersion(Sha(macDll));
+        string otherAns = await TryVersion(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("someone else")));
+        Check(winAns == "good" && macAns == "good", $"VersionPath with several client builds (a;b): each build is let in ({winAns}, {macAns})");
+        Check(otherAns == nameof(DisconnectReason.WrongVersion), $"a client of another build is refused ({otherAns}); a missing file in the list is skipped");
+    }
+    try { Directory.Delete(vdir, true); } catch { }
+}
+
 // ---------- Run B: default master password, short token lifetime ----------
 Console.WriteLine("Run B: default master password refused, token expiry");
 int failuresBefore = failures;
@@ -1941,6 +1967,29 @@ async Task RunGameChecks(TestServer server)
         var logsGm = await ReadJson(await Get(http, "api/logs/system?limit=1000", token));
         Check(logsGm.ToString().Contains("[Web Admin] Command @make"), "web commands are written to the server log");
         Check((await http.GetStringAsync("app.html")).Contains("js/pages/gm.js") && (await http.GetStringAsync("js/pages/gm.js")).Contains("api/gm/run"), "the GM command page is loaded by app.html");
+
+        // Operation log (P5-13 item 8): the commands above are recorded with who, result and what they wrote.
+        string secretTry = "Wrong-" + Guid.NewGuid().ToString("N");
+        var failedLogin = await http.PostAsJsonAsync("api/auth/login", new { email = "nobody-audit@example.test", password = secretTry });
+        var au = await ItemCall(HttpMethod.Get, "api/audit?q=api/gm/run&limit=50");
+        var auItems = au.Body.GetProperty("items").EnumerateArray().ToList();
+        var makeEntry = auItems.FirstOrDefault(e => e.GetProperty("details").EnumerateArray().Any(d => d.GetString()!.Contains("Command @make")));
+        Check(au.Status == HttpStatusCode.OK && makeEntry.ValueKind == JsonValueKind.Object && makeEntry.GetProperty("method").GetString() == "POST"
+              && makeEntry.GetProperty("status").GetInt32() == 200 && makeEntry.GetProperty("role").GetString() == "Master" && makeEntry.GetProperty("ip").GetString()!.Length > 0,
+            $"operation log: the web GM commands are recorded with who, IP, result and what they did ({auItems.Count} entries for api/gm/run)");
+        Check(auItems.Any(e => e.GetProperty("status").GetInt32() == 404) && auItems.Any(e => e.GetProperty("status").GetInt32() == 400), "operation log keeps refused requests too (404 / 400)");
+        var auFailed = (await ItemCall(HttpMethod.Get, "api/audit?failed=true&q=api/auth/login")).Body.GetProperty("items").EnumerateArray().ToList();
+        Check(failedLogin.StatusCode == HttpStatusCode.Unauthorized && auFailed.Any(e => e.GetProperty("status").GetInt32() == 401) && auFailed.All(e => e.GetProperty("status").GetInt32() >= 400),
+            "a failed sign-in is recorded; failed=true shows only failures");
+        var auAll = (await ItemCall(HttpMethod.Get, "api/audit?limit=2000")).Body.GetProperty("items").EnumerateArray().ToList();
+        Check(auAll.Count > 0 && auAll.All(e => e.GetProperty("method").GetString() != "GET") && auAll.All(e => !e.GetProperty("path").GetString()!.StartsWith("/api/auth/refresh")),
+            $"only changes are recorded, no reads or token renewals ({auAll.Count} entries)");
+        string auditDir = Path.Combine(server.Folder, "Logs");
+        string auditText = string.Join("\n", Directory.GetFiles(auditDir, "WebAdminAudit-*.jsonl").Select(File.ReadAllText));
+        Check(!auditText.Contains(secretTry), "request bodies (passwords) are never stored in the operation log");
+        var auFuture = (await ItemCall(HttpMethod.Get, $"api/audit?from={Uri.EscapeDataString(DateTime.UtcNow.AddDays(1).ToString("o"))}")).Body.GetProperty("items").GetArrayLength();
+        Check(auFuture == 0 && (await http.GetAsync("api/audit")).StatusCode == HttpStatusCode.Unauthorized, "date filter works; the operation log needs sign-in");
+        Check((await http.GetStringAsync("app.html")).Contains("js/pages/audit.js"), "the operation log page is loaded by app.html");
     }
 
     // Character progress (2026-12-24 gap list 1-6): quests, discipline, friends, blocks, milestones, refines.

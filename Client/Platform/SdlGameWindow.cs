@@ -138,8 +138,23 @@ namespace Client.Platform
 
         #endregion
 
+        private MirCursor _persistent = MirCursor.Default, _shown = MirCursor.Default;
+        private bool _transientSet;
+
+        /// <summary>The cursor shown now.</summary>
+        public MirCursor ShownCursor => _shown;
+
+        /// <summary>persistent: the window's cursor (kept); otherwise only until the mouse moves on (as WinForms' Cursor.Current).</summary>
         public void ShowCursor(MirCursor cursor, bool persistent)
         {
+            if (persistent) _persistent = cursor;
+            else _transientSet = true;
+            if (cursor != _shown) SetSdlCursor(cursor);
+        }
+
+        private void SetSdlCursor(MirCursor cursor)
+        {
+            _shown = cursor;
             if (!_cursors.TryGetValue(cursor, out IntPtr handle))
             {
                 SystemCursor id = cursor switch
@@ -223,7 +238,11 @@ namespace Client.Platform
                     _mouse = new Point(e.Motion.X, e.Motion.Y);
                     if (Config.ClipMouse && _focused) Sdl.SetWindowGrab(_window.Native, SdlBool.True);
                     else Sdl.SetWindowGrab(_window.Native, SdlBool.False);
+                    // As on Windows, a cursor set for the moment (a window edge's resize arrows) lasts until the mouse
+                    // moves on: unless the move sets one again, the window's own cursor comes back.
+                    _transientSet = false;
                     GameInput.MouseMove(new MouseEventArgs(ButtonsFromState(e.Motion.State), 0, e.Motion.X, e.Motion.Y, 0), ClientSize, WindowScale);
+                    if (!_transientSet && _shown != _persistent) SetSdlCursor(_persistent);
                     break;
                 case EventType.Mousebuttondown:
                 {

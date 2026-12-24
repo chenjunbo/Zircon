@@ -258,3 +258,6 @@ ul.plain li { padding: 4px 0; }
 .log li.gm-in { color: var(--accent, #2457c5); font-weight: 600; }
 .log li.error { color: #b42318; }
 .log li.muted { color: var(--muted); }
+/* Operation log (P5-13 item 8) */
+td.mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+td.error { color: #b42318; }

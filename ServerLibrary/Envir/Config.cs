@@ -20,10 +20,14 @@ namespace Server.Envir
 
         [ConfigSection("System")]
         public static bool CheckVersion { get; set; } = true;
+        /// <summary>The client build(s) allowed in: one Zircon.dll, or several separated by ';' (Windows and Mac clients
+        /// are different builds, e.g. ./Zircon.dll;./mac/arm64/Zircon.dll).</summary>
         public static string VersionPath { get; set; } = "./Zircon.dll";
 
         public static string MapPath { get; set; } = "./Map/";
-        public static byte[] ClientHash;
+        public static byte[] ClientHash; // the first allowed build (kept for code that shows one)
+        /// <summary>Every allowed client build's hash (see <see cref="VersionPath"/>).</summary>
+        public static System.Collections.Generic.List<byte[]> ClientHashes = new();
         public static string MasterPassword { get; set; } = @"REDACTED";
         public static string SyncKey { get; set; } = "REDACTED";
         /// <summary>The SyncKey shipped in the source: System.db sync refuses it (anyone could know it).</summary>
@@ -274,21 +278,24 @@ namespace Server.Envir
 
         public static void LoadVersion()
         {
-            try
+            var hashes = new System.Collections.Generic.List<byte[]>();
+            foreach (string part in (VersionPath ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                string versionPath = Library.PathUtil.Native(VersionPath);
-                if (File.Exists(versionPath))
+                try
+                {
+                    string versionPath = Library.PathUtil.Native(part);
+                    if (!File.Exists(versionPath)) { SEnvir.Log($"[Version] Client file not found: {part}"); continue; }
                     using (FileStream stream = File.OpenRead(versionPath))
                     using (SHA256 sha256 = SHA256.Create())
-                    {
-                        ClientHash = sha256.ComputeHash(stream);
-                    }
-                else ClientHash = null;
+                        hashes.Add(sha256.ComputeHash(stream));
+                }
+                catch (Exception ex)
+                {
+                    SEnvir.Log(ex.ToString());
+                }
             }
-            catch (Exception ex)
-            {
-                SEnvir.Log(ex.ToString());
-            }
+            ClientHashes = hashes;
+            ClientHash = hashes.Count > 0 ? hashes[0] : null;
         }
     }
 }

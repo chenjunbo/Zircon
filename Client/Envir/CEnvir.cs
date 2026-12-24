@@ -603,6 +603,12 @@ namespace Client.Envir
             Set(Globals.NPCInfoList, GameText.NPCs, x => x.NPCName, (x, v) => x.NPCName = v);
             Set(Globals.MapInfoList, GameText.Maps, x => x.Description, (x, v) => x.Description = v);
             Set(Globals.QuestInfoList, GameText.Quests, x => x.QuestName, (x, v) => x.QuestName = v);
+            // NPC dialog pages and quest texts (their [buttons:N] and [PLAYERNAME]-style placeholders are kept in the table).
+            Set(Globals.NPCPageList, GameText.NPCPages, x => x.Say, (x, v) => x.Say = v);
+            Set(Globals.QuestInfoList, GameText.QuestTexts, x => x.AcceptText, (x, v) => x.AcceptText = v);
+            Set(Globals.QuestInfoList, GameText.QuestTexts, x => x.ProgressText, (x, v) => x.ProgressText = v);
+            Set(Globals.QuestInfoList, GameText.QuestTexts, x => x.CompletedText, (x, v) => x.CompletedText = v);
+            Set(Globals.QuestInfoList, GameText.QuestTexts, x => x.ArchiveText, (x, v) => x.ArchiveText = v);
             return changed;
         }
 

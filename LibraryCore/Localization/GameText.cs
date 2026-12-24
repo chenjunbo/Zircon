@@ -15,7 +15,8 @@ namespace Library
     public static class GameText
     {
         public const string Items = "items", Magics = "magics", Monsters = "monsters", NPCs = "npcs", Maps = "maps", Quests = "quests", Stats = "stats",
-            ItemDescriptions = "itemDescriptions", MagicDescriptions = "magicDescriptions";
+            ItemDescriptions = "itemDescriptions", MagicDescriptions = "magicDescriptions",
+            NPCPages = "npcPages", QuestTexts = "questTexts", Enums = "enums";
 
         private static Dictionary<string, Dictionary<string, string>> _chinese;
 

@@ -52,6 +52,7 @@ namespace Server.WebAdmin
             app.UseStaticFiles();
             app.UseAuthentication();
             app.UseAuthorization();
+            app.Use(AdminAudit.Record); // P5-13 item 8: after sign-in is known, around every endpoint
             MapEndpoints(app);
 
             app.StartAsync().GetAwaiter().GetResult();
@@ -124,6 +125,7 @@ namespace Server.WebAdmin
             PatchEndpoints.Map(app);
             PluginEndpoints.Map(app); // P3-5
             GmCommandEndpoints.Map(app); // P5-13 item 7
+            AdminAudit.Map(app); // P5-13 item 8
         }
 
         private static async Task<IResult> GetHealth()
