@@ -156,6 +156,12 @@ namespace Server.Envir
         /// monsters stay at 1%. 1: as upstream (the fork used 5). @大BOSS暴击 changes it in game.</summary>
         public static int BigBossCriticalChance { get; set; } = 1;
         public static int BigBossMinLevel { get; set; } = 250;
+        /// <summary>P2-17 ① (fork): monsters use their own CriticalChance stat when they have one. Off: always 1 % / the big-boss value (upstream).</summary>
+        public static bool MonsterCritFromStats { get; set; } = false;
+        /// <summary>P2-18 (fork): casting speed +1 per 15 levels (up to +3), like attack speed. Off = upstream (only items give it).</summary>
+        public static bool MagicSpeedByLevel { get; set; } = false;
+        /// <summary>P2-18 (fork): pets get 40 % more health per rebirth of their owner, compounding. Off = upstream.</summary>
+        public static bool PetHPByRebirth { get; set; } = false;
         /// <summary>P2-10 (fork 宠物不追击距离玩家多少格以外的敌人): a pet drops a target further than this from its owner. 0: no limit.</summary>
         public static int PetChaseRange { get; set; } = 0;
         /// <summary>P2-10 (fork 不掉落低于本价格的普通药水): monsters do not drop plain common potions cheaper than this. 0: off.</summary>

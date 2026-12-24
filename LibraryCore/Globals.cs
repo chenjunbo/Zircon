@@ -349,6 +349,22 @@ namespace Library
                                CastTime = TimeSpan.FromMilliseconds(600),
                                MagicDelay = TimeSpan.FromMilliseconds(2000);
 
+        /// <summary>P2-18 (fork): each point of <see cref="Stat.MagicSpeed"/> takes this many ms off the wait after casting
+        /// one of <see cref="MagicSpeedSkills"/> (the fork's buffs, heals, summons and other non-damage spells).</summary>
+        public const int MagicSpeedRate = 21, MagicSpeedCap = 16;
+
+        public static readonly HashSet<MagicType> MagicSpeedSkills = new HashSet<MagicType>
+        {
+            MagicType.BloodLust, MagicType.CelestialLight, MagicType.ChangeOfSeasons, MagicType.Cloak, MagicType.DarkConversion, MagicType.Defiance, MagicType.ElectricShock, MagicType.ElementalSuperiority, MagicType.Evasion, MagicType.FrostBite, MagicType.GeoManipulation, MagicType.Heal, MagicType.Invisibility, MagicType.JudgementOfHeaven, MagicType.LifeSteal, MagicType.MagicResistance, MagicType.MagicShield, MagicType.MassHeal, MagicType.MassInvisibility, MagicType.Might, MagicType.MirrorImage, MagicType.PoisonousCloud, MagicType.RagingWind, MagicType.ReflectDamage, MagicType.Renounce, MagicType.Repulsion, MagicType.Resilience, MagicType.Resurrection, MagicType.StrengthOfFaith, MagicType.SummonDemonicCreature, MagicType.SummonJinSkeleton, MagicType.SummonPuppet, MagicType.SummonShinsu, MagicType.SummonSkeleton, MagicType.Teleportation, MagicType.TheNewBeginning, MagicType.Transparency
+        };
+
+        /// <summary>The wait after casting <paramref name="magic"/>, for the client and the server alike.</summary>
+        public static TimeSpan CastDelay(MagicType magic, int magicSpeed)
+        {
+            if (magicSpeed <= 0 || !MagicSpeedSkills.Contains(magic)) return MagicDelay;
+            return MagicDelay - TimeSpan.FromMilliseconds(Math.Min(MagicSpeedCap, magicSpeed) * MagicSpeedRate);
+        }
+
         public static bool RealNameRequired = false,
                            BirthDateRequired = false;
 

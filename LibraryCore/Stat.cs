@@ -903,6 +903,23 @@ namespace Library
 
         [StatDescription(Title = "Duration", Mode = StatType.Time)]
         Duration = 10000,
+
+        // P2-18: the Chinese fork's own stats, same numbers as there (converted fork data keeps them).
+        [StatDescription(Title = "Critical Reduction", Format = "{0:+#0;-#0;#0}%", Mode = StatType.Default)]
+        CritReduction = 10001,
+        [StatDescription(Title = "Magic Speed", Format = "{0:+#0;-#0;#0}", Mode = StatType.Default)]
+        MagicSpeed = 10002,
+        [StatDescription(Title = "Critical Damage Reduction", Format = "{0:+#0%;-#0%;#0%}", Mode = StatType.Percent)]
+        JMCriticalDamage = 10003,
+        [StatDescription(Title = "Pet Health", Format = "{0:+#0%;-#0%;#0%}", Mode = StatType.Percent)]
+        PetHPPercent = 10004,
+        [StatDescription(Title = "Damage Reduction", Format = "{0:+#0%;-#0%;#0%}", Mode = StatType.Percent)]
+        DamageReduction = 10005,
+        [StatDescription(Title = "Damage Added", Format = "{0:+#0%;-#0%;#0%}", Mode = StatType.Percent)]
+        DamageAdd = 10006,
+        /// <summary>P2-18 (fork Defiance stat, from item or set data): min AC/MR become the max, max AC/MR the sum.</summary>
+        [StatDescription(Title = "Minimum defences greatly raised.", Mode = StatType.Text)]
+        Defiance = 10016,
     }
 
     public enum StatSource

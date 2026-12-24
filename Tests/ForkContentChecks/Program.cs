@@ -128,8 +128,20 @@ bool offLets = !Server.Envir.DeviceBlocks.IsBlocked("DEV-GM", out _);
 Server.Envir.Config.AdminDeviceBlock = true;
 bool removed = Server.Envir.DeviceBlocks.Remove("DEV-GM") && !Server.Envir.DeviceBlocks.IsBlocked("DEV-GM", out _);
 Server.Envir.DeviceBlocks.Reload();
+bool fourth = Server.Envir.DeviceBlocks.WrongPassword(gmAccount, "DEV-GM2", 4), seventh = Server.Envir.DeviceBlocks.WrongPassword(gmAccount, "DEV-GM2", 7),
+     playerSaid = Server.Envir.DeviceBlocks.WrongPassword(plainAccount, "DEV-P2", 7);
+Server.Envir.DeviceBlocks.Remove("DEV-GM2");
+Check(!fourth && seventh && !playerSaid, "P2-17 ⑧: every GM wrong try from the 5th blocks (the 7th too, not only 5/8/10) and says so, so the login skips upstream's 1-minute account ban");
 Check(gmBlocked && gmLeft > TimeSpan.FromHours(23) && playerFree && kept && offLets && removed && !Server.Envir.DeviceBlocks.IsBlocked("DEV-GM", out _),
       "P2-17 ⑧: a GM account's 5th wrong password blocks that device a day (a player's does not); the list survives a restart, the switch and @解除设备 lift it");
+
+// P2-18: casting speed (the client and the server use the same Globals.CastDelay).
+Check(Globals.CastDelay(MagicType.Heal, 0) == Globals.MagicDelay && Globals.CastDelay(MagicType.Heal, 3) == Globals.MagicDelay - TimeSpan.FromMilliseconds(63)
+      && Globals.CastDelay(MagicType.Heal, 40) == Globals.MagicDelay - TimeSpan.FromMilliseconds(16 * 21) && Globals.CastDelay(MagicType.FireBall, 10) == Globals.MagicDelay
+      && Globals.MagicSpeedSkills.Count == 37,
+      "P2-18: each MagicSpeed point takes 21 ms off the wait after the fork's 37 support spells (capped at 16), attack spells unchanged");
+Check(!Server.Envir.Config.MagicSpeedByLevel && !Server.Envir.Config.PetHPByRebirth && !Server.Envir.Config.MonsterCritFromStats,
+      "P2-18 / P2-17 ①: casting speed by level, pet health by rebirth and monsters' own crit chance are off by default (upstream)");
 
 // P2-17 ⑩: auto-hunt time card, cleared each month.
 var hunter = userSession.GetCollection<Server.DBModels.AccountInfo>().CreateNewObject();
@@ -190,6 +202,83 @@ else
     int convDistinct = conv.GetCollection<MagicInfo>().Binding.Select(m => m.Magic).Distinct().Count();
     Check(cMaps.Count(m => m.Music != SoundIndex.None) > 0 && convDistinct == rawDistinct,
           $"map music is set, and no two of the fork's skills turned into the same skill ({convDistinct} different skills, as in the fork)");
+
+    // Audit 2 (2026-12-25): enums outside the fork's Enum.cs, numbers upstream gives other meanings.
+    var rawActions = raw.GetCollection<NPCAction>().Binding.ToDictionary(a => a.Index);
+    var convActions = conv.GetCollection<NPCAction>().Binding.ToDictionary(a => a.Index);
+    var huntgold = rawActions.Values.Where(a => (int)a.ActionType == 16).Select(a => a.Index).ToList();
+    var rawChecks = raw.GetCollection<NPCCheck>().Binding.ToDictionary(c => c.Index);
+    var convChecks = conv.GetCollection<NPCCheck>().Binding.ToDictionary(c => c.Index);
+    var weaponFull = rawChecks.Values.Where(c => (int)c.CheckType == 17).Select(c => c.Index).ToList();
+    Check(huntgold.Count > 0 && huntgold.All(i => convActions[i].ActionType == NPCActionType.GiveHuntgold)
+          && weaponFull.Count > 0 && weaponFull.All(i => convChecks[i].CheckType == NPCCheckType.WeaponLevelFull),
+          $"NPC scripts keep their meaning: the fork's GiveHuntgold ({huntgold.Count}) is not upstream's TakeCurrency, WeaponLevelFull ({weaponFull.Count}) is not Currency");
+    var statRows = conv.GetCollection<ItemInfoStat>().Binding.Select(s => s.Stat).Concat(conv.GetCollection<MonsterInfoStat>().Binding.Select(s => s.Stat))
+        .Concat(conv.GetCollection<SetInfoStat>().Binding.Select(s => s.Stat)).ToList();
+    Check(statRows.All(s => Enum.IsDefined(s)) && statRows.Contains(Stat.DamageReduction) && statRows.Contains(Stat.CritReduction) && statRows.Contains(Stat.Defiance),
+          "every stat row names a stat this code has (tooltips need it): the fork's DamageReduction / CritReduction kept, its commented-out stats dropped");
+    var rawItems = raw.GetCollection<ItemInfo>().Binding.ToDictionary(i => i.Index);
+    var wings = rawItems.Values.Where(i => (int)i.ItemType == 34).Select(i => i.Index).ToList();
+    var cItems = conv.GetCollection<ItemInfo>().Binding.ToDictionary(i => i.Index);
+    var rawMagic = raw.GetCollection<MagicInfo>().Binding.Where(m => (int)m.Magic == 128).Select(m => m.Index).ToList();
+    var cMagic = conv.GetCollection<MagicInfo>().Binding.ToDictionary(m => m.Index);
+    Check(wings.Count > 0 && wings.All(i => cItems[i].ItemType == ItemType.Nothing) && rawMagic.Count > 0 && rawMagic.All(i => (int)cMagic[i].Magic == 9128),
+          $"the fork's kinds with no logic stay inert: wings (item type 34, {wings.Count}) do not become fishing gear, skill 128 (神力爆发, {rawMagic.Count}) does not become PhysicalImmunity");
+
+    // Account fields the fork kept elsewhere: a small Users.db in the fork's layout.
+    string usersDir = Path.Combine(dir, "forkusers");
+    Directory.CreateDirectory(usersDir);
+    File.Copy(Path.Combine(forkDb, "System.db"), Path.Combine(usersDir, "System.db"));
+    DateTime banEnd = DateTime.Now.AddDays(3);
+    var tables = new (string Type, (string Name, string Type)[] Fields, Action<BinaryWriter>[] Rows)[]
+    {
+        ("Server.DBModels.AccountInfo",
+         new[] { ("Index", "System.Int32"), ("EMailAddress", "System.String"), ("Password", "System.Byte[]"), ("Activated", "System.Boolean"), ("Banned", "System.Boolean"), ("ExpiryDate", "System.DateTime"),
+                 ("Gold", "System.Int64"), ("GameGold", "System.Int32"), ("HuntGold", "System.Int32"), ("Identify", "System.Int32"), ("ForceGuild", "System.Boolean") },
+         new Action<BinaryWriter>[]
+         {
+             w => { w.Write(1); w.Write("forkgm@test.local"); w.Write(24); w.Write(new byte[24]); w.Write(true); w.Write(true); w.Write(banEnd.ToBinary()); w.Write(123456789L); w.Write(500); w.Write(70); w.Write(2); w.Write(true); },
+         }),
+        ("Server.DBModels.GuildInfo", new[] { ("Index", "System.Int32"), ("GuildName", "System.String") },
+         new Action<BinaryWriter>[] { w => { w.Write(1); w.Write("分支行会"); } }),
+        ("Server.DBModels.GuildMemberInfo", new[] { ("Index", "System.Int32"), ("Account", "System.Int32"), ("Guild", "System.Int32") },
+         new Action<BinaryWriter>[] { w => { w.Write(1); w.Write(1); w.Write(1); } }),
+    };
+    using (var ms = new MemoryStream())
+    using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8))
+    {
+        w.Write(tables.Length);
+        foreach (var t in tables) { w.Write(t.Type); w.Write(t.Fields.Length); foreach (var f in t.Fields) { w.Write(f.Name); w.Write(f.Type); } }
+        foreach (var t in tables)
+        {
+            using var block = new MemoryStream();
+            using (var bw = new BinaryWriter(block, System.Text.Encoding.UTF8, true))
+            {
+                bw.Write(t.Rows.Length); bw.Write(t.Rows.Length);
+                foreach (var row in t.Rows)
+                {
+                    using var r = new MemoryStream();
+                    using (var rw = new BinaryWriter(r, System.Text.Encoding.UTF8, true)) row(rw);
+                    bw.Write((int)r.Length); bw.Write(r.ToArray());
+                }
+            }
+            w.Write((int)block.Length); w.Write(block.ToArray());
+        }
+        File.WriteAllBytes(Path.Combine(usersDir, "Users.db"), ms.ToArray());
+    }
+    string usersOut = Path.Combine(dir, "forkusers-out");
+    var urun = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet", $"run --project \"{converter}\" --no-build -- \"{usersDir}\" \"{usersOut}\"") { RedirectStandardOutput = true, RedirectStandardError = true })!;
+    string ureport = urun.StandardOutput.ReadToEnd() + urun.StandardError.ReadToEnd();
+    urun.WaitForExit();
+    if (urun.ExitCode != 0) Console.WriteLine(ureport);
+    var uconv = new MirDB.Session(MirDB.SessionMode.Both, usersOut + Path.DirectorySeparatorChar, Path.Combine(usersOut, "bk") + Path.DirectorySeparatorChar) { BackUp = false };
+    uconv.Initialize(typeof(MonsterInfo).Assembly, typeof(Server.DBModels.AccountInfo).Assembly);
+    var acc = uconv.GetCollection<Server.DBModels.AccountInfo>().Binding.FirstOrDefault();
+    long Bal(CurrencyType t) => acc?.Currencies.FirstOrDefault(c => c.Info?.Type == t)?.Amount ?? -1;
+    Check(urun.ExitCode == 0 && acc != null && Bal(CurrencyType.Gold) == 123456789 && Bal(CurrencyType.GameGold) == 500 && Bal(CurrencyType.HuntGold) == 70,
+          $"the fork's account gold, 元宝 and 赏金 move to currencies ({Bal(CurrencyType.Gold)}, {Bal(CurrencyType.GameGold)}, {Bal(CurrencyType.HuntGold)}; exit {urun.ExitCode})");
+    Check(acc != null && acc.Banned && Math.Abs((acc.BanExpiry - banEnd).TotalSeconds) < 1 && acc.GMLevel == Server.Envir.Commands.GMLevel.Operator && acc.GuildMember?.Forced == true,
+          $"its ban end, GM level (Identify 2 = 运营者) and forced guild flag carry over ({acc?.BanExpiry}, {acc?.GMLevel}, forced {acc?.GuildMember?.Forced})");
 }
 
 Console.WriteLine(failed == 0 ? $"Passed {passed} fork content checks." : $"{failed} of {passed + failed} fork content checks failed.");

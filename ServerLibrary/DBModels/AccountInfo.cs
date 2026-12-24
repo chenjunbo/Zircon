@@ -520,6 +520,16 @@ namespace Server.DBModels
         private bool _ItemBot;
 
 
+        // P2-15: the Chinese fork's account fields, read only when its Users.db is loaded (never saved). Tools/ConvertForkDatabase
+        // moves them to this code's places: balances to UserCurrency, the ban end to BanExpiry, Identify to GMLevel, the
+        // forced guild flag to GuildMemberInfo.Forced.
+        [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("Gold")] public long ForkGold { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("GameGold")] public int ForkGameGold { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("HuntGold")] public int ForkHuntGold { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("ExpiryDate")] public DateTime ForkExpiryDate { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("Identify")] public int ForkIdentify { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("ForceGuild")] public bool ForkForceGuild { get; set; }
+
         /// <summary>P2-17 ⑩: auto-hunt seconds left (Config.AutoHuntTimeLimited). Same name as the fork's field, so converted
         /// accounts keep it; <see cref="FlashTime"/> is the month it was last cleared (the fork's name too).</summary>
         public long AutoTime

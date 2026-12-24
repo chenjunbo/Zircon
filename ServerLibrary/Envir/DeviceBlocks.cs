@@ -79,12 +79,15 @@ namespace Server.Envir
         /// <summary>The devices blocked now, the latest expiry first.</summary>
         public static List<Entry> Current() => Entries.Values.Where(e => e.UntilUtc > DateTime.UtcNow).OrderByDescending(e => e.UntilUtc).ToList();
 
-        /// <summary>Called on a wrong password: blocks the device when the account is a GM's and the count reaches a step.</summary>
-        public static void WrongPassword(Server.DBModels.AccountInfo account, string key, int wrongCount)
+        /// <summary>Called on a wrong password: from the 5th on, blocks the device when the account is a GM's.
+        /// True when it did: the caller then skips upstream's 1-minute account ban, as the fork does (the GM's own account
+        /// stays usable from other devices).</summary>
+        public static bool WrongPassword(Server.DBModels.AccountInfo account, string key, int wrongCount)
         {
-            if (!Config.AdminDeviceBlock || account == null || (!account.Admin && account.GMLevel == Commands.GMLevel.None)) return;
-            if (wrongCount != 5 && wrongCount != 8 && wrongCount < 10) return; // block on reaching each step, not on every try
+            if (!Config.AdminDeviceBlock || account == null || (!account.Admin && account.GMLevel == Commands.GMLevel.None)) return false;
+            if (wrongCount < 5) return false; // from the 5th on, every wrong try blocks the device it came from (fork)
             Add(key, BlockFor(wrongCount), $"{account.EMailAddress}: 第 {wrongCount} 次输错管理员账号的密码");
+            return true;
         }
     }
 }

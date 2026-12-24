@@ -3455,7 +3455,12 @@ namespace Server.Envir
             if (!admin && !PasswordMatch(p.Password, account.Password))
             {
                 Log($"[Wrong Password] IP Address: {con.IPAddress}, Account: {account.EMailAddress}, Security: {p.CheckSum}");
-                DeviceBlocks.WrongPassword(account, p.CheckSum, account.WrongPasswordCount + 1); // P2-17 ⑧
+                if (DeviceBlocks.WrongPassword(account, p.CheckSum, account.WrongPasswordCount + 1)) // P2-17 ⑧: the device, not the account
+                {
+                    account.WrongPasswordCount++;
+                    con.Enqueue(new S.Login { Result = LoginResult.Banned, Message = con.Language.BannedWrongPassword, Duration = DeviceBlocks.BlockFor(account.WrongPasswordCount) });
+                    return;
+                }
 
                 if (account.WrongPasswordCount++ >= 5)
                 {

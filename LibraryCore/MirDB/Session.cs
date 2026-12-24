@@ -124,6 +124,10 @@ namespace MirDB
                 Save(true);
         }
 
+        /// <summary>Tables in the loaded files (with rows) that no class here reads, so they are dropped at the next save
+        /// (e.g. the fork's EventInfo). Tools/ConvertForkDatabase reports them.</summary>
+        public List<string> UnloadedTables { get; } = new List<string>();
+
         private void InitializeSystem()
         {
             List<DBMapping> mappings = new List<DBMapping>();
@@ -166,7 +170,11 @@ namespace MirDB
                     byte[] data = reader.ReadBytes(reader.ReadInt32());
 
                     ADBCollection value;
-                    if (mapping.Type == null || !Collections.TryGetValue(mapping.Type, out value)) continue;
+                    if (mapping.Type == null || !Collections.TryGetValue(mapping.Type, out value))
+                    {
+                        if (data.Length > 4) UnloadedTables.Add(mapping.StoredTypeName); // a table no class here reads: dropped
+                        continue;
+                    }
 
                     loadingTasks.Add(Task.Run(() => value.Load(data, mapping)));
                 }
@@ -220,7 +228,11 @@ namespace MirDB
                     byte[] data = reader.ReadBytes(reader.ReadInt32());
 
                     ADBCollection value;
-                    if (mapping.Type == null || !Collections.TryGetValue(mapping.Type, out value)) continue;
+                    if (mapping.Type == null || !Collections.TryGetValue(mapping.Type, out value))
+                    {
+                        if (data.Length > 4) UnloadedTables.Add(mapping.StoredTypeName); // a table no class here reads: dropped
+                        continue;
+                    }
 
                     loadingTasks.Add(Task.Run(() => value.Load(data, mapping)));
                 }

@@ -1029,6 +1029,16 @@ namespace Library.SystemModels
         CheckDataValue = 20,
 
         CheckFame = 21,
+
+        // P2-15: the fork's checks (it used 17-23, which upstream gives to other checks). Only WeaponLevelFull has logic in
+        // the fork; the others pass there, and here.
+        WeaponLevelFull = 22,
+        Rebirth = 23,
+        HasZuolian = 24,
+        ZuolianAddedStats = 25,
+        HasShield = 26,
+        ShieldAddedStats = 27,
+        ShengWang = 28,
     }
 
     public enum Operator
@@ -1072,7 +1082,15 @@ namespace Library.SystemModels
         ChangeDataValue = 20,
         SetDataValue = 21,
 
-        PromoteFame = 22
+        PromoteFame = 22,
+
+        // P2-15: the fork's actions (it used 15-19, upstream's currency and data-list actions). None has logic in the fork,
+        // so here they do nothing either.
+        GiveGamegold = 23,
+        GiveHuntgold = 24,
+        ZuolianYunling = 25,
+        SheildRefine = 26,
+        GiveShengwang = 27,
     }
 
     public enum NPCValueType

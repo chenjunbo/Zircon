@@ -1,4 +1,4 @@
-using Library;
+﻿using Library;
 using Server.DBModels;
 using Server.Envir;
 using System;
@@ -158,7 +158,7 @@ namespace Server.Models.Monsters
             if (InLine())
             {
                 Broadcast(new S.ObjectAttack { ObjectID = ObjectID, Direction = Direction, Location = CurrentLocation });
-                LineAttack(5);
+                LineAttack(5, Direction); // the fork's line: one DC, the first enemy in each cell
                 return;
             }
 
@@ -316,10 +316,12 @@ namespace Server.Models.Monsters
             for (int i = 1; i <= 10; i++)
             {
                 Point location = Functions.Move(CurrentLocation, direction, i);
+                // As in the fork: a wall or the edge in the middle stops that step's side cells too, and the far side is
+                // only burnt when the near side is open.
                 foreach (Point point in new[] { location, Functions.Move(location, Functions.ShiftDirection(direction, -side)), Functions.Move(location, Functions.ShiftDirection(direction, side)) })
                 {
                     Cell cell = CurrentMap.GetCell(point);
-                    if (cell == null) continue;
+                    if (cell == null) break;
                     locations.Add(cell.Location);
                     if (cell.Objects == null) continue;
                     foreach (MapObject ob in cell.Objects)
@@ -390,7 +392,7 @@ namespace Server.Models.Monsters
             if (SEnvir.Random.Next(3) == 0 || !Functions.InRange(Target.CurrentLocation, CurrentLocation, 2))
             {
                 Broadcast(new S.ObjectRangeAttack { ObjectID = ObjectID, Direction = Direction, Location = CurrentLocation, Targets = new List<uint>() });
-                LineAttack(3);
+                ForkLine(3);
             }
             else
             {
@@ -400,6 +402,24 @@ namespace Server.Models.Monsters
                     ActionList.Add(new DelayedAction(SEnvir.Now.AddMilliseconds(400), ActionType.DelayAttack, ob, GetDC(), AttackElement));
             }
             UpdateAttackTime();
+        }
+
+        /// <summary>The fork's SpittingSpider line: one DC for the line, the first enemy in each of <paramref name="distance"/>
+        /// cells along the facing (upstream's rolls a DC per hit and only hits the target on its own cell).</summary>
+        private void ForkLine(int distance)
+        {
+            int power = GetDC();
+            for (int i = 1; i <= distance; i++)
+            {
+                Cell cell = CurrentMap.GetCell(Functions.Move(CurrentLocation, Direction, i));
+                if (cell?.Objects == null) continue;
+                foreach (MapObject ob in cell.Objects)
+                {
+                    if (!CanAttackTarget(ob)) continue;
+                    ActionList.Add(new DelayedAction(SEnvir.Now.AddMilliseconds(400), ActionType.DelayAttack, ob, power, AttackElement));
+                    break;
+                }
+            }
         }
     }
 }

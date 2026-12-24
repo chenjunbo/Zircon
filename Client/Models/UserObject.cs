@@ -664,7 +664,7 @@ namespace Client.Models
                     GameScene.Game.CanRun = false;
                     break;
                 case MirAction.Spell:
-                    NextMagicTime = CEnvir.Now + Globals.MagicDelay;
+                    NextMagicTime = CEnvir.Now + Globals.CastDelay(MagicType, Stats[Stat.MagicSpeed]); // P2-18, as the server
 
                     if (BagWeight > Stats[Stat.BagWeight] || (Poison & PoisonType.Neutralize) == PoisonType.Neutralize)
                         NextMagicTime += Globals.MagicDelay;

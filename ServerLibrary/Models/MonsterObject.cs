@@ -797,8 +797,11 @@ namespace Server.Models
                 Stats[Stat.MaxSC] += Stats[Stat.MaxSC] * GrowthLevel / 10;
             }
 
-            // P2-17 ①: big bosses may crit more often (Config.BigBossCriticalChance, 1 = upstream).
-            Stats[Stat.CriticalChance] = MonsterInfo.IsBoss && MonsterInfo.Level >= Config.BigBossMinLevel ? Math.Max(0, Config.BigBossCriticalChance) : 1;
+            // P2-17 ① (fork): with Config.MonsterCritFromStats a monster with its own crit chance (a MonsterInfoStat row, e.g.
+            // the fork's 66 bosses at 10 %) keeps it; otherwise big bosses use Config.BigBossCriticalChance (1 = upstream)
+            // and the rest 1 %. Upstream ignores the stat (the official data has one such row).
+            if (!Config.MonsterCritFromStats || Stats[Stat.CriticalChance] < 1)
+                Stats[Stat.CriticalChance] = MonsterInfo.IsBoss && MonsterInfo.Level >= Config.BigBossMinLevel ? Math.Max(0, Config.BigBossCriticalChance) : 1;
 
             foreach (BuffInfo buff in Buffs)
             {
@@ -823,6 +826,10 @@ namespace Server.Models
                 Stats[Stat.MinDC] += Stats[Stat.MinDC] * PetOwner.Stats[Stat.PetDCPercent] / 100;
                 Stats[Stat.MaxDC] += Stats[Stat.MaxDC] * PetOwner.Stats[Stat.PetDCPercent] / 100;
             }
+            // P2-18 (fork): the owner's PetHPPercent (items, or rebirths with Config.PetHPByRebirth). The fork only applied
+            // it when the owner also had PetDCPercent; here it stands on its own.
+            if (PetOwner != null && PetOwner.Stats[Stat.PetHPPercent] > 0)
+                Stats[Stat.Health] += Stats[Stat.Health] * PetOwner.Stats[Stat.PetHPPercent] / 100;
 
             foreach (UserMagic magic in Magics)
             {
@@ -2667,6 +2674,9 @@ namespace Server.Models
             for (int i = 0; i < attacker.Stats[Stat.Rebirth]; i++)
                 power = (int)(power * 1.5F);
 
+            // P2-18 (fork stats, 0 = upstream): damage reduction on the target, damage added by the attacker (%).
+            power -= power * Stats[Stat.DamageReduction] / 100;
+            power += power * attacker.Stats[Stat.DamageAdd] / 100;
 
             BuffInfo buff = Buffs.FirstOrDefault(x => x.Type == BuffType.MagicShield);
 
@@ -2675,9 +2685,10 @@ namespace Server.Models
 
             power -= power * Stats[Stat.MagicShield] / 100;
 
-            if (SEnvir.Random.Next(100) < attacker.Stats[Stat.CriticalChance] && canCrit && power > 0)
+            // P2-18: the target's CritReduction lowers the chance, its JMCriticalDamage the extra damage.
+            if (SEnvir.Random.Next(100) < attacker.Stats[Stat.CriticalChance] - Stats[Stat.CritReduction] && canCrit && power > 0)
             {
-                power += power + (power * attacker.Stats[Stat.CriticalDamage] / 100);
+                power += power + (power * (attacker.Stats[Stat.CriticalDamage] - Stats[Stat.JMCriticalDamage]) / 100);
                 Critical();
             }
 

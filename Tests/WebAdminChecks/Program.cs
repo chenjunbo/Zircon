@@ -3180,7 +3180,11 @@ async Task RunGameChecks(TestServer server)
                 var seen = new List<Library.Network.Packet>();
                 S.ObjectMonster? mob = null;
                 try { mob = await bot.WaitAsync<S.ObjectMonster>(m => m.MonsterIndex == forkIdx, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
-                if (made.Status != HttpStatusCode.OK || mob == null) return seen;
+                if (made.Status != HttpStatusCode.OK || mob == null)
+                {
+                    Console.WriteLine($"  (fork fight AI {ai}: {forkName} #{forkIdx}, @monster {(int)made.Status} {made.Body}, seen by the bot: {mob != null})");
+                    return seen;
+                }
                 DateTime until = DateTime.UtcNow + watch;
                 while (DateTime.UtcNow < until)
                 {

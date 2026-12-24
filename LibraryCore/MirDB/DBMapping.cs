@@ -29,11 +29,15 @@ namespace MirDB
                 Properties.Add(new DBValue(property));
             }
         }
+        /// <summary>The table's type name as the file has it (set when read from a file).</summary>
+        public string StoredTypeName { get; private set; }
+
         public DBMapping(Assembly[] assemblies, BinaryReader reader)
         {
             Assemblies = assemblies;
 
             string typeName = reader.ReadString();
+            StoredTypeName = typeName;
             Type = Assemblies.Select(x => x.GetType(typeName)).FirstOrDefault(x => x != null);
 
             if (Type == null)

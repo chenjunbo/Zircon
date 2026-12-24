@@ -53,17 +53,27 @@ var changed = new Dictionary<string, int>();
 var missing = new Dictionary<string, Dictionary<string, int>>();
 var unknownValue = new Dictionary<string, Dictionary<long, int>>();
 var kept = new Dictionary<string, Dictionary<long, int>>();
+var parked = new Dictionary<string, Dictionary<long, int>>();
+var inert = new Dictionary<string, Dictionary<long, int>>();
+var removeRows = new List<DBObject>();
+var inertValue = new Dictionary<Type, object> { [typeof(ItemType)] = ItemType.Nothing, [typeof(ItemEffect)] = ItemEffect.None };
 
 bool TryMap(Type enumType, long forkValue, out long value)
 {
     value = forkValue;
     if (!ForkEnums.Names.TryGetValue(enumType.Name, out var names)) return true; // same numbers both sides
     if (names.TryGetValue(forkValue, out string name)) return TryName(enumType, name, out value);
-    // A number the fork's source does not name: where both sides number their common names alike (ItemType, MagicType,
-    // MonsterFlag...), the data came from a build with this code's numbers, so it is kept.
-    if (SameNumbers(enumType, names)) { Count(kept, enumType.Name, forkValue); return true; }
+    // A number the fork's source does not name.
     if (enumType.GetCustomAttribute<FlagsAttribute>() == null || forkValue == 0)
     {
+        // Where both sides number their common names alike (ItemType, MagicType, MonsterFlag...), the data came from a build
+        // with this code's numbers. It is kept only while this code does not name that number either: otherwise a row the
+        // fork had no logic for would turn into a real skill or item kind here.
+        if (enumType != typeof(Stat) && SameNumbers(enumType, names) && Enum.GetName(enumType, Enum.ToObject(enumType, forkValue)) == null) { // a Stat nothing names breaks tooltips (GetDisplay)
+            Count(kept, enumType.Name, forkValue); return true; }
+        // Skills: the fork's unnamed skills (神力爆发 128, 混元掌 241, ...) had no logic there; parked on 9000 + number,
+        // which nothing here names, so they stay inert (players keep them, they do nothing).
+        if (enumType == typeof(MagicType) && SameNumbers(enumType, names)) { value = 9000 + forkValue; Count(parked, enumType.Name, forkValue); return true; }
         Count(unknownValue, enumType.Name, forkValue);
         return false;
     }
@@ -121,12 +131,27 @@ foreach (Type type in types)
         foreach (PropertyInfo p in properties)
         {
             long forkValue = Convert.ToInt64(p.GetValue(row));
-            if (!TryMap(p.PropertyType, forkValue, out long value) || value == forkValue) continue;
+            if (!TryMap(p.PropertyType, forkValue, out long value))
+            {
+                // Values the fork's source names nowhere or comments out (器魄/翅膀/飞升 item kinds 29-35, the 声望 item effect,
+                // stats 10007+ such as 蕴灵等级, a Defiance stat on a monster): no logic there, so they become inert here.
+                // A stat list row (ItemInfoStat, UserItemStat...) goes; a parameter elsewhere (an NPC check of a weapon's stat)
+                // becomes Stat.None, which reads 0 as the unknown stat did in the fork.
+                if (p.PropertyType == typeof(Stat) && type.Name.EndsWith("Stat")) { removeRows.Add((DBObject)row); Count(inert, $"{type.Name} rows removed, Stat", forkValue); }
+                else if (p.PropertyType == typeof(Stat)) { p.SetValue(row, Stat.None); Count(inert, $"{type.Name}.{p.Name} -> None", forkValue); }
+                else if (inertValue.TryGetValue(p.PropertyType, out object to)) { p.SetValue(row, to); Count(inert, $"{type.Name}.{p.Name} -> {to}", forkValue); }
+                continue;
+            }
+            if (value == forkValue) continue;
             p.SetValue(row, Enum.ToObject(p.PropertyType, value));
             string key = $"{type.Name}.{p.Name}";
             changed[key] = changed.GetValueOrDefault(key) + 1;
         }
 }
+
+foreach (DBObject row in removeRows) row.Delete();
+// Handled above as inert: not problems.
+foreach (string e in new[] { nameof(Stat), nameof(ItemType), nameof(ItemEffect) }) { missing.Remove(e); unknownValue.Remove(e); }
 
 // Currencies.
 var currencies = session.GetCollection<CurrencyInfo>();
@@ -146,6 +171,29 @@ AddCurrency(CurrencyType.Gold, "金币", "G", goldItem);
 AddCurrency(CurrencyType.GameGold, "元宝", "GG", null);
 AddCurrency(CurrencyType.HuntGold, "赏金", "HG", null);
 
+// Account fields the fork kept elsewhere (AccountInfo's [MigrationProperty] Fork* fields hold what its Users.db had).
+var userCurrencies = session.GetCollection<UserCurrency>();
+int balances = 0, bans = 0, gmLevels = 0, forced = 0;
+foreach (AccountInfo account in session.GetCollection<AccountInfo>().Binding)
+{
+    foreach (var (type, amount) in new[] { (CurrencyType.Gold, account.ForkGold), (CurrencyType.GameGold, (long)account.ForkGameGold), (CurrencyType.HuntGold, (long)account.ForkHuntGold) })
+    {
+        if (amount <= 0) continue;
+        CurrencyInfo info = currencies.Binding.First(c => c.Type == type);
+        UserCurrency uc = account.Currencies.FirstOrDefault(c => c.Info == info);
+        if (uc == null) { uc = userCurrencies.CreateNewObject(); uc.Account = account; uc.Info = info; }
+        uc.Amount += amount;
+        balances++;
+    }
+    if (account.Banned && account.ForkExpiryDate > account.BanExpiry) { account.BanExpiry = account.ForkExpiryDate; bans++; }
+    if (account.ForkIdentify > 0 && account.GMLevel == Server.Envir.Commands.GMLevel.None)
+    {
+        account.GMLevel = (Server.Envir.Commands.GMLevel)Math.Clamp(account.ForkIdentify, 0, (int)Server.Envir.Commands.GMLevel.SuperAdmin);
+        gmLevels++;
+    }
+    if (account.ForkForceGuild && account.GuildMember != null && !account.GuildMember.Forced) { account.GuildMember.Forced = true; forced++; }
+}
+
 session.RewriteAll();
 
 Console.WriteLine($"Converted {source} -> {output}");
@@ -154,11 +202,18 @@ foreach (Type t in new[] { typeof(MapInfo), typeof(ItemInfo), typeof(MonsterInfo
 Console.WriteLine("Renumbered enum fields:");
 foreach (var (k, n) in changed.OrderBy(x => x.Key)) Console.WriteLine($"  {k,-40} {n,7:N0}");
 Console.WriteLine("Currencies added: " + (added.Count == 0 ? "none" : string.Join("; ", added)));
+Console.WriteLine($"Accounts: {balances} balance(s) moved to currencies, {bans} ban end(s), {gmLevels} GM level(s), {forced} forced guild member(s)");
+var dropped = session.UnloadedTables.Distinct().ToList();
+Console.WriteLine("Tables this code has no place for (dropped): " + (dropped.Count == 0 ? "none" : string.Join(", ", dropped)));
 if (goldItem == null) Console.WriteLine("  WARNING: no gold item found (ItemName Gold / 金币): set CurrencyInfo Gold's DropItem in the web editor");
 Console.WriteLine("Names this code does not have (values left as they were):");
 foreach (var (e, m) in missing.OrderBy(x => x.Key)) Console.WriteLine($"  {e}: {string.Join(", ", m.OrderByDescending(x => x.Value).Select(x => $"{x.Key} x{x.Value}"))}");
 foreach (var (e, m) in unknownValue.OrderBy(x => x.Key)) Console.WriteLine($"  {e}: unknown fork values {string.Join(", ", m.Select(x => $"{x.Key} x{x.Value}"))}");
-Console.WriteLine("Numbers the fork's source does not name, kept (that enum is numbered alike):");
+Console.WriteLine("Values with no logic in the fork's source, made inert (fork value x rows):");
+foreach (var (e, m) in inert.OrderBy(x => x.Key)) Console.WriteLine($"  {e}: {string.Join(", ", m.OrderBy(x => x.Key).Select(x => $"{x.Key} x{x.Value}"))}");
+Console.WriteLine("Skills the fork does not name and had no logic for, parked on 9000 + number (inert):");
+foreach (var (e, m) in parked.OrderBy(x => x.Key)) Console.WriteLine($"  {e}: {string.Join(", ", m.OrderBy(x => x.Key).Select(x => $"{x.Key} -> {9000 + x.Key} x{x.Value}"))}");
+Console.WriteLine("Numbers the fork's source does not name, kept (that enum is numbered alike, and nothing here names them):");
 foreach (var (e, m) in kept.OrderBy(x => x.Key)) Console.WriteLine($"  {e}: {string.Join(", ", m.OrderBy(x => x.Key).Select(x => $"{x.Key}={NameOf(e, x.Key)} x{x.Value}"))}");
 int problems = missing.Values.Sum(m => m.Count) + unknownValue.Count;
 Console.WriteLine(problems == 0 ? "Result: every enum value converted" : $"Result: {problems} name(s)/enum(s) not converted, see above");

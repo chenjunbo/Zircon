@@ -42,6 +42,8 @@ namespace Server.Envir.Commands
             // fork: 运营者
             ["清理怪物"] = GMLevel.Operator,
             ["开始怪物攻城"] = GMLevel.Operator, // P2-17 ②
+            ["大BOSS暴击"] = GMLevel.Operator, // P2-17 ① (fork: 运营者)
+            ["屏蔽掉落"] = GMLevel.Supervisor, // P2-17 ③ (fork 屏蔽物品掉落: any GM); 批量屏蔽掉落 stays 管理员 as in the fork
             ["怪物攻城"] = GMLevel.Operator,
             ["结束怪物攻城"] = GMLevel.Operator,
         };

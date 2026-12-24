@@ -26,14 +26,17 @@ try
         ("Flag", "System.Int32", (w, i) => w.Write(i - 1)),                       // now Boolean: 0, 1, 2
         ("Kind", "System.Int32", (w, i) => w.Write(2)),                           // enum, same underlying type (unchanged case)
         ("Name", "System.String", (w, i) => w.Write("Widget " + i)),             // same type (unchanged case)
+        ("Total", "System.Int64", (w, i) => w.Write(100L + i)),                   // now a get-only property: a [MigrationProperty] takes it
     };
     using (var ms = new MemoryStream())
     using (var w = new BinaryWriter(ms, Encoding.UTF8))
     {
-        w.Write(1);
+        w.Write(2);
         w.Write(typeof(Widget).FullName!);
         w.Write(fields.Length);
         foreach (var f in fields) { w.Write(f.Name); w.Write(f.Type); }
+        w.Write("Library.SystemModels.MirDbChecks.Gone"); // a table no class reads any more
+        w.Write(1); w.Write("Index"); w.Write("System.Int32");
         using var block = new MemoryStream();
         using (var bw = new BinaryWriter(block, Encoding.UTF8, true))
         {
@@ -47,6 +50,9 @@ try
             }
         }
         w.Write((int)block.Length); w.Write(block.ToArray());
+        using var gone = new MemoryStream();
+        using (var gw = new BinaryWriter(gone, Encoding.UTF8, true)) { gw.Write(1); gw.Write(1); gw.Write(4); gw.Write(1); }
+        w.Write((int)gone.Length); w.Write(gone.ToArray());
         File.WriteAllBytes(Path.Combine(dir, "System.db"), ms.ToArray());
     }
 
@@ -62,6 +68,8 @@ try
     Check(rows[0].Count == 0 && DBObject.ConversionFailures == 1, "a value that does not fit the new type stays 0 and is counted, the load goes on");
     Check(!rows[0].Flag && rows[1].Flag && rows[2].Flag, "Int32 → Boolean converts (0 = false)");
     Check(rows.All(r => r.Kind == WidgetKind.Second && r.Name == "Widget " + r.Index), "fields whose type did not change load as before (enum, text)");
+    Check(rows.All(r => r.LegacyTotal == 100 + r.Index && r.Total == -1), "a field whose name is now a get-only property goes to the [MigrationProperty] with that name (P2-15: the fork's AccountInfo.Gold)");
+    Check(session.UnloadedTables.SequenceEqual(new[] { "Library.SystemModels.MirDbChecks.Gone" }), "a table no class reads is reported (UnloadedTables), not loaded");
 
     session.Save(true);
     var again = Open().GetCollection<Widget>().Binding.OrderBy(r => r.Index).ToList();
@@ -90,5 +98,7 @@ namespace Library.SystemModels.MirDbChecks // a plain System.db is recognised by
         public bool Flag { get; set; }
         public WidgetKind Kind { get; set; }
         public string Name { get; set; }
+        public long Total => -1;
+        [MigrationProperty("Total")] public long LegacyTotal { get; set; }
     }
 }

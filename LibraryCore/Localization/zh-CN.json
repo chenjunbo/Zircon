@@ -131,7 +131,19 @@
   "RequiredType.MaxLevel": "最高等级",
   "RequiredType.MaxRebirthLevel": "最高转生等级",
   "RequiredType.RebirthLevel": "转生等级",
-  "RequiredType.SC": "道术"
+  "RequiredType.SC": "道术",
+  "NPCCheckType.WeaponLevelFull": "武器满级",
+  "NPCCheckType.Rebirth": "转生（分支，无逻辑）",
+  "NPCCheckType.HasZuolian": "有坐骑（分支，无逻辑）",
+  "NPCCheckType.ZuolianAddedStats": "坐骑属性（分支，无逻辑）",
+  "NPCCheckType.HasShield": "有盾牌（分支，无逻辑）",
+  "NPCCheckType.ShieldAddedStats": "盾牌属性（分支，无逻辑）",
+  "NPCCheckType.ShengWang": "声望（分支，无逻辑）",
+  "NPCActionType.GiveGamegold": "给元宝（分支，无逻辑）",
+  "NPCActionType.GiveHuntgold": "给赏金（分支，无逻辑）",
+  "NPCActionType.ZuolianYunling": "坐骑运灵（分支，无逻辑）",
+  "NPCActionType.SheildRefine": "盾牌精炼（分支，无逻辑）",
+  "NPCActionType.GiveShengwang": "给声望（分支，无逻辑）"
  },
  "itemDescriptions": {
   "(Place Holder) Gives you access to a dedicated crafting vault": "（占位）打开专用的制作仓库",
@@ -2716,6 +2728,13 @@
   "Weight Rate": "重量比例",
   "Wind": "风暴",
   "You are immune to all damage.": "你对所有伤害免疫。",
-  "You are soulbound to another player.": "你与另一名玩家灵魂相连。"
+  "You are soulbound to another player.": "你与另一名玩家灵魂相连。",
+  "Critical Reduction": "暴击减免",
+  "Magic Speed": "魔法速度",
+  "Critical Damage Reduction": "爆伤减免",
+  "Pet Health": "宠物生命",
+  "Damage Reduction": "减免伤害",
+  "Damage Added": "附加伤害",
+  "Minimum defences greatly raised.": "最小物防和最小魔防得到了大幅提升"
  }
 }

@@ -207,6 +207,9 @@ namespace MirDB
 
 
             PropertyInfo property = type?.GetProperty(PropertyName);
+            // A stored field whose name is now a get-only property (e.g. AccountInfo.Gold, a UserCurrency since gold became a
+            // currency) cannot be loaded into it: treat it as gone, so a [MigrationProperty] with that name can take it.
+            if (property != null && property.SetMethod == null) property = null;
 
             if (property == null && type != null)
             {

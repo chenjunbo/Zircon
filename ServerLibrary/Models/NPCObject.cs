@@ -442,6 +442,14 @@ namespace Server.Models
                         if (!Compare(check.Operator, ob.Equipment[(int)EquipmentSlot.Weapon].Level, check.IntParameter1)) return false;
                         break;
 
+                    case NPCCheckType.WeaponLevelFull: // P2-15 (fork): 1 when the weapon is at its refine cap for its rarity, else 0
+                        {
+                            UserItem weapon = ob.Equipment[(int)EquipmentSlot.Weapon];
+                            bool full = weapon != null && SEnvir.WeaponMaxLevel(weapon.Info.Rarity) <= weapon.Level;
+                            if (!Compare(check.Operator, full ? 1 : 0, check.IntParameter1)) return false;
+                        }
+                        break;
+
                     case NPCCheckType.WeaponCanRefine:
                         if ((ob.Equipment[(int)EquipmentSlot.Weapon].Flags & UserItemFlags.Refinable) == UserItemFlags.Refinable != (check.Operator == Operator.Equal)) return false;
                         break;

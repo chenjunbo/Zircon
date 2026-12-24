@@ -2346,6 +2346,17 @@ namespace Server.Models
             }
 
             Stats[Stat.AttackSpeed] += Math.Min(3, Level / 15);
+            // P2-18 (fork): casting speed grows with level like attack speed (switch, off = upstream); items give it too.
+            if (Config.MagicSpeedByLevel) Stats[Stat.MagicSpeed] += Math.Min(3, Level / 15);
+            Stats[Stat.MagicSpeed] = Math.Min(Globals.MagicSpeedCap, Stats[Stat.MagicSpeed]);
+            // P2-18 (fork): pets get 40 % more health per rebirth, compounding (switch, off = upstream). The fork replaced
+            // the stat with this; here it is added to what items give.
+            if (Config.PetHPByRebirth && Stats[Stat.Rebirth] > 0)
+            {
+                int pct = 100;
+                for (int i = 1; i <= Stats[Stat.Rebirth]; i++) pct = pct * 140 / 100;
+                Stats[Stat.PetHPPercent] += pct - 100;
+            }
 
             Stats[Stat.FireResistance] = Math.Min(5, Stats[Stat.FireResistance]);
             Stats[Stat.IceResistance] = Math.Min(5, Stats[Stat.IceResistance]);
@@ -2375,6 +2386,17 @@ namespace Server.Models
 
             Stats[Stat.Health] = Math.Max(10, Stats[Stat.Health]);
             Stats[Stat.Mana] = Math.Max(10, Stats[Stat.Mana]);
+
+            // P2-18 (fork Defiance stat, from item or set data; 0 = upstream): min AC/MR become the max, max AC/MR the sum.
+            if (Stats[Stat.Defiance] > 0)
+            {
+                int min = Stats[Stat.MinAC];
+                Stats[Stat.MinAC] = Stats[Stat.MaxAC];
+                Stats[Stat.MaxAC] += min;
+                min = Stats[Stat.MinMR];
+                Stats[Stat.MinMR] = Stats[Stat.MaxMR];
+                Stats[Stat.MaxMR] += min;
+            }
 
             if (Buffs.Any(x => x.Type == BuffType.MagicWeakness))
             {
@@ -15062,7 +15084,7 @@ namespace Server.Models
                 RegenTime = SEnvir.Now + RegenDelay;
 
             ActionTime = SEnvir.Now + Globals.CastTime;
-            MagicTime = SEnvir.Now + Globals.MagicDelay;
+            MagicTime = SEnvir.Now + Globals.CastDelay(p.Type, Stats[Stat.MagicSpeed]); // P2-18: MagicSpeed (0 = upstream)
 
             if (BagWeight > Stats[Stat.BagWeight] || (Poison & PoisonType.Neutralize) == PoisonType.Neutralize)
                 MagicTime += Globals.MagicDelay;
@@ -15921,7 +15943,11 @@ namespace Server.Models
             for (int i = 0; i < attacker.Stats[Stat.Rebirth]; i++)
                 power = (int)(power * 1.2F);
 
-            if (SEnvir.Random.Next(100) < attacker.Stats[Stat.CriticalChance] && canCrit)
+            // P2-18 (fork stats, 0 = upstream): damage reduction, damage added, crit resistance.
+            power -= power * Stats[Stat.DamageReduction] / 100;
+            power += power * attacker.Stats[Stat.DamageAdd] / 100;
+
+            if (SEnvir.Random.Next(100) < attacker.Stats[Stat.CriticalChance] - Stats[Stat.CritReduction] && canCrit)
             {
                 if (!canReflect)
                     power = (int)(power * 1.2F);
