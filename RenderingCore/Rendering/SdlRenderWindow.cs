@@ -138,8 +138,40 @@ namespace Shared.Rendering
             }
             set
             {
-                if (_window != null) Sdl.SetWindowSize(_window, Math.Max(1, value.Width), Math.Max(1, value.Height));
+                if (_window == null) return;
+                LeaveMacFullscreen();
+                Sdl.SetWindowSize(_window, Math.Max(1, value.Width), Math.Max(1, value.Height));
             }
+        }
+
+        // P4-7: on macOS a borderless window the size of the screen stays under the menu bar and the Dock; the game's
+        // full screen (and borderless full-screen window) is the system's full screen there instead.
+        private bool _macFullscreen;
+
+        private void UpdateMacFullscreen(Rectangle bounds)
+        {
+            if (!OperatingSystem.IsMacOS() || _window == null) return;
+            bool borderless = (Sdl.GetWindowFlags(_window) & (uint)WindowFlags.Borderless) != 0;
+            bool coversDisplay = false;
+            int count = Sdl.GetNumVideoDisplays();
+            for (int i = 0; i < count && !coversDisplay; i++)
+            {
+                Silk.NET.Maths.Rectangle<int> r;
+                if (Sdl.GetDisplayBounds(i, &r) == 0)
+                    coversDisplay = bounds.X == r.Origin.X && bounds.Y == r.Origin.Y && bounds.Width == r.Size.X && bounds.Height == r.Size.Y;
+            }
+            if (borderless && coversDisplay)
+            {
+                if (!_macFullscreen && Sdl.SetWindowFullscreen(_window, (uint)WindowFlags.FullscreenDesktop) == 0) _macFullscreen = true;
+            }
+            else LeaveMacFullscreen();
+        }
+
+        private void LeaveMacFullscreen()
+        {
+            if (!_macFullscreen || _window == null) return;
+            Sdl.SetWindowFullscreen(_window, 0);
+            _macFullscreen = false;
         }
 
         private (int Top, int Left, int Bottom, int Right) Borders()
@@ -179,8 +211,10 @@ namespace Shared.Rendering
             {
                 if (_window == null) return;
                 var b = Borders();
+                LeaveMacFullscreen();
                 Sdl.SetWindowSize(_window, Math.Max(1, value.Width - b.Left - b.Right), Math.Max(1, value.Height - b.Top - b.Bottom));
                 Sdl.SetWindowPosition(_window, value.X + b.Left, value.Y + b.Top);
+                UpdateMacFullscreen(value);
             }
         }
 
@@ -189,7 +223,12 @@ namespace Shared.Rendering
 
         public RenderWindowFrame Frame
         {
-            set { if (_window != null) Sdl.SetWindowBordered(_window, value == RenderWindowFrame.None ? SdlBool.False : SdlBool.True); }
+            set
+            {
+                if (_window == null) return;
+                if (value != RenderWindowFrame.None) LeaveMacFullscreen();
+                Sdl.SetWindowBordered(_window, value == RenderWindowFrame.None ? SdlBool.False : SdlBool.True);
+            }
         }
 
         // The window is never resizable, so it has no maximize box; SDL windows always have their system buttons.

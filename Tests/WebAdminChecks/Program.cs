@@ -1894,6 +1894,138 @@ async Task RunGameChecks(TestServer server)
         }
     }
 
+    // Character progress (2026-12-24 gap list 1-6): quests, discipline, friends, blocks, milestones, refines.
+    {
+        int meIdx = (await Me()).GetProperty("index").GetInt32();
+        int mate = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+        var pg = await ItemCall(HttpMethod.Get, $"api/characters/{meIdx}/progress");
+        Check(pg.Status == HttpStatusCode.OK && pg.Body.GetProperty("online").GetBoolean() && pg.Body.TryGetProperty("quests", out _) && pg.Body.TryGetProperty("discipline", out _)
+              && pg.Body.TryGetProperty("milestones", out _) && pg.Body.TryGetProperty("friends", out _) && pg.Body.TryGetProperty("blocks", out _) && pg.Body.TryGetProperty("refines", out _)
+              && pg.Body.TryGetProperty("drops", out _) && pg.Body.TryGetProperty("purchases", out _),
+            "progress: quests, discipline, milestones, friends, blocks, refines, drops and purchases");
+        Check((await ItemCall(HttpMethod.Get, "api/characters/99999999/progress")).Status == HttpStatusCode.NotFound, "progress of an unknown character is 404");
+
+        // A quest the bot takes in the game: find a quest without requirements, stand next to its NPC, talk, accept.
+        static int? Ref(JsonElement row, string name) => row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v.GetProperty("index").GetInt32() : null;
+        int questTaken = -1, questInfo = -1;
+        var why = new Dictionary<string, int>();
+        void Why(string k) => why[k] = why.GetValueOrDefault(k) + 1;
+        foreach (var q in (await ItemCall(HttpMethod.Get, "api/db/QuestInfo?pageSize=500")).Body.GetProperty("items").EnumerateArray().Take(80))
+        {
+            if (Ref(q, "StartNPC") is not int npc || q.GetProperty("QuestType").GetString() == "Account") { Why("no start NPC / account"); continue; }
+            var qd = (await ItemCall(HttpMethod.Get, $"api/db/QuestInfo/{q.GetProperty("index").GetInt32()}")).Body;
+            // Every quest of the official data has requirements (level, an earlier quest...): try them, the game decides.
+            if (why.GetValueOrDefault("accept not answered") >= 12) break;
+            if (!qd.GetProperty("children").EnumerateArray().Any(c => c.GetProperty("name").GetString() == "Tasks" && c.GetProperty("count").GetInt32() > 0)) { Why("no tasks"); continue; }
+            var npcRowQ = (await ItemCall(HttpMethod.Get, $"api/db/NPCInfo/{npc}")).Body;
+            if (npcRowQ.GetProperty("children").EnumerateArray().Any(c => c.GetProperty("name").GetString() == "Requirements" && c.GetProperty("count").GetInt32() > 0)) { Why("NPC requirements"); continue; }
+            var npcValues = npcRowQ.GetProperty("row");
+            if (Ref(npcValues, "Region") is not int region) { Why("NPC without region"); continue; }
+            var regionRow = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{region}")).Body;
+            if (Ref(regionRow.GetProperty("row"), "Map") is not int map) { Why("region without map"); continue; }
+            string npcName = npcValues.GetProperty("NPCName").GetString() ?? "";
+            await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + map });
+            var live = (await ItemCall(HttpMethod.Get, $"api/mapview/{map}/live")).Body;
+            var spot = live.TryGetProperty("npcs", out var npcs) ? npcs.EnumerateArray().FirstOrDefault(n => n.GetProperty("name").GetString() == npcName) : default;
+            if (spot.ValueKind != JsonValueKind.Object) { Why("NPC not on the live map"); continue; }
+            bot.Drain<S.ObjectNPC>();
+            int nx = spot.GetProperty("x").GetInt32(), ny = spot.GetProperty("y").GetInt32();
+            foreach (var (dx, dy) in new[] { (0, 2), (2, 0), (0, -2), (-2, 0), (1, 1), (2, 2), (-2, -2) })
+                if ((await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + map, x = nx + dx, y = ny + dy })).Status == HttpStatusCode.OK) break;
+            S.ObjectNPC? seenNpc = null;
+            try { seenNpc = await bot.WaitAsync<S.ObjectNPC>(o => o.NPCIndex == npc, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+            if (seenNpc == null) { Why("bot did not see the NPC"); continue; }
+            bot.Drain<S.QuestChanged>();
+            bot.Send(new C.NPCCall { ObjectID = seenNpc.ObjectID });
+            await Task.Delay(300);
+            bot.Send(new C.QuestAccept { Index = q.GetProperty("index").GetInt32() });
+            try
+            {
+                var got = await bot.WaitAsync<S.QuestChanged>(x => x.Quest.QuestIndex == q.GetProperty("index").GetInt32(), TimeSpan.FromSeconds(4));
+                questTaken = got.Quest.Index; questInfo = got.Quest.QuestIndex;
+                break;
+            }
+            catch (TimeoutException) { Why("accept not answered"); }
+        }
+        if (questTaken < 0) Console.WriteLine("  quest search: " + string.Join(", ", why.Select(w => $"{w.Key} {w.Value}")));
+        await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
+        Check(questTaken > 0, $"the bot takes a quest in the game (#{questInfo}) to test the quest actions");
+        if (questTaken > 0)
+        {
+            var listedQ = (await ItemCall(HttpMethod.Get, $"api/characters/{meIdx}/progress")).Body.GetProperty("quests").EnumerateArray().FirstOrDefault(q => q.GetProperty("index").GetInt32() == questTaken);
+            Check(listedQ.ValueKind == JsonValueKind.Object && !listedQ.GetProperty("completed").GetBoolean() && listedQ.GetProperty("tasks").GetArrayLength() > 0, "progress lists the quest with its objectives");
+            bot.Drain<S.QuestChanged>();
+            var fin = await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/quests/{questTaken}/finish-tasks");
+            var finPacket = await bot.WaitAsync<S.QuestChanged>(x => x.Quest.Index == questTaken, TimeSpan.FromSeconds(5));
+            Check(fin.Status == HttpStatusCode.OK && fin.Body.GetProperty("ready").GetBoolean() && finPacket.Quest.Tasks.Count > 0 && !finPacket.Quest.Completed,
+                "finish objectives: ready to hand in, the client gets the progress");
+            var comp = await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/quests/{questTaken}/complete");
+            var compPacket = await bot.WaitAsync<S.QuestChanged>(x => x.Quest.Index == questTaken, TimeSpan.FromSeconds(5));
+            Check(comp.Status == HttpStatusCode.OK && comp.Body.GetProperty("completed").GetBoolean() && compPacket.Quest.Completed, "mark completed: the client shows it completed");
+            Check((await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/quests/{questTaken}/complete")).Status == HttpStatusCode.Conflict, "completing it again is refused");
+            bot.Drain<S.QuestCancelled>();
+            var rmQ = await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/quests/{questTaken}/remove");
+            var cancelled = await bot.WaitAsync<S.QuestCancelled>(x => x.Index == questTaken, TimeSpan.FromSeconds(5));
+            var afterQ = (await ItemCall(HttpMethod.Get, $"api/characters/{meIdx}/progress")).Body.GetProperty("quests").EnumerateArray();
+            Check(rmQ.Status == HttpStatusCode.NoContent && cancelled != null && !afterQ.Any(q => q.GetProperty("index").GetInt32() == questTaken), "remove: gone, the client drops it");
+        }
+        Check((await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/quests/99999999/remove")).Status == HttpStatusCode.NotFound, "an unknown quest is 404");
+
+        // Discipline on the online bot: level and experience, the client is told.
+        var levels = pg.Body.GetProperty("discipline").GetProperty("levels").EnumerateArray().Select(x => x.GetInt32()).ToList();
+        if (levels.Count > 0)
+        {
+            bot.Drain<S.DisciplineUpdate>();
+            var ds = await ItemCall(HttpMethod.Put, $"api/characters/{meIdx}/discipline", new { level = levels[0], experience = 123 });
+            var dsPacket = await bot.WaitAsync<S.DisciplineUpdate>(x => x.Discipline != null, TimeSpan.FromSeconds(5));
+            Check(ds.Status == HttpStatusCode.OK && ds.Body.GetProperty("level").GetInt32() == levels[0] && dsPacket.Discipline.Level == levels[0] && dsPacket.Discipline.Experience == 123,
+                $"discipline set to level {levels[0]}, experience 123: the client gets it");
+            Check((await ItemCall(HttpMethod.Put, $"api/characters/{meIdx}/discipline", new { level = 9999 })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Put, $"api/characters/{meIdx}/discipline", new { experience = -1 })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/discipline/remove")).Status == HttpStatusCode.Conflict,
+                "discipline: unknown level and negative experience are refused; removing it from a logged-in character too (its skills)");
+            var dsMate = await ItemCall(HttpMethod.Put, $"api/characters/{mate}/discipline", new { level = levels[0] });
+            Check(dsMate.Status == HttpStatusCode.OK && (await ItemCall(HttpMethod.Post, $"api/characters/{mate}/discipline/remove")).Status == HttpStatusCode.NoContent
+                  && (await ItemCall(HttpMethod.Get, $"api/characters/{mate}/progress")).Body.GetProperty("discipline").GetProperty("level").GetInt32() == 0,
+                "an offline character's discipline is set and removed");
+        }
+        else Console.WriteLine("  skip discipline checks: no discipline levels in this data");
+
+        // Friends and blocks the bot adds in the game; the web removes them and the client is told.
+        bot.Drain<S.FriendAdd>(); bot.Drain<S.BlockAdd>();
+        bot.Send(new C.FriendAdd { Name = MateCharacter });
+        bot.Send(new C.BlockAdd { Name = MateCharacter });
+        S.FriendAdd? fa = null; S.BlockAdd? ba = null;
+        try { fa = await bot.WaitAsync<S.FriendAdd>(timeout: TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+        try { ba = await bot.WaitAsync<S.BlockAdd>(timeout: TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+        Check(fa != null && ba != null, "the bot adds the mate as a friend and blocks him in the game");
+        var pg2 = (await ItemCall(HttpMethod.Get, $"api/characters/{meIdx}/progress")).Body;
+        var fRow = pg2.GetProperty("friends").EnumerateArray().FirstOrDefault(f => f.GetProperty("name").GetString() == MateCharacter);
+        var bRow = pg2.GetProperty("blocks").EnumerateArray().FirstOrDefault(b => b.GetProperty("name").GetString() == MateCharacter);
+        var matePg = (await ItemCall(HttpMethod.Get, $"api/characters/{mate}/progress")).Body;
+        Check(fRow.ValueKind == JsonValueKind.Object && bRow.ValueKind == JsonValueKind.Object
+              && matePg.GetProperty("friendedBy").EnumerateArray().Any(f => f.GetProperty("name").GetString() == GameCharacter) && matePg.GetProperty("blockedBy").GetInt32() >= 1,
+            "progress lists the friend and the block; the mate's page shows who friended and blocked him");
+        if (fRow.ValueKind == JsonValueKind.Object && bRow.ValueKind == JsonValueKind.Object)
+        {
+            bot.Drain<S.FriendRemove>(); bot.Drain<S.BlockRemove>();
+            var rf = await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/friends/{fRow.GetProperty("index").GetInt32()}/remove");
+            var rb = await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/blocks/{bRow.GetProperty("index").GetInt32()}/remove");
+            var frp = await bot.WaitAsync<S.FriendRemove>(timeout: TimeSpan.FromSeconds(5));
+            var brp = await bot.WaitAsync<S.BlockRemove>(timeout: TimeSpan.FromSeconds(5));
+            var pg3 = (await ItemCall(HttpMethod.Get, $"api/characters/{meIdx}/progress")).Body;
+            Check(rf.Status == HttpStatusCode.NoContent && rb.Status == HttpStatusCode.NoContent && frp.Index == fRow.GetProperty("index").GetInt32() && brp.Index == bRow.GetProperty("index").GetInt32()
+                  && pg3.GetProperty("friends").GetArrayLength() == 0 && pg3.GetProperty("blocks").GetArrayLength() == 0,
+                "remove the friend and the block: gone, the client is told");
+        }
+        Check((await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/friends/99999999/remove")).Status == HttpStatusCode.NotFound
+              && (await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/blocks/99999999/remove")).Status == HttpStatusCode.NotFound
+              && (await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/milestones/99999999/remove")).Status == HttpStatusCode.NotFound
+              && (await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/refines/99999999/finish")).Status == HttpStatusCode.NotFound
+              && (await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/refines/99999999/return")).Status == HttpStatusCode.NotFound,
+            "unknown friends, blocks, milestones and refines are 404");
+    }
+
     // P5-10 instances: every instance type is listed; closing a copy that is not running is 404.
     {
         var ins = await ItemCall(HttpMethod.Get, "api/instances");

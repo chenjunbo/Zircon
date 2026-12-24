@@ -74,8 +74,10 @@ namespace MirDB
 
         public Session(SessionMode mode, string root = "./Database/", string backup = "./Backup/")
         {
-            Root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Library.PathUtil.Native(root)));
-            BackupRoot = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Library.PathUtil.Native(backup)));
+            // P4-7: a program inside a macOS .app keeps its data next to the app, not inside the bundle.
+            string baseDirectory = Library.ConfigReader.ConfigBaseDirectory(AppDomain.CurrentDomain.BaseDirectory);
+            Root = Path.GetFullPath(Path.Combine(baseDirectory, Library.PathUtil.Native(root)));
+            BackupRoot = Path.GetFullPath(Path.Combine(baseDirectory, Library.PathUtil.Native(backup)));
 
             Mode = mode;
         }

@@ -39,8 +39,13 @@ if (unix)
           && PatchUpdater.ClientFolderFor("/opt/zircon/", null) == "/opt/zircon/", "client folder: the folder holding Zircon.app, else the program's folder");
 if (unix)
     Check(ConfigReader.ConfigBaseDirectory("/Users/player/Games/Zircon.app/Contents/MacOS/") == "/Users/player/Games/"
-          && ConfigReader.AdjustPath(@".\Zircon.ini", typeof(ConfigReader).Assembly) == System.IO.Path.Combine(AppContext.BaseDirectory, "Zircon.ini"),
+          && ConfigReader.AdjustPath(@".\Zircon.ini", typeof(ConfigReader).Assembly) == System.IO.Path.Combine(ConfigReader.ConfigBaseDirectory(AppContext.BaseDirectory), "Zircon.ini"),
         "Zircon.ini: next to Zircon.app, else in the program's folder");
+string dbRoot = new MirDB.Session(MirDB.SessionMode.None, @".\Data\").Root;
+Check(dbRoot == System.IO.Path.Combine(ConfigReader.ConfigBaseDirectory(AppContext.BaseDirectory), "Data") + System.IO.Path.DirectorySeparatorChar
+      && (!unix || !dbRoot.Contains(".app/"))
+      && (!AppContext.BaseDirectory.Contains(".app/") || System.IO.File.Exists(System.IO.Path.Combine(dbRoot, "System.db"))),
+    $"the client database folder (.\\Data\\) is in the client folder ({dbRoot})");
 
 // Font stand-in (on Windows the real System.Drawing.Font: same members).
 using (Font font = new Font("Microsoft Sans Serif", 9F, FontStyle.Bold))

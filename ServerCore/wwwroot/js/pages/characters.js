@@ -172,6 +172,11 @@
       if (!d.magics.length) mags.appendChild(el('span', 'muted', t('chr.noMagics')));
       detail.appendChild(mags);
 
+      detail.appendChild(el('h2', 'section-title', t('chr.progress')));
+      const progress = el('div', 'char-progress');
+      detail.appendChild(progress);
+      CharProgress.load(progress, c.index);
+
       detail.appendChild(el('h3', null, t('acc.actions')));
       const result = el('p', 'action-result', message || '');
       const actions = el('div', 'actions');

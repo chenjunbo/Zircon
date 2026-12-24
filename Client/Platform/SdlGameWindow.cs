@@ -70,6 +70,10 @@ namespace Client.Platform
 
         private float WindowDpi()
         {
+            // P4-7: on macOS SDL sizes windows in points (a Retina screen reports 144 DPI but a 1024-point window
+            // already looks like 1024 pixels on a normal screen); scaling again made the window bigger than the screen.
+            if (OperatingSystem.IsMacOS()) return 96F;
+
             if (OperatingSystem.IsWindows() && _window.Handle != IntPtr.Zero)
             {
                 try

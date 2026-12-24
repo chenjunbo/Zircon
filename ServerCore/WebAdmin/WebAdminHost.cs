@@ -109,6 +109,7 @@ namespace Server.WebAdmin
             RankingEndpoints.Map(app);
             ScheduledAnnouncements.Map(app);
             CompanionEndpoints.Map(app);
+            CharacterDataEndpoints.Map(app);
             InstanceEndpoints.Map(app);
             EventEndpoints.Map(app);
             ConfigEndpoints.Map(app);
