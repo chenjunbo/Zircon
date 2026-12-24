@@ -36,7 +36,7 @@ namespace Client.Scenes.Views
             ModeChanged?.Invoke(this, EventArgs.Empty);
 
             if (ChatModeButton != null)
-                ChatModeButton.Label.Text = Mode.ToString();
+                ChatModeButton.Label.Text = Library.GameText.EnumText(Mode);
         }
 
         #endregion
@@ -95,7 +95,7 @@ namespace Client.Scenes.Views
             {
                 ButtonType = ButtonType.SmallButton,
                 Size = new Size(60, SmallButtonHeight),
-                Label = { Text = Mode.ToString() },
+                Label = { Text = Library.GameText.EnumText(Mode) },
                 Parent = this,
             };
             ChatModeButton.MouseClick += (o, e) => Mode = (ChatMode)(((int)(Mode) + 1) % 7);

@@ -187,6 +187,15 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
           $"the Launcher beside the client is found ({System.IO.Path.GetFileName(found)}), none when it is missing");
     System.IO.Directory.Delete(dir, true);
 }
+// Chat channel button (2026-12-25): every channel has a Chinese name; English unchanged.
+{
+    var modes = Enum.GetValues<Client.Scenes.Views.ChatMode>();
+    bool en = modes.All(m => Library.GameText.EnumText(m) == m.ToString());
+    Library.GameText.Chinese = true;
+    var zh = modes.Select(m => Library.GameText.EnumText(m)).ToList();
+    Library.GameText.Chinese = false;
+    Check(en && zh.All(z => z.Any(c => c >= 0x4E00 && c <= 0x9FFF)), $"chat channel names: English as before, Chinese for every channel ({string.Join("/", zh)})");
+}
 // Interface text (2026-12-25): every English text has Chinese, and both use the same {0}-style placeholders
 // (a missing one would throw in string.Format while playing).
 {
