@@ -54,6 +54,7 @@ namespace Server.WebAdmin
             try
             {
                 if (_session == null) Load();
+                ApplyGameEdits(_session);
                 return work(_session);
             }
             finally { Gate.Release(); }
@@ -69,6 +70,25 @@ namespace Server.WebAdmin
         }
 
         public static void MarkDirty() => _dirty = true;
+
+        // P2-17: a GM command changed a System.db value in the running game (SEnvir.NoteSystemEdit). The editor's own copy
+        // gets the same value before its next use, or its next save would put the old value back. Queued, because the game
+        // thread must not wait for the editor (a save waits for the game thread).
+        private static readonly System.Collections.Concurrent.ConcurrentQueue<(Type Type, int Index, string Field, object Value)> GameEdits = new();
+        public static void NoteGameEdit(DBObject ob, string field, object value) => GameEdits.Enqueue((ob.GetType(), ob.Index, field, value));
+
+        private static void ApplyGameEdits(Session session)
+        {
+            while (GameEdits.TryDequeue(out var e))
+            {
+                DBObject copy = Find(session, e.Type, e.Index);
+                System.Reflection.PropertyInfo property = e.Type.GetProperty(e.Field);
+                if (copy == null || property == null || !property.CanWrite) continue;
+                if (Equals(property.GetValue(copy), e.Value)) continue;
+                property.SetValue(copy, e.Value);
+                _dirty = true;
+            }
+        }
 
         public static void Save(Session session)
         {

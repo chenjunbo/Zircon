@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Library;
@@ -22,7 +22,7 @@ namespace Server.WebAdmin
         public record CreateRequest(string Name, string Leader);
         public record EditRequest(string Notice, long? Funds, int? Level, int? MemberLimit, int? StorageSize, int? Tax, string DefaultRank);
         public record MemberRequest(string Rank, string[] Permissions);
-        public record AddMemberRequest(string Character);
+        public record AddMemberRequest(string Character, bool Forced = false);
 
         public const int MaxMemberLimit = 1000, MaxStorageSize = 1000, MaxLevel = 1000;
 
@@ -83,6 +83,7 @@ namespace Server.WebAdmin
                 rank = m.Rank,
                 permissions = PermissionNames(m.Permission),
                 leader = IsLeader(m),
+                forced = m.Forced,
                 joined = When(m.JoinDate),
                 totalContribution = m.TotalContribution,
                 dailyContribution = m.DailyContribution,
@@ -173,25 +174,7 @@ namespace Server.WebAdmin
         }
 
         /// <summary>What GuildJoin does for an online player: guild window, name over the head, buffs.</summary>
-        private static void JoinedOnline(GuildMemberInfo member)
-        {
-            PlayerObject player = member.Account.Connection?.Player;
-            if (player != null)
-            {
-                player.SendGuildInfo();
-                player.Broadcast(new S.GuildChanged { ObjectID = player.ObjectID, GuildName = member.Guild.GuildName, GuildRank = member.Rank });
-                player.AddAllObjects();
-                player.ApplyGuildBuff();
-                player.ApplyCastleBuff();
-            }
-            S.GuildUpdate update = member.Guild.GetUpdatePacket();
-            update.Members.Add(member.ToClientInfo());
-            foreach (GuildMemberInfo other in member.Guild.Members)
-            {
-                if (other == member) continue;
-                other.Account?.Connection?.Player?.Enqueue(update);
-            }
-        }
+        private static void JoinedOnline(GuildMemberInfo member) => GuildOps.Joined(member);
 
         private static IResult Edit(int index, EditRequest body, HttpContext context)
         {
@@ -245,8 +228,9 @@ namespace Server.WebAdmin
             member.Rank = g.DefaultRank;
             member.JoinDate = SEnvir.Now;
             member.Permission = g.DefaultPermission;
+            member.Forced = body.Forced; // P2-17 ⑥: cannot leave by themselves
             JoinedOnline(member);
-            SEnvir.Log($"[Web Admin] Guild {g.GuildName}: added {c.CharacterName}; by {GameThread.Who(context)}");
+            SEnvir.Log($"[Web Admin] Guild {g.GuildName}: added {c.CharacterName}{(body.Forced ? " (forced)" : "")}; by {GameThread.Who(context)}");
             return Results.Ok(Member(member));
         }
 
@@ -311,38 +295,7 @@ namespace Server.WebAdmin
         }
 
         /// <summary>Takes a member out like the in-game kick, without the one-day rejoin wait.</summary>
-        private static void Remove(GuildMemberInfo info, bool tellOthers)
-        {
-            GuildInfo guild = info.Guild;
-            PlayerObject player = info.Account?.Connection?.Player;
-            int index = info.Index;
-            string memberName = info.Account?.LastCharacter?.CharacterName;
-
-            info.Guild = null;
-            info.Account = null;
-            info.Delete();
-
-            if (player != null)
-            {
-                player.Connection.ReceiveChat(string.Format(player.Connection.Language.GuildKicked, "GM"), MessageType.System);
-                player.Enqueue(new S.GuildInfo { ObserverPacket = false });
-                player.Broadcast(new S.GuildChanged { ObjectID = player.ObjectID });
-                player.RemoveAllObjects();
-                player.ApplyGuildBuff();
-                player.ApplyCastleBuff();
-            }
-
-            if (!tellOthers) return;
-            foreach (GuildMemberInfo member in guild.Members)
-            {
-                PlayerObject other = member.Account?.Connection?.Player;
-                if (other == null) continue;
-                other.Connection.ReceiveChat(string.Format(other.Connection.Language.GuildMemberKicked, memberName, "GM"), MessageType.System);
-                other.Enqueue(new S.GuildKick { Index = index, ObserverPacket = false });
-                other.RemoveAllObjects();
-                other.ApplyGuildBuff();
-            }
-        }
+        private static void Remove(GuildMemberInfo info, bool tellOthers) => GuildOps.Remove(info, tellOthers);
 
         private static IResult RemoveMember(int index, int memberIndex, HttpContext context)
         {

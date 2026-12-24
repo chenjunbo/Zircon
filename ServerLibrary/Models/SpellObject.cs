@@ -69,6 +69,20 @@ namespace Server.Models
 
 
                         break;
+                    case SpellEffect.QierBian: // P2-12 (fork)
+                        if (Owner is not MonsterObject striker) break;
+
+                        for (int i = CurrentCell.Objects.Count - 1; i >= 0; i--)
+                        {
+                            if (i >= CurrentCell.Objects.Count) continue;
+
+                            MapObject ob = CurrentCell.Objects[i];
+                            if (!striker.CanAttackTarget(ob)) continue;
+
+                            striker.Attack(ob, 8000, Element.None);
+                            striker.Attack(ob, 8000, Element.None);
+                        }
+                        break;
                 }
 
                 Despawn();

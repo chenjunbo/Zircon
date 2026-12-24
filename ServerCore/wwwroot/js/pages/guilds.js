@@ -161,6 +161,7 @@
         const rank = el('input', 'filter short'); rank.value = m.rank || ''; rank.setAttribute('aria-label', t('gld.rank'));
         const permCell = el('td');
         const boxes = [];
+        if (m.forced) permCell.appendChild(el('span', 'badge', t('gld.forced')));
         if (m.leader) permCell.appendChild(el('span', 'badge accent', t('gld.perm.Leader')));
         else for (const p of d.permissionNames) {
           const lab = el('label', 'check small');
@@ -195,8 +196,12 @@
       const addBox = el('div', 'toolbar');
       const addName = el('input', 'filter'); addName.placeholder = t('gld.addPlaceholder'); addName.setAttribute('aria-label', t('gld.addPlaceholder'));
       const addBtn = button(t('gld.add'));
-      addBtn.addEventListener('click', () => call('POST', '/members', { character: addName.value.trim() }, t('gld.added')));
-      addBox.append(addName, addBtn);
+      // P2-17 ⑥: a forced member cannot leave by themselves (the fork's 强行邀请入会).
+      const forced = el('input'); forced.type = 'checkbox';
+      const forcedLab = el('label', 'check small'); forcedLab.append(forced, document.createTextNode(t('gld.addForced')));
+      forcedLab.title = t('gld.addForcedHint');
+      addBtn.addEventListener('click', () => call('POST', '/members', { character: addName.value.trim(), forced: forced.checked }, t('gld.added')));
+      addBox.append(addName, forcedLab, addBtn);
       detail.appendChild(addBox);
 
       // Storage and wars

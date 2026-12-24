@@ -235,6 +235,23 @@ namespace Library.SystemModels
         }
         private int _StackSize;
 
+        /// <summary>P2-17 ③ (fork 屏蔽物品掉落): monsters never drop this item (its DropInfo rows are skipped). Same name as the
+        /// fork's field, so converted fork data keeps it. @屏蔽掉落 / @批量屏蔽掉落 set it in game, the web item editor too.</summary>
+        public bool BlockMonsterDrop
+        {
+            get { return _BlockMonsterDrop; }
+            set
+            {
+                if (_BlockMonsterDrop == value) return;
+
+                var oldValue = _BlockMonsterDrop;
+                _BlockMonsterDrop = value;
+
+                OnChanged(oldValue, value, "BlockMonsterDrop");
+            }
+        }
+        private bool _BlockMonsterDrop;
+
         public bool StartItem
         {
             get { return _StartItem; }

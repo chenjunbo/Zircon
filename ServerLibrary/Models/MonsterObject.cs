@@ -52,6 +52,8 @@ namespace Server.Models
         private MapObject _Target;
 
         public bool PlayerTagged;
+        /// <summary>P2-17 ②: spawned by @怪物攻城; removed when the siege ends.</summary>
+        public bool Siege;
 
         public Dictionary<MonsterInfo, int> SpawnList = new Dictionary<MonsterInfo, int>();
         public bool Skeleton;
@@ -92,6 +94,8 @@ namespace Server.Models
         public int HarvestCount;
 
         public int DeathCloudDurationMin = 4000, DeathCloudDurationRandom = 0;
+        /// <summary>P2-12: how long the Qierbian ground strike waits before it hits (ms, halved as in the fork).</summary>
+        public int QierbianMin = 3000, QierbianRandom = 0;
 
         public int MoveDelay;
         public int AttackDelay;
@@ -653,6 +657,20 @@ namespace Server.Models
                 case 137: //Numa Warlord
                     return new NumaWarlord { MonsterInfo = monsterInfo };
 
+                // P2-11: the fork's monsters (its AI numbers, so its database converts as is)
+                case 153:
+                    return new FireBird { MonsterInfo = monsterInfo };
+                case 160:
+                    return new GardenSoldier { MonsterInfo = monsterInfo };
+                case 161:
+                    return new GardenDefender { MonsterInfo = monsterInfo };
+                case 162:
+                    return new RedBlossom { MonsterInfo = monsterInfo };
+                case 163:
+                    return new BlueBlossom { MonsterInfo = monsterInfo };
+                case 164:
+                    return new Qitiandasheng { MonsterInfo = monsterInfo, CastDelay = TimeSpan.FromSeconds(8), QierbianMin = 3000, QierbianRandom = 0 };
+
                 case 1001:
                     return new CastleFlag { MonsterInfo = monsterInfo };
                 case 1002:
@@ -779,7 +797,8 @@ namespace Server.Models
                 Stats[Stat.MaxSC] += Stats[Stat.MaxSC] * GrowthLevel / 10;
             }
 
-            Stats[Stat.CriticalChance] = 1;
+            // P2-17 ①: big bosses may crit more often (Config.BigBossCriticalChance, 1 = upstream).
+            Stats[Stat.CriticalChance] = MonsterInfo.IsBoss && MonsterInfo.Level >= Config.BigBossMinLevel ? Math.Max(0, Config.BigBossCriticalChance) : 1;
 
             foreach (BuffInfo buff in Buffs)
             {
@@ -1068,6 +1087,9 @@ namespace Server.Models
                         case MagicType.MonsterDeathCloud:
                             DeathCloudEnd((Cell)action.Data[1], (bool)action.Data[2], (Point)action.Data[3]);
                             break;
+                        case MagicType.Qierbian:
+                            QierbianEnd((Cell)action.Data[1], (bool)action.Data[2], (Point)action.Data[3]);
+                            break;
                     }
                     break;
             }
@@ -1196,11 +1218,17 @@ namespace Server.Models
 
             Target = null;
         }
+        /// <summary>P2-17 ⑨ (fork OnChangePetMode): with Config.PetRegenByMode a pet told not to attack (PetMode None) heals
+        /// every 2 s, otherwise every 10 s. The fork set this only when the mode changed, so a new pet kept the default until
+        /// then; here it follows the owner's mode at every tick.</summary>
+        public static TimeSpan PetRegenDelay(PetMode? ownerMode, TimeSpan normal) =>
+            !Config.PetRegenByMode || ownerMode == null ? normal : ownerMode == PetMode.None ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(10);
+
         public virtual void ProcessRegen()
         {
             if (SEnvir.Now < RegenTime) return;
 
-            RegenTime = SEnvir.Now + RegenDelay;
+            RegenTime = SEnvir.Now + PetRegenDelay(PetOwner?.PetMode, RegenDelay);
 
             if (CurrentHP >= Stats[Stat.Health]) return;
 
@@ -2218,6 +2246,35 @@ namespace Server.Models
                 visible = false;
             }
         }
+        /// <summary>P2-12 (fork): a ground strike on the 5x5 cells round <paramref name="location"/>, which hits after
+        /// <see cref="QierbianMin"/>/2 ms (two hits of 8000 power, see <see cref="SpellEffect.QierBian"/>).</summary>
+        public void QierBian(Point location)
+        {
+            bool visible = true;
+            foreach (Cell cell in CurrentMap.GetCells(location, 0, 2))
+            {
+                ActionList.Add(new DelayedAction(SEnvir.Now.AddMilliseconds(500), ActionType.DelayMagic, MagicType.Qierbian, cell, visible, location));
+                visible = false;
+            }
+        }
+
+        public void QierbianEnd(Cell cell, bool visible, Point displaylocation)
+        {
+            if (cell == null) return;
+
+            SpellObject ob = new SpellObject
+            {
+                DisplayLocation = displaylocation,
+                TickCount = 1,
+                TickTime = SEnvir.Now.AddMilliseconds(QierbianMin / 2 + SEnvir.Random.Next(QierbianRandom)),
+                Owner = this,
+                Effect = SpellEffect.QierBian,
+                Visible = visible,
+            };
+
+            ob.Spawn(cell.Map, cell.Location);
+        }
+
         public void DeathCloudEnd(Cell cell, bool visible, Point displaylocation)
         {
             if (cell == null) return;
@@ -2389,14 +2446,16 @@ namespace Server.Models
         }
 
 
-        public void MassCyclone()
+        /// <summary>A storm over the whole view; <paramref name="type"/> is the spell shown (the fork's FireBird uses
+        /// IgyuCyclone), <paramref name="chance"/> 1 in how many empty cells show it.</summary>
+        public void MassCyclone(MagicType type = MagicType.Cyclone, int chance = 30)
         {
             Direction = Functions.DirectionFromPoint(CurrentLocation, Target.CurrentLocation);
 
             List<uint> targetIDs = new List<uint>();
             List<Point> locations = new List<Point>();
 
-            Broadcast(new S.ObjectMagic { ObjectID = ObjectID, Direction = Direction, CurrentLocation = CurrentLocation, Cast = true, Type = MagicType.Cyclone, Targets = targetIDs, Locations = locations });
+            Broadcast(new S.ObjectMagic { ObjectID = ObjectID, Direction = Direction, CurrentLocation = CurrentLocation, Cast = true, Type = type, Targets = targetIDs, Locations = locations });
 
             UpdateAttackTime();
 
@@ -2405,7 +2464,7 @@ namespace Server.Models
             {
                 if (cell.Objects == null)
                 {
-                    if (SEnvir.Random.Next(30) == 0)
+                    if (SEnvir.Random.Next(chance) == 0)
                         locations.Add(cell.Location);
 
                     continue;
@@ -2927,6 +2986,7 @@ namespace Server.Models
             foreach (DropInfo drop in MonsterInfo.Drops)
             {
                 if (drop?.Item == null || drop.Chance == 0 || (DropSet & drop.DropSet) != drop.DropSet) continue;
+                if (drop.Item.BlockMonsterDrop) continue; // P2-17 ③
 
                 // P2-10: no cheap plain common potions.
                 if (Config.MinCommonPotionDropPrice > 0 && drop.Item.ItemType == ItemType.Consumable && drop.Item.Shape == 0

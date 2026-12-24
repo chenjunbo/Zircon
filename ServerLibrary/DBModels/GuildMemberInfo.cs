@@ -57,6 +57,24 @@ namespace Server.DBModels
         }
         private AccountInfo _Account;
 
+        /// <summary>P2-17 ⑥ (fork 强行邀请入会, there AccountInfo.ForceGuild): put in the guild by an admin, so the member
+        /// cannot leave by themselves (an admin, or a guild leader kicking them, still can). Kept on the membership so it ends
+        /// with it.</summary>
+        public bool Forced
+        {
+            get { return _Forced; }
+            set
+            {
+                if (_Forced == value) return;
+
+                var oldValue = _Forced;
+                _Forced = value;
+
+                OnChanged(oldValue, value, "Forced");
+            }
+        }
+        private bool _Forced;
+
         public DateTime JoinDate
         {
             get { return _JoinDate; }

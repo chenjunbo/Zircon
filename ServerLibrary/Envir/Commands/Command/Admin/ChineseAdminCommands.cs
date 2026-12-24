@@ -1,4 +1,5 @@
 using Library;
+using Library.SystemModels;
 using Server.DBModels;
 using Server.Envir.Commands.Exceptions;
 using Server.Models;
@@ -167,6 +168,215 @@ namespace Server.Envir.Commands.Command.Admin
             Config.AllowLogin = !only;
             Say.To(player, only ? "现在只允许管理员登录（重启后恢复 Server.ini 的设置）" : "现在允许所有玩家登录");
             SEnvir.Log($"[GM] {player.Name} @仅限管理员登录 {only}");
+        }
+    }
+
+    /// <summary>@大BOSS暴击 [几率] — shows or sets the critical chance (%) of bosses from BigBossMinLevel up (P2-17 ①, fork).
+    /// Applies to bosses as they spawn or refresh their stats; not saved to Server.ini (the web config page does that).</summary>
+    class BigBossCritical : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "大BOSS暴击";
+        public override int PARAMS_LENGTH => 2;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < 2)
+            {
+                Say.To(player, $"当前大BOSS暴击率：{Config.BigBossCriticalChance}%（{Config.BigBossMinLevel} 级以上的 BOSS）");
+                return;
+            }
+            if (!int.TryParse(vals[1], out int value) || value < 0 || value > 100) throw new UserCommandException("用法：@大BOSS暴击 0-100");
+            Config.BigBossCriticalChance = value;
+            int refreshed = 0;
+            foreach (MonsterObject boss in SEnvir.Objects.OfType<MonsterObject>().Where(m => !m.Dead && m.MonsterInfo.IsBoss && m.MonsterInfo.Level >= Config.BigBossMinLevel).ToList())
+            {
+                boss.RefreshStats();
+                refreshed++;
+            }
+            Say.To(player, $"大BOSS暴击率改为 {value}%（已刷新 {refreshed} 个在场的 BOSS；重启后恢复 Server.ini 的设置）");
+            SEnvir.Log($"[GM] {player.Name} @大BOSS暴击 {value}");
+        }
+    }
+
+    /// <summary>@屏蔽掉落 物品名 true|false — monsters stop (or start again) dropping this item (P2-17 ③, fork). Saved with the database.</summary>
+    class BlockDrop : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "屏蔽掉落";
+        public override int PARAMS_LENGTH => 3;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH || !bool.TryParse(vals[^1], out bool block)) throw new UserCommandException("用法：@屏蔽掉落 物品名 true|false");
+            string name = string.Join(" ", vals.Skip(1).Take(vals.Length - 2));
+            ItemInfo item = SEnvir.GetItemInfo(name) ?? throw new UserCommandException($"找不到物品：{name}");
+            if (item.BlockMonsterDrop == block)
+            {
+                Say.To(player, block ? $"{item.ItemName} 已经是不掉落了" : $"{item.ItemName} 已经是正常掉落了");
+                return;
+            }
+            item.BlockMonsterDrop = block;
+            SEnvir.NoteSystemEdit(item, nameof(ItemInfo.BlockMonsterDrop), block);
+            Say.To(player, block ? $"怪物不再掉落 {item.ItemName}" : $"怪物恢复掉落 {item.ItemName}");
+            SEnvir.Log($"[GM] {player.Name} @屏蔽掉落 {item.ItemName} {block}");
+        }
+    }
+
+    /// <summary>@批量屏蔽掉落 物品名 — blocks the drop of this item and of every item after it in the item list (the fork's
+    /// behaviour: the list is ordered as the database, so this cuts off the newer items).</summary>
+    class BatchBlockDrop : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "批量屏蔽掉落";
+        public override int PARAMS_LENGTH => 2;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH) throw new UserCommandException("用法：@批量屏蔽掉落 物品名（这个物品和它后面的所有物品都不再掉落）");
+            string name = string.Join(" ", vals.Skip(1));
+            int start = SEnvir.ItemInfoList.Binding.ToList().FindIndex(i => i.ItemName == name);
+            if (start < 0) throw new UserCommandException($"找不到物品：{name}");
+            int count = 0;
+            foreach (ItemInfo item in SEnvir.ItemInfoList.Binding.Skip(start))
+            {
+                item.BlockMonsterDrop = true;
+                SEnvir.NoteSystemEdit(item, nameof(ItemInfo.BlockMonsterDrop), true);
+                count++;
+            }
+            Say.To(player, $"共屏蔽 {count} 种物品的掉落（从 {name} 起）");
+            SEnvir.Log($"[GM] {player.Name} @批量屏蔽掉落 {name}: {count}");
+        }
+    }
+
+    /// <summary>@强行邀请入会 账号或角色名 行会名 — puts the account in the guild (out of its old one first); it cannot leave
+    /// by itself (P2-17 ⑥, fork).</summary>
+    class ForceInviteGuild : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "强行邀请入会";
+        public override int PARAMS_LENGTH => 3;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH) throw new UserCommandException("用法：@强行邀请入会 账号或角色名 行会名");
+            CharacterInfo character = SEnvir.GetCharacter(vals[1]);
+            AccountInfo account = Say.Account(vals[1]) ?? character?.Account ?? throw new UserCommandException($"找不到账号或角色：{vals[1]}");
+            string guildName = string.Join(" ", vals.Skip(2));
+            GuildInfo guild = SEnvir.GuildInfoList.Binding.FirstOrDefault(g => string.Equals(g.GuildName, guildName, StringComparison.OrdinalIgnoreCase))
+                ?? throw new UserCommandException($"找不到行会：{guildName}");
+            string error = GuildOps.ForceJoin(account, guild, character);
+            if (error != null) throw new UserCommandException(error);
+            Say.To(player, $"{vals[1]} 已加入行会 {guild.GuildName}（不能自己退出）");
+            SEnvir.Log($"[GM] {player.Name} @强行邀请入会 {vals[1]} {guild.GuildName}");
+        }
+    }
+
+    /// <summary>@强行驱逐离会 账号或角色名 — takes the account out of its guild (P2-17 ⑥, fork).</summary>
+    class ForceLeaveGuild : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "强行驱逐离会";
+        public override int PARAMS_LENGTH => 2;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH) throw new UserCommandException("用法：@强行驱逐离会 账号或角色名");
+            AccountInfo account = Say.Account(vals[1]) ?? SEnvir.GetCharacter(vals[1])?.Account ?? throw new UserCommandException($"找不到账号或角色：{vals[1]}");
+            GuildMemberInfo member = account.GuildMember ?? throw new UserCommandException("这个账号没有加入行会");
+            string why = GuildOps.CannotRemove(member);
+            if (why == "last_leader") throw new UserCommandException("这个账号是行会唯一的会长，先让别人当会长");
+            if (why == "last_member") throw new UserCommandException("这个账号是行会唯一的成员，请解散行会");
+            string name = member.Guild.GuildName;
+            GuildOps.Remove(member, true);
+            Say.To(player, $"{vals[1]} 已离开行会 {name}");
+            SEnvir.Log($"[GM] {player.Name} @强行驱逐离会 {vals[1]} {name}");
+        }
+    }
+
+    /// <summary>@设备黑名单 — the devices refused for wrong GM passwords (P2-17 ⑧).</summary>
+    class BlockedDevices : AbstractCommand<IAdminCommand>
+    {
+        public override string VALUE => "设备黑名单";
+        public override void Action(PlayerObject player) =>
+            Say.List(player, "被封的设备", DeviceBlocks.Current().Select(e => $"{e.Key}（到 {e.UntilUtc.ToLocalTime():MM-dd HH:mm}，{e.Reason}）"));
+    }
+
+    /// <summary>@解除设备 设备码 — lets a blocked device log in again (P2-17 ⑧).</summary>
+    class UnblockDevice : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "解除设备";
+        public override int PARAMS_LENGTH => 2;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH) throw new UserCommandException("用法：@解除设备 设备码（@设备黑名单 列出）");
+            if (!DeviceBlocks.Remove(vals[1])) throw new UserCommandException($"黑名单里没有这个设备：{vals[1]}");
+            Say.To(player, $"设备 {vals[1]} 可以登录了");
+            SEnvir.Log($"[GM] {player.Name} @解除设备 {vals[1]}");
+        }
+    }
+
+    /// <summary>P2-17 ② (fork 怪物攻城): one siege at a time, on the map where it was started.</summary>
+    public static class MonsterSiege
+    {
+        public static Map SiegeMap;
+        public static bool Running => SiegeMap != null;
+
+        /// <summary>Ends the siege: siege monsters go, the map's guards come back, everyone is told. Returns how many monsters went.</summary>
+        public static int End()
+        {
+            var list = SEnvir.Objects.OfType<MonsterObject>().Where(m => m.Siege && !m.Dead).ToList();
+            foreach (MonsterObject mon in list) mon.Despawn();
+            Map map = SiegeMap;
+            SiegeMap = null;
+            map?.CreateGuards();
+            foreach (SConnection con in SEnvir.Connections)
+                con.ReceiveChat($"在各位英雄的英勇奋战下，成功击退了魔物大军，守护了【{map?.Info.Description}】！", MessageType.System);
+            return list.Count;
+        }
+    }
+
+    /// <summary>@开始怪物攻城 (also @开启怪物攻城) — starts a monster siege on the GM's map: its guards leave and everyone is told.</summary>
+    class BeginMonsterSiege : AbstractCommand<IAdminCommand>
+    {
+        public override string VALUE => "开始怪物攻城";
+        public override void Action(PlayerObject player)
+        {
+            if (MonsterSiege.Running) throw new UserCommandException($"怪物攻城已经在【{MonsterSiege.SiegeMap.Info.Description}】开始了，先 @结束怪物攻城");
+            MonsterSiege.SiegeMap = player.CurrentMap;
+            int guards = player.CurrentMap.ClearGuards();
+            foreach (SConnection con in SEnvir.Connections)
+                con.ReceiveChat($"魔物大军兵临城下，勇士们速来【{player.CurrentMap.Info.Description}】集结，守护家园！", MessageType.System);
+            Say.To(player, $"怪物攻城开始：撤下守卫 {guards} 个。用 @怪物攻城 怪物名 数量 [范围] 刷攻城怪");
+            SEnvir.Log($"[GM] {player.Name} @开始怪物攻城 {player.CurrentMap.Info.Description}");
+        }
+    }
+
+    /// <summary>@怪物攻城 怪物名 数量 [范围] — spawns siege monsters around the GM (bosses only while a siege runs).</summary>
+    class MonsterSiegeSpawn : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "怪物攻城";
+        public override int PARAMS_LENGTH => 3;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH) throw new UserCommandException("用法：@怪物攻城 怪物名 数量(1-500) [范围，默认 5]");
+            MonsterInfo info = SEnvir.MonsterInfoList.Binding.FirstOrDefault(m => string.Equals(m.MonsterName, vals[1], StringComparison.OrdinalIgnoreCase))
+                ?? SEnvir.GetMonsterInfo(vals[1]) ?? throw new UserCommandException($"找不到怪物：{vals[1]}");
+            if (!MonsterSiege.Running && info.IsBoss) throw new UserCommandException("没有开始怪物攻城，不能刷首领（先 @开始怪物攻城）");
+            if (!int.TryParse(vals[2], out int amount) || amount < 1 || amount > 500) throw new UserCommandException($"数量要在 1-500 之间：{vals[2]}");
+            int range = vals.Length > 3 && int.TryParse(vals[3], out int r) && r > 0 ? Math.Min(r, 50) : 5;
+            int made = 0;
+            for (int i = 0; i < amount; i++)
+            {
+                MonsterObject mob = MonsterObject.GetMonster(info);
+                mob.Siege = true;
+                if (mob.Spawn(player.CurrentMap, player.CurrentMap.GetRandomLocation(player.CurrentLocation, range))) made++;
+            }
+            Say.To(player, $"刷出攻城怪 {info.MonsterName} × {made}");
+            SEnvir.Log($"[GM] {player.Name} @怪物攻城 {info.MonsterName} {made}");
+        }
+    }
+
+    /// <summary>@结束怪物攻城 — removes the siege monsters, puts the guards back and tells everyone.</summary>
+    class EndMonsterSiege : AbstractCommand<IAdminCommand>
+    {
+        public override string VALUE => "结束怪物攻城";
+        public override void Action(PlayerObject player)
+        {
+            if (!MonsterSiege.Running) throw new UserCommandException("怪物攻城还没有开始");
+            int gone = MonsterSiege.End();
+            Say.To(player, $"怪物攻城结束：清理攻城怪 {gone} 只，守卫已回来");
+            SEnvir.Log($"[GM] {player.Name} @结束怪物攻城: {gone}");
         }
     }
 

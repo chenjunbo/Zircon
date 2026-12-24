@@ -1,4 +1,4 @@
-using Library;
+﻿using Library;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -1303,6 +1303,13 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         string otherAns = await TryVersion(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("someone else")));
         Check(winAns == "good" && macAns == "good", $"VersionPath with several client builds (a;b): each build is let in ({winAns}, {macAns})");
         Check(otherAns == nameof(DisconnectReason.WrongVersion), $"a client of another build is refused ({otherAns}); a missing file in the list is skipped");
+        await using (var b = await GameBot.ConnectAsync(server.GamePort))
+        {
+            await b.WaitAsync<G.CheckVersion>(null, TimeSpan.FromSeconds(10));
+            b.Send(new G.Version { ClientHash = new byte[32] });
+            var bye = await b.WaitAsync<G.Disconnect>(null, TimeSpan.FromSeconds(5));
+            Check(bye.Reason == DisconnectReason.WrongVersion && string.IsNullOrEmpty(bye.UpdateUrl), "P2-16: with no patch site set, the refused client is told none (its Launcher keeps its own)");
+        }
     }
 
     // Patches for other systems, the patch-only port, and the patch's clients let in without editing VersionPath.
@@ -1328,6 +1335,16 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             try { await b.WaitAsync<G.GoodVersion>(null, TimeSpan.FromSeconds(4)); return "good"; } catch (Exception) { }
             try { return (await b.WaitAsync<G.Disconnect>(null, TimeSpan.FromSeconds(2))).Reason.ToString(); } catch (Exception) { return "no answer"; }
         }
+        async Task<string?> UpdateUrl()
+        {
+            await using var b = await GameBot.ConnectAsync(server.GamePort);
+            await b.WaitAsync<G.CheckVersion>(null, TimeSpan.FromSeconds(10));
+            b.Send(new G.Version { ClientHash = new byte[32] });
+            var bye = await b.WaitAsync<G.Disconnect>(null, TimeSpan.FromSeconds(5));
+            return bye.Reason == DisconnectReason.WrongVersion ? bye.UpdateUrl : "reason " + bye.Reason;
+        }
+        string? ownUrl = await UpdateUrl();
+        Check(ownUrl == $"http://127.0.0.1:{patchPort}/patch/", $"P2-16: a refused client is told this server's patch port, at the address it connected to ({ownUrl})");
         string a1 = await TryVersion(Sha(winDll)), a2 = await TryVersion(Sha(Path.Combine(pclient, "Zircon.dll"))), a3 = await TryVersion(Sha(macDllPath));
         Check(a1 == "good" && a2 == "good" && a3 == "good", $"the clients in the patch folders (Windows Zircon.dll, the Mac's Zircon.app) are let in besides VersionPath ({a1}, {a2}, {a3})");
 
@@ -1338,6 +1355,20 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             var res = await server.Http.SendAsync(req); string text = await res.Content.ReadAsStringAsync();
             return string.IsNullOrEmpty(text) ? default : JsonDocument.Parse(text).RootElement.Clone();
         }
+        // P2-16: the patch may live anywhere (another site, cloud storage, a CDN); {host} is the server address.
+        async Task<HttpStatusCode> SetDownloadUrl(string url)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Put, "api/config") { Content = JsonContent.Create(new { values = new Dictionary<string, object> { ["PatchDownloadUrl"] = url } }) };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return (await server.Http.SendAsync(req)).StatusCode;
+        }
+        var setCdn = await SetDownloadUrl("https://cdn.example.com/zircon/{host}/patch");
+        string? cdnUrl = await UpdateUrl();
+        await SetDownloadUrl("ftp://example.com/patch/");
+        string? badUrl = await UpdateUrl();
+        await SetDownloadUrl("");
+        Check(setCdn == HttpStatusCode.OK && cdnUrl == "https://cdn.example.com/zircon/127.0.0.1/patch/" && string.IsNullOrEmpty(badUrl),
+              $"P2-16: PatchDownloadUrl sends the client to another site at once ({{host}} filled in, a slash added); a non-http address is not sent ({cdnUrl}, {badUrl ?? "none"})");
         async Task<JsonElement> Build()
         {
             await Api(HttpMethod.Post, "api/patch/build");
@@ -1926,6 +1957,18 @@ async Task RunGameChecks(TestServer server)
         Check(rm.Status == HttpStatusCode.OK && left != null && (await Guild(gi)).GetProperty("members").GetArrayLength() == 1, "remove a member: their guild window closes");
         var re = await Post($"api/guilds/{gi}/members", new { character = GameCharacter });
         Check(re.Status == HttpStatusCode.OK, "a removed member can be added again at once (no one-day wait for admin removals)");
+        // P2-17 ⑥: a member added as forced (the fork's 强行邀请入会) cannot leave by themselves.
+        int reMember = re.Body.GetProperty("index").GetInt32();
+        await Post($"api/guilds/{gi}/members/{reMember}/remove", new { });
+        var forcedAdd = await Post($"api/guilds/{gi}/members", new { character = GameCharacter, forced = true });
+        bot.Drain<S.Chat>(); bot.Drain<S.GuildInfo>();
+        bot.Send(new C.Chat { Text = "@LEAVEGUILD", LinkedItemIndexes = new List<int>() });
+        S.Chat? refusedLeave = null;
+        try { refusedLeave = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("不能自己退出"), TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+        var forcedDetail = await Guild(gi);
+        Check(forcedAdd.Status == HttpStatusCode.OK && forcedAdd.Body.GetProperty("forced").GetBoolean() && refusedLeave != null
+              && MemberNamed(forcedDetail, GameCharacter).GetProperty("forced").GetBoolean(),
+              "P2-17 ⑥: a member added as forced is marked so, and @LEAVEGUILD is refused (an admin can still remove them)");
         bot.Drain<S.GuildInfo>();
         var dis = await Post($"api/guilds/{gi}/disband", new { });
         var gone = await bot.WaitAsync<S.GuildInfo>(g => g.Guild == null, TimeSpan.FromSeconds(5));
@@ -3110,6 +3153,58 @@ async Task RunGameChecks(TestServer server)
         }
     }
 
+    // P2-11/12: the fork's monsters fight the player. A monster row (one-word name, for @monster) is given the fork's AI
+    // for a moment, spawned in front of the bot with @monster, and the bot sees its attacks. Last before the kick: the hits
+    // may kill the bot.
+    {
+        var meNow = await Me();
+        int fmap = meNow.GetProperty("mapIndex").GetInt32(), fx = meNow.GetProperty("x").GetInt32(), fy = meNow.GetProperty("y").GetInt32();
+        bool safe = (await ItemCall(HttpMethod.Get, $"api/mapview/{fmap}/cell/{fx}/{fy}")).Body.GetProperty("safeZone").ValueKind != JsonValueKind.Null;
+        // The weakest one: a strong row (the first one-word name is Guard) kills the bot before the second fight.
+        var forkRow = (await ItemCall(HttpMethod.Get, "api/db/MonsterInfo?pageSize=500&sort=Level")).Body.GetProperty("items").EnumerateArray()
+            .FirstOrDefault(m => m.GetProperty("MonsterName").GetString() is string n && n.Length > 0 && !n.Contains(' ') && m.GetProperty("Level").GetInt32() >= 1
+                                 && !m.GetProperty("IsBoss").GetBoolean());
+        if (safe || forkRow.ValueKind != JsonValueKind.Object)
+            Console.WriteLine($"  (fork monsters: the bot is in a safe zone or no one-word monster: skipped, safe={safe})");
+        else
+        {
+            int forkIdx = forkRow.GetProperty("index").GetInt32();
+            string forkName = forkRow.GetProperty("MonsterName").GetString()!;
+            int forkAi = forkRow.GetProperty("AI").GetInt32();
+            async Task<List<Library.Network.Packet>> Fight(int ai, TimeSpan watch, Func<List<Library.Network.Packet>, bool>? enough = null)
+            {
+                await ItemCall(HttpMethod.Put, $"api/db/MonsterInfo/{forkIdx}", new { values = new Dictionary<string, object> { ["AI"] = ai } });
+                await ItemCall(HttpMethod.Post, "api/db/save");
+                bot.Drain<S.ObjectMonster>(); bot.Drain<S.ObjectMagic>(); bot.Drain<S.ObjectSpell>(); bot.Drain<S.ObjectAttack>(); bot.Drain<S.ObjectRangeAttack>();
+                var made = await ItemCall(HttpMethod.Post, "api/gm/run", new { character = GameCharacter, command = $"@monster {forkName} 1" });
+                var seen = new List<Library.Network.Packet>();
+                S.ObjectMonster? mob = null;
+                try { mob = await bot.WaitAsync<S.ObjectMonster>(m => m.MonsterIndex == forkIdx, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+                if (made.Status != HttpStatusCode.OK || mob == null) return seen;
+                DateTime until = DateTime.UtcNow + watch;
+                while (DateTime.UtcNow < until)
+                {
+                    try { seen.Add(await bot.WaitAsync<Library.Network.Packet>(p => p is S.ObjectMagic m && m.ObjectID == mob.ObjectID || p is S.ObjectSpell || p is S.ObjectAttack a && a.ObjectID == mob.ObjectID || p is S.ObjectRangeAttack r && r.ObjectID == mob.ObjectID, until - DateTime.UtcNow)); }
+                    catch (TimeoutException) { break; }
+                    if (enough != null && enough(seen)) break;
+                }
+                return seen;
+            }
+            // Qitiandasheng first: it casts every 8 s and strikes each target 1 time in 2 (always below half health), so it
+            // is watched until a strike comes (6 casts: 1 in 64 to see none).
+            var qitian = await Fight(164, TimeSpan.FromSeconds(50), seen => seen.OfType<S.ObjectSpell>().Any(s => s.Effect == SpellEffect.QierBian));
+            Check(qitian.OfType<S.ObjectMagic>().Any(m => m.Type == MagicType.None && m.Cast) && qitian.OfType<S.ObjectSpell>().Any(s => s.Effect == SpellEffect.QierBian),
+                  $"Qitiandasheng (AI 164) casts and drops a Qierbian strike on the bot ({string.Join(", ", qitian.Select(p => p is S.ObjectSpell s ? "spell " + s.Effect : p is S.ObjectMagic m ? "magic " + m.Type : p.GetType().Name))})");
+            await ItemCall(HttpMethod.Post, "api/gm/run", new { character = GameCharacter, command = "@clearmap" });
+            var bird = await Fight(153, TimeSpan.FromSeconds(10), seen => seen.Count > 0);
+            Check(bird.OfType<S.ObjectMagic>().Any(m => m.Type is MagicType.IgyuCyclone or MagicType.IgyuScorchedEarth) || bird.OfType<S.ObjectAttack>().Any(),
+                  $"FireBird (AI 153) attacks: IgyuCyclone, scorched earth or its claw ({string.Join(", ", bird.Select(p => p is S.ObjectMagic m ? "magic " + m.Type : p.GetType().Name))})");
+            await ItemCall(HttpMethod.Post, "api/gm/run", new { character = GameCharacter, command = "@clearmap" });
+            await ItemCall(HttpMethod.Put, $"api/db/MonsterInfo/{forkIdx}", new { values = new Dictionary<string, object> { ["AI"] = forkAi } });
+            await ItemCall(HttpMethod.Post, "api/db/save");
+        }
+    }
+
     // Chat ban while online, then kick.
     Check((await Post($"api/accounts/{accountIdx}/chat-ban", new { minutes = 5 })).Status == HttpStatusCode.OK, "chat ban an online account");
     Check((await Post($"api/characters/{idx}/kick", new { })).Status == HttpStatusCode.NoContent, "kick returns 204");
@@ -3491,6 +3586,70 @@ async Task RunGameChecks(TestServer server)
         Check((await Gm(gm, $"@身份 {GameEmail} 国王")).Contains("级别不正确"), "@身份 rejects an unknown level");
         await Gm(gm, $"@管理 {GameEmail} 普通玩家");
         Check(AccountLevel((await ItemCall(HttpMethod.Get, $"api/accounts/{accountIdx}")).Body) == 0, "@管理 is the fork's other name for @身份");
+
+        // P2-17 ②: monster siege on the GM's map.
+        var siegeMob = (await ItemCall(HttpMethod.Get, "api/db/MonsterInfo?pageSize=500&sort=Level")).Body.GetProperty("items").EnumerateArray()
+            .FirstOrDefault(m => m.GetProperty("MonsterName").GetString() is string n && n.Length > 0 && !n.Contains(' ') && m.GetProperty("Level").GetInt32() >= 1 && !m.GetProperty("IsBoss").GetBoolean());
+        if (siegeMob.ValueKind == JsonValueKind.Object)
+        {
+            string siegeName = siegeMob.GetProperty("MonsterName").GetString()!;
+            string notStarted = await Gm(gm, "@结束怪物攻城");
+            string begin = await Gm(gm, "@开启怪物攻城");
+            string twice = await Gm(gm, "@开始怪物攻城");
+            string spawn = await Gm(gm, $"@怪物攻城 {siegeName} 3 4");
+            string siegeBadCount = await Gm(gm, $"@怪物攻城 {siegeName} 0");
+            string end = await Gm(gm, "@结束怪物攻城");
+            Check(notStarted.Contains("还没有开始") && begin.Contains("怪物攻城开始") && begin.Contains("魔物大军") && twice.Contains("已经在")
+                  && spawn.Contains("× 3") && siegeBadCount.Contains("1-500") && end.Contains("清理攻城怪 3 只") && end.Contains("击退了魔物大军"),
+                  $"P2-17 ②: @开启怪物攻城 / @怪物攻城 / @结束怪物攻城 start a siege (guards leave, everyone told), spawn 3 and clear them ({begin.Replace('\n', ' ')} / {spawn} / {end.Replace('\n', ' ')})");
+        }
+        else Console.WriteLine("  (P2-17 ②: no plain monster: skipped)");
+
+        // P2-17 ① ③: @大BOSS暴击 and @屏蔽掉落 / @批量屏蔽掉落 (fork).
+        string critShown = await Gm(gm, "@大BOSS暴击");
+        string critSet = await Gm(gm, "@大BOSS暴击 5");
+        string critBad = await Gm(gm, "@大BOSS暴击 500");
+        string critShownAfter = await Gm(gm, "@大BOSS暴击");
+        await Gm(gm, "@大BOSS暴击 1");
+        Check(critShown.Contains("1%") && critSet.Contains("改为 5%") && critBad.Contains("用法") && critShownAfter.Contains("5%"),
+              $"P2-17 ①: @大BOSS暴击 shows and sets the big-boss crit chance, 0-100 ({critShown} / {critSet})");
+        var dropItems = (await ItemCall(HttpMethod.Get, "api/db/ItemInfo?pageSize=20&desc=true")).Body.GetProperty("items").EnumerateArray().Reverse().ToList();
+        // Names used by one item only: the commands take a name, and several items share some (Containment).
+        var lastTwo = new List<JsonElement>();
+        foreach (var cand in Enumerable.Reverse(dropItems))
+        {
+            if (cand.GetProperty("ItemName").GetString() is not string cn || cn.Length == 0 || cn.Contains(' ')) continue;
+            int same = (await ItemCall(HttpMethod.Get, $"api/db/ItemInfo?q={Uri.EscapeDataString(cn)}&pageSize=500")).Body.GetProperty("items").EnumerateArray()
+                .Count(i => string.Equals(i.GetProperty("ItemName").GetString(), cn, StringComparison.OrdinalIgnoreCase));
+            if (same != 1) continue;
+            lastTwo.Insert(0, cand);
+            if (lastTwo.Count == 2) break;
+        }
+        if (lastTwo.Count == 2)
+        {
+            string firstName = lastTwo[0].GetProperty("ItemName").GetString()!;
+            int firstIdx = lastTwo[0].GetProperty("index").GetInt32(), lastIdx = lastTwo[1].GetProperty("index").GetInt32();
+            async Task<bool> Blocked(int idx) => (await ItemCall(HttpMethod.Get, $"api/db/ItemInfo/{idx}")).Body.GetProperty("row").GetProperty("BlockMonsterDrop").GetBoolean();
+            string blockOne = await Gm(gm, $"@屏蔽掉落 {firstName} true");
+            bool oneBlocked = await Blocked(firstIdx), otherFree = !await Blocked(lastIdx);
+            await Gm(gm, $"@屏蔽掉落 {firstName} false");
+            bool unblocked = !await Blocked(firstIdx);
+            string unknown = await Gm(gm, "@屏蔽掉落 没有这个物品 true");
+            Check(blockOne.Contains("不再掉落") && oneBlocked && otherFree && unblocked && unknown.Contains("找不到"),
+                  $"P2-17 ③: @屏蔽掉落 blocks one item's drop and lifts it again ({blockOne}; blocked {oneBlocked}, other free {otherFree}, lifted {unblocked}; {unknown})");
+            // @批量屏蔽掉落: that item and every item after it in the list (the fork's behaviour).
+            string batch = await Gm(gm, $"@批量屏蔽掉落 {firstName}");
+            bool bothBlocked = await Blocked(firstIdx) && await Blocked(lastIdx);
+            bool earlierFree = !await Blocked(dropItems[0].GetProperty("index").GetInt32()) || dropItems[0].GetProperty("index").GetInt32() >= firstIdx;
+            foreach (var it in dropItems.Where(i => i.GetProperty("index").GetInt32() >= firstIdx))
+                await ItemCall(HttpMethod.Put, $"api/db/ItemInfo/{it.GetProperty("index").GetInt32()}", new { values = new Dictionary<string, object> { ["BlockMonsterDrop"] = false } });
+            await ItemCall(HttpMethod.Post, "api/db/save"); // the running game gets the editor's values
+            string afterSave = await Gm(gm, $"@屏蔽掉落 {firstName} false"); // already lifted in the game: says so, changes nothing
+            bool dropsCleared = !await Blocked(firstIdx) && !await Blocked(lastIdx);
+            Check(batch.Contains("共屏蔽") && bothBlocked && earlierFree && dropsCleared && afterSave.Contains("已经是正常掉落"),
+                  $"P2-17 ③: @批量屏蔽掉落 blocks that item and the ones after it, not the ones before; the editor sees GM changes, and its save lifts them in the game ({batch}; {bothBlocked} {earlierFree} {dropsCleared}; {afterSave})");
+        }
+        else Console.WriteLine("  (P2-17 ③: fewer than two one-word items: skipped)");
 
         Check((await Gm(gm, $"@修改密码 {GameEmail} ab")).Contains("密码要"), "@修改密码 checks the password rules");
         string pw = await Gm(gm, $"@修改密码 {GameEmail} BotPass7");

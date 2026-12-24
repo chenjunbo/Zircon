@@ -69,6 +69,7 @@ namespace Server.WebAdmin
             app.StartAsync().GetAwaiter().GetResult();
             _app = app;
             StatsHistory.Start(); // P5-13 item 10: samples for the trend charts
+            SEnvir.SystemEditedInGame = DbEditor.NoteGameEdit; // P2-17: GM edits reach the editor's copy
 
             SEnvir.Log($"Web admin started: http://{address}:{Config.WebAdminPort}/");
             if (patchAddress != null) SEnvir.Log($"Patch download started: http://{patchAddress}:{patchPort}/patch/");

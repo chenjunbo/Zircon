@@ -37,6 +37,7 @@ namespace Server.Envir.Commands
             ["清理地图"] = "CLEARMAP",
             ["清空背包"] = "CLEARBAG",
             ["刷怪"] = "MONSTER",
+            ["开启怪物攻城"] = "开始怪物攻城", // P2-17 ②, the fork's other name
             ["GM状态"] = "GAMEMASTER",
             ["观察者"] = "OBSERVER",
             ["无敌"] = "SUPERMAN",

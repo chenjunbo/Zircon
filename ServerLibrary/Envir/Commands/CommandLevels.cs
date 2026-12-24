@@ -41,6 +41,9 @@ namespace Server.Envir.Commands
             ["修改密码"] = GMLevel.Supervisor, // only accounts below the GM's own level, or their own
             // fork: 运营者
             ["清理怪物"] = GMLevel.Operator,
+            ["开始怪物攻城"] = GMLevel.Operator, // P2-17 ②
+            ["怪物攻城"] = GMLevel.Operator,
+            ["结束怪物攻城"] = GMLevel.Operator,
         };
 
         public static GMLevel Required(string command) => command != null && Levels.TryGetValue(command, out GMLevel level) ? level : GMLevel.Admin;

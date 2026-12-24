@@ -59,7 +59,39 @@ namespace Server.Models
             if (CurrentMap == null) return "不在地图上。";
             if (MapBlocksAutoHunt(CurrentMap.Info)) return "这张地图不允许挂机。";
             if (InSafeZone) return "安全区里不能挂机。";
+            if (Config.AutoHuntTimeLimited)
+            {
+                AutoHuntMonthReset(Character.Account, SEnvir.Now);
+                if (Character.Account.AutoTime <= 0) return "挂机时间用完了，使用挂机时长卡可以增加。";
+            }
             return null;
+        }
+
+        private DateTime AutoHuntTimeTick;
+
+        /// <summary>P2-17 ⑩ (fork ProcessDetectionMonth): hunting time is cleared when a new month starts. An account that never
+        /// had the month recorded only gets it recorded (so time bought before is kept). True when it was cleared.</summary>
+        public static bool AutoHuntMonthReset(AccountInfo account, DateTime now)
+        {
+            if (account.FlashTime == DateTime.MinValue || account.FlashTime == DateTime.MaxValue) { account.FlashTime = now; return false; }
+            if (account.FlashTime.Year == now.Year && account.FlashTime.Month == now.Month) return false;
+            account.AutoTime = 0;
+            account.FlashTime = now;
+            return true;
+        }
+
+        /// <summary>"1 小时 5 分" style text of hunting time.</summary>
+        public static string AutoHuntTimeText(long seconds) =>
+            seconds >= 3600 ? $"{seconds / 3600} 小时 {seconds % 3600 / 60} 分" : seconds >= 60 ? $"{seconds / 60} 分 {seconds % 60} 秒" : $"{Math.Max(0, seconds)} 秒";
+
+        /// <summary>P2-17 ⑩: a consumable of shape 29 adds its Durability in seconds of hunting time.</summary>
+        public void AddAutoHuntTime(int seconds)
+        {
+            AutoHuntMonthReset(Character.Account, SEnvir.Now);
+            Character.Account.AutoTime += Math.Max(0, seconds);
+            Connection.ReceiveChatWithObservers(con => Config.AutoHuntTimeLimited
+                ? $"挂机时间增加 {AutoHuntTimeText(seconds)}，现在还有 {AutoHuntTimeText(Character.Account.AutoTime)}（每月 1 日清零）"
+                : $"挂机时间增加 {AutoHuntTimeText(seconds)}（这个服务器的挂机现在不限时）", MessageType.System);
         }
 
         public static bool MapBlocksAutoHunt(MapInfo map)
@@ -104,7 +136,9 @@ namespace Server.Models
             AutoHuntTarget = null;
             AutoHuntPath = null;
             AutoHuntNextStep = SEnvir.Now;
-            Enqueue(AutoHuntPacket(Character.AutoHuntRange > 0 ? $"开始挂机：在 ({AutoHuntCenter.X},{AutoHuntCenter.Y}) 周围 {Character.AutoHuntRange} 格内。" : "开始挂机。"));
+            AutoHuntTimeTick = SEnvir.Now;
+            string left = Config.AutoHuntTimeLimited ? $"剩余挂机时间 {AutoHuntTimeText(Character.Account.AutoTime)}。" : "";
+            Enqueue(AutoHuntPacket((Character.AutoHuntRange > 0 ? $"开始挂机：在 ({AutoHuntCenter.X},{AutoHuntCenter.Y}) 周围 {Character.AutoHuntRange} 格内。" : "开始挂机。") + left));
         }
 
         /// <summary>Stops auto-hunt (when running) and tells the client why.</summary>
@@ -180,6 +214,18 @@ namespace Server.Models
             if (Dead) { StopAutoHunt("角色死亡，挂机已停止。"); return; }
             if (CurrentMap != AutoHuntMap) { StopAutoHunt("换了地图，挂机已停止。"); return; }
             if (MapBlocksAutoHunt(CurrentMap.Info)) { StopAutoHunt("这张地图不允许挂机。"); return; }
+            if (Config.AutoHuntTimeLimited) // P2-17 ⑩: whole seconds used up
+            {
+                long used = (long)(SEnvir.Now - AutoHuntTimeTick).TotalSeconds;
+                if (used > 0)
+                {
+                    AutoHuntTimeTick = AutoHuntTimeTick.AddSeconds(used);
+                    if (AutoHuntMonthReset(Character.Account, SEnvir.Now)) { StopAutoHunt("新的月份开始，挂机时间已清零。"); return; }
+                    Character.Account.AutoTime = Math.Max(0, Character.Account.AutoTime - used);
+                }
+                if (Character.Account.AutoTime <= 0) { StopAutoHunt("挂机时间用完了，挂机已停止。"); return; }
+            }
+            else AutoHuntTimeTick = SEnvir.Now;
             if (Character.AutoHuntStopHp > 0 && Stats[Stat.Health] > 0 && CurrentHP * 100L < (long)Stats[Stat.Health] * Character.AutoHuntStopHp)
             {
                 StopAutoHunt($"生命低于 {Character.AutoHuntStopHp}%，挂机已停止。");

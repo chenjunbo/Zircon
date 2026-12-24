@@ -25,12 +25,25 @@ namespace Server.WebAdmin
         public record ChatBanRequest(int Minutes);
         public record FlagsRequest(bool? Admin, bool? Observer, bool? Activated, int? GmLevel = null);
         public record PasswordRequest(string Password);
+        public record DeviceRequest(string Key);
 
         public static void Map(IEndpointRouteBuilder app)
         {
             var accounts = app.MapGroup("/api/accounts").RequireAuthorization();
             accounts.MapGet("", (string q, string filter, int? page, int? pageSize) => GameThread.Run(() => List(q, filter, page, pageSize)));
             accounts.MapGet("/{index:int}", (int index) => GameThread.Run(() => Details(index)));
+            // P2-17 ⑧: devices refused after wrong GM passwords.
+            accounts.MapGet("/blocked-devices", () => GameThread.Run(() => Results.Ok(new
+            {
+                enabled = Config.AdminDeviceBlock,
+                items = DeviceBlocks.Current().Select(e => new { key = e.Key, until = e.UntilUtc, reason = e.Reason }).ToList(),
+            })));
+            accounts.MapPost("/blocked-devices/remove", (DeviceRequest body, HttpContext context) => GameThread.Run(() =>
+            {
+                if (!DeviceBlocks.Remove(body?.Key)) return GameThread.NotFound("Device");
+                SEnvir.Log($"[Web Admin] Device {body.Key} unblocked; by {GameThread.Who(context)}");
+                return Results.Ok(new { removed = body.Key });
+            }));
             accounts.MapPost("/{index:int}/ban", (int index, BanRequest body, HttpContext context) => GameThread.Run(() => Ban(index, body, context)));
             accounts.MapPost("/{index:int}/unban", (int index, HttpContext context) => GameThread.Run(() => Unban(index, context)));
             accounts.MapPost("/{index:int}/chat-ban", (int index, ChatBanRequest body, HttpContext context) => GameThread.Run(() => ChatBan(index, body, context)));
@@ -123,6 +136,7 @@ namespace Server.WebAdmin
                 gold = Amount(a, CurrencyType.Gold),
                 gameGold = Amount(a, CurrencyType.GameGold),
                 huntGold = Amount(a, CurrencyType.HuntGold),
+                autoHuntSeconds = Config.AutoHuntTimeLimited ? a.AutoTime : (long?)null, // P2-17 ⑩
                 characterList = a.Characters
                     .OrderBy(c => c.Deleted).ThenByDescending(c => c.Level)
                     .Select(c => new

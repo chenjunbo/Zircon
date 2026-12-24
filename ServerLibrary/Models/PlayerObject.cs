@@ -5445,6 +5445,12 @@ namespace Server.Models
 
             GuildMemberInfo info = Character.Account.GuildMember;
 
+            if (info.Forced) // P2-17 ⑥
+            {
+                Connection.ReceiveChatWithObservers(con => $"你是管理员加入行会 {info.Guild?.GuildName} 的，不能自己退出", MessageType.System);
+                return;
+            }
+
             if ((Character.Account.GuildMember.Permission & GuildPermission.Leader) == GuildPermission.Leader && info.Guild.Members.Count > 1 && info.Guild.Members.FirstOrDefault(x => x.Index != info.Index && (x.Permission & GuildPermission.Leader) == GuildPermission.Leader) == null)
             {
                 Connection.ReceiveChatWithObservers(con => con.Language.GuildLeaveFailed, MessageType.System);
@@ -7145,9 +7151,14 @@ namespace Server.Models
                             Enqueue(new S.ItemStatsRefreshed { Slot = (int)EquipmentSlot.Weapon, GridType = GridType.Equipment, NewStats = new Stats(weapon.Stats) });
                             RefreshStats();
                             break;
+                        case 29: // P2-17 ⑩ (fork): auto-hunt time card, Durability = seconds
+                            AddAutoHuntTime(item.Info.Durability);
+                            break;
                     }
 
-                    if (item.Info.ItemEffect != ItemEffect.ElixirOfPurification || UseItemTime < SEnvir.Now)
+                    if (item.Info.Shape == 29)
+                        UseItemTime = SEnvir.Now.AddMilliseconds(250); // Durability is the hunting time here, not a cooldown
+                    else if (item.Info.ItemEffect != ItemEffect.ElixirOfPurification || UseItemTime < SEnvir.Now)
                         UseItemTime = SEnvir.Now.AddMilliseconds(item.Info.Durability);
                     else
                         UseItemTime = UseItemTime.AddMilliseconds(item.Info.Durability);
@@ -10425,6 +10436,7 @@ namespace Server.Models
                 }
 
                 UserItem item = SEnvir.CreateFreshItem(check);
+                if (Config.NpcGoodsUsed) SEnvir.MakeSecondHand(item, good.Rate); // P2-17 ⑤
 
                 if (p.GuildFunds)
                 {

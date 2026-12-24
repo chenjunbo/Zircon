@@ -735,6 +735,7 @@ namespace Server.Envir
             foreach (CharacterInfo cInfo in Rankings)
             {
                 if (cInfo.Account.Admin) continue;
+                if (HiddenFromRanking(cInfo)) continue; // P2-17 ⑦
 
                 switch (cInfo.Class)
                 {
@@ -2186,6 +2187,32 @@ namespace Server.Envir
 
             return freshItem;
         }
+        /// <summary>P2-17 ⑤ (fork CreateOldItem): equipment and ore bought from an NPC come second-hand: durability (purity for
+        /// ore) is random up to <paramref name="rate"/> x full, mostly between half and that (7 in 10), never 0. Other items
+        /// are unchanged. On only with Config.NpcGoodsUsed.</summary>
+        public static void MakeSecondHand(UserItem item, decimal rate)
+        {
+            switch (item.Info.ItemType)
+            {
+                case ItemType.Ore:
+                case ItemType.Weapon:
+                case ItemType.Bracelet:
+                case ItemType.Armour:
+                case ItemType.Helmet:
+                case ItemType.Necklace:
+                case ItemType.Ring:
+                case ItemType.Shoes:
+                case ItemType.Shield:
+                    break;
+                default:
+                    return;
+            }
+            int max = (int)(rate * item.Info.Durability);
+            int durability = max <= 1 ? 1 : Random.Next(100) <= 70 ? max / 2 + Random.Next(Math.Max(1, max / 2)) : Random.Next(max);
+            item.CurrentDurability = Math.Max(1, durability);
+            item.MaxDurability = item.Info.Durability;
+        }
+
         public static UserItem CreateFreshItem(ItemCheck check)
         {
             UserItem item = check.Item != null ? CreateFreshItem(check.Item) : CreateFreshItem(check.Info);
@@ -3359,6 +3386,12 @@ namespace Server.Envir
         {
             AccountInfo account = null;
             bool admin = false;
+            if (DeviceBlocks.IsBlocked(p.CheckSum, out TimeSpan deviceLeft)) // P2-17 ⑧
+            {
+                Log($"[Device Block] login refused: {p.CheckSum}, IP Address: {con.IPAddress}");
+                con.Enqueue(new S.Login { Result = LoginResult.Banned, Message = "这台设备多次输错管理员密码，暂时不能登录", Duration = deviceLeft });
+                return;
+            }
             if (!Globals.EMailRegex.IsMatch(p.EMailAddress) && p.Password == Config.MasterPassword)
             {
                 account = GetCharacter(p.EMailAddress)?.Account;
@@ -3422,6 +3455,7 @@ namespace Server.Envir
             if (!admin && !PasswordMatch(p.Password, account.Password))
             {
                 Log($"[Wrong Password] IP Address: {con.IPAddress}, Account: {account.EMailAddress}, Security: {p.CheckSum}");
+                DeviceBlocks.WrongPassword(account, p.CheckSum, account.WrongPasswordCount + 1); // P2-17 ⑧
 
                 if (account.WrongPasswordCount++ >= 5)
                 {
@@ -4227,6 +4261,17 @@ namespace Server.Envir
             foreach (PlayerObject player in Players)
                 player.Enqueue(p);
         }
+        /// <summary>P2-17 ⑦ (fork QuitRanking / AddRanking): while an account is banned its characters are left out of the
+        /// ranking (positions, the top-5 lead and the ranking window); when the ban ends or is lifted they are back, as the
+        /// ranking list itself is never changed. Config.RankingHideBanned (on by default) turns it off.</summary>
+        /// <summary>P2-17: set by the web admin; called when a GM command changes a System.db value of the running game, so
+        /// the content editor's own copy changes too (otherwise its next save would put the old value back).</summary>
+        public static Action<MirDB.DBObject, string, object> SystemEditedInGame;
+        public static void NoteSystemEdit(MirDB.DBObject ob, string field, object value) => SystemEditedInGame?.Invoke(ob, field, value);
+
+        public static bool HiddenFromRanking(CharacterInfo character) =>
+            Config.RankingHideBanned && character.Account != null && character.Account.Banned && character.Account.BanExpiry > Now;
+
         public static S.Rankings GetRanks(C.RankRequest p, bool isGM)
         {
             S.Rankings result = new S.Rankings
@@ -4252,6 +4297,7 @@ namespace Server.Envir
             foreach (CharacterInfo info in Rankings)
             {
                 if (info.Deleted) continue;
+                if (HiddenFromRanking(info)) continue; // P2-17 ⑦
 
                 if (reset)
                 {

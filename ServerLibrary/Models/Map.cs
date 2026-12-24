@@ -119,8 +119,28 @@ namespace Server.Models
             LastPlayer = SEnvir.Now;
         }
 
-        private void CreateGuards()
+        /// <summary>The map's guards (GuardInfo), so a monster siege can take them away and put them back (P2-17 ②).</summary>
+        public List<MonsterObject> Guards { get; } = new List<MonsterObject>();
+
+        /// <summary>P2-17 ② (fork ClearGuards): despawns the map's guards; returns how many.</summary>
+        public int ClearGuards()
         {
+            int count = 0;
+            foreach (MonsterObject guard in Guards.ToList())
+            {
+                if (guard.Node == null) continue;
+                guard.Despawn();
+                count++;
+            }
+            Guards.Clear();
+            return count;
+        }
+
+        /// <summary>Spawns the guards that are not there (all of them at load, or after <see cref="ClearGuards"/>).</summary>
+        public void CreateGuards()
+        {
+            Guards.RemoveAll(g => g.Node == null);
+            if (Guards.Count > 0) return;
             foreach (GuardInfo info in Info.Guards)
             {
                 if (info.Monster == null)
@@ -137,6 +157,7 @@ namespace Server.Models
                     SEnvir.Log($"Failed to spawn Guard Map:{Info.Description}, Location: {info.X}, {info.Y}");
                     continue;
                 }
+                Guards.Add(mob);
             }
         }
 

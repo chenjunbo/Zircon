@@ -292,6 +292,18 @@ namespace Server.Envir
                 SystemDatabaseVersion = SEnvir.Session?.RefreshSystemVersion(),
             });
         }
+        /// <summary>The address of this server as the client reached it (for {host} in the patch address).</summary>
+        private string LocalHost()
+        {
+            try
+            {
+                if (Client?.Client?.LocalEndPoint is not System.Net.IPEndPoint ep) return null;
+                System.Net.IPAddress address = ep.Address.IsIPv4MappedToIPv6 ? ep.Address.MapToIPv4() : ep.Address;
+                return address.ToString();
+            }
+            catch (Exception) { return null; }
+        }
+
         public void Process(G.Version p)
         {
             if (Stage != GameStage.None) return;
@@ -300,8 +312,9 @@ namespace Server.Envir
             bool allowed = Config.ClientHashes.Count == 0 ? Functions.IsMatch(Config.ClientHash, p.ClientHash) : Config.ClientHashes.Exists(h => Functions.IsMatch(h, p.ClientHash));
             if (!allowed)
             {
-                SEnvir.Log($"[Version] Wrong client version from {IPAddress}");
-                SendDisconnect(new G.Disconnect { Reason = DisconnectReason.WrongVersion });
+                string updateUrl = Config.PatchUrlFor(LocalHost());
+                SEnvir.Log($"[Version] Wrong client version from {IPAddress}" + (updateUrl != null ? $"; patch at {updateUrl}" : ""));
+                SendDisconnect(new G.Disconnect { Reason = DisconnectReason.WrongVersion, UpdateUrl = updateUrl });
                 return;
             }
 
@@ -900,7 +913,7 @@ namespace Server.Envir
 
                 foreach (CharacterInfo rankingInfo in SEnvir.Rankings)
                 {
-                    if (rankingInfo.Deleted) continue;
+                    if (rankingInfo.Deleted || SEnvir.HiddenFromRanking(rankingInfo)) continue;
 
                     position++;
 

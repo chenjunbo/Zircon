@@ -520,6 +520,38 @@ namespace Server.DBModels
         private bool _ItemBot;
 
 
+        /// <summary>P2-17 ⑩: auto-hunt seconds left (Config.AutoHuntTimeLimited). Same name as the fork's field, so converted
+        /// accounts keep it; <see cref="FlashTime"/> is the month it was last cleared (the fork's name too).</summary>
+        public long AutoTime
+        {
+            get { return _AutoTime; }
+            set
+            {
+                if (_AutoTime == value) return;
+
+                var oldValue = _AutoTime;
+                _AutoTime = value;
+
+                OnChanged(oldValue, value, "AutoTime");
+            }
+        }
+        private long _AutoTime;
+
+        public DateTime FlashTime
+        {
+            get { return _FlashTime; }
+            set
+            {
+                if (_FlashTime == value) return;
+
+                var oldValue = _FlashTime;
+                _FlashTime = value;
+
+                OnChanged(oldValue, value, "FlashTime");
+            }
+        }
+        private DateTime _FlashTime;
+
         public DateTime GuildTime
         {
             get { return _GuildTime; }

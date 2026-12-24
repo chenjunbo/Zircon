@@ -41,7 +41,7 @@ namespace Server.WebAdmin
             int rank = 0, total = 0;
             foreach (CharacterInfo c in SEnvir.Rankings)
             {
-                if (c.Deleted || !Fits(c, filter)) continue;
+                if (c.Deleted || !Fits(c, filter) || SEnvir.HiddenFromRanking(c)) continue;
                 rank++;
                 if (onlineOnly && c.Player == null) continue;
                 total++;

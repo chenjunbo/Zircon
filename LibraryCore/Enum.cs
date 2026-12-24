@@ -477,7 +477,9 @@ namespace Library
         [Description("Loot Box")]
         LootBox = 36,
         [Description("Gem")]
-        SocketGem = 37
+        SocketGem = 37,
+        /// <summary>P2-15: the fork's 法宝 (talisman) items (its 28, which is Costume here); not used by its server code.</summary>
+        Fabao = 38,
     }
 
     public enum MirAction : byte
@@ -607,6 +609,8 @@ namespace Library
         Consignment,
         Socketing,
         SocketCombine,
+
+        KuijiaFenjie, // P2-15: the fork's armour-breakdown dialog name (unused by its code), kept for converted NPC pages
     }
 
     public enum MagicSchool
@@ -877,6 +881,29 @@ namespace Library
 
         PinkFireBall = 530,
         GreenSludgeBall = 540,
+
+        // P2-12: the fork's monster spells (same numbers as the fork, so its database converts as is)
+        IgyuScorchedEarth = 552,
+        IgyuCyclone = 553,
+        Qierbian = 554,
+
+        // P2-13: the fork's player skills that upstream lacks (fork-content audit). AdvancedBloodyFlower and AdvancedRenounce
+        // have logic in the fork (ported in ServerLibrary/Models/Magics); the others are only names in the fork (no logic
+        // there either), kept so the converted MagicInfo rows do not turn into other skills.
+        SwirlingBlade = 560,
+        ReigningStep = 561,
+        MaelstromBlade = 562,
+        RayOfLight = 563,
+        BurstOfEnergy = 564,
+        ShieldOfPreservation = 565,
+        RetrogressionOfEnergy = 566,
+        FuryBlast = 567,
+        TempestOfUnstableEnergy = 568,
+        AdvancedRenounce = 569,
+        DragonBreath = 570,
+        MassTransparency = 571,
+        GreaterHolyStrike = 572,
+        AdvancedBloodyFlower = 573,
 
         DragonCharge = 700,
         RisingStrike = 701,
@@ -1421,7 +1448,87 @@ namespace Library
 
 
         //Flag
-        CastleFlag = 1000
+        CastleFlag = 1000,
+
+        // P2-14: the Chinese fork's monster looks (names as in its Enum.cs; converted fork data maps to these by name).
+        // Drawing them needs the fork's client art (Mon-61...), see the roadmap; until then they show nothing.
+        InfernalGuardian = 2001,
+        InfernalWarrior = 2002,
+        LobsterSpawn = 2003,
+        Taishan01 = 2004,
+        Taishan02 = 2005,
+        Taishan03 = 2006,
+        Taishan04 = 2007,
+        Taishan05 = 2008,
+        Taishan06 = 2009,
+        Taishan07 = 2010,
+        Yuehe00 = 2011,
+        Yuehe01 = 2012,
+        Yuehe02 = 2013,
+        Yuehe03 = 2014,
+        Yuehe04 = 2015,
+        Yuehe05 = 2016,
+        Yuehe06 = 2017,
+        Dashewan = 2018,
+        GardenSoldier = 2019,
+        GardenDefender = 2020,
+        RedBlossom = 2021,
+        BlueBlossom = 2022,
+        FireBird = 2023,
+        Taohua06 = 2024,
+        Taohua07 = 2025,
+        Taohua08 = 2026,
+        Taohua09 = 2027,
+        Benma01 = 2028,
+        Benma02 = 2029,
+        Benma03 = 2030,
+        Qinling01 = 2031,
+        Qinling02 = 2032,
+        Qinling03 = 2033,
+        Qinling04 = 2034,
+        Companion_Snow = 2035,
+        CrazedPrimate = 2036,
+        HellBringer = 2037,
+        YurinMon0 = 2038,
+        YurinMon1 = 2039,
+        WhiteBeardedTiger = 2040,
+        BlackBeardedTiger = 2041,
+        HardenedRhino = 2042,
+        Mammoth = 2043,
+        CursedSlave1 = 2044,
+        CursedSlave2 = 2045,
+        CursedSlave3 = 2046,
+        PoisonousGolem = 2047,
+        Huanjingsamll = 2048,
+        Huolong = 2049,
+        Luwang = 2050,
+        Yangling = 2051,
+        Zhandouji = 2052,
+        Wolong1 = 2053,
+        Wolong3 = 2054,
+        Wolong4 = 2055,
+        Wolong5 = 2056,
+        ShengdanMan = 2057,
+        ShengdanTree = 2058,
+        Yanhua = 2059,
+        Nian = 2060,
+        Bindu = 2061,
+        Qitiandashen = 2062,
+        NewSenlingXueren = 2063,
+        红狐 = 2064,
+        白狐 = 2065,
+        黄狐 = 2066,
+        镜中仙 = 2067,
+        五雷使 = 2068,
+        白泽 = 2069,
+        混沌 = 2070,
+        Mon63_1 = 2071,
+        Mon63_2 = 2072,
+        Mon63_5 = 2073,
+        Mon63_6 = 2074,
+        Mon63_7 = 2075,
+        Mon63_8 = 2076,
+        Mon63_9 = 2077,
     }
 
 
@@ -1576,7 +1683,9 @@ namespace Library
 
         MonsterDeathCloud,
 
-        ZombieHole
+        ZombieHole,
+
+        QierBian, // P2-12: the fork's Qitiandasheng ground strike (appended: values are sent to clients)
     }
 
 

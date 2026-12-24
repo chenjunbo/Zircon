@@ -45,6 +45,35 @@
     listPanel.append(summary, tableWrap, pager);
     root.appendChild(listPanel);
 
+    // ---- blocked devices (P2-17 ⑧): refused after wrong GM passwords ----
+    const devPanel = el('section', 'panel');
+    devPanel.hidden = true;
+    root.appendChild(devPanel);
+    async function loadDevices() {
+      let r;
+      try { r = await Api.get('api/accounts/blocked-devices'); } catch { devPanel.hidden = true; return; }
+      devPanel.replaceChildren();
+      if (!r.items.length) { devPanel.hidden = true; return; }
+      devPanel.hidden = false;
+      devPanel.appendChild(el('h2', null, t('acc.devices', { n: r.items.length })));
+      devPanel.appendChild(el('p', 'muted', t('acc.devicesHint')));
+      const tw = el('div', 'table-wrap'), tb = el('table', 'grid'), hd = el('thead'), th = el('tr'), bd = el('tbody');
+      for (const h of ['acc.deviceKey', 'acc.deviceUntil', 'acc.deviceReason', '']) th.appendChild(el('th', null, h ? t(h) : ''));
+      hd.appendChild(th);
+      for (const d of r.items) {
+        const unblock = button(t('acc.deviceUnblock'));
+        Ui.confirmClick(unblock, async () => {
+          try { await Api.post('api/accounts/blocked-devices/remove', { key: d.key }); } catch { /* gone already */ }
+          loadDevices();
+        });
+        const tdBtn = el('td'); tdBtn.appendChild(unblock);
+        const tr = el('tr'); tr.append(el('td', 'mono', d.key), el('td', null, dateTime(d.until)), el('td', null, d.reason || '–'), tdBtn);
+        bd.appendChild(tr);
+      }
+      tb.append(hd, bd); tw.appendChild(tb); devPanel.appendChild(tw);
+    }
+    loadDevices();
+
     // ---- details ----
     const detail = el('section', 'panel detail');
     detail.hidden = true;
@@ -143,7 +172,7 @@
         ['acc.referral', d.referral],
       ]));
       cols.appendChild(kvList([
-        ['acc.gold', number(d.gold)], ['acc.gameGold', number(d.gameGold)], ['acc.huntGold', number(d.huntGold)],
+        ['acc.gold', number(d.gold)], ['acc.gameGold', number(d.gameGold)], ['acc.huntGold', number(d.huntGold)], ['acc.autoHunt', d.autoHuntSeconds == null ? null : t('acc.autoHuntLeft', { h: Math.floor(d.autoHuntSeconds / 3600), m: Math.floor(d.autoHuntSeconds % 3600 / 60) })],
         ['acc.storage', number(d.storageSize)],
         ['acc.banUntil', a.banned ? dateTime(a.banExpiry) : null], ['acc.banReason', d.banReason],
         ['acc.chatBanUntil', d.chatBanExpiry ? dateTime(d.chatBanExpiry) : null],

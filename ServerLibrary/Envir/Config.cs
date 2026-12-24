@@ -119,6 +119,15 @@ namespace Server.Envir
         [ConfigSection("Players")]
         /// <summary>How far players see (cells): objects, broadcasts, chat. 40 fills a 4K screen (the client shows about 40 x 33 cells around the player).</summary>
         public static int MaxViewRange { get; set; } = 40;
+        /// <summary>P2-17 ⑤ (fork 二手货): equipment and ore bought from NPCs have random lower durability, scaled by the
+        /// goods' Rate (see SEnvir.MakeSecondHand). Off: always new (upstream).</summary>
+        public static bool NpcGoodsUsed { get; set; } = false;
+        /// <summary>P2-17 ⑦ (fork): characters of a banned account are left out of the ranking until the ban ends.</summary>
+        public static bool RankingHideBanned { get; set; } = true;
+        /// <summary>P2-17 ⑨ (fork): pets heal every 2 s while told not to attack (PetMode None), else every 10 s. Off: always as monsters (upstream).</summary>
+        public static bool PetRegenByMode { get; set; } = false;
+        /// <summary>P2-17 ⑧ (fork): a device typing a GM account's password wrong 5 / 8 / 10 times is refused for 1 / 7 / 30 days (DeviceBlocks).</summary>
+        public static bool AdminDeviceBlock { get; set; } = true;
         /// <summary>How far the game acts (cells): monster targets and boss skills, who an attack counts from, group EXP, poison, talking to NPCs. Was MaxViewRange (18) before they were split.</summary>
         public static int MaxActionRange { get; set; } = 18;
         public static TimeSpan ShoutDelay { get; set; } = TimeSpan.FromSeconds(10);
@@ -143,6 +152,10 @@ namespace Server.Envir
 
         [ConfigSection("Monsters")]
         public static TimeSpan DeadDuration { get; set; } = TimeSpan.FromMinutes(1);
+        /// <summary>P2-17 ① (fork 大BOSS暴击): critical hit chance (%) of bosses from <see cref="BigBossMinLevel"/> up; other
+        /// monsters stay at 1%. 1: as upstream (the fork used 5). @大BOSS暴击 changes it in game.</summary>
+        public static int BigBossCriticalChance { get; set; } = 1;
+        public static int BigBossMinLevel { get; set; } = 250;
         /// <summary>P2-10 (fork 宠物不追击距离玩家多少格以外的敌人): a pet drops a target further than this from its owner. 0: no limit.</summary>
         public static int PetChaseRange { get; set; } = 0;
         /// <summary>P2-10 (fork 不掉落低于本价格的普通药水): monsters do not drop plain common potions cheaper than this. 0: off.</summary>
@@ -199,6 +212,9 @@ namespace Server.Envir
         public static string AutoHuntBlockedMaps { get; set; } = "";
         /// <summary>How far (cells) auto-hunt looks for monsters around the player.</summary>
         public static int AutoHuntSearchRange { get; set; } = 12;
+        /// <summary>P2-17 ⑩ (fork 挂机时长): auto-hunt uses up the account's hunting time, bought with consumables of shape 29
+        /// (Durability = seconds added) and cleared at the start of each month. Off: no time limit (decision 18).</summary>
+        public static bool AutoHuntTimeLimited { get; set; } = false;
         /// <summary>P2-10 (fork 挖出的黑铁矿最小/最大纯度): purity range of ore from mining. Both 0: the item's own random purity.</summary>
         public static int MineOrePurityMin { get; set; } = 0;
         public static int MineOrePurityMax { get; set; } = 0;
@@ -259,6 +275,26 @@ namespace Server.Envir
         /// <summary>Clients whose Zircon.dll is in the patch's client folders may connect, besides <see cref="VersionPath"/>, so a
         /// new patch also lets its clients in (reloaded after each build).</summary>
         public static bool PatchAllowsClientVersion { get; set; } = true;
+        /// <summary>P2-16: the patch address told to a client with the wrong version, which opens its Launcher with it. It can be
+        /// this server, another web server, cloud storage or a CDN holding the patch folder (PList.Bin and the .gz files, each
+        /// other system's patch in a sub-folder named as its platform, e.g. osx-arm64/). <c>{host}</c> becomes the server
+        /// address the client connected to. Empty: this server's patch port (http://{host}:PatchHttpPort/patch/) when
+        /// PatchServeHttp and PatchHttpPort are set; otherwise none (the Launcher keeps its own Host).</summary>
+        public static string PatchDownloadUrl { get; set; } = "";
+
+        /// <summary>The patch address for a client that connected to <paramref name="serverHost"/>; null when there is none.</summary>
+        public static string PatchUrlFor(string serverHost)
+        {
+            string url = PatchDownloadUrl?.Trim() ?? "";
+            if (url.Length == 0)
+            {
+                if (!PatchServeHttp || PatchHttpPort <= 0) return null;
+                url = "http://{host}:" + PatchHttpPort + "/patch/";
+            }
+            if (!string.IsNullOrEmpty(serverHost)) url = url.Replace("{host}", serverHost.Contains(':') && !serverHost.StartsWith("[") ? "[" + serverHost + "]" : serverHost);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return null;
+            return url.EndsWith("/") ? url : url + "/";
+        }
 
         /// <summary>The <see cref="PatchPlatformFolders"/> entries with a valid name (letters, digits, '-').</summary>
         public static System.Collections.Generic.List<(string Name, string Folder)> PatchPlatforms()

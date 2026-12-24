@@ -1,0 +1,197 @@
+// T-FORK (P2-11...): the content ported from the Chinese fork: monster AI numbers, spell numbers, enum positions.
+using Library;
+using Library.SystemModels;
+using Server.Models;
+using Server.Models.Monsters;
+
+int passed = 0, failed = 0;
+void Check(bool ok, string what)
+{
+    if (ok) { passed++; Console.WriteLine("  ok   " + what); }
+    else { failed++; Console.WriteLine("  FAIL " + what); }
+}
+
+Server.Envir.SEnvir.Random = new Random(1); // set when the server starts
+// MonsterInfo rows need a database session: an empty one in a temporary folder.
+string dir = Path.Combine(Path.GetTempPath(), "ZirconForkChecks-" + Guid.NewGuid().ToString("N")) + Path.DirectorySeparatorChar;
+Directory.CreateDirectory(dir);
+var session = new MirDB.Session(MirDB.SessionMode.System, dir, dir + "bk" + Path.DirectorySeparatorChar) { BackUp = false };
+session.Initialize(typeof(MonsterInfo).Assembly);
+var monsters = session.GetCollection<MonsterInfo>();
+MonsterInfo Info(int ai) { var info = monsters.CreateNewObject(); info.AI = ai; info.MonsterName = "Test " + ai; return info; }
+
+// P2-11: the fork's AI numbers give its monsters (the converted fork database keeps them).
+var expected = new Dictionary<int, Type>
+{
+    [153] = typeof(FireBird), [160] = typeof(GardenSoldier), [161] = typeof(GardenDefender),
+    [162] = typeof(RedBlossom), [163] = typeof(BlueBlossom), [164] = typeof(Qitiandasheng),
+};
+foreach (var (ai, type) in expected)
+{
+    MonsterObject mob = MonsterObject.GetMonster(Info(ai));
+    Check(mob.GetType() == type, $"AI {ai} makes a {type.Name} ({mob.GetType().Name})");
+}
+var qitian = (Qitiandasheng)MonsterObject.GetMonster(Info(164));
+Check(qitian.CastDelay == TimeSpan.FromSeconds(8) && qitian.QierbianMin == 3000 && qitian.QierbianRandom == 0, "Qitiandasheng casts every 8 s, the strike lands 1.5 s later (as the fork)");
+Check(MonsterObject.GetMonster(Info(137)).GetType() == typeof(NumaWarlord) && MonsterObject.GetMonster(Info(1001)).GetType() == typeof(CastleFlag),
+      "upstream AI numbers are unchanged (137 NumaWarlord, 1001 CastleFlag)");
+Check(MonsterObject.GetMonster(Info(154)).GetType() == typeof(MonsterObject), "an unused AI number is a plain monster");
+
+// P2-12: spell numbers as the fork's, appended spell effect, upstream numbers untouched.
+Check((int)MagicType.IgyuScorchedEarth == 552 && (int)MagicType.IgyuCyclone == 553 && (int)MagicType.Qierbian == 554, "fork spells keep their numbers 552-554");
+Check((int)MagicType.GreenSludgeBall == 540 && (int)MagicType.DragonCharge == 700 && (int)MagicType.MonsterDeathCloud == 503, "upstream spell numbers unchanged");
+var effects = Enum.GetValues<SpellEffect>();
+Check(effects[^1] == SpellEffect.QierBian && effects[^2] == SpellEffect.ZombieHole, "SpellEffect.QierBian is appended after ZombieHole (earlier values unchanged)");
+Check(typeof(MonsterObject).GetMethod("MassCyclone")!.GetParameters().Select(p => p.Name).SequenceEqual(new[] { "type", "chance" }),
+      "MassCyclone takes the spell and the chance (FireBird uses IgyuCyclone, 1 in 45)");
+
+// P2-13: the fork's two player skills, found by their [MagicType] like every skill.
+Type SkillClass(MagicType t) => typeof(Server.Models.MagicObject).Assembly.GetTypes()
+    .FirstOrDefault(c => c.GetCustomAttributes(typeof(Server.Models.MagicTypeAttribute), false).Cast<Server.Models.MagicTypeAttribute>().Any(a => a.Type == t));
+Check(SkillClass(MagicType.AdvancedBloodyFlower)?.Name == "AdvancedBloodyFlower" && SkillClass(MagicType.AdvancedRenounce)?.Name == "AdvancedRenounce",
+      "AdvancedBloodyFlower and AdvancedRenounce have skill classes");
+var userSession = new MirDB.Session(MirDB.SessionMode.Both, dir + "u" + Path.DirectorySeparatorChar, dir + "ubk" + Path.DirectorySeparatorChar) { BackUp = false };
+Directory.CreateDirectory(dir + "u");
+userSession.Initialize(typeof(MonsterInfo).Assembly, typeof(Server.DBModels.UserMagic).Assembly);
+var flowerInfo = userSession.GetCollection<MagicInfo>().CreateNewObject();
+flowerInfo.Magic = MagicType.AdvancedBloodyFlower; flowerInfo.MinBasePower = 30; flowerInfo.MaxBasePower = 30; flowerInfo.MinLevelPower = 0; flowerInfo.MaxLevelPower = 0;
+var flower = userSession.GetCollection<Server.DBModels.UserMagic>().CreateNewObject();
+flower.Info = flowerInfo; flower.Level = 2;
+var renounce = userSession.GetCollection<Server.DBModels.UserMagic>().CreateNewObject();
+renounce.Level = 3;
+Check(new Server.Models.Magics.AdvancedBloodyFlower(null, flower).GetPassiveStats()[Stat.LifeSteal] == 30
+      && new Server.Models.Magics.AdvancedRenounce(null, renounce).GetPassiveStats()[Stat.MCPercent] == 40,
+      "AdvancedBloodyFlower steals life by its power (30); AdvancedRenounce gives MC +(1+level)x10% (level 3: 40%), as the fork");
+Check(new Server.Models.Magics.AdvancedBloodyFlower(null, flower).AttackSkill, "AdvancedBloodyFlower trains on melee hits (an attack skill, as BloodyFlower)");
+
+// P2-17: the fork's other mechanics. Settings that change play start as upstream.
+Check(Server.Envir.Config.BigBossCriticalChance == 1 && Server.Envir.Config.BigBossMinLevel == 250 && !Server.Envir.Config.NpcGoodsUsed
+      && Server.Envir.Config.RankingHideBanned, "P2-17: boss crit 1% (upstream), second-hand goods off, banned accounts hidden from the ranking");
+var sword = userSession.GetCollection<ItemInfo>().CreateNewObject();
+sword.ItemName = "测试剑"; sword.ItemType = ItemType.Weapon; sword.Durability = 10000;
+var potion = userSession.GetCollection<ItemInfo>().CreateNewObject();
+potion.ItemName = "测试药"; potion.ItemType = ItemType.Consumable; potion.Durability = 10000;
+var used = new List<int>();
+for (int i = 0; i < 300; i++)
+{
+    var u = userSession.GetCollection<Server.DBModels.UserItem>().CreateNewObject();
+    u.Info = sword; u.CurrentDurability = 10000; u.MaxDurability = 10000;
+    Server.Envir.SEnvir.MakeSecondHand(u, 0.5m);
+    used.Add(u.CurrentDurability);
+}
+var drink = userSession.GetCollection<Server.DBModels.UserItem>().CreateNewObject();
+drink.Info = potion; drink.CurrentDurability = 10000;
+Server.Envir.SEnvir.MakeSecondHand(drink, 0.5m);
+Check(used.All(d => d >= 1 && d <= 5000) && used.Count(d => d >= 2500) > used.Count / 2 && used.Any(d => d < 2500) && drink.CurrentDurability == 10000,
+      $"P2-17 ⑤: a second-hand weapon at rate 0.5 has 1-5000 of 10000 durability, mostly the upper half ({used.Count(d => d >= 2500)}/300), a potion is untouched");
+Server.Envir.SEnvir.BuffInfoList = userSession.GetCollection<Server.DBModels.BuffInfo>(); // a new account gets its hunt-gold buff
+var bannedAccount = userSession.GetCollection<Server.DBModels.AccountInfo>().CreateNewObject();
+var bannedChar = userSession.GetCollection<Server.DBModels.CharacterInfo>().CreateNewObject();
+bannedChar.Account = bannedAccount;
+Server.Envir.SEnvir.Now = DateTime.Now; // the server sets it every loop
+bool shownBefore = !Server.Envir.SEnvir.HiddenFromRanking(bannedChar);
+bannedAccount.Banned = true; bannedAccount.BanExpiry = DateTime.Now.AddDays(1);
+bool hiddenWhileBanned = Server.Envir.SEnvir.HiddenFromRanking(bannedChar);
+Server.Envir.Config.RankingHideBanned = false;
+bool shownWhenOff = !Server.Envir.SEnvir.HiddenFromRanking(bannedChar);
+Server.Envir.Config.RankingHideBanned = true;
+bannedAccount.BanExpiry = DateTime.Now.AddDays(-1);
+bool shownAfterBan = !Server.Envir.SEnvir.HiddenFromRanking(bannedChar);
+Check(shownBefore && hiddenWhileBanned && shownWhenOff && shownAfterBan,
+      "P2-17 ⑦: a banned account's character leaves the ranking while the ban lasts, and is back when it ends (or with the switch off)");
+
+Server.Envir.Config.PetRegenByMode = true;
+bool regenOn = Server.Models.MonsterObject.PetRegenDelay(PetMode.None, TimeSpan.FromSeconds(10)) == TimeSpan.FromSeconds(2)
+    && Server.Models.MonsterObject.PetRegenDelay(PetMode.Both, TimeSpan.FromSeconds(10)) == TimeSpan.FromSeconds(10)
+    && Server.Models.MonsterObject.PetRegenDelay(null, TimeSpan.FromSeconds(3)) == TimeSpan.FromSeconds(3);
+Server.Envir.Config.PetRegenByMode = false;
+Check(regenOn && Server.Models.MonsterObject.PetRegenDelay(PetMode.None, TimeSpan.FromSeconds(10)) == TimeSpan.FromSeconds(10),
+      "P2-17 ⑨: with the switch on a pet heals every 2 s when told not to attack, else 10 s; wild monsters and the switch off keep their delay");
+
+// P2-17 ⑧: device blacklist after wrong GM passwords.
+Server.Envir.DeviceBlocks.FilePath = dir + "BlockedDevices.txt";
+Server.Envir.DeviceBlocks.Reload();
+Check(Server.Envir.DeviceBlocks.BlockFor(4) == TimeSpan.Zero && Server.Envir.DeviceBlocks.BlockFor(5) == TimeSpan.FromDays(1)
+      && Server.Envir.DeviceBlocks.BlockFor(8) == TimeSpan.FromDays(7) && Server.Envir.DeviceBlocks.BlockFor(12) == TimeSpan.FromDays(30),
+      "P2-17 ⑧: 5 / 8 / 10 wrong GM passwords block the device for 1 / 7 / 30 days");
+var gmAccount = userSession.GetCollection<Server.DBModels.AccountInfo>().CreateNewObject();
+gmAccount.EMailAddress = "gm@test.local"; gmAccount.GMLevel = Server.Envir.Commands.GMLevel.Admin;
+var plainAccount = userSession.GetCollection<Server.DBModels.AccountInfo>().CreateNewObject();
+plainAccount.EMailAddress = "player@test.local";
+for (int n = 1; n <= 6; n++) { Server.Envir.DeviceBlocks.WrongPassword(gmAccount, "DEV-GM", n); Server.Envir.DeviceBlocks.WrongPassword(plainAccount, "DEV-PLAYER", n); }
+bool gmBlocked = Server.Envir.DeviceBlocks.IsBlocked("DEV-GM", out TimeSpan gmLeft);
+bool playerFree = !Server.Envir.DeviceBlocks.IsBlocked("DEV-PLAYER", out _);
+Server.Envir.DeviceBlocks.Reload(); // read back from the file
+bool kept = Server.Envir.DeviceBlocks.IsBlocked("DEV-GM", out _);
+Server.Envir.Config.AdminDeviceBlock = false;
+bool offLets = !Server.Envir.DeviceBlocks.IsBlocked("DEV-GM", out _);
+Server.Envir.Config.AdminDeviceBlock = true;
+bool removed = Server.Envir.DeviceBlocks.Remove("DEV-GM") && !Server.Envir.DeviceBlocks.IsBlocked("DEV-GM", out _);
+Server.Envir.DeviceBlocks.Reload();
+Check(gmBlocked && gmLeft > TimeSpan.FromHours(23) && playerFree && kept && offLets && removed && !Server.Envir.DeviceBlocks.IsBlocked("DEV-GM", out _),
+      "P2-17 ⑧: a GM account's 5th wrong password blocks that device a day (a player's does not); the list survives a restart, the switch and @解除设备 lift it");
+
+// P2-17 ⑩: auto-hunt time card, cleared each month.
+var hunter = userSession.GetCollection<Server.DBModels.AccountInfo>().CreateNewObject();
+hunter.AutoTime = 3600;
+bool firstKeeps = !Server.Models.PlayerObject.AutoHuntMonthReset(hunter, new DateTime(2026, 12, 25)) && hunter.AutoTime == 3600;
+bool sameMonthKeeps = !Server.Models.PlayerObject.AutoHuntMonthReset(hunter, new DateTime(2026, 12, 31)) && hunter.AutoTime == 3600;
+bool newMonthClears = Server.Models.PlayerObject.AutoHuntMonthReset(hunter, new DateTime(2027, 1, 1)) && hunter.AutoTime == 0;
+Check(!Server.Envir.Config.AutoHuntTimeLimited && firstKeeps && sameMonthKeeps && newMonthClears
+      && Server.Models.PlayerObject.AutoHuntTimeText(3900) == "1 小时 5 分",
+      "P2-17 ⑩: hunting time is off by default; it is kept within a month (and when the month was never recorded) and cleared when a new one starts");
+
+// P2-15: the fork database converter, on the fork's 2022 database when it is there (ZIRCON_TEST_DATA or D:\code\ZirconTestData).
+string data = Environment.GetEnvironmentVariable("ZIRCON_TEST_DATA") ?? @"D:\code\ZirconTestData";
+string forkDb = Path.Combine(data, "fork-db-2022");
+string converter = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "Tools", "ConvertForkDatabase"));
+if (!File.Exists(Path.Combine(forkDb, "System.db")))
+    Console.WriteLine($"  (no fork database in {forkDb}: converter checks skipped)");
+else
+{
+    string outDir = Path.Combine(dir, "converted");
+    byte[] before = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(forkDb, "System.db")));
+    var run = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet", $"run --project \"{converter}\" -- \"{forkDb}\" \"{outDir}\"") { RedirectStandardOutput = true, RedirectStandardError = true })!;
+    string report = run.StandardOutput.ReadToEnd() + run.StandardError.ReadToEnd();
+    run.WaitForExit();
+    byte[] after = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(forkDb, "System.db")));
+    Check(run.ExitCode == 0 && report.Contains("Result: every enum value converted"), $"the fork database converts, every enum value by name (exit {run.ExitCode})");
+    Check(before.SequenceEqual(after) && File.Exists(Path.Combine(outDir, "System.db")) && File.Exists(Path.Combine(outDir, "Users.db")), "the fork's files are not changed; the result is in the output folder");
+    var rerun = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet", $"run --project \"{converter}\" --no-build -- \"{forkDb}\" \"{outDir}\"") { RedirectStandardOutput = true, RedirectStandardError = true })!;
+    rerun.StandardOutput.ReadToEnd(); rerun.WaitForExit();
+    Check(rerun.ExitCode == 2, "an output folder that is not empty is refused");
+
+    var conv = new MirDB.Session(MirDB.SessionMode.Both, outDir + Path.DirectorySeparatorChar, Path.Combine(outDir, "bk") + Path.DirectorySeparatorChar) { BackUp = false };
+    conv.Initialize(typeof(MonsterInfo).Assembly, typeof(Server.DBModels.AccountInfo).Assembly);
+    var cMonsters = conv.GetCollection<MonsterInfo>().Binding;
+    var cMaps = conv.GetCollection<MapInfo>().Binding;
+    Check(cMonsters.Count == 461 && cMaps.Count == 354 && conv.GetCollection<DropInfo>().Count == 13136 && conv.GetCollection<RespawnInfo>().Count == 1831 && conv.GetCollection<MagicInfo>().Count == 162,
+          $"every row is kept (monsters {cMonsters.Count}, maps {cMaps.Count}, drops, spawns, skills)");
+    var gold = conv.GetCollection<CurrencyInfo>().Binding.FirstOrDefault(c => c.Type == CurrencyType.Gold);
+    Check(gold?.DropItem != null && conv.GetCollection<CurrencyInfo>().Binding.Any(c => c.Type == CurrencyType.GameGold) && conv.GetCollection<CurrencyInfo>().Binding.Any(c => c.Type == CurrencyType.HuntGold),
+          $"Gold (drop item {gold?.DropItem?.ItemName}), GameGold and HuntGold currencies are added");
+    // The same rows unconverted (a copy loaded as is): their raw numbers are the fork's.
+    string rawDir = Path.Combine(dir, "raw");
+    Directory.CreateDirectory(rawDir);
+    File.Copy(Path.Combine(forkDb, "System.db"), Path.Combine(rawDir, "System.db"));
+    var raw = new MirDB.Session(MirDB.SessionMode.System, rawDir + Path.DirectorySeparatorChar, Path.Combine(rawDir, "bk") + Path.DirectorySeparatorChar) { BackUp = false };
+    raw.Initialize(typeof(MonsterInfo).Assembly, typeof(Server.DBModels.AccountInfo).Assembly);
+    var rawMonsters = raw.GetCollection<MonsterInfo>().Binding.ToDictionary(m => m.Index);
+    // Looks by name: the fork's numbers differ throughout (its Guard is 1, here 36; its Chicken 2, here 1...).
+    var forkGuards = rawMonsters.Values.Where(m => (int)m.Image == 1).Select(m => m.Index).ToList();
+    var forkChickens = rawMonsters.Values.Where(m => (int)m.Image == 2).Select(m => m.Index).ToList();
+    Check(forkGuards.Count > 0 && forkGuards.All(i => cMonsters.First(m => m.Index == i).Image == MonsterImage.Guard)
+          && forkChickens.Count > 0 && forkChickens.All(i => cMonsters.First(m => m.Index == i).Image == MonsterImage.Chicken),
+          $"looks are renumbered by name: the fork's guards ({forkGuards.Count}) and chickens ({forkChickens.Count}) look the same here");
+    Check(cMonsters.Any(m => m.Image == MonsterImage.FireBird) && cMonsters.Any(m => m.Image == MonsterImage.Qitiandashen) && cMonsters.Any(m => m.Image == MonsterImage.Taishan01),
+          "the fork's own monster looks (FireBird, Qitiandashen, Taishan01) are kept under their names");
+    Check(cMonsters.Any(m => m.AI == 164) && cMonsters.Any(m => m.AI == 153), "the fork's monsters keep their AI numbers (Qitiandasheng 164, FireBird 153)");
+    int rawDistinct = raw.GetCollection<MagicInfo>().Binding.Select(m => m.Magic).Distinct().Count();
+    int convDistinct = conv.GetCollection<MagicInfo>().Binding.Select(m => m.Magic).Distinct().Count();
+    Check(cMaps.Count(m => m.Music != SoundIndex.None) > 0 && convDistinct == rawDistinct,
+          $"map music is set, and no two of the fork's skills turned into the same skill ({convDistinct} different skills, as in the fork)");
+}
+
+Console.WriteLine(failed == 0 ? $"Passed {passed} fork content checks." : $"{failed} of {passed + failed} fork content checks failed.");
+try { Directory.Delete(dir, true); } catch { }
+return failed == 0 ? 0 : 1;
