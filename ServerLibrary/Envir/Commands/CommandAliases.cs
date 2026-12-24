@@ -38,6 +38,19 @@ namespace Server.Envir.Commands
             ["清空背包"] = "CLEARBAG",
             ["刷怪"] = "MONSTER",
             ["开启怪物攻城"] = "开始怪物攻城", // P2-17 ②, the fork's other name
+            // more of the fork's names (audit 4)
+            ["传送"] = "GOTO",
+            ["制造物品"] = "MAKE", ["打造物品"] = "MAKE", ["制造道具"] = "MAKE",
+            ["清除IP黑名单"] = "CLEARIPBLOCKS",
+            ["清理内存"] = "GCOLLECT",
+            ["重生等级"] = "转生等级",
+            ["PLAYERONLINE"] = "在线角色", ["CHARACTERONLINE"] = "在线角色",
+            ["ADMIN"] = "身份",
+            ["GROUPRECALL"] = "RECALLGROUP", ["队伍召唤"] = "RECALLGROUP",
+            ["允许加入行会"] = "ALLOWGUILD",
+            ["退出行会"] = "LEAVEGUILD", ["退出公会"] = "LEAVEGUILD", ["离开公会"] = "LEAVEGUILD", ["离开帮会"] = "LEAVEGUILD", ["退出帮会"] = "LEAVEGUILD",
+            ["宠物技能3"] = "ENABLELEVEL3", ["宠物技能5"] = "ENABLELEVEL5", ["宠物技能7"] = "ENABLELEVEL7", ["宠物技能10"] = "ENABLELEVEL10",
+            ["宠物技能11"] = "ENABLELEVEL11", ["宠物技能13"] = "ENABLELEVEL13", ["宠物技能15"] = "ENABLELEVEL15",
             ["屏蔽物品掉落"] = "屏蔽掉落", // P2-17 ③, the fork's name
             ["GM状态"] = "GAMEMASTER",
             ["观察者"] = "OBSERVER",

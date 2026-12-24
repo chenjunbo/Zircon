@@ -3173,8 +3173,28 @@ async Task RunGameChecks(TestServer server)
             int forkAi = forkRow.GetProperty("AI").GetInt32();
             async Task<List<Library.Network.Packet>> Fight(int ai, TimeSpan watch, Func<List<Library.Network.Packet>, bool>? enough = null)
             {
+                // The level-1 bot must live through both fights (it died in the 50 s Qitiandasheng watch once, and the
+                // FireBird then had no one to attack): revive it and give it a sturdy buff first.
+                await Post($"api/players/{idx}/revive", new { });
+                await Post($"api/players/{idx}/buffs", new { type = "Resilience", minutes = 5, stats = new Dictionary<string, int> { ["Health"] = 5000, ["MinAC"] = 200, ["MaxAC"] = 200, ["MinMR"] = 200, ["MaxMR"] = 200 } });
                 await ItemCall(HttpMethod.Put, $"api/db/MonsterInfo/{forkIdx}", new { values = new Dictionary<string, object> { ["AI"] = ai } });
                 await ItemCall(HttpMethod.Post, "api/db/save");
+                // @monster spawns on the cell in front of the character and does nothing when that cell is a wall (the bot
+                // faced one once): turn the bot to an open, empty cell outside a safe zone first.
+                var at = await Me();
+                int bm = at.GetProperty("mapIndex").GetInt32();
+                var here = new System.Drawing.Point(at.GetProperty("x").GetInt32(), at.GetProperty("y").GetInt32());
+                foreach (MirDirection d in Enum.GetValues<MirDirection>())
+                {
+                    var front = Functions.Move(here, d);
+                    var cell = (await ItemCall(HttpMethod.Get, $"api/mapview/{bm}/cell/{front.X}/{front.Y}")).Body;
+                    if (!cell.TryGetProperty("walkable", out var w) || !w.GetBoolean()) continue;
+                    if (cell.TryGetProperty("safeZone", out var sz) && sz.ValueKind != JsonValueKind.Null) continue;
+                    if (cell.TryGetProperty("objects", out var objs) && objs.ValueKind == JsonValueKind.Array && objs.GetArrayLength() > 0) continue;
+                    bot.Send(new C.Turn { Direction = d });
+                    await Task.Delay(400);
+                    break;
+                }
                 bot.Drain<S.ObjectMonster>(); bot.Drain<S.ObjectMagic>(); bot.Drain<S.ObjectSpell>(); bot.Drain<S.ObjectAttack>(); bot.Drain<S.ObjectRangeAttack>();
                 var made = await ItemCall(HttpMethod.Post, "api/gm/run", new { character = GameCharacter, command = $"@monster {forkName} 1" });
                 var seen = new List<Library.Network.Packet>();
@@ -3365,6 +3385,12 @@ async Task RunGameChecks(TestServer server)
         Check(!gmToggle.Contains("does not exist"), $"the fork's name @GM runs @GAMEMASTER ({gmToggle})");
         string rebirth = await Gm(gm, "@转生等级 2");
         Check(rebirth.Contains("转生等级已设为 2"), $"@转生等级: {rebirth}");
+        string accInfo = await Gm(gm, $"@账号信息 {GameEmail}");
+        Check(accInfo.Contains("注册日期") && accInfo.Contains("在线状态"), $"@账号信息 summarises an account (fork command): {accInfo}");
+        string online2 = await Gm(gm, "@PLAYERONLINE");
+        Check(online2.Contains(GmCharacter), $"the fork's name @PLAYERONLINE runs @在线角色: {online2}");
+        string rebirth2 = await Gm(gm, "@重生等级 2");
+        Check(rebirth2.Contains("转生等级已设为 2"), $"the fork's name @重生等级 runs @转生等级: {rebirth2}");
         string help = await Gm(gm, "@命令列表");
         Check(help.Contains("在线统计") && help.Contains("MOVE(") && help.Contains("地图") && help.Contains("LEVEL("), "@命令列表 lists the commands with their other names");
 
@@ -3538,6 +3564,8 @@ async Task RunGameChecks(TestServer server)
         // @找怪物 may have moved the GM to another map: count on the map the GM is on now.
         int gmMapNow = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GmCharacter).GetProperty("mapIndex").GetInt32();
         int monstersBefore = (await ItemCall(HttpMethod.Get, $"api/mapview/{gmMapNow}/live")).Body.GetProperty("monsters").GetArrayLength();
+        // The map may hold only guards, which the command keeps: put two ordinary monsters there first.
+        await Gm(gm, "@monster Chicken 2");
         string cleared = await Gm(gm, "@清理怪物");
         var removed = System.Text.RegularExpressions.Regex.Match(cleared, @"已清理当前地图 (\d+) 只");
         Check(removed.Success && int.Parse(removed.Groups[1].Value) > 0 && int.Parse(removed.Groups[1].Value) <= monstersBefore + 100, // a few may spawn between the two calls

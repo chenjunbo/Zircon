@@ -531,8 +531,6 @@ namespace Server.DBModels
         [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("Identify")] public int ForkIdentify { get; set; }
         [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("ForceGuild")] public bool ForkForceGuild { get; set; }
 
-        /// <summary>P2-17 ⑩: auto-hunt seconds left (Config.AutoHuntTimeLimited). Same name as the fork's field, so converted
-        /// accounts keep it; <see cref="FlashTime"/> is the month it was last cleared (the fork's name too).</summary>
         /// <summary>P2-15: the password hash came from the fork (PBKDF2-SHA1). The next right password is checked that way once
         /// and rehashed with this code's SHA256; set by Tools/ConvertForkDatabase only.</summary>
         public bool LegacyPasswordHash
@@ -548,6 +546,8 @@ namespace Server.DBModels
         }
         private bool _LegacyPasswordHash;
 
+        /// <summary>P2-17 ⑩: auto-hunt seconds left (Config.AutoHuntTimeLimited). Same name as the fork's field, so converted
+        /// accounts keep it; <see cref="FlashTime"/> is the month it was last cleared (the fork's name too).</summary>
         public long AutoTime
         {
             get { return _AutoTime; }

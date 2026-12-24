@@ -3466,7 +3466,8 @@ namespace Server.Envir
                 {
                     account.Banned = true;
                     account.BanReason = con.Language.BannedWrongPassword;
-                    account.BanExpiry = Now.AddMinutes(1);
+                    // Fork: the ban grows with each try (count + 5 minutes); upstream: 1 minute.
+                    account.BanExpiry = Now.AddMinutes(Config.WrongPasswordBanGrows ? account.WrongPasswordCount + 5 : 1);
 
                     con.Enqueue(new S.Login { Result = LoginResult.Banned, Message = account.BanReason, Duration = account.BanExpiry - Now });
                     return;

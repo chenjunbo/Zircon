@@ -292,6 +292,25 @@ namespace Server.Envir.Commands.Command.Admin
             Say.List(player, "被封的设备", DeviceBlocks.Current().Select(e => $"{e.Key}（到 {e.UntilUtc.ToLocalTime():MM-dd HH:mm}，{e.Reason}）"));
     }
 
+    /// <summary>@账号信息 账号 — the fork's account summary: registration, last login, ban, balances, online state.</summary>
+    class AccountSummary : AbstractParameterizedCommand<IAdminCommand>
+    {
+        public override string VALUE => "账号信息";
+        public override int PARAMS_LENGTH => 2;
+        public override void Action(PlayerObject player, string[] vals)
+        {
+            if (vals.Length < PARAMS_LENGTH) throw new UserCommandException("用法：@账号信息 账号");
+            AccountInfo account = Say.Account(vals[1]) ?? throw new UserCommandException($"没有找到这个账号：{vals[1]}");
+            Say.To(player, $"注册日期：{account.CreationDate}");
+            Say.To(player, $"注册IP：{account.CreationIP}");
+            Say.To(player, $"最后登录：{account.LastLogin} [{account.LastIP}] [{account.LastSum}]");
+            if (account.Banned && account.BanExpiry > SEnvir.Now) Say.To(player, $"禁止登录：{account.BanReason} 解封：{account.BanExpiry}");
+            foreach (UserCurrency c in account.Currencies.Where(c => c.Amount != 0))
+                Say.To(player, $"{c.Info.Name}：{c.Amount:N0}");
+            Say.To(player, $"在线状态：{(account.Connection?.Player == null ? "当前离线" : $"[{account.Connection.Player.Name}]在线")}");
+        }
+    }
+
     /// <summary>@解除设备 设备码 — lets a blocked device log in again (P2-17 ⑧).</summary>
     class UnblockDevice : AbstractParameterizedCommand<IAdminCommand>
     {
