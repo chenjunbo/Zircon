@@ -591,8 +591,7 @@ namespace Client.Scenes
                 DateTime deleteTime = CEnvir.Now.AddSeconds(5);
                 SelectInfo character = SelectedButton.SelectInfo;
 
-                DXMessageBox box = new DXMessageBox($"Are you sure you want to delete the character {character.CharacterName}\n" +
-                                                    $"Please wait {(deleteTime - CEnvir.Now).TotalSeconds:0.0} seconds before confirming.", "Delete Character", DXMessageBoxButtons.YesNo);
+                DXMessageBox box = new DXMessageBox(string.Format(CEnvir.Language.ViewsUiSelectDeleteCharacterWait, character.CharacterName, (deleteTime - CEnvir.Now).TotalSeconds), CEnvir.Language.ViewsUiSelectDeleteCharacterCaption, DXMessageBoxButtons.YesNo);
 
                 box.YesButton.MouseClick += (o, e1) => CEnvir.Enqueue(new C.DeleteCharacter { CharacterIndex = character.CharacterIndex, CheckSum = CEnvir.C, });
                 box.YesButton.Enabled = false;
@@ -601,13 +600,12 @@ namespace Client.Scenes
                 {
                     if (CEnvir.Now > deleteTime)
                     {
-                        box.Label.Text = $"Are you sure you want to delete the character {character.CharacterName}.";
+                        box.Label.Text = string.Format(CEnvir.Language.ViewsUiSelectDeleteCharacterConfirm, character.CharacterName);
                         box.YesButton.Enabled = true;
                         box.ProcessAction = null;
                     }
                     else
-                        box.Label.Text = $"Are you sure you want to delete the character {character.CharacterName}\n" +
-                                         $"Please wait {(deleteTime - CEnvir.Now).TotalSeconds:0.0} seconds before confirming.";
+                        box.Label.Text = string.Format(CEnvir.Language.ViewsUiSelectDeleteCharacterWait, character.CharacterName, (deleteTime - CEnvir.Now).TotalSeconds);
                 };
             }
 
@@ -835,7 +833,7 @@ namespace Client.Scenes
                         break;
                 }
 
-                SelectedClassLabel.Text = SelectedClass.ToString();
+                SelectedClassLabel.Text = GameText.EnumText(SelectedClass);
             }
 
             #endregion
@@ -887,7 +885,7 @@ namespace Client.Scenes
                         break;
 
                 }
-                SelectedGenderLabel.Text = SelectedGender.ToString();
+                SelectedGenderLabel.Text = GameText.EnumText(SelectedGender);
             }
 
             #endregion
@@ -1635,9 +1633,9 @@ namespace Client.Scenes
                 Visible = true;
                 ClassIcon.Index = 27 + (int)SelectInfo.Class;
                 NameLabel.Text = SelectInfo.CharacterName;
-                ClassLabel.Text = SelectInfo.Class.ToString();
+                ClassLabel.Text = GameText.EnumText(SelectInfo.Class);
                 LevelLabel.Text = SelectInfo.Level.ToString();
-                LocationLabel.Text = Globals.MapInfoList.Binding.FirstOrDefault(x => x.Index == SelectInfo.Location)?.Description ?? "New Character";
+                LocationLabel.Text = Globals.MapInfoList.Binding.FirstOrDefault(x => x.Index == SelectInfo.Location)?.Description ?? CEnvir.Language.ViewsUiSelectNewCharacterLocation;
             }
 
             #endregion

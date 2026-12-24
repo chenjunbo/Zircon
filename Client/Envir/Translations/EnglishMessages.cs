@@ -3,7 +3,7 @@
 namespace Client.Envir.Translations
 {
     [ConfigPath(@".\Translations\EnglishMessages.ini", Disabled = false)]
-    public class EnglishMessages : StringMessages
+    public partial class EnglishMessages : StringMessages
     {
         [ConfigSection("Message")]
         public override string CannotChangeGenderWhileWearingArmour { get; set; } = "You cannot change gender whilst you are wearing armour.";

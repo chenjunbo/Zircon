@@ -277,7 +277,7 @@ namespace Client.Controls
 
             TitleLabel = new DXWindowTitleLabel
             {
-                Text = "Window",
+                Text = CEnvir.Language.ViewsUiWindowDefaultTitle,
                 Parent = this,
                 Visible = HasTitle,
             };

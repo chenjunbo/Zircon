@@ -3069,7 +3069,8 @@ namespace Shared.Rendering.SilkVulkan
 
         private Size GetTargetSize()
         {
-            Size size = _context.Window.ClientSize;
+            // The surface's pixel size (Retina: twice the window's size in points), else the client size.
+            Size size = _context.Window is IVulkanSurfaceSource source && source.CanCreateVulkanSurface ? source.DrawableSize : _context.Window.ClientSize;
             return new Size(Math.Max(size.Width, 1), Math.Max(size.Height, 1));
         }
 

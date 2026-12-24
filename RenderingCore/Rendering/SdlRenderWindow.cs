@@ -54,7 +54,9 @@ namespace Shared.Rendering
                     if (System.IO.File.Exists(moltenVk) && Sdl.VulkanLoadLibrary(moltenVk) != 0)
                         VulkanError = Error();
                 }
-                _window = Sdl.CreateWindow(title, Sdl.WindowposCentered, Sdl.WindowposCentered, width, height, flags | (uint)WindowFlags.Vulkan);
+                // macOS: draw at the Retina pixel size (the window keeps its size in points; see DrawableSize).
+                uint highDpi = OperatingSystem.IsMacOS() ? (uint)WindowFlags.AllowHighdpi : 0;
+                _window = Sdl.CreateWindow(title, Sdl.WindowposCentered, Sdl.WindowposCentered, width, height, flags | highDpi | (uint)WindowFlags.Vulkan);
                 if (_window == null)
                     VulkanError = Error();
             }
@@ -125,6 +127,17 @@ namespace Shared.Rendering
         {
             get => _window == null ? "" : System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)Sdl.GetWindowTitle(_window));
             set { if (_window != null) Sdl.SetWindowTitle(_window, value ?? ""); }
+        }
+
+        public Size DrawableSize
+        {
+            get
+            {
+                if (_window == null) return Size.Empty;
+                int w, h;
+                Sdl.VulkanGetDrawableSize(_window, &w, &h);
+                return w > 0 && h > 0 ? new Size(w, h) : ClientSize;
+            }
         }
 
         public Size ClientSize

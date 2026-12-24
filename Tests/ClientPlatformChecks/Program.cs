@@ -174,5 +174,19 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(Pick("Microsoft Sans Serif", "Chinese", "Arial") == "Microsoft Sans Serif", "no Chinese font installed: unchanged");
     Check(Client.Platform.DefaultFont.InstalledFamilies().Any(), "installed font families can be listed (SkiaSharp)");
 }
+// Interface text (2026-12-25): every English text has Chinese, and both use the same {0}-style placeholders
+// (a missing one would throw in string.Format while playing).
+{
+    var en = new Client.Envir.Translations.EnglishMessages();
+    var zh = new Client.Envir.Translations.ChineseMessages();
+    var props = typeof(Client.Envir.Translations.StringMessages).GetProperties().Where(p => p.PropertyType == typeof(string) && p.CanRead).ToList();
+    static string Holes(string s) => string.Join(",", System.Text.RegularExpressions.Regex.Matches(s.Replace("{{", "").Replace("}}", ""), @"\{(\d+)").Select(m => m.Groups[1].Value).Distinct().OrderBy(x => x));
+    var empty = props.Where(p => string.IsNullOrWhiteSpace((string)p.GetValue(zh)) && !string.IsNullOrWhiteSpace((string)p.GetValue(en))).Select(p => p.Name).ToList();
+    var holes = props.Where(p => Holes((string)p.GetValue(en) ?? "") != Holes((string)p.GetValue(zh) ?? "")).Select(p => p.Name).ToList();
+    var untranslated = props.Where(p => { string e = (string)p.GetValue(en) ?? "", z = (string)p.GetValue(zh) ?? ""; return e == z && e.Any(char.IsLetter) && System.Text.RegularExpressions.Regex.IsMatch(e, "[a-z]{3}"); }).Select(p => p.Name).ToList();
+    Check(empty.Count == 0, $"interface text: all {props.Count} texts have Chinese{(empty.Count == 0 ? "" : "; empty: " + string.Join(", ", empty.Take(8)))}");
+    Check(holes.Count == 0, $"interface text: Chinese and English use the same placeholders{(holes.Count == 0 ? "" : "; differ: " + string.Join(", ", holes.Take(8)))}");
+    Console.WriteLine($"  note: {untranslated.Count} texts are the same in both languages{(untranslated.Count == 0 ? "" : " (" + string.Join(", ", untranslated.Take(12)) + ")")}");
+}
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

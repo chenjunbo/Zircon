@@ -246,7 +246,7 @@ namespace Client.Controls
             Label = new DXLabel
             {
                 Parent = this,
-                Text = "List Box Item",
+                Text = Client.Envir.CEnvir.Language.ViewsUiListBoxItemDefault,
                 IsControl = false
             };
         }

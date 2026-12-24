@@ -79,7 +79,7 @@ namespace Client.Scenes.Views
 
         public DungeonFinderDialog()
         {
-            TitleLabel.Text = "Dungeon Finder";
+            TitleLabel.Text = CEnvir.Language.ViewsUiDungeonFinderTitle;
             DropShadow = true;
             SetClientSize(new Size(560, 461));
 
@@ -93,14 +93,14 @@ namespace Client.Scenes.Views
             DungeonTab = new DXTab
             {
                 Parent = TabControl,
-                TabButton = { Label = { Text = "Dungeons" }, Size = new Size(100, TabHeight) },
+                TabButton = { Label = { Text = CEnvir.Language.ViewsUiDungeonFinderDungeonsTab }, Size = new Size(100, TabHeight) },
                 Border = true,
             };
 
             RaidTab = new DXTab
             {
                 Parent = TabControl,
-                TabButton = { Label = { Text = "Raids" }, Size = new Size(100, TabHeight) },
+                TabButton = { Label = { Text = CEnvir.Language.ViewsUiDungeonFinderRaidsTab }, Size = new Size(100, TabHeight) },
                 Border = true,
             };
 
@@ -117,7 +117,7 @@ namespace Client.Scenes.Views
             {
                 Parent = filterPanel,
                 Location = new Point(5, 5),
-                Text = "Name:",
+                Text = CEnvir.Language.ViewsUiDungeonFinderNameLabel,
             };
 
             DungeonNameBox = new DXTextBox
@@ -134,7 +134,7 @@ namespace Client.Scenes.Views
             {
                 Parent = filterPanel,
                 Location = new Point(DungeonNameBox.Location.X + DungeonNameBox.Size.Width + 10, 5),
-                Text = "Type:",
+                Text = CEnvir.Language.ViewsUiDungeonFinderTypeLabel,
             };
 
 
@@ -179,7 +179,7 @@ namespace Client.Scenes.Views
                 new DXListBoxItem
                 {
                     Parent = SortBox.ListBox,
-                    Label = { Text = description?.Description ?? i.ToString() },
+                    Label = { Text = GameText.EnumText(i) },
                     Item = i
                 };
             }
@@ -192,7 +192,7 @@ namespace Client.Scenes.Views
                 Location = new Point(SortBox.Location.X + SortBox.Size.Width + 25, label.Location.Y - 1),
                 Parent = filterPanel,
                 ButtonType = ButtonType.SmallButton,
-                Label = { Text = "Search" }
+                Label = { Text = CEnvir.Language.ViewsUiDungeonFinderSearchButton }
             };
             SearchButton.MouseClick += (o, e) => DungeonSearch();
 
@@ -245,7 +245,7 @@ namespace Client.Scenes.Views
                 Location = new Point(490, 35),
                 Parent = this,
                 ButtonType = ButtonType.SmallButton,
-                Label = { Text = "Join Instance" },
+                Label = { Text = CEnvir.Language.ViewsUiDungeonFinderJoinButton },
                 Visible = false
             };
             JoinButton.MouseClick += (o, e) => JoinInstance();
@@ -395,7 +395,7 @@ namespace Client.Scenes.Views
                     return;
                 }
 
-                DXMessageBox box = new DXMessageBox("Your group will be teleported to the instance. Are you ready?", "Instance Confirmation", DXMessageBoxButtons.YesNo);
+                DXMessageBox box = new DXMessageBox(CEnvir.Language.ViewsUiDungeonFinderTeleportConfirm, CEnvir.Language.ViewsUiDungeonFinderTeleportCaption, DXMessageBoxButtons.YesNo);
 
                 box.YesButton.MouseClick += (o1, e1) =>
                 {
@@ -579,9 +579,9 @@ namespace Client.Scenes.Views
             Visible = true;
 
             NameLabel.Text = InstanceInfo.Name;
-            TypeLabel.Text = InstanceInfo.Type.ToString();
-            LevelLabel.Text = $"Level: {GetLevel(InstanceInfo)}";
-            CountLabel.Text = $"Player Count: {GetPlayerCount(InstanceInfo)}";
+            TypeLabel.Text = GameText.EnumText(InstanceInfo.Type);
+            LevelLabel.Text = string.Format(CEnvir.Language.ViewsUiDungeonFinderLevelFormat, GetLevel(InstanceInfo));
+            CountLabel.Text = string.Format(CEnvir.Language.ViewsUiDungeonFinderPlayerCountFormat, GetPlayerCount(InstanceInfo));
             //FreeSlotLabel.Text = $"Slots: 0 / {InstanceInfo.MaxInstances}";
 
             if (GameScene.Game.DungeonFinderBox.SelectedDungeonRow == this)
@@ -594,7 +594,7 @@ namespace Client.Scenes.Views
         {
             if (instance.MinPlayerLevel == 0 && instance.MaxPlayerLevel == 0)
             {
-                return "Any";
+                return CEnvir.Language.ViewsUiDungeonFinderAny;
             }
             else if (instance.MinPlayerLevel > 0 && instance.MaxPlayerLevel == 0)
             {
@@ -610,7 +610,7 @@ namespace Client.Scenes.Views
         {
             if (instance.MaxPlayerCount == 0)
             {
-                return "Any";
+                return CEnvir.Language.ViewsUiDungeonFinderAny;
             }
 
             return $"{InstanceInfo.MinPlayerCount} - {InstanceInfo.MaxPlayerCount}";
@@ -670,7 +670,7 @@ namespace Client.Scenes.Views
                 LibraryFile = LibraryFile.GameInter,
                 Index = 6570,
                 Parent = this,
-                Hint = "Favourite (NOT YET ENABLED)",
+                Hint = CEnvir.Language.ViewsUiDungeonFinderFavouriteHint,
                 Enabled = false,
                 Visible = false,
             };

@@ -290,7 +290,7 @@ namespace Client.Scenes.Views
         public MagicTab(MagicSchool school)
         {
             TabButton.LibraryFile = LibraryFile.Interface;
-            TabButton.Hint = school.ToString();
+            TabButton.Hint = GameText.EnumText(school);
 
             BackColour = Color.Empty;
             Border = false;
@@ -814,7 +814,7 @@ namespace Client.Scenes.Views
                 ExperienceLabel.Opacity = opacity;
 
                 Image.IsEnabled = true;
-                LevelLabel.Text = $"Level: {magic.Level}";
+                LevelLabel.Text = string.Format(CEnvir.Language.ViewsUiMagicLevelFormat, magic.Level);
                 LevelLabel.ForeColour = Constants.PrimaryColour;
                 LevelLabel.Location = new Point(57, 30);
 
@@ -847,7 +847,7 @@ namespace Client.Scenes.Views
 
                 if (Info.NeedLevel1 > MapObject.User.Level)
                 {
-                    ExperienceLabel.Text = $"Required Level: {Info.NeedLevel1}";
+                    ExperienceLabel.Text = string.Format(CEnvir.Language.ViewsUiMagicRequiredLevelFormat, Info.NeedLevel1);
                     ExperienceLabel.ForeColour = Color.Red;
                 }
                 else
@@ -857,22 +857,22 @@ namespace Client.Scenes.Views
                         switch (magic.Level)
                         {
                             case 0:
-                                ExperienceLabel.Text = $"Experience: {magic.Experience}/{magic.Info.Experience1}";
+                                ExperienceLabel.Text = string.Format(CEnvir.Language.ViewsUiMagicExperienceFormat, magic.Experience, magic.Info.Experience1);
                                 break;
                             case 1:
-                                ExperienceLabel.Text = $"Experience: {magic.Experience}/{magic.Info.Experience2}";
+                                ExperienceLabel.Text = string.Format(CEnvir.Language.ViewsUiMagicExperienceFormat, magic.Experience, magic.Info.Experience2);
                                 break;
                             case 2:
-                                ExperienceLabel.Text = $"Experience: {magic.Experience}/{magic.Info.Experience3}";
+                                ExperienceLabel.Text = string.Format(CEnvir.Language.ViewsUiMagicExperienceFormat, magic.Experience, magic.Info.Experience3);
                                 break;
                             default:
-                                ExperienceLabel.Text = $"Experience: {magic.Experience}/{(magic.Level - 2) * 500}";
+                                ExperienceLabel.Text = string.Format(CEnvir.Language.ViewsUiMagicExperienceFormat, magic.Experience, (magic.Level - 2) * 500);
                                 break;
                         }
                     }
                     else
                     {
-                        ExperienceLabel.Text = $"Experience: Max Level";
+                        ExperienceLabel.Text = CEnvir.Language.ViewsUiMagicExperienceMaxLevel;
                     }
                     ExperienceLabel.ForeColour = Constants.PrimaryColour;
                 }
@@ -890,11 +890,11 @@ namespace Client.Scenes.Views
 
                 Level4Border.Visible = false;
                 Image.IsEnabled = false;
-                LevelLabel.Text = "Not\r\nLearned";
+                LevelLabel.Text = CEnvir.Language.ViewsUiMagicNotLearned;
                 LevelLabel.ForeColour = Color.Red;
                 LevelLabel.Location = new Point(57, 17);
 
-                ExperienceLabel.Text = $"Required Level: {Info.NeedLevel1}";
+                ExperienceLabel.Text = string.Format(CEnvir.Language.ViewsUiMagicRequiredLevelFormat, Info.NeedLevel1);
                 ExperienceLabel.ForeColour = MapObject.User.Level >= Info.NeedLevel1 ? Color.LimeGreen : Color.Red;
             }
 

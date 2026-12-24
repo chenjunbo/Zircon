@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 
@@ -41,5 +42,18 @@ namespace Library
 
         /// <summary>The name to show: Chinese when <see cref="Chinese"/> is on and the table has one, else the English.</summary>
         public static string Show(string table, string english) => Chinese ? ChineseName(table, english) ?? english : english;
+
+        /// <summary>
+        /// An enum value as shown to the player (职业, 性别, 物品类型 ...): Chinese when <see cref="Chinese"/> is on and the
+        /// table has "Type.Value"; otherwise its [Description], else its name.
+        /// </summary>
+        public static string EnumText(Enum value)
+        {
+            if (value == null) return "";
+            string name = value.ToString();
+            if (Chinese && ChineseName(Enums, value.GetType().Name + "." + name) is string zh) return zh;
+            MemberInfo member = value.GetType().GetMember(name).FirstOrDefault();
+            return member?.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? name;
+        }
     }
 }

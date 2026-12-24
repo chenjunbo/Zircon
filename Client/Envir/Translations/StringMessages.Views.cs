@@ -1,0 +1,103 @@
+﻿using Library;
+
+namespace Client.Envir.Translations
+{
+    public abstract partial class StringMessages
+    {
+        [ConfigSection("ViewsUi")]
+        public abstract string ViewsUiAll { get; set; }
+        public abstract string ViewsUiLevelShortFormat { get; set; }
+        public abstract string ViewsUiDungeonFinderTitle { get; set; }
+        public abstract string ViewsUiDungeonFinderDungeonsTab { get; set; }
+        public abstract string ViewsUiDungeonFinderRaidsTab { get; set; }
+        public abstract string ViewsUiDungeonFinderNameLabel { get; set; }
+        public abstract string ViewsUiDungeonFinderTypeLabel { get; set; }
+        public abstract string ViewsUiDungeonFinderSearchButton { get; set; }
+        public abstract string ViewsUiDungeonFinderJoinButton { get; set; }
+        public abstract string ViewsUiDungeonFinderTeleportConfirm { get; set; }
+        public abstract string ViewsUiDungeonFinderTeleportCaption { get; set; }
+        public abstract string ViewsUiDungeonFinderLevelFormat { get; set; }
+        public abstract string ViewsUiDungeonFinderPlayerCountFormat { get; set; }
+        public abstract string ViewsUiDungeonFinderAny { get; set; }
+        public abstract string ViewsUiDungeonFinderFavouriteHint { get; set; }
+        public abstract string ViewsUiGuildDefaultMember { get; set; }
+        public abstract string ViewsUiGuildStyleTab { get; set; }
+        public abstract string ViewsUiGuildColourLabel { get; set; }
+        public abstract string ViewsUiGuildFlagLabel { get; set; }
+        public abstract string ViewsUiGuildPreviousButton { get; set; }
+        public abstract string ViewsUiGuildNextButton { get; set; }
+        public abstract string ViewsUiGuildOpenCloseGatesButton { get; set; }
+        public abstract string ViewsUiGuildRepairGatesButton { get; set; }
+        public abstract string ViewsUiGuildRepairGuardsButton { get; set; }
+        public abstract string ViewsUiEditCharacterTitle { get; set; }
+        public abstract string ViewsUiEditCharacterNameHint { get; set; }
+        public abstract string ViewsUiGroupLfgEnableButton { get; set; }
+        public abstract string ViewsUiGroupLfgUpdateButton { get; set; }
+        public abstract string ViewsUiGroupNameLabel { get; set; }
+        public abstract string ViewsUiGroupStatusLabel { get; set; }
+        public abstract string ViewsUiGroupLfgTitle { get; set; }
+        public abstract string ViewsUiGroupLfgDescription { get; set; }
+        public abstract string ViewsUiGroupLfgDisableButton { get; set; }
+        public abstract string ViewsUiCompanionFilterClassLabel { get; set; }
+        public abstract string ViewsUiCompanionFilterRarityLabel { get; set; }
+        public abstract string ViewsUiCompanionFilterItemTypeLabel { get; set; }
+        public abstract string ViewsUiCompanionLevelBonusFormat { get; set; }
+        public abstract string ViewsUiCompanionBonusNotGained { get; set; }
+        public abstract string ViewsUiCompanionHungerFormat { get; set; }
+        public abstract string ViewsUiCompanionPickItemsHint { get; set; }
+        public abstract string ViewsUiCompanionLevelSkillFormat { get; set; }
+        public abstract string ViewsUiMagicLevelFormat { get; set; }
+        public abstract string ViewsUiMagicRequiredLevelFormat { get; set; }
+        public abstract string ViewsUiMagicExperienceFormat { get; set; }
+        public abstract string ViewsUiMagicExperienceMaxLevel { get; set; }
+        public abstract string ViewsUiMagicNotLearned { get; set; }
+        public abstract string ViewsUiFortuneNotChecked { get; set; }
+        public abstract string ViewsUiMailReplyButton { get; set; }
+        public abstract string ViewsUiLoginDatabaseUpdatingPercent { get; set; }
+        public abstract string ViewsUiLoginDatabaseUpdating { get; set; }
+        public abstract string ViewsUiLoginDatabaseLoading { get; set; }
+        public abstract string ViewsUiLoginDatabaseWaitingServer { get; set; }
+        public abstract string ViewsUiLoginDatabaseWaitingDefaultServer { get; set; }
+        public abstract string ViewsUiLoginDatabaseMissing { get; set; }
+        public abstract string ViewsUiLoginDatabaseMissingServer { get; set; }
+        public abstract string ViewsUiLoginDatabaseUnversioned { get; set; }
+        public abstract string ViewsUiLoginDatabaseUnversionedExpected { get; set; }
+        public abstract string ViewsUiLoginDatabaseServerVersionMissing { get; set; }
+        public abstract string ViewsUiLoginDatabaseOutdated { get; set; }
+        public abstract string ViewsUiLoginDatabaseNewer { get; set; }
+        public abstract string ViewsUiLoginDatabaseVersion { get; set; }
+        public abstract string ViewsUiChatWindowNameFormat { get; set; }
+        public abstract string ViewsUiChatTabNameFormat { get; set; }
+        public abstract string ViewsUiChatSystemTabName { get; set; }
+        public abstract string ViewsUiMilestoneTaskComplete { get; set; }
+        public abstract string ViewsUiMilestoneComplete { get; set; }
+        public abstract string ViewsUiMilestoneTasksProgress { get; set; }
+        public abstract string ViewsUiMilestoneInProgress { get; set; }
+        public abstract string ViewsUiMilestoneNotStarted { get; set; }
+        public abstract string ViewsUiSelectDeleteCharacterWait { get; set; }
+        public abstract string ViewsUiSelectDeleteCharacterCaption { get; set; }
+        public abstract string ViewsUiSelectDeleteCharacterConfirm { get; set; }
+        public abstract string ViewsUiSelectNewCharacterLocation { get; set; }
+        public abstract string ViewsUiCaptionTitle { get; set; }
+        public abstract string ViewsUiCaptionLabel { get; set; }
+        public abstract string ViewsUiCaptionHint { get; set; }
+        public abstract string ViewsUiCaptionChangeButton { get; set; }
+        public abstract string ViewsUiRankingInspectFormat { get; set; }
+        public abstract string ViewsUiRankingRebirthFormat { get; set; }
+        public abstract string ViewsUiRankingUpdating { get; set; }
+        public abstract string ViewsUiDisciplineExperienceMax { get; set; }
+        public abstract string ViewsUiInventorySellAll { get; set; }
+        public abstract string ViewsUiInventorySell { get; set; }
+        public abstract string ViewsUiInventoryTotal { get; set; }
+        public abstract string ViewsUiStorageSortConfirm { get; set; }
+        public abstract string ViewsUiStorageSortCaption { get; set; }
+        public abstract string ViewsUiConfigHideChatBarHint { get; set; }
+        public abstract string ViewsUiListBoxItemDefault { get; set; }
+        public abstract string ViewsUiWindowDefaultTitle { get; set; }
+        public abstract string ViewsUiBigMapNoMap { get; set; }
+        public abstract string ViewsUiChatDiedReviveInTown { get; set; }
+        public abstract string ViewsUiCurrencyAmountLabel { get; set; }
+        public abstract string ViewsUiQuestTrackerComplete { get; set; }
+        public abstract string ViewsUiQuestTrackerGotoNpc { get; set; }
+    }
+}

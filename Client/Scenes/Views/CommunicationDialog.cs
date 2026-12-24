@@ -487,7 +487,7 @@ namespace Client.Scenes.Views
                 new DXListBoxItem
                 {
                     Parent = FriendOnlineStateBox.ListBox,
-                    Label = { Text = val.ToString() },
+                    Label = { Text = GameText.EnumText((Enum)val) },
                     Item = val
                 };
             }
@@ -519,7 +519,7 @@ namespace Client.Scenes.Views
             new DXListBoxItem
             {
                 Parent = FriendViewStatusBox.ListBox,
-                Label = { Text = "All" },
+                Label = { Text = CEnvir.Language.ViewsUiAll },
                 Item = "All"
             };
 
@@ -528,7 +528,7 @@ namespace Client.Scenes.Views
                 new DXListBoxItem
                 {
                     Parent = FriendViewStatusBox.ListBox,
-                    Label = { Text = val.ToString() },
+                    Label = { Text = GameText.EnumText((Enum)val) },
                     Item = val
                 };
             }
@@ -995,7 +995,7 @@ namespace Client.Scenes.Views
             label = new DXLabel
             {
                 Parent = ReadTab,
-                Text = "Sender:"
+                Text = CEnvir.Language.CommunicationDialogReadTabSenderLabel
             };
             label.Location = new Point(82 - label.Size.Width, 11);
 
@@ -1014,7 +1014,7 @@ namespace Client.Scenes.Views
             label = new DXLabel
             {
                 Parent = ReadTab,
-                Text = "Subject:"
+                Text = CEnvir.Language.CommunicationDialogReadTabSubjectLabel
             };
             label.Location = new Point(82 - label.Size.Width, 30);
 
@@ -1032,7 +1032,7 @@ namespace Client.Scenes.Views
             label = new DXLabel
             {
                 Parent = ReadTab,
-                Text = "Date Sent:"
+                Text = CEnvir.Language.CommunicationDialogReadTabDateSentLabel
             };
             label.Location = new Point(82 - label.Size.Width, 49);
 
@@ -1087,7 +1087,7 @@ namespace Client.Scenes.Views
             label = new DXLabel
             {
                 Parent = ReadTab,
-                Text = "Items:"
+                Text = CEnvir.Language.CommunicationDialogReadTabItemsLabel
             };
             label.Location = new Point(10, 246);
 
@@ -1118,7 +1118,7 @@ namespace Client.Scenes.Views
 
                 LabelStyle = ButtonLabelStyle.Gold,
                 Parent = this,
-                Label = { Text = "Reply Mail" },
+                Label = { Text = CEnvir.Language.ViewsUiMailReplyButton },
                 Visible = false
             };
             ReadReplyButton.Location = new Point(43, ReadTab.Size.Height + 67);
@@ -1143,7 +1143,7 @@ namespace Client.Scenes.Views
 
                 LabelStyle = ButtonLabelStyle.Gold,
                 Parent = this,
-                Label = { Text = "Delete Mail" },
+                Label = { Text = CEnvir.Language.CommunicationDialogReadTabDeleteButtonLabel },
                 Visible = false
             };
             ReadDeleteButton.Location = new Point(43 + ReadReplyButton.Size.Width + 10, ReadTab.Size.Height + 67);
@@ -1781,7 +1781,7 @@ namespace Client.Scenes.Views
 
         public void UpdateStateLabel()
         {
-            StatusLabel.Text = $"({OnlineState})";
+            StatusLabel.Text = $"({GameText.EnumText(OnlineState)})";
             StatusLabel.Location = new Point(Size.Width - StatusLabel.Size.Width, 0);
 
             switch (OnlineState)

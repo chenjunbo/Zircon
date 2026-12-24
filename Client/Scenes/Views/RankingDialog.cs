@@ -861,33 +861,33 @@ namespace Client.Scenes.Views
             new DXListBoxItem
             {
                 Parent = RequiredClassBox.ListBox,
-                Label = { Text = $"{RequiredClass.All}" },
+                Label = { Text = GameText.EnumText(RequiredClass.All) },
                 Item = RequiredClass.All
             };
 
             new DXListBoxItem
             {
                 Parent = RequiredClassBox.ListBox,
-                Label = { Text = $"{RequiredClass.Warrior}" },
+                Label = { Text = GameText.EnumText(RequiredClass.Warrior) },
                 Item = RequiredClass.Warrior
             };
             new DXListBoxItem
             {
                 Parent = RequiredClassBox.ListBox,
-                Label = { Text = $"{RequiredClass.Wizard}" },
+                Label = { Text = GameText.EnumText(RequiredClass.Wizard) },
                 Item = RequiredClass.Wizard
             };
             new DXListBoxItem
             {
                 Parent = RequiredClassBox.ListBox,
-                Label = { Text = $"{RequiredClass.Taoist}" },
+                Label = { Text = GameText.EnumText(RequiredClass.Taoist) },
                 Item = RequiredClass.Taoist
             };
 
             new DXListBoxItem
             {
                 Parent = RequiredClassBox.ListBox,
-                Label = { Text = $"{RequiredClass.Assassin}" },
+                Label = { Text = GameText.EnumText(RequiredClass.Assassin) },
                 Item = RequiredClass.Assassin
             };
 
@@ -1217,7 +1217,7 @@ namespace Client.Scenes.Views
 
         public void NewInformation(S.Inspect p)
         {
-            InspectLabel.Text = $"Lv. {p.Level} - Cl. {p.Class}";
+            InspectLabel.Text = string.Format(CEnvir.Language.ViewsUiRankingInspectFormat, p.Level, GameText.EnumText(p.Class));
 
             CharacterNameLabel.Text = p.Name;
             GuildNameLabel.Text = p.GuildName;
@@ -1554,12 +1554,12 @@ namespace Client.Scenes.Views
                 Visible = true;
                 RankLabel.ForeColour = Color.White;
                 RankLabel.Text = Rank.Rank.ToString();
-                NameLabel.Text = $"{Rank.Name}{(Rank.Rebirth > 0 ? $" [Rebirth: {Rank.Rebirth}]" : "")}";
+                NameLabel.Text = $"{Rank.Name}{(Rank.Rebirth > 0 ? string.Format(CEnvir.Language.ViewsUiRankingRebirthFormat, Rank.Rebirth) : "")}";
 
                 //decimal percent = 0;
                 //percent = Math.Min(1, Math.Max(0, Rank.MaxExperience > 0 ? Rank.Experience / Rank.MaxExperience : 0));
 
-                LevelLabel.Text = $"Lv. {Rank.Level}";
+                LevelLabel.Text = string.Format(CEnvir.Language.ViewsUiLevelShortFormat, Rank.Level);
 
                 var change = Rank.RankChange;
 
@@ -1617,7 +1617,7 @@ namespace Client.Scenes.Views
             }
 
             Rank = null;
-            NameLabel.Text = "Updating...";
+            NameLabel.Text = CEnvir.Language.ViewsUiRankingUpdating;
             NameLabel.ForeColour = Color.Orange;
             Visible = true;
             OnlineImage.Visible = false;

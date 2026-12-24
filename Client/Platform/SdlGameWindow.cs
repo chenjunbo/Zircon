@@ -66,7 +66,17 @@ namespace Client.Platform
             : 1F;
 
         public float TextRasterScale => Client.Platform.WindowScaling.TextScale(WindowScale, Config.FullScreen || Config.Borderless, ClientSize,
-            DXControl.ActiveScene?.Size ?? Config.GameSize) * UIScale;
+            DXControl.ActiveScene?.Size ?? Config.GameSize) * UIScale * PixelRatio;
+
+        /// <summary>Pixels per point of the drawing surface: 2 on a Retina Mac (the frame is drawn at the pixel size), else 1.</summary>
+        public float PixelRatio
+        {
+            get
+            {
+                Size client = _window.ClientSize, drawable = _window.DrawableSize;
+                return client.Width > 0 && drawable.Width > client.Width ? drawable.Width / (float)client.Width : 1F;
+            }
+        }
 
         private float WindowDpi()
         {

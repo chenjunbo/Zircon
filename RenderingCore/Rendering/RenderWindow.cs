@@ -36,6 +36,12 @@ namespace Shared.Rendering
 
         /// <summary>Makes a surface for this window on the given VkInstance; returns the VkSurfaceKHR handle.</summary>
         ulong CreateVulkanSurface(IntPtr instance);
+
+        /// <summary>
+        /// The surface's size in pixels. On a Retina Mac this is twice <see cref="IRenderWindow.ClientSize"/> (which is in
+        /// points): drawing at the pixel size keeps text sharp instead of the system enlarging a half-size picture.
+        /// </summary>
+        Size DrawableSize { get; }
     }
 
     public interface IRenderWindow

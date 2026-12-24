@@ -59,7 +59,7 @@ namespace Client.Envir
                 }
                 else
                 {
-                    DXMessageBox.Show("Disconnected from server\nReason: Connection timed out.", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedConnectionTimedOut, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                 }
             }
 
@@ -84,7 +84,7 @@ namespace Client.Envir
                 {
                     CEnvir.WrongVersion = true;
 
-                    DXMessageBox.Show("Disconnected from server\nReason: Wrong Version.", "Disconnected", DialogAction.Close).Modal = false;
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedWrongVersion, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.Close).Modal = false;
                 }
 
                 scene.Disconnected();
@@ -95,28 +95,28 @@ namespace Client.Envir
             switch (p.Reason)
             {
                 case DisconnectReason.Unknown:
-                    DXMessageBox.Show("Disconnected from server\nReason: Unknown", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedUnknown, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                     break;
                 case DisconnectReason.TimedOut:
-                    DXMessageBox.Show("Disconnected from server\nReason: Connection Timed out.", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedTimedOut, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                     break;
                 case DisconnectReason.ServerClosing:
-                    DXMessageBox.Show("Disconnected from server\nReason: Server shutting down.", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedServerShuttingDown, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                     break;
                 case DisconnectReason.AnotherUser:
-                    DXMessageBox.Show("Disconnected from server\nReason: Another user logged onto your account.", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedAnotherUser, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                     break;
                 case DisconnectReason.AnotherUserAdmin:
-                    DXMessageBox.Show("Disconnected from server\nReason: An admin logged onto your account.", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedAdminLoggedOn, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                     break;
                 case DisconnectReason.Banned:
-                    DXMessageBox.Show("Disconnected from server\nReason: You have been banned.", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedBanned, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                     break;
                 case DisconnectReason.Kicked:
-                    DXMessageBox.Show("Disconnected from server\nReason: You have been kicked.", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedKicked, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                     break;
                 case DisconnectReason.Crashed:
-                    DXMessageBox.Show("Disconnected from server\nReason: Server Crashed.", "Disconnected", DialogAction.ReturnToLogin);
+                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedServerCrashed, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.ReturnToLogin);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException();
@@ -209,43 +209,42 @@ namespace Client.Envir
             {
                 case NewAccountResult.Disabled:
                     login.AccountBox.Clear();
-                    DXMessageBox.Show("Account Creation is currently disabled.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountCreationDisabled, CEnvir.Language.NewAccountDialogTitle);
                     break;
                 case NewAccountResult.BadEMail:
                     login.AccountBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("E-Mail address is not acceptable.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountEMailNotAcceptable, CEnvir.Language.NewAccountDialogTitle);
                     break;
                 case NewAccountResult.BadPassword:
                     login.AccountBox.Password1TextBox.SetFocus();
-                    DXMessageBox.Show("Password is not acceptable.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountPasswordNotAcceptable, CEnvir.Language.NewAccountDialogTitle);
                     break;
                 case NewAccountResult.BadRealName:
                     login.AccountBox.RealNameTextBox.SetFocus();
-                    DXMessageBox.Show("Real Name is not acceptable.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountRealNameNotAcceptable, CEnvir.Language.NewAccountDialogTitle);
                     break;
                 case NewAccountResult.AlreadyExists:
                     login.AccountBox.EMailTextBox.TextBox.Text = string.Empty;
                     login.AccountBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("E-Mail address already in use.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountEMailInUse, CEnvir.Language.NewAccountDialogTitle);
                     break;
                 case NewAccountResult.BadReferral:
                     login.AccountBox.ReferralTextBox.SetFocus();
-                    DXMessageBox.Show("Referral's E-Mail address is not acceptable.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountReferralNotAcceptable, CEnvir.Language.NewAccountDialogTitle);
                     break;
                 case NewAccountResult.ReferralNotFound:
                     login.AccountBox.ReferralTextBox.SetFocus();
-                    DXMessageBox.Show("Referral's E-Mail address was not found.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountReferralNotFound, CEnvir.Language.NewAccountDialogTitle);
                     break;
                 case NewAccountResult.ReferralNotActivated:
                     login.AccountBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Referral's E-Mail address has not been activated.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountReferralNotActivated, CEnvir.Language.NewAccountDialogTitle);
                     break;
                 case NewAccountResult.Success:
                     login.LoginBox.EMailTextBox.TextBox.Text = login.AccountBox.EMailTextBox.TextBox.Text;
                     login.LoginBox.PasswordTextBox.TextBox.Text = login.AccountBox.Password1TextBox.TextBox.Text;
                     login.AccountBox.Clear();
-                    DXMessageBox.Show("Your account was created successfully.\n" +
-                                      "Please follow the instructions sent to your E-Mail to activate.", "Account Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountCreated, CEnvir.Language.NewAccountDialogTitle);
                     break;
             }
 
@@ -261,36 +260,34 @@ namespace Client.Envir
             {
                 case ChangePasswordResult.Disabled:
                     login.ChangeBox.Clear();
-                    DXMessageBox.Show("Change Password is currently disabled.", "Change Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiChangePasswordDisabled, CEnvir.Language.ChangePasswordTitle);
                     break;
                 case ChangePasswordResult.BadEMail:
                     login.ChangeBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("E-Mail is not acceptable.", "Change Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiEMailNotAcceptable, CEnvir.Language.ChangePasswordTitle);
                     break;
                 case ChangePasswordResult.BadCurrentPassword:
                     login.ChangeBox.CurrentPasswordTextBox.SetFocus();
-                    DXMessageBox.Show("Current Password is not acceptable.", "Change Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCurrentPasswordNotAcceptable, CEnvir.Language.ChangePasswordTitle);
                     break;
                 case ChangePasswordResult.BadNewPassword:
                     login.ChangeBox.NewPassword1TextBox.SetFocus();
-                    DXMessageBox.Show("New Password is not acceptable.", "Change Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiNewPasswordNotAcceptable, CEnvir.Language.ChangePasswordTitle);
                     break;
                 case ChangePasswordResult.AccountNotFound:
                     login.ChangeBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Account does not exist.", "Change Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountNotExist, CEnvir.Language.ChangePasswordTitle);
                     break;
                 case ChangePasswordResult.AccountNotActivated:
                     login.ShowActivationBox(login.ChangeBox);
                     break;
                 case ChangePasswordResult.WrongPassword:
                     login.ChangeBox.CurrentPasswordTextBox.SetFocus();
-                    DXMessageBox.Show("Incorrect Password.", "Change Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiIncorrectPassword, CEnvir.Language.ChangePasswordTitle);
                     break;
                 case ChangePasswordResult.Banned:
                     DateTime expiry = CEnvir.Now.Add(p.Duration);
-                    DXMessageBox box = DXMessageBox.Show($"This account is banned.\n\nReason: {p.Message}\n" +
-                                                         $"Expiary Date: {expiry}\n" +
-                                                         $"Duration: {Math.Floor(p.Duration.TotalHours):#,##0} Hours, {p.Duration.Minutes} Minutes, {p.Duration.Seconds} Seconds", "Change Password");
+                    DXMessageBox box = DXMessageBox.Show(string.Format(CEnvir.Language.GameUiAccountBanned, p.Message, expiry, Math.Floor(p.Duration.TotalHours), p.Duration.Minutes, p.Duration.Seconds), CEnvir.Language.ChangePasswordTitle);
 
                     box.ProcessAction = () =>
                     {
@@ -304,15 +301,12 @@ namespace Client.Envir
 
                         TimeSpan remaining = expiry - CEnvir.Now;
 
-                        box.Label.Text = $"This account is banned.\n\n" +
-                                         $"Reason: {p.Message}\n" +
-                                         $"Expiary Date: {expiry}\n" +
-                                         $"Duration: {Math.Floor(remaining.TotalHours):#,##0} Hours, {remaining.Minutes} Minutes, {remaining.Seconds} Seconds";
+                        box.Label.Text = string.Format(CEnvir.Language.GameUiAccountBanned, p.Message, expiry, Math.Floor(remaining.TotalHours), remaining.Minutes, remaining.Seconds);
                     };
                     break;
                 case ChangePasswordResult.Success:
                     login.ChangeBox.Clear();
-                    DXMessageBox.Show("Password changed successfully.", "Change Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiPasswordChanged, CEnvir.Language.ChangePasswordTitle);
                     break;
             }
 
@@ -330,24 +324,22 @@ namespace Client.Envir
             {
                 case RequestPasswordResetResult.Disabled:
                     login.RequestPasswordBox.Clear();
-                    DXMessageBox.Show("Password Reset is currently disabled.", "Reset Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiPasswordResetDisabled, CEnvir.Language.GameUiResetPasswordCaption);
                     break;
                 case RequestPasswordResetResult.BadEMail:
                     login.RequestPasswordBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("E-Mail is not acceptable.", "Reset Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiEMailNotAcceptable, CEnvir.Language.GameUiResetPasswordCaption);
                     break;
                 case RequestPasswordResetResult.AccountNotFound:
                     login.RequestPasswordBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Account does not exist.", "Reset Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountNotExist, CEnvir.Language.GameUiResetPasswordCaption);
                     break;
                 case RequestPasswordResetResult.AccountNotActivated:
                     login.ShowActivationBox(login.RequestPasswordBox);
                     break;
                 case RequestPasswordResetResult.ResetDelay:
                     expiry = CEnvir.Now.Add(p.Duration);
-                    box = DXMessageBox.Show($"You cannot request another password reset so soon.\n" +
-                                            $"Next available Reset: {expiry}\n" +
-                                            $"Duration: {Math.Floor(p.Duration.TotalHours):#,##0} Hours, {p.Duration.Minutes} Minutes, {p.Duration.Seconds} Seconds", "Reset Password");
+                    box = DXMessageBox.Show(string.Format(CEnvir.Language.GameUiPasswordResetTooSoon, expiry, Math.Floor(p.Duration.TotalHours), p.Duration.Minutes, p.Duration.Seconds), CEnvir.Language.GameUiResetPasswordCaption);
 
                     box.ProcessAction = () =>
                     {
@@ -361,16 +353,12 @@ namespace Client.Envir
 
                         TimeSpan remaining = expiry - CEnvir.Now;
 
-                        box.Label.Text = $"You cannot request another password reset so soon.\n" +
-                                         $"Next Possible Reset: {expiry}\n" +
-                                         $"Duration: {Math.Floor(remaining.TotalHours):#,##0} Hours, {remaining.Minutes} Minutes, {remaining.Seconds} Seconds";
+                        box.Label.Text = string.Format(CEnvir.Language.GameUiPasswordResetTooSoonNext, expiry, Math.Floor(remaining.TotalHours), remaining.Minutes, remaining.Seconds);
                     };
                     break;
                 case RequestPasswordResetResult.Banned:
                     expiry = CEnvir.Now.Add(p.Duration);
-                    box = DXMessageBox.Show($"This account is banned.\n\nReason: {p.Message}\n" +
-                                            $"Expiary Date: {expiry}\n" +
-                                            $"Duration: {Math.Floor(p.Duration.TotalHours):#,##0} Hours, {p.Duration.Minutes} Minutes, {p.Duration.Seconds} Seconds", "Reset Password");
+                    box = DXMessageBox.Show(string.Format(CEnvir.Language.GameUiAccountBanned, p.Message, expiry, Math.Floor(p.Duration.TotalHours), p.Duration.Minutes, p.Duration.Seconds), CEnvir.Language.GameUiResetPasswordCaption);
 
                     box.ProcessAction = () =>
                     {
@@ -384,16 +372,12 @@ namespace Client.Envir
 
                         TimeSpan remaining = expiry - CEnvir.Now;
 
-                        box.Label.Text = $"This account is banned.\n\n" +
-                                         $"Reason: {p.Message}\n" +
-                                         $"Expiary Date: {expiry}\n" +
-                                         $"Duration: {Math.Floor(remaining.TotalHours):#,##0} Hours, {remaining.Minutes} Minutes, {remaining.Seconds} Seconds";
+                        box.Label.Text = string.Format(CEnvir.Language.GameUiAccountBanned, p.Message, expiry, Math.Floor(remaining.TotalHours), remaining.Minutes, remaining.Seconds);
                     };
                     break;
                 case RequestPasswordResetResult.Success:
                     login.RequestPasswordBox.Clear();
-                    DXMessageBox.Show("Password reset request success\n" +
-                                      "Please check your E-Mail for further instructions.", "Reset Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiPasswordResetRequested, CEnvir.Language.GameUiResetPasswordCaption);
                     break;
             }
 
@@ -409,19 +393,19 @@ namespace Client.Envir
             {
                 case ResetPasswordResult.Disabled:
                     login.ResetBox.Clear();
-                    DXMessageBox.Show("Manual password reset is currently disabled.", "Reset Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiManualResetDisabled, CEnvir.Language.GameUiResetPasswordCaption);
                     break;
                 case ResetPasswordResult.BadNewPassword:
                     login.ResetBox.NewPassword1TextBox.SetFocus();
-                    DXMessageBox.Show("New Password is not acceptable.", "Reset Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiNewPasswordNotAcceptable, CEnvir.Language.GameUiResetPasswordCaption);
                     break;
                 case ResetPasswordResult.AccountNotFound:
                     login.ResetBox.ResetKeyTextBox.SetFocus();
-                    DXMessageBox.Show("Account could not be found.", "Reset Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountNotFound, CEnvir.Language.GameUiResetPasswordCaption);
                     break;
                 case ResetPasswordResult.Success:
                     login.ResetBox.Clear();
-                    DXMessageBox.Show("Password changed successfully.", "Reset Password");
+                    DXMessageBox.Show(CEnvir.Language.GameUiPasswordChanged, CEnvir.Language.GameUiResetPasswordCaption);
                     break;
             }
 
@@ -437,15 +421,15 @@ namespace Client.Envir
             {
                 case ActivationResult.Disabled:
                     login.ActivationBox.Clear();
-                    DXMessageBox.Show("Manual Activation is currently disabled.", "Activation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiManualActivationDisabled, CEnvir.Language.GameUiActivationCaption);
                     break;
                 case ActivationResult.AccountNotFound:
                     login.ActivationBox.ActivationKeyTextBox.SetFocus();
-                    DXMessageBox.Show("Account could not be found.", "Activation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountNotFound, CEnvir.Language.GameUiActivationCaption);
                     break;
                 case ActivationResult.Success:
                     login.ActivationBox.Clear();
-                    DXMessageBox.Show("Your account has been activated successfully\n", "Activation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountActivated, CEnvir.Language.GameUiActivationCaption);
                     break;
             }
 
@@ -463,25 +447,23 @@ namespace Client.Envir
             {
                 case RequestActivationKeyResult.Disabled:
                     login.RequestActivationBox.Clear();
-                    DXMessageBox.Show("Password Reset is currently disabled.", "Request Activation Key");
+                    DXMessageBox.Show(CEnvir.Language.GameUiPasswordResetDisabled, CEnvir.Language.GameUiRequestActivationKeyCaption);
                     break;
                 case RequestActivationKeyResult.BadEMail:
                     login.RequestActivationBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("E-Mail is not acceptable.", "Request Activation Key");
+                    DXMessageBox.Show(CEnvir.Language.GameUiEMailNotAcceptable, CEnvir.Language.GameUiRequestActivationKeyCaption);
                     break;
                 case RequestActivationKeyResult.AccountNotFound:
                     login.RequestActivationBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Account does not exist.", "Request Activation Key");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountNotExist, CEnvir.Language.GameUiRequestActivationKeyCaption);
                     break;
                 case RequestActivationKeyResult.AlreadyActivated:
                     login.RequestActivationBox.Clear();
-                    DXMessageBox.Show("Account is already activated.", "Request Activation Key");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountAlreadyActivated, CEnvir.Language.GameUiRequestActivationKeyCaption);
                     break;
                 case RequestActivationKeyResult.RequestDelay:
                     expiry = CEnvir.Now.Add(p.Duration);
-                    box = DXMessageBox.Show($"Cannot request another activation e-mail so soon.\n" +
-                                            $"Next available request: {expiry}\n" +
-                                            $"Duration: {Math.Floor(p.Duration.TotalHours):#,##0} Hours, {p.Duration.Minutes} Minutes, {p.Duration.Seconds} Seconds", "Request Activation Key");
+                    box = DXMessageBox.Show(string.Format(CEnvir.Language.GameUiActivationTooSoon, expiry, Math.Floor(p.Duration.TotalHours), p.Duration.Minutes, p.Duration.Seconds), CEnvir.Language.GameUiRequestActivationKeyCaption);
 
                     box.ProcessAction = () =>
                     {
@@ -495,15 +477,12 @@ namespace Client.Envir
 
                         TimeSpan remaining = expiry - CEnvir.Now;
 
-                        box.Label.Text = $"Cannot request another activation e-mail so soon.\n" +
-                                         $"Next Possible request: {expiry}\n" +
-                                         $"Duration: {Math.Floor(remaining.TotalHours):#,##0} Hours, {remaining.Minutes} Minutes, {remaining.Seconds} Seconds";
+                        box.Label.Text = string.Format(CEnvir.Language.GameUiActivationTooSoonNext, expiry, Math.Floor(remaining.TotalHours), remaining.Minutes, remaining.Seconds);
                     };
                     break;
                 case RequestActivationKeyResult.Success:
                     login.RequestActivationBox.Clear();
-                    DXMessageBox.Show("Activation e-mail request was successful\n" +
-                                      "Please check your E-Mail for further instructions.", "Request Activation Key");
+                    DXMessageBox.Show(CEnvir.Language.GameUiActivationRequested, CEnvir.Language.GameUiRequestActivationKeyCaption);
                     break;
             }
 
@@ -519,34 +498,31 @@ namespace Client.Envir
             switch (p.Result)
             {
                 case LoginResult.Disabled:
-                    DXMessageBox.Show("Logging in is currently disabled.", "Log In");
+                    DXMessageBox.Show(CEnvir.Language.GameUiLoginDisabled, CEnvir.Language.GameUiLogInCaption);
                     break;
                 case LoginResult.BadEMail:
                     login.LoginBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Username is not acceptable.", "Log In");
+                    DXMessageBox.Show(CEnvir.Language.GameUiUsernameNotAcceptable, CEnvir.Language.GameUiLogInCaption);
                     break;
                 case LoginResult.BadPassword:
                     login.LoginBox.PasswordTextBox.SetFocus();
-                    DXMessageBox.Show("Current Password is not acceptable.", "Log In");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCurrentPasswordNotAcceptable, CEnvir.Language.GameUiLogInCaption);
                     break;
                 case LoginResult.AccountNotExists:
                     login.LoginBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Account does not exist.", "Log In");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountNotExist, CEnvir.Language.GameUiLogInCaption);
                     break;
                 case LoginResult.AccountNotActivated:
                     login.ShowActivationBox(login.LoginBox);
                     break;
                 case LoginResult.WrongPassword:
                     login.LoginBox.PasswordTextBox.SetFocus();
-                    DXMessageBox.Show("Incorrect Password.", "Log In");
+                    DXMessageBox.Show(CEnvir.Language.GameUiIncorrectPassword, CEnvir.Language.GameUiLogInCaption);
                     break;
                 case LoginResult.Banned:
                     DateTime expiry = CEnvir.Now.Add(p.Duration);
 
-                    DXMessageBox box = DXMessageBox.Show($"This account is banned.\n\n" +
-                                                         $"Reason: {p.Message}\n" +
-                                                         $"Expiary Date: {expiry}\n" +
-                                                         $"Duration: {Math.Floor(p.Duration.TotalHours):#,##0} Hours, {p.Duration.Minutes} Minutes, {p.Duration.Seconds} Seconds", "Log In");
+                    DXMessageBox box = DXMessageBox.Show(string.Format(CEnvir.Language.GameUiAccountBanned, p.Message, expiry, Math.Floor(p.Duration.TotalHours), p.Duration.Minutes, p.Duration.Seconds), CEnvir.Language.GameUiLogInCaption);
 
                     box.ProcessAction = () =>
                     {
@@ -560,24 +536,20 @@ namespace Client.Envir
 
                         TimeSpan remaining = expiry - CEnvir.Now;
 
-                        box.Label.Text = $"This account is banned.\n\n" +
-                                         $"Reason: {p.Message}\n" +
-                                         $"Expiary Date: {expiry}\n" +
-                                         $"Duration: {Math.Floor(remaining.TotalHours):#,##0} Hours, {remaining.Minutes} Minutes, {remaining.Seconds} Seconds";
+                        box.Label.Text = string.Format(CEnvir.Language.GameUiAccountBanned, p.Message, expiry, Math.Floor(remaining.TotalHours), remaining.Minutes, remaining.Seconds);
                     };
                     break;
                 case LoginResult.AlreadyLoggedIn:
                     login.LoginBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Account is currently in use, please try again later.", "Log In");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountInUse, CEnvir.Language.GameUiLogInCaption);
                     break;
                 case LoginResult.AlreadyLoggedInPassword:
                     login.LoginBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Account is currently in use\n" +
-                                      "New Password has been sent to the E-Mail Addresss..", "Log In");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountInUseNewPassword, CEnvir.Language.GameUiLogInCaption);
                     break;
                 case LoginResult.AlreadyLoggedInAdmin:
                     login.LoginBox.EMailTextBox.SetFocus();
-                    DXMessageBox.Show("Account is currently in use by an admin", "Log In");
+                    DXMessageBox.Show(CEnvir.Language.GameUiAccountInUseByAdmin, CEnvir.Language.GameUiLogInCaption);
                     break;
                 case LoginResult.Success:
                     login.LoginBox.Visible = false;
@@ -614,7 +586,7 @@ namespace Client.Envir
 
                     CEnvir.BlockList = p.BlockList;
 
-                    if (!string.IsNullOrEmpty(p.Message)) DXMessageBox.Show(p.Message, "Login Message");
+                    if (!string.IsNullOrEmpty(p.Message)) DXMessageBox.Show(p.Message, CEnvir.Language.GameUiLoginMessageCaption);
 
                     break;
                 default:
@@ -660,40 +632,40 @@ namespace Client.Envir
             {
                 case NewCharacterResult.Disabled:
                     select.CharacterBox.Clear();
-                    DXMessageBox.Show("Character creation is currently disabled.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterCreationDisabled, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.BadCharacterName:
                     select.CharacterBox.CharacterNameTextBox.SetFocus();
-                    DXMessageBox.Show("Character Name is not acceptable.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterNameNotAcceptable, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.BadHairType:
                     select.CharacterBox.HairNumberBox.Value = 1;
-                    DXMessageBox.Show("Error: Invalid Hair Type.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiInvalidHairType, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.BadHairColour:
-                    DXMessageBox.Show("Error: Invalid Hair Colour.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiInvalidHairColour, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.BadArmourColour:
-                    DXMessageBox.Show("Error: Invalid Armour Colour.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiInvalidArmourColour, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.BadGender:
                     select.CharacterBox.SelectedGender = MirGender.Male;
-                    DXMessageBox.Show("Error: Invalid gender selected.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiInvalidGender, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.BadClass:
                     select.CharacterBox.SelectedClass = MirClass.Warrior;
-                    DXMessageBox.Show("Error: Invalid class selected.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiInvalidClass, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.ClassDisabled:
-                    DXMessageBox.Show("The selected class is currently not available.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiClassNotAvailable, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.MaxCharacters:
                     select.CharacterBox.Clear();
-                    DXMessageBox.Show("Character limit already reached.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterLimitReached, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.AlreadyExists:
                     select.CharacterBox.CharacterNameTextBox.SetFocus();
-                    DXMessageBox.Show("Character already exists.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterExists, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
                 case NewCharacterResult.Success:
                     select.CharacterBox.Clear();
@@ -702,7 +674,7 @@ namespace Client.Envir
                     select.SelectBox.UpdateCharacters();
                     select.SelectBox.SelectedButton = select.SelectBox.SelectButtons[select.SelectBox.CharacterList.Count - 1];
 
-                    DXMessageBox.Show("Character has been created.", "Character Creation");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterCreated, CEnvir.Language.GameUiCharacterCreationCaption);
                     break;
             }
         }
@@ -714,13 +686,13 @@ namespace Client.Envir
             switch (p.Result)
             {
                 case DeleteCharacterResult.Disabled:
-                    DXMessageBox.Show("Character deletion is currently disabled.", "Delete Character");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterDeletionDisabled, CEnvir.Language.GameUiDeleteCharacterCaption);
                     break;
                 case DeleteCharacterResult.AlreadyDeleted:
-                    DXMessageBox.Show("Character has already been deleted.", "Delete Character");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterAlreadyDeleted, CEnvir.Language.GameUiDeleteCharacterCaption);
                     break;
                 case DeleteCharacterResult.NotFound:
-                    DXMessageBox.Show("Character was not found.", "Delete Character");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterNotFound, CEnvir.Language.GameUiDeleteCharacterCaption);
                     break;
                 case DeleteCharacterResult.Success:
                     for (int i = select.SelectBox.CharacterList.Count - 1; i >= 0; i--)
@@ -731,7 +703,7 @@ namespace Client.Envir
                         break;
                     }
                     select.SelectBox.UpdateCharacters();
-                    DXMessageBox.Show("Character has been deleted.", "Delete Character");
+                    DXMessageBox.Show(CEnvir.Language.GameUiCharacterDeleted, CEnvir.Language.GameUiDeleteCharacterCaption);
                     break;
             }
         }
@@ -751,16 +723,15 @@ namespace Client.Envir
                 switch (p.Result)
                 {
                     case StartGameResult.Disabled:
-                        DXMessageBox.Show("Starting the game is currently disabled.", "Start Game");
+                        DXMessageBox.Show(CEnvir.Language.GameUiStartGameDisabled, CEnvir.Language.GameUiStartGameCaption);
                         break;
                     case StartGameResult.Deleted:
-                        DXMessageBox.Show("You cannot start the game on a deleted character.", "Start Game");
+                        DXMessageBox.Show(CEnvir.Language.GameUiStartGameDeletedCharacter, CEnvir.Language.GameUiStartGameCaption);
                         break;
                     case StartGameResult.Delayed:
                         expiry = CEnvir.Now.Add(p.Duration);
 
-                        box = DXMessageBox.Show($"This character has recently logged out please wait.\n" +
-                                                $"Duration: {Math.Floor(p.Duration.TotalHours):#,##0} Hours, {p.Duration.Minutes} Minutes, {p.Duration.Seconds} Seconds", "Start Game");
+                        box = DXMessageBox.Show(string.Format(CEnvir.Language.GameUiCharacterRecentlyLoggedOut, Math.Floor(p.Duration.TotalHours), p.Duration.Minutes, p.Duration.Seconds), CEnvir.Language.GameUiStartGameCaption);
 
                         box.ProcessAction = () =>
                         {
@@ -774,15 +745,14 @@ namespace Client.Envir
 
                             TimeSpan remaining = expiry - CEnvir.Now;
 
-                            box.Label.Text = $"This character has recently logged out please wait.\n" +
-                                             $"Duration: {Math.Floor(remaining.TotalHours):#,##0} Hours, {remaining.Minutes:#,##0} Minutes, {remaining.Seconds} Seconds";
+                            box.Label.Text = string.Format(CEnvir.Language.GameUiCharacterRecentlyLoggedOut, Math.Floor(remaining.TotalHours), remaining.Minutes, remaining.Seconds);
                         };
                         break;
                     case StartGameResult.UnableToSpawn:
-                        DXMessageBox.Show("Unable to start the game, failed to spawn character.", "Start Game");
+                        DXMessageBox.Show(CEnvir.Language.GameUiStartGameSpawnFailed, CEnvir.Language.GameUiStartGameCaption);
                         break;
                     case StartGameResult.NotFound:
-                        DXMessageBox.Show("Unable to start the game, character not found.", "Start Game");
+                        DXMessageBox.Show(CEnvir.Language.GameUiStartGameCharacterNotFound, CEnvir.Language.GameUiStartGameCaption);
                         break;
                     case StartGameResult.Success:
                         select.Dispose();
@@ -811,7 +781,7 @@ namespace Client.Envir
 
                         GameScene.Game.StorageSize = p.StartInformation.StorageSize;
 
-                        if (!string.IsNullOrEmpty(p.Message)) DXMessageBox.Show(p.Message, "Start Game");
+                        if (!string.IsNullOrEmpty(p.Message)) DXMessageBox.Show(p.Message, CEnvir.Language.GameUiStartGameCaption);
 
                         GameScene.Game.CompanionBox.RefreshFilter();
 
@@ -2139,10 +2109,10 @@ namespace Client.Envir
                 string text = item.Count > 1 ? string.Format(CEnvir.Language.ItemsGained, displayInfo.ItemName, item.Count) : string.Format(CEnvir.Language.ItemGained, displayInfo.ItemName);
 
                 if ((item.Flags & UserItemFlags.QuestItem) == UserItemFlags.QuestItem)
-                    text += " (Quest)";
+                    text += CEnvir.Language.GameUiQuestItemSuffix;
 
                 if (item.Info.ItemEffect == ItemEffect.ItemPart)
-                    text += " [Part]";
+                    text += CEnvir.Language.GameUiPartItemSuffix;
 
                 GameScene.Game.ReceiveChat(text, MessageType.Combat);
             }
@@ -3558,7 +3528,7 @@ namespace Client.Envir
 
         public void Process(S.GroupInvite p)
         {
-            DXMessageBox messageBox = new DXMessageBox($"Do you want to group with {p.Name}?", "Group Invitation", DXMessageBoxButtons.YesNo);
+            DXMessageBox messageBox = new DXMessageBox(string.Format(CEnvir.Language.GameUiGroupInvite, p.Name), CEnvir.Language.GameUiGroupInvitationCaption, DXMessageBoxButtons.YesNo);
 
             messageBox.YesButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.GroupResponse { Accept = true, Name = p.Name });
             messageBox.NoButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.GroupResponse { Accept = false, Name = p.Name });
@@ -3568,7 +3538,7 @@ namespace Client.Envir
 
         public void Process(S.GroupRequest p)
         {
-            DXMessageBox messageBox = new DXMessageBox($"{p.Name} [Level {p.Level} {p.Class}] would like to join your group.", "Group Invitation Request", DXMessageBoxButtons.YesNo);
+            DXMessageBox messageBox = new DXMessageBox(string.Format(CEnvir.Language.GameUiGroupJoinRequest, p.Name, p.Level, Library.GameText.EnumText(p.Class)), CEnvir.Language.GameUiGroupJoinRequestCaption, DXMessageBoxButtons.YesNo);
 
             messageBox.YesButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.GroupInvite { Name = p.Name });
             messageBox.NoButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.GroupResponse { Accept = false, Name = p.Name });
@@ -3882,7 +3852,7 @@ namespace Client.Envir
 
         public void Process(S.TradeRequest p)
         {
-            DXMessageBox messageBox = new DXMessageBox($"{p.Name} wishes to trade with you, Do you want to accept?", "Trade Request", DXMessageBoxButtons.YesNo);
+            DXMessageBox messageBox = new DXMessageBox(string.Format(CEnvir.Language.GameUiTradeRequest, p.Name), CEnvir.Language.GameUiTradeRequestCaption, DXMessageBoxButtons.YesNo);
 
             messageBox.YesButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.TradeRequestResponse { Accept = true });
             messageBox.NoButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.TradeRequestResponse { Accept = false });
@@ -4164,8 +4134,7 @@ namespace Client.Envir
         }
         public void Process(S.GuildInvite p)
         {
-            DXMessageBox messageBox = new DXMessageBox($"{p.Name} has invited you to the guild {p.GuildName}\n" +
-                                                       $"Do you want to join the guild?", "Guild Invitation", DXMessageBoxButtons.YesNo);
+            DXMessageBox messageBox = new DXMessageBox(string.Format(CEnvir.Language.GameUiGuildInvite, p.Name, p.GuildName), CEnvir.Language.GameUiGuildInvitationCaption, DXMessageBoxButtons.YesNo);
 
             messageBox.YesButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.GuildResponse { Accept = true });
             messageBox.NoButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.GuildResponse { Accept = false });
@@ -4433,10 +4402,10 @@ namespace Client.Envir
                 string text = item.Count > 1 ? string.Format(CEnvir.Language.CompanionItemsGained, displayInfo.ItemName, item.Count) : string.Format(CEnvir.Language.CompanionItemGained, displayInfo.ItemName);
 
                 if ((item.Flags & UserItemFlags.QuestItem) == UserItemFlags.QuestItem)
-                    text += " (Quest)";
+                    text += CEnvir.Language.GameUiQuestItemSuffix;
 
                 if (item.Info.ItemEffect == ItemEffect.ItemPart)
-                    text += " [Part]";
+                    text += CEnvir.Language.GameUiPartItemSuffix;
 
                 GameScene.Game.ReceiveChat(text, MessageType.Combat);
             }
@@ -4458,8 +4427,7 @@ namespace Client.Envir
 
         public void Process(S.MarriageInvite p)
         {
-            DXMessageBox messageBox = new DXMessageBox($"{p.Name} proposed to you.\n" +
-                                                       $"Do you want to marry them?", "Marraige Proposal", DXMessageBoxButtons.YesNo);
+            DXMessageBox messageBox = new DXMessageBox(string.Format(CEnvir.Language.GameUiMarriageProposal, p.Name), CEnvir.Language.GameUiMarriageProposalCaption, DXMessageBoxButtons.YesNo);
 
             messageBox.YesButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.MarriageResponse { Accept = true });
             messageBox.NoButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.MarriageResponse { Accept = false });

@@ -2,7 +2,7 @@
 
 namespace Client.Envir.Translations
 {
-    public abstract class StringMessages
+    public abstract partial class StringMessages
     {
         [ConfigSection("Message")]
         public abstract string CannotChangeGenderWhileWearingArmour { get; set; }

@@ -535,7 +535,7 @@ namespace Client.Scenes.Views
             AmountLabel = new DXLabel
             {
                 Parent = this,
-                Text = "Amount",
+                Text = CEnvir.Language.ViewsUiCurrencyAmountLabel,
                 IsControl = false,
                 ForeColour = Color.Aquamarine
             };

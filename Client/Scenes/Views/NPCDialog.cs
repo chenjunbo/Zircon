@@ -806,7 +806,7 @@ namespace Client.Scenes.Views
 
         public NPCGoodsDialog()
         {
-            TitleLabel.Text = "Goods";
+            TitleLabel.Text = CEnvir.Language.NpcDialogGoodsTitle;
             DropShadow = true;
             HasFooter = true;
             Movable = false;
@@ -843,7 +843,7 @@ namespace Client.Scenes.Views
                 Size = new Size(80, DefaultHeight),
                 LabelStyle = ButtonLabelStyle.Gold,
                 Parent = this,
-                Label = { Text = "Buy" },
+                Label = { Text = CEnvir.Language.NpcDialogBuyButton },
                 Enabled = false,
             };
             BuyButton.MouseClick += (o, e) => Buy();
@@ -851,7 +851,7 @@ namespace Client.Scenes.Views
             GuildCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Use Guild Funds:" },
+                Label = { Text = CEnvir.Language.NpcDialogUseGuildFundsColon },
                 Enabled = false,
             };
             GuildCheckBox.Location = new Point(200, BuyButton.Location.Y + (BuyButton.Size.Height - GuildCheckBox.Size.Height) / 2);
@@ -962,7 +962,7 @@ namespace Client.Scenes.Views
 
                 ClientUserItem item = new ClientUserItem(SelectedCell.Good.Item, (int)Math.Min(int.MaxValue, maxCount));
 
-                DXItemAmountWindow window = new DXItemAmountWindow("Buy Item", item);
+                DXItemAmountWindow window = new DXItemAmountWindow(CEnvir.Language.NpcDialogBuyItemCaption, item);
                 if (isCurrencyGood)
                 {
                     window.AmountBox.Change = Math.Max(1, SelectedCell.Good.NormaliseCurrencyPurchaseAmount(Currency, 1));
@@ -1110,15 +1110,15 @@ namespace Client.Scenes.Views
                     RequirementLabel.Text = string.Empty;
                     break;
                 case ItemType.Meat:
-                    RequirementLabel.Text = $"Quality: {Good.Item.Durability / 1000}";
+                    RequirementLabel.Text = string.Format(CEnvir.Language.NpcDialogQualityFormat, Good.Item.Durability / 1000);
                     RequirementLabel.ForeColour = Color.Wheat;
                     break;
                 case ItemType.Ore:
-                    RequirementLabel.Text = $"Purity: {Good.Item.Durability / 1000}";
+                    RequirementLabel.Text = string.Format(CEnvir.Language.NpcDialogPurityFormat, Good.Item.Durability / 1000);
                     RequirementLabel.ForeColour = Color.Wheat;
                     break;
                 case ItemType.SocketGem:
-                    RequirementLabel.Text = $"Purity: {Good.Item.Durability / 1000}";
+                    RequirementLabel.Text = string.Format(CEnvir.Language.NpcDialogPurityFormat, Good.Item.Durability / 1000);
                     RequirementLabel.ForeColour = Color.Wheat;
                     break;
                 case ItemType.Consumable:
@@ -1138,12 +1138,12 @@ namespace Client.Scenes.Views
 
                     if (GameScene.Game.CanUseItem(ItemCell.Item))
                     {
-                        RequirementLabel.Text = "Can use Item";
+                        RequirementLabel.Text = CEnvir.Language.NpcDialogCanUseItem;
                         RequirementLabel.ForeColour = Color.Aquamarine;
                     }
                     else
                     {
-                        RequirementLabel.Text = "Cannot use Item";
+                        RequirementLabel.Text = CEnvir.Language.NpcDialogCannotUseItem;
                         RequirementLabel.ForeColour = Color.Red;
                     }
                     break;
@@ -1271,7 +1271,7 @@ namespace Client.Scenes.Views
             RequirementLabel = new DXLabel
             {
                 Parent = this,
-                Text = "Requirement",
+                Text = CEnvir.Language.NpcDialogRequirementHeader,
                 IsControl = false,
             };
             RequirementLabel.Location = new Point(ItemCell.Location.X * 2 + ItemCell.Size.Width, ItemCell.Location.Y + ItemCell.Size.Height - RequirementLabel.Size.Height);
@@ -1473,7 +1473,7 @@ namespace Client.Scenes.Views
 
         public NPCRepairDialog()
         {
-            TitleLabel.Text = "Repair Items";
+            TitleLabel.Text = CEnvir.Language.NpcDialogRepairItemsTitle;
             Movable = false;
             DropShadow = true;
 
@@ -1514,14 +1514,14 @@ namespace Client.Scenes.Views
                 DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter,
                 Parent = this,
                 Location = new Point(ClientArea.Left, ClientArea.Bottom - 65),
-                Text = "Repair Cost:",
+                Text = CEnvir.Language.NpcDialogRepairCostLabel,
                 Size = new Size(79, 20),
                 IsControl = false,
             };
 
             DXButton inventory = new DXButton
             {
-                Label = { Text = "Inventory" },
+                Label = { Text = CEnvir.Language.NpcDialogInventory },
                 Location = new Point(ClientArea.X, GoldLabel.Location.Y + GoldLabel.Size.Height + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -1539,7 +1539,7 @@ namespace Client.Scenes.Views
 
             DXButton equipment = new DXButton
             {
-                Label = { Text = "Equipment" },
+                Label = { Text = CEnvir.Language.NpcDialogEquipment },
                 Location = new Point(ClientArea.X + 5 + inventory.Size.Width, GoldLabel.Location.Y + GoldLabel.Size.Height + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -1558,7 +1558,7 @@ namespace Client.Scenes.Views
 
             DXButton storage = new DXButton
             {
-                Label = { Text = "Storage" },
+                Label = { Text = CEnvir.Language.NpcDialogStorage },
                 Location = new Point(ClientArea.X, GoldLabel.Location.Y + GoldLabel.Size.Height + inventory.Size.Height + 5 + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -1576,7 +1576,7 @@ namespace Client.Scenes.Views
 
             GuildStorageButton = new DXButton
             {
-                Label = { Text = "Guild Storage" },
+                Label = { Text = CEnvir.Language.NpcDialogGuildStorage },
                 Location = new Point(ClientArea.X + inventory.Size.Width + 5, GoldLabel.Location.Y + GoldLabel.Size.Height + inventory.Size.Height + 5 + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -1599,7 +1599,7 @@ namespace Client.Scenes.Views
             SpecialCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Special Repair" },
+                Label = { Text = CEnvir.Language.NpcDialogSpecialRepair },
                 Checked = Config.SpecialRepair,
             };
             SpecialCheckBox.Location = new Point(ClientArea.Right - 80 - SpecialCheckBox.Size.Width - 5, GoldLabel.Location.Y + GoldLabel.Size.Height + 7);
@@ -1624,7 +1624,7 @@ namespace Client.Scenes.Views
             GuildCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Use Guild Funds" },
+                Label = { Text = CEnvir.Language.NpcDialogUseGuildFunds },
                 Enabled = false,
             };
             GuildCheckBox.Location = new Point(ClientArea.Right - 80 - GuildCheckBox.Size.Width - 5, GoldLabel.Location.Y + GoldLabel.Size.Height + SpecialCheckBox.Size.Height + 5 + 7);
@@ -1633,7 +1633,7 @@ namespace Client.Scenes.Views
 
             RepairButton = new DXButton
             {
-                Label = { Text = "Repair" },
+                Label = { Text = CEnvir.Language.NpcDialogRepairButton },
                 Location = new Point(ClientArea.Right - 80, GoldLabel.Location.Y + GoldLabel.Size.Height + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -1924,14 +1924,14 @@ namespace Client.Scenes.Views
 
         public NPCRefineDialog()
         {
-            TitleLabel.Text = "Refine";
+            TitleLabel.Text = CEnvir.Language.NpcDialogRefine;
             DropShadow = true;
 
             SetClientSize(new Size(491, 130));
 
             DXLabel label = new DXLabel
             {
-                Text = "Black Iron Ore",
+                Text = CEnvir.Language.NpcDialogBlackIronOre,
                 Location = ClientArea.Location,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -1948,7 +1948,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Accessories",
+                Text = CEnvir.Language.NpcDialogAccessories,
                 Location = new Point(label.Location.X, BlackIronGrid.Location.Y + BlackIronGrid.Size.Height + 10),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -1965,7 +1965,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Special",
+                Text = CEnvir.Language.NpcDialogSpecial,
                 Location = new Point(AccessoryGrid.Location.X + AccessoryGrid.Size.Width + DXItemCell.CellWidth - 7, label.Location.Y),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -1986,14 +1986,14 @@ namespace Client.Scenes.Views
             DCCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "DC" },
+                Label = { Text = CEnvir.Language.NpcDialogDC },
                 ReadOnly = true,
             };
             DCCheckBox.MouseClick += (o, e) => RefineType = RefineType.DC;
             SPCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Spell Power" },
+                Label = { Text = CEnvir.Language.NpcDialogSpellPower },
                 ReadOnly = true,
             };
             SPCheckBox.MouseClick += (o, e) => RefineType = RefineType.SpellPower;
@@ -2001,7 +2001,7 @@ namespace Client.Scenes.Views
             FireCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Fire" },
+                Label = { Text = CEnvir.Language.NpcDialogFire },
                 ReadOnly = true,
             };
             FireCheckBox.MouseClick += (o, e) => RefineType = RefineType.Fire;
@@ -2009,7 +2009,7 @@ namespace Client.Scenes.Views
             IceCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Ice" },
+                Label = { Text = CEnvir.Language.NpcDialogIce },
                 ReadOnly = true,
             };
             IceCheckBox.MouseClick += (o, e) => RefineType = RefineType.Ice;
@@ -2017,7 +2017,7 @@ namespace Client.Scenes.Views
             LightningCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Lightning" },
+                Label = { Text = CEnvir.Language.NpcDialogLightning },
                 ReadOnly = true,
             };
             LightningCheckBox.MouseClick += (o, e) => RefineType = RefineType.Lightning;
@@ -2025,7 +2025,7 @@ namespace Client.Scenes.Views
             WindCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Wind" },
+                Label = { Text = CEnvir.Language.NpcDialogWind },
                 ReadOnly = true,
             };
             WindCheckBox.MouseClick += (o, e) => RefineType = RefineType.Wind;
@@ -2033,7 +2033,7 @@ namespace Client.Scenes.Views
             HolyCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Holy" },
+                Label = { Text = CEnvir.Language.NpcDialogHoly },
                 ReadOnly = true,
             };
             HolyCheckBox.MouseClick += (o, e) => RefineType = RefineType.Holy;
@@ -2041,7 +2041,7 @@ namespace Client.Scenes.Views
             DarkCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Dark" },
+                Label = { Text = CEnvir.Language.NpcDialogDark },
                 ReadOnly = true,
             };
             DarkCheckBox.MouseClick += (o, e) => RefineType = RefineType.Dark;
@@ -2050,7 +2050,7 @@ namespace Client.Scenes.Views
             PhantomCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Phantom" },
+                Label = { Text = CEnvir.Language.NpcDialogPhantom },
                 ReadOnly = true,
             };
             PhantomCheckBox.MouseClick += (o, e) => RefineType = RefineType.Phantom;
@@ -2069,7 +2069,7 @@ namespace Client.Scenes.Views
 
             SubmitButton = new DXButton
             {
-                Label = { Text = "Submit" },
+                Label = { Text = CEnvir.Language.NpcDialogSubmit },
                 Size = new Size(80, SmallButtonHeight),
                 Parent = this,
                 ButtonType = ButtonType.SmallButton,
@@ -2129,14 +2129,14 @@ namespace Client.Scenes.Views
                 new DXListBoxItem
                 {
                     Parent = RefineQualityBox.ListBox,
-                    Label = { Text = $"{pair.Key}" },
+                    Label = { Text = Library.GameText.EnumText(pair.Key) },
                     Item = pair.Key
                 };
 
             label = new DXLabel
             {
                 Parent = this,
-                Text = "Quality:",
+                Text = CEnvir.Language.NpcDialogQualityLabel,
             };
             label.Location = new Point(RefineQualityBox.Location.X - label.Size.Width - 5, RefineQualityBox.Location.Y + (RefineQualityBox.Size.Height - label.Size.Height) / 2);
 
@@ -2358,7 +2358,7 @@ namespace Client.Scenes.Views
 
         public NPCRefineRetrieveDialog()
         {
-            TitleLabel.Text = "Refines";
+            TitleLabel.Text = CEnvir.Language.NpcDialogRefinesTitle;
 
             HasFooter = true;
             Movable = false;
@@ -2390,7 +2390,7 @@ namespace Client.Scenes.Views
                 Size = new Size(80, DefaultHeight),
                 LabelStyle = ButtonLabelStyle.Gold,
                 Parent = this,
-                Label = { Text = "Retrieve" },
+                Label = { Text = CEnvir.Language.NpcDialogRetrieve },
                 Enabled = false,
             };
             RetrieveButton.MouseClick += (o, e) => Retrieve();
@@ -2540,37 +2540,37 @@ namespace Client.Scenes.Views
             switch (Refine.Type)
             {
                 case RefineType.Durability:
-                    RefineTypeLabel.Text = "Durability";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogDurability;
                     break;
                 case RefineType.DC:
-                    RefineTypeLabel.Text = "DC";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogDC;
                     break;
                 case RefineType.SpellPower:
-                    RefineTypeLabel.Text = "Spell Power";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogSpellPower;
                     break;
                 case RefineType.Fire:
-                    RefineTypeLabel.Text = "Fire Element";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogFireElement;
                     break;
                 case RefineType.Ice:
-                    RefineTypeLabel.Text = "Ice Element";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogIceElement;
                     break;
                 case RefineType.Lightning:
-                    RefineTypeLabel.Text = "Lightning Element";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogLightningElement;
                     break;
                 case RefineType.Wind:
-                    RefineTypeLabel.Text = "Wind Element";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogWindElement;
                     break;
                 case RefineType.Holy:
-                    RefineTypeLabel.Text = "Holy Element";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogHolyElement;
                     break;
                 case RefineType.Dark:
-                    RefineTypeLabel.Text = "Dark Element";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogDarkElement;
                     break;
                 case RefineType.Phantom:
-                    RefineTypeLabel.Text = "Phantom Element";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogPhantomElement;
                     break;
                 case RefineType.Reset:
-                    RefineTypeLabel.Text = "Reset";
+                    RefineTypeLabel.Text = CEnvir.Language.NpcDialogReset;
                     break;
             }
 
@@ -2579,7 +2579,7 @@ namespace Client.Scenes.Views
 
             if (CEnvir.Now > Refine.RetrieveTime)
             {
-                RetrieveTimeLabel.Text = "Complete";
+                RetrieveTimeLabel.Text = CEnvir.Language.NpcDialogComplete;
                 RetrieveTimeLabel.ForeColour = Color.LightSeaGreen;
             }
             else
@@ -2590,7 +2590,7 @@ namespace Client.Scenes.Views
                 {
                     if (Refine == null || CEnvir.Now > Refine.RetrieveTime)
                     {
-                        RetrieveTimeLabel.Text = "Complete";
+                        RetrieveTimeLabel.Text = CEnvir.Language.NpcDialogComplete;
                         RetrieveTimeLabel.ForeColour = Color.LightSeaGreen;
                         RetrieveTimeLabel.ProcessAction = null;
                         return;
@@ -2673,7 +2673,7 @@ namespace Client.Scenes.Views
             RefineTypeLabel = new DXLabel
             {
                 Parent = this,
-                Text = "Refine Type:",
+                Text = CEnvir.Language.NpcDialogRefineTypeLabel,
                 IsControl = false,
             };
             RefineTypeLabel.Location = new Point(ItemCell.Location.X * 2 + ItemCell.Size.Width, ItemCell.Location.Y + ItemCell.Size.Height - RefineTypeLabel.Size.Height);
@@ -2682,7 +2682,7 @@ namespace Client.Scenes.Views
             RefineTypeLabel = new DXLabel
             {
                 Parent = this,
-                Text = "None",
+                Text = CEnvir.Language.NpcDialogNone,
                 IsControl = false,
                 ForeColour = Color.White,
                 Location = new Point(RefineTypeLabel.Location.X + RefineTypeLabel.Size.Width, RefineTypeLabel.Location.Y)
@@ -2691,7 +2691,7 @@ namespace Client.Scenes.Views
             ChanceLabel = new DXLabel
             {
                 Parent = this,
-                Text = "Success Chance:",
+                Text = CEnvir.Language.NpcDialogSuccessChanceLabel,
                 IsControl = false,
             };
             ChanceLabel.Location = new Point(300 - ChanceLabel.Size.Width, ItemNameLabel.Location.Y);
@@ -2708,7 +2708,7 @@ namespace Client.Scenes.Views
             MaxChanceLabel = new DXLabel
             {
                 Parent = this,
-                Text = "Maximum Chance:",
+                Text = CEnvir.Language.NpcDialogMaximumChanceLabel,
                 IsControl = false,
             };
             MaxChanceLabel.Location = new Point(300 - MaxChanceLabel.Size.Width, RefineTypeLabel.Location.Y);
@@ -2726,7 +2726,7 @@ namespace Client.Scenes.Views
             RetrieveTimeLabel = new DXLabel
             {
                 Parent = this,
-                Text = "Time Left:",
+                Text = CEnvir.Language.NpcDialogTimeLeftLabel,
                 IsControl = false,
             };
             RetrieveTimeLabel.Location = new Point(390 - RetrieveTimeLabel.Size.Width, RefineTypeLabel.Location.Y);
@@ -2734,7 +2734,7 @@ namespace Client.Scenes.Views
             RetrieveTimeLabel = new DXLabel
             {
                 Parent = this,
-                Text = "0 Seconds",
+                Text = CEnvir.Language.NpcDialogZeroSeconds,
                 IsControl = false,
                 ForeColour = Color.White,
                 Location = new Point(RetrieveTimeLabel.Location.X + RetrieveTimeLabel.Size.Width, RetrieveTimeLabel.Location.Y)
@@ -2930,7 +2930,7 @@ namespace Client.Scenes.Views
 
             TitleLabel = new DXWindowTitleLabel
             {
-                Text = "Quest List",
+                Text = CEnvir.Language.NpcDialogQuestListTitle,
                 Parent = this,
             };
 
@@ -3060,7 +3060,7 @@ namespace Client.Scenes.Views
                 }
             }
 
-            AcceptableLabel.Text = "Acceptable Quests";
+            AcceptableLabel.Text = CEnvir.Language.NpcDialogAcceptableQuests;
             CountLabel.Text = Quests.Count.ToString();
 
             //if (SelectedQuest == null)
@@ -3368,7 +3368,7 @@ namespace Client.Scenes.Views
 
             TitleLabel = new DXWindowTitleLabel
             {
-                Text = "Quest",
+                Text = CEnvir.Language.NpcDialogQuestTitle,
                 Parent = this,
             };
 
@@ -3567,7 +3567,7 @@ namespace Client.Scenes.Views
 
             AcceptButton = new DXButton
             {
-                Label = { Text = "Accept" },
+                Label = { Text = CEnvir.Language.NpcDialogAccept },
                 Parent = this,
                 Location = new Point(250, label.Location.Y + label.Size.Height + 40),
                 Size = new Size(100, DefaultHeight),
@@ -3584,7 +3584,7 @@ namespace Client.Scenes.Views
 
             CompleteButton = new DXButton
             {
-                Label = { Text = "Complete" },
+                Label = { Text = CEnvir.Language.NpcDialogComplete },
                 Parent = this,
                 Location = new Point(250, label.Location.Y + label.Size.Height + 40),
                 Size = new Size(100, DefaultHeight),
@@ -4091,7 +4091,7 @@ namespace Client.Scenes.Views
 
             TitleLabel = new DXWindowTitleLabel
             {
-                Text = "Adopt Companion",
+                Text = CEnvir.Language.NpcDialogAdoptCompanionTitle,
                 Parent = this,
             };
 
@@ -4139,14 +4139,14 @@ namespace Client.Scenes.Views
             DXLabel label = new DXLabel
             {
                 Parent = this,
-                Text = "Name"
+                Text = CEnvir.Language.NpcDialogName
             };
             label.Location = new Point(70 - label.Size.Width, 190);
 
             label = new DXLabel
             {
                 Parent = this,
-                Text = "Price"
+                Text = CEnvir.Language.NpcDialogPrice
             };
             label.Location = new Point(70 - label.Size.Width, 214);
 
@@ -4184,7 +4184,7 @@ namespace Client.Scenes.Views
                 Size = new Size(80, DefaultHeight),
                 LabelStyle = ButtonLabelStyle.Gold,
                 ButtonType = ButtonType.Default,
-                Label = { Text = "Adopt" }
+                Label = { Text = CEnvir.Language.NpcDialogAdopt }
             };
             AdoptButton.MouseClick += AdoptButton_MouseClick;
 
@@ -4195,7 +4195,7 @@ namespace Client.Scenes.Views
                 Size = new Size(80, DefaultHeight),
                 LabelStyle = ButtonLabelStyle.Gold,
                 ButtonType = ButtonType.Default,
-                Label = { Text = "Unlock" }
+                Label = { Text = CEnvir.Language.NpcDialogUnlock }
             };
 
             UnlockButton.MouseClick += UnlockButton_MouseClick;
@@ -4207,7 +4207,7 @@ namespace Client.Scenes.Views
 
         private void AdoptButton_MouseClick(object sender, MouseEventArgs e)
         {
-            DXInputWindow window = new DXInputWindow("Name your companion", "Companion Name")
+            DXInputWindow window = new DXInputWindow(CEnvir.Language.NpcDialogNameCompanionMessage, CEnvir.Language.NpcDialogCompanionNameCaption)
             {
                 ConfirmButton = { Enabled = false },
                 Modal = true
@@ -4240,7 +4240,7 @@ namespace Client.Scenes.Views
                 return;
             }
 
-            DXMessageBox box = new DXMessageBox($"Are you sure you want to use a {item.ItemName}?\n\n" + $"" + $"This will unlock the {SelectedCompanionInfo.MonsterInfo.MonsterName} appearance for new companions", "Unlock Appearance", DXMessageBoxButtons.YesNo);
+            DXMessageBox box = new DXMessageBox(string.Format(CEnvir.Language.NpcDialogUnlockAppearanceMessage, item.ItemName, SelectedCompanionInfo.MonsterInfo.MonsterName), CEnvir.Language.NpcDialogUnlockAppearanceCaption, DXMessageBoxButtons.YesNo);
 
             box.YesButton.MouseClick += (o1, e1) =>
             {
@@ -4443,13 +4443,13 @@ namespace Client.Scenes.Views
             CompanionDisplay = new MonsterObject(SelectedUserCompanion.CompanionInfo);
 
             NameLabel.Text = SelectedUserCompanion.Name;
-            LevelLabel.Text = $"Lv. {SelectedUserCompanion.Level}";
+            LevelLabel.Text = string.Format(CEnvir.Language.NpcDialogLevelFormat, SelectedUserCompanion.Level);
 
             var info = Globals.CompanionLevelInfoList.Binding.First(x => x.Level == SelectedUserCompanion.Level);
 
             ExpLabel.Text = info.MaxExperience > 0 ? $"{SelectedUserCompanion.Experience / (decimal)info.MaxExperience:p2}" : "100%";
 
-            HungerLabel.Text = $"{SelectedUserCompanion.Hunger} of {info.MaxHunger}";
+            HungerLabel.Text = string.Format(CEnvir.Language.NpcDialogXOfYFormat, SelectedUserCompanion.Hunger, info.MaxHunger);
 
             SelectedUserCompanionChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -4477,7 +4477,7 @@ namespace Client.Scenes.Views
 
             SelectedUserCompanion = Companions[SelectedIndex];
 
-            IndexLabel.Text = $"{SelectedIndex + 1} of {Companions.Count}";
+            IndexLabel.Text = string.Format(CEnvir.Language.NpcDialogXOfYFormat, SelectedIndex + 1, Companions.Count);
 
             LeftButton.Enabled = SelectedIndex > 0;
             RightButton.Enabled = SelectedIndex < Companions.Count - 1;
@@ -4497,7 +4497,7 @@ namespace Client.Scenes.Views
                 {
                     ReleaseButton.Enabled = false;
                     RetrieveButton.Enabled = false;
-                    RetrieveButton.Hint = $"The Companion is currently with {SelectedUserCompanion.CharacterName}.";
+                    RetrieveButton.Hint = string.Format(CEnvir.Language.NpcDialogCompanionWithCharacter, SelectedUserCompanion.CharacterName);
                 }
                 else
                 {
@@ -4533,7 +4533,7 @@ namespace Client.Scenes.Views
 
             TitleLabel = new DXWindowTitleLabel
             {
-                Text = "Companion Storage",
+                Text = CEnvir.Language.NpcDialogCompanionStorageTitle,
                 Parent = this,
             };
 
@@ -4700,7 +4700,7 @@ namespace Client.Scenes.Views
                 Size = new Size(80, DefaultHeight),
                 LabelStyle = ButtonLabelStyle.Gold,
                 ButtonType = ButtonType.Default,
-                Label = { Text = "Store" },
+                Label = { Text = CEnvir.Language.NpcDialogStore },
             };
             StoreButton.MouseClick += StoreButton_MouseClick;
 
@@ -4710,7 +4710,7 @@ namespace Client.Scenes.Views
                 Size = new Size(80, DefaultHeight),
                 LabelStyle = ButtonLabelStyle.Gold,
                 ButtonType = ButtonType.Default,
-                Label = { Text = "Retrieve" },
+                Label = { Text = CEnvir.Language.NpcDialogRetrieve },
                 Location = new Point(30, Size.Height - 43),
                 Visible = false
             };
@@ -4722,7 +4722,7 @@ namespace Client.Scenes.Views
                 Size = new Size(80, DefaultHeight),
                 LabelStyle = ButtonLabelStyle.Gold,
                 ButtonType = ButtonType.Default,
-                Label = { Text = "Release" },
+                Label = { Text = CEnvir.Language.NpcDialogRelease },
                 Location = new Point(30 + 80 + 35, Size.Height - 43)
             };
             ReleaseButton.MouseClick += ReleaseButton_MouseClick;
@@ -4785,7 +4785,7 @@ namespace Client.Scenes.Views
 
         private void ReleaseButton_MouseClick(object sender, MouseEventArgs e)
         {
-            DXMessageBox window = new DXMessageBox("Are you sure you wish to release your companion?", "Confirm Release", DXMessageBoxButtons.YesNo);
+            DXMessageBox window = new DXMessageBox(CEnvir.Language.NpcDialogConfirmReleaseMessage, CEnvir.Language.NpcDialogConfirmReleaseCaption, DXMessageBoxButtons.YesNo);
 
             window.YesButton.MouseClick += (o1, e1) =>
             {
@@ -4986,7 +4986,7 @@ namespace Client.Scenes.Views
 
             DXLabel label = new DXLabel
             {
-                Text = "Ring",
+                Text = CEnvir.Language.NpcDialogRing,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(10F), FontStyle.Bold),
                 ForeColour = Constants.PrimaryColour,
@@ -5014,7 +5014,7 @@ namespace Client.Scenes.Views
             {
                 Size = new Size(50, SmallButtonHeight),
                 Location = new Point((ClientArea.Width - 50) / 2 + ClientArea.X, ClientArea.Bottom - SmallButtonHeight),
-                Label = { Text = "Bind" },
+                Label = { Text = CEnvir.Language.NpcDialogBind },
                 Parent = this,
                 ButtonType = ButtonType.SmallButton,
                 Enabled = false,
@@ -5115,14 +5115,14 @@ namespace Client.Scenes.Views
 
         public NPCRefinementStoneDialog()
         {
-            TitleLabel.Text = "Refinement Stone";
+            TitleLabel.Text = CEnvir.Language.NpcDialogRefinementStone;
 
 
             SetClientSize(new Size(491, 130));
 
             DXLabel label = new DXLabel
             {
-                Text = "Iron Ore",
+                Text = CEnvir.Language.NpcDialogIronOre,
                 Location = new Point(ClientArea.X + 21, ClientArea.Y),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5139,7 +5139,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Silver Ore",
+                Text = CEnvir.Language.NpcDialogSilverOre,
                 Location = new Point(IronOreGrid.Size.Width + 5 + IronOreGrid.Location.X, label.Location.Y),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5156,7 +5156,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Diamond",
+                Text = CEnvir.Language.NpcDialogDiamond,
                 Location = new Point(SilverOreGrid.Size.Width + 5 + SilverOreGrid.Location.X, label.Location.Y),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5173,7 +5173,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Gold Ore",
+                Text = CEnvir.Language.NpcDialogGoldOre,
                 Location = new Point(ClientArea.X + 21, IronOreGrid.Location.Y + IronOreGrid.Size.Height + 10),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5191,7 +5191,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Crystal",
+                Text = CEnvir.Language.NpcDialogCrystal,
                 Location = new Point(IronOreGrid.Size.Width + 5 + IronOreGrid.Location.X, IronOreGrid.Location.Y + IronOreGrid.Size.Height + 10),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5209,7 +5209,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Gold",
+                Text = CEnvir.Language.NpcDialogGold,
                 Location = new Point(SilverOreGrid.Size.Width + 5 + SilverOreGrid.Location.X, SilverOreGrid.Location.Y + SilverOreGrid.Size.Height + 10),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5248,7 +5248,7 @@ namespace Client.Scenes.Views
 
             SubmitButton = new DXButton
             {
-                Label = { Text = "Submit" },
+                Label = { Text = CEnvir.Language.NpcDialogSubmit },
                 Size = new Size(80, SmallButtonHeight),
                 Parent = this,
                 Enabled = false,
@@ -5487,7 +5487,7 @@ namespace Client.Scenes.Views
 
         public NPCItemFragmentDialog()
         {
-            TitleLabel.Text = "Fragment Items";
+            TitleLabel.Text = CEnvir.Language.NpcDialogFragmentItemsTitle;
 
             Grid = new DXItemGrid
             {
@@ -5528,14 +5528,14 @@ namespace Client.Scenes.Views
                 DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter,
                 Parent = this,
                 Location = new Point(ClientArea.Left, ClientArea.Bottom - 45),
-                Text = "Fragment Cost:",
+                Text = CEnvir.Language.NpcDialogFragmentCostLabel,
                 Size = new Size(79, 20),
                 IsControl = false,
             };
 
             DXButton selectAll = new DXButton
             {
-                Label = { Text = "Select All" },
+                Label = { Text = CEnvir.Language.NpcDialogSelectAll },
                 Location = new Point(ClientArea.X, CostLabel.Location.Y + CostLabel.Size.Height + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -5553,7 +5553,7 @@ namespace Client.Scenes.Views
 
             FragmentButton = new DXButton
             {
-                Label = { Text = "Fragment" },
+                Label = { Text = CEnvir.Language.NpcDialogFragmentButton },
                 Location = new Point(ClientArea.Right - 80, CostLabel.Location.Y + CostLabel.Size.Height + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -5772,14 +5772,14 @@ namespace Client.Scenes.Views
 
         public NPCMasterRefineDialog()
         {
-            TitleLabel.Text = "Master Refine";
+            TitleLabel.Text = CEnvir.Language.NpcDialogMasterRefineTitle;
 
 
             SetClientSize(new Size(491, 130));
 
             DXLabel label = new DXLabel
             {
-                Text = "Fragment I",
+                Text = CEnvir.Language.NpcDialogFragmentI,
                 Location = ClientArea.Location,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5796,7 +5796,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Fragment II",
+                Text = CEnvir.Language.NpcDialogFragmentII,
                 Location = new Point(label.Size.Width + 5 + label.Location.X, label.Location.Y),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5813,7 +5813,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Fragment III",
+                Text = CEnvir.Language.NpcDialogFragmentIII,
                 Location = new Point(label.Size.Width + 5 + label.Location.X, label.Location.Y),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5831,7 +5831,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Refinement Stone",
+                Text = CEnvir.Language.NpcDialogRefinementStone,
                 Location = new Point(ClientArea.Location.X, Fragment3Grid.Location.Y + Fragment3Grid.Size.Height + 10),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5848,7 +5848,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Special",
+                Text = CEnvir.Language.NpcDialogSpecial,
                 Location = new Point(Fragment3Grid.Location.X - 5, label.Location.Y),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -5869,14 +5869,14 @@ namespace Client.Scenes.Views
             DCCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "DC" },
+                Label = { Text = CEnvir.Language.NpcDialogDC },
                 ReadOnly = true,
             };
             DCCheckBox.MouseClick += (o, e) => RefineType = RefineType.DC;
             SPCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Spell Power" },
+                Label = { Text = CEnvir.Language.NpcDialogSpellPower },
                 ReadOnly = true,
             };
             SPCheckBox.MouseClick += (o, e) => RefineType = RefineType.SpellPower;
@@ -5884,7 +5884,7 @@ namespace Client.Scenes.Views
             FireCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Fire" },
+                Label = { Text = CEnvir.Language.NpcDialogFire },
                 ReadOnly = true,
             };
             FireCheckBox.MouseClick += (o, e) => RefineType = RefineType.Fire;
@@ -5892,7 +5892,7 @@ namespace Client.Scenes.Views
             IceCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Ice" },
+                Label = { Text = CEnvir.Language.NpcDialogIce },
                 ReadOnly = true,
             };
             IceCheckBox.MouseClick += (o, e) => RefineType = RefineType.Ice;
@@ -5900,7 +5900,7 @@ namespace Client.Scenes.Views
             LightningCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Lightning" },
+                Label = { Text = CEnvir.Language.NpcDialogLightning },
                 ReadOnly = true,
             };
             LightningCheckBox.MouseClick += (o, e) => RefineType = RefineType.Lightning;
@@ -5908,7 +5908,7 @@ namespace Client.Scenes.Views
             WindCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Wind" },
+                Label = { Text = CEnvir.Language.NpcDialogWind },
                 ReadOnly = true,
             };
             WindCheckBox.MouseClick += (o, e) => RefineType = RefineType.Wind;
@@ -5916,7 +5916,7 @@ namespace Client.Scenes.Views
             HolyCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Holy" },
+                Label = { Text = CEnvir.Language.NpcDialogHoly },
                 ReadOnly = true,
             };
             HolyCheckBox.MouseClick += (o, e) => RefineType = RefineType.Holy;
@@ -5924,7 +5924,7 @@ namespace Client.Scenes.Views
             DarkCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Dark" },
+                Label = { Text = CEnvir.Language.NpcDialogDark },
                 ReadOnly = true,
             };
             DarkCheckBox.MouseClick += (o, e) => RefineType = RefineType.Dark;
@@ -5933,7 +5933,7 @@ namespace Client.Scenes.Views
             PhantomCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Phantom" },
+                Label = { Text = CEnvir.Language.NpcDialogPhantom },
                 ReadOnly = true,
             };
             PhantomCheckBox.MouseClick += (o, e) => RefineType = RefineType.Phantom;
@@ -5952,7 +5952,7 @@ namespace Client.Scenes.Views
 
             EvaluateButton = new DXButton
             {
-                Label = { Text = "Evaluate" },
+                Label = { Text = CEnvir.Language.NpcDialogEvaluate },
                 Size = new Size(80, SmallButtonHeight),
                 Parent = this,
                 ButtonType = ButtonType.SmallButton,
@@ -6026,14 +6026,14 @@ namespace Client.Scenes.Views
                     return;
                 }
 
-                DXMessageBox box = new DXMessageBox("Are you sure you want to pay for an evaluation?", "Evaluation", DXMessageBoxButtons.YesNo);
+                DXMessageBox box = new DXMessageBox(CEnvir.Language.NpcDialogEvaluationMessage, CEnvir.Language.NpcDialogEvaluationCaption, DXMessageBoxButtons.YesNo);
 
                 box.YesButton.MouseClick += (o1, e1) => CEnvir.Enqueue(new C.NPCMasterRefineEvaluate { RefineType = RefineType, Fragment1s = frag1, Fragment2s = frag2, Fragment3s = frag3, Stones = stone, Specials = special });
             };
 
             label = new DXLabel
             {
-                Text = $"Cost: {Globals.MasterRefineEvaluateCost:#,##0}",
+                Text = string.Format(CEnvir.Language.NpcDialogCostFormat, Globals.MasterRefineEvaluateCost),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -6041,7 +6041,7 @@ namespace Client.Scenes.Views
 
             SubmitButton = new DXButton
             {
-                Label = { Text = "Submit" },
+                Label = { Text = CEnvir.Language.NpcDialogSubmit },
                 Size = new Size(80, SmallButtonHeight),
                 Parent = this,
                 ButtonType = ButtonType.SmallButton,
@@ -6457,14 +6457,14 @@ namespace Client.Scenes.Views
 
         public NPCAccessoryUpgradeDialog()
         {
-            TitleLabel.Text = "Accessory Upgrade";
+            TitleLabel.Text = CEnvir.Language.NpcDialogAccessoryUpgradeTitle;
 
             SetClientSize(new Size(491, 130));
             Movable = false;
 
             DXLabel label = new DXLabel
             {
-                Text = "Item",
+                Text = CEnvir.Language.NpcDialogItem,
                 Location = new Point(ClientArea.X + 65, ClientArea.Y + 15),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -6482,7 +6482,7 @@ namespace Client.Scenes.Views
             DCPercentCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "DC 1%" },
+                Label = { Text = CEnvir.Language.NpcDialogDCPercent1 },
                 ReadOnly = true,
             };
             DCPercentCheckBox.MouseClick += (o, e) => RefineType = RefineType.DCPercent;
@@ -6490,7 +6490,7 @@ namespace Client.Scenes.Views
             SPPercentCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Spell Power 1%" },
+                Label = { Text = CEnvir.Language.NpcDialogSpellPowerPercent1 },
                 ReadOnly = true,
             };
             SPPercentCheckBox.MouseClick += (o, e) => RefineType = RefineType.SPPercent;
@@ -6498,7 +6498,7 @@ namespace Client.Scenes.Views
             HealthPercentCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Health 1%" },
+                Label = { Text = CEnvir.Language.NpcDialogHealthPercent1 },
                 ReadOnly = true,
             };
             HealthPercentCheckBox.MouseClick += (o, e) => RefineType = RefineType.HealthPercent;
@@ -6506,7 +6506,7 @@ namespace Client.Scenes.Views
             ManaPercentCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Mana 1%" },
+                Label = { Text = CEnvir.Language.NpcDialogManaPercent1 },
                 ReadOnly = true,
             };
             ManaPercentCheckBox.MouseClick += (o, e) => RefineType = RefineType.ManaPercent;
@@ -6514,7 +6514,7 @@ namespace Client.Scenes.Views
             DCCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "DC 0-1" },
+                Label = { Text = CEnvir.Language.NpcDialogDC01 },
                 ReadOnly = true,
             };
             DCCheckBox.MouseClick += (o, e) => RefineType = RefineType.DC;
@@ -6522,7 +6522,7 @@ namespace Client.Scenes.Views
             SPCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Spell Power 0-1" },
+                Label = { Text = CEnvir.Language.NpcDialogSpellPower01 },
                 ReadOnly = true,
             };
             SPCheckBox.MouseClick += (o, e) => RefineType = RefineType.SpellPower;
@@ -6530,7 +6530,7 @@ namespace Client.Scenes.Views
             FireCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Fire +1" },
+                Label = { Text = CEnvir.Language.NpcDialogFirePlus1 },
                 ReadOnly = true,
             };
             FireCheckBox.MouseClick += (o, e) => RefineType = RefineType.Fire;
@@ -6538,7 +6538,7 @@ namespace Client.Scenes.Views
             IceCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Ice +1" },
+                Label = { Text = CEnvir.Language.NpcDialogIcePlus1 },
                 ReadOnly = true,
             };
             IceCheckBox.MouseClick += (o, e) => RefineType = RefineType.Ice;
@@ -6546,7 +6546,7 @@ namespace Client.Scenes.Views
             LightningCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Lightning +1" },
+                Label = { Text = CEnvir.Language.NpcDialogLightningPlus1 },
                 ReadOnly = true,
             };
             LightningCheckBox.MouseClick += (o, e) => RefineType = RefineType.Lightning;
@@ -6554,7 +6554,7 @@ namespace Client.Scenes.Views
             WindCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Wind +1" },
+                Label = { Text = CEnvir.Language.NpcDialogWindPlus1 },
                 ReadOnly = true,
             };
             WindCheckBox.MouseClick += (o, e) => RefineType = RefineType.Wind;
@@ -6562,7 +6562,7 @@ namespace Client.Scenes.Views
             HolyCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Holy +1" },
+                Label = { Text = CEnvir.Language.NpcDialogHolyPlus1 },
                 ReadOnly = true,
             };
             HolyCheckBox.MouseClick += (o, e) => RefineType = RefineType.Holy;
@@ -6570,7 +6570,7 @@ namespace Client.Scenes.Views
             DarkCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Dark +1" },
+                Label = { Text = CEnvir.Language.NpcDialogDarkPlus1 },
                 ReadOnly = true,
             };
             DarkCheckBox.MouseClick += (o, e) => RefineType = RefineType.Dark;
@@ -6578,7 +6578,7 @@ namespace Client.Scenes.Views
             PhantomCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Phantom +1" },
+                Label = { Text = CEnvir.Language.NpcDialogPhantomPlus1 },
                 ReadOnly = true,
             };
             PhantomCheckBox.MouseClick += (o, e) => RefineType = RefineType.Phantom;
@@ -6586,7 +6586,7 @@ namespace Client.Scenes.Views
             HealthCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Health +10" },
+                Label = { Text = CEnvir.Language.NpcDialogHealthPlus10 },
                 ReadOnly = true,
             };
             HealthCheckBox.MouseClick += (o, e) => RefineType = RefineType.Health;
@@ -6594,7 +6594,7 @@ namespace Client.Scenes.Views
             ManaCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Mana +10" },
+                Label = { Text = CEnvir.Language.NpcDialogManaPlus10 },
                 ReadOnly = true,
             };
             ManaCheckBox.MouseClick += (o, e) => RefineType = RefineType.Mana;
@@ -6602,7 +6602,7 @@ namespace Client.Scenes.Views
             ACCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "AC 1-1" },
+                Label = { Text = CEnvir.Language.NpcDialogAC11 },
                 ReadOnly = true,
             };
             ACCheckBox.MouseClick += (o, e) => RefineType = RefineType.AC;
@@ -6610,7 +6610,7 @@ namespace Client.Scenes.Views
             MRCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "MR 1-1" },
+                Label = { Text = CEnvir.Language.NpcDialogMR11 },
                 ReadOnly = true,
             };
             MRCheckBox.MouseClick += (o, e) => RefineType = RefineType.MR;
@@ -6618,7 +6618,7 @@ namespace Client.Scenes.Views
             AccuracyCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Accuracy +1" },
+                Label = { Text = CEnvir.Language.NpcDialogAccuracyPlus1 },
                 ReadOnly = true,
             };
             AccuracyCheckBox.MouseClick += (o, e) => RefineType = RefineType.Accuracy;
@@ -6626,7 +6626,7 @@ namespace Client.Scenes.Views
             AgilityCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Agility +1" },
+                Label = { Text = CEnvir.Language.NpcDialogAgilityPlus1 },
                 ReadOnly = true,
             };
             AgilityCheckBox.MouseClick += (o, e) => RefineType = RefineType.Agility;
@@ -6650,7 +6650,7 @@ namespace Client.Scenes.Views
 
             new DXLabel
             {
-                Text = "Attack Element",
+                Text = CEnvir.Language.NpcDialogAttackElement,
                 Location = new Point(ClientArea.Right - HealthCheckBox.Size.Width - 150, ClientArea.Y + 73),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -6668,7 +6668,7 @@ namespace Client.Scenes.Views
 
             SubmitButton = new DXButton
             {
-                Label = { Text = "Submit" },
+                Label = { Text = CEnvir.Language.NpcDialogSubmit },
                 Size = new Size(80, SmallButtonHeight),
                 Parent = this,
                 ButtonType = ButtonType.SmallButton,
@@ -6882,7 +6882,7 @@ namespace Client.Scenes.Views
 
         public NPCAccessoryLevelDialog()
         {
-            TitleLabel.Text = "Accessory Leveling";
+            TitleLabel.Text = CEnvir.Language.NpcDialogAccessoryLevelingTitle;
 
             Grid = new DXItemGrid
             {
@@ -6901,7 +6901,7 @@ namespace Client.Scenes.Views
 
             DXLabel label = new DXLabel
             {
-                Text = "Accessory",
+                Text = CEnvir.Language.NpcDialogAccessory,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -6939,14 +6939,14 @@ namespace Client.Scenes.Views
                 DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter,
                 Parent = this,
                 Location = new Point(ClientArea.Left, ClientArea.Bottom - 45),
-                Text = "Leveling Cost:",
+                Text = CEnvir.Language.NpcDialogLevelingCostLabel,
                 Size = new Size(79, 20),
                 IsControl = false,
             };
 
             DXButton selectAll = new DXButton
             {
-                Label = { Text = "Select All" },
+                Label = { Text = CEnvir.Language.NpcDialogSelectAll },
                 Location = new Point(ClientArea.X, CostLabel.Location.Y + CostLabel.Size.Height + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -6964,7 +6964,7 @@ namespace Client.Scenes.Views
 
             LevelUpButton = new DXButton
             {
-                Label = { Text = "Level Up" },
+                Label = { Text = CEnvir.Language.NpcDialogLevelUp },
                 Location = new Point(ClientArea.Right - 80, CostLabel.Location.Y + CostLabel.Size.Height + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,
@@ -7079,7 +7079,7 @@ namespace Client.Scenes.Views
 
             DXLabel label = new DXLabel
             {
-                Text = "Accessory",
+                Text = CEnvir.Language.NpcDialogAccessory,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(10F), FontStyle.Bold),
                 ForeColour = Constants.PrimaryColour,
@@ -7107,7 +7107,7 @@ namespace Client.Scenes.Views
             {
                 Size = new Size(50, SmallButtonHeight),
                 Location = new Point((ClientArea.Width - 50) / 2 + ClientArea.X, ClientArea.Bottom - SmallButtonHeight),
-                Label = { Text = "Reset" },
+                Label = { Text = CEnvir.Language.NpcDialogReset },
                 Parent = this,
                 ButtonType = ButtonType.SmallButton,
                 Enabled = false,
@@ -7115,7 +7115,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = $"Cost: {Globals.AccessoryResetCost:#,##0}",
+                Text = string.Format(CEnvir.Language.NpcDialogCostFormat, Globals.AccessoryResetCost),
                 Parent = this,
                 ForeColour = Constants.PrimaryColour,
                 Outline = true,
@@ -7303,7 +7303,7 @@ namespace Client.Scenes.Views
 
         public NPCWeaponCraftWindow()
         {
-            TitleLabel.Text = "Weapon Craft";
+            TitleLabel.Text = CEnvir.Language.NpcDialogWeaponCraftTitle;
 
             HasFooter = false;
             DropShadow = true;
@@ -7312,7 +7312,7 @@ namespace Client.Scenes.Views
 
             DXLabel label = new DXLabel
             {
-                Text = "Template / Weapon",
+                Text = CEnvir.Language.NpcDialogTemplateWeapon,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7330,7 +7330,7 @@ namespace Client.Scenes.Views
             {
                 if (TemplateCell.Grid[0].Item == null || TemplateCell.Grid[0].Item.Info.ItemEffect == ItemEffect.WeaponTemplate)
                 {
-                    ClassLabel.Text = "Class:";
+                    ClassLabel.Text = CEnvir.Language.NpcDialogClassLabel;
                     switch (RequiredClass)
                     {
                         case RequiredClass.None:
@@ -7353,7 +7353,7 @@ namespace Client.Scenes.Views
                 }
                 else
                 {
-                    ClassLabel.Text = "Stats:";
+                    ClassLabel.Text = CEnvir.Language.NpcDialogStatsLabel;
                     PreviewImageBox.Index = TemplateCell.Grid[0].Item.Info.Image;
                 }
 
@@ -7365,7 +7365,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Yellow",
+                Text = CEnvir.Language.NpcDialogYellow,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7381,7 +7381,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Blue",
+                Text = CEnvir.Language.NpcDialogBlue,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7397,7 +7397,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Red",
+                Text = CEnvir.Language.NpcDialogRed,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7413,7 +7413,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Purple",
+                Text = CEnvir.Language.NpcDialogPurple,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7430,7 +7430,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Green",
+                Text = CEnvir.Language.NpcDialogGreen,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7447,7 +7447,7 @@ namespace Client.Scenes.Views
 
             label = new DXLabel
             {
-                Text = "Grey",
+                Text = CEnvir.Language.NpcDialogGrey,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7465,7 +7465,7 @@ namespace Client.Scenes.Views
 
             ClassLabel = new DXLabel
             {
-                Text = "Class:",
+                Text = CEnvir.Language.NpcDialogClassLabel,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7485,33 +7485,33 @@ namespace Client.Scenes.Views
             new DXListBoxItem
             {
                 Parent = ClassComboBox.ListBox,
-                Label = { Text = $"{RequiredClass.None}" },
+                Label = { Text = CEnvir.Language.NpcDialogNone },
                 Item = RequiredClass.None
             };
 
             new DXListBoxItem
             {
                 Parent = ClassComboBox.ListBox,
-                Label = { Text = $"{RequiredClass.Warrior}" },
+                Label = { Text = CEnvir.Language.NpcDialogClassWarrior },
                 Item = RequiredClass.Warrior
             };
             new DXListBoxItem
             {
                 Parent = ClassComboBox.ListBox,
-                Label = { Text = $"{RequiredClass.Wizard}" },
+                Label = { Text = CEnvir.Language.NpcDialogClassWizard },
                 Item = RequiredClass.Wizard
             };
             new DXListBoxItem
             {
                 Parent = ClassComboBox.ListBox,
-                Label = { Text = $"{RequiredClass.Taoist}" },
+                Label = { Text = CEnvir.Language.NpcDialogClassTaoist },
                 Item = RequiredClass.Taoist
             };
 
             new DXListBoxItem
             {
                 Parent = ClassComboBox.ListBox,
-                Label = { Text = $"{RequiredClass.Assassin}" },
+                Label = { Text = CEnvir.Language.NpcDialogClassAssassin },
                 Item = RequiredClass.Assassin
             };
 
@@ -7539,7 +7539,7 @@ namespace Client.Scenes.Views
                 Location = new Point(YellowCell.Location.X, ClientArea.Y + 260),
                 Size = new Size(YellowCell.Size.Width + 99, SmallButtonHeight),
                 ButtonType = ButtonType.SmallButton,
-                Label = { Text = "Craft" }
+                Label = { Text = CEnvir.Language.NpcDialogCraft }
             };
             AttemptButton.MouseClick += (o, e) =>
             {
@@ -7883,14 +7883,14 @@ namespace Client.Scenes.Views
 
         public NPCAccessoryRefineDialog()
         {
-            TitleLabel.Text = "Accessory Refine";
+            TitleLabel.Text = CEnvir.Language.NpcDialogAccessoryRefineTitle;
 
             SetClientSize(new Size(491, 200));
             Movable = false;
 
             DXLabel label = new DXLabel
             {
-                Text = "Accessory",
+                Text = CEnvir.Language.NpcDialogAccessory,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7907,7 +7907,7 @@ namespace Client.Scenes.Views
 
             DXLabel Orelabel = new DXLabel
             {
-                Text = "Ore",
+                Text = CEnvir.Language.NpcDialogOre,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7924,7 +7924,7 @@ namespace Client.Scenes.Views
 
             DXLabel Materialslabel = new DXLabel
             {
-                Text = "Copies Of Accessory",
+                Text = CEnvir.Language.NpcDialogCopiesOfAccessory,
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
@@ -7958,7 +7958,7 @@ namespace Client.Scenes.Views
             DCCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "DC" },
+                Label = { Text = CEnvir.Language.NpcDialogDC },
                 ReadOnly = true,
             };
             DCCheckBox.MouseClick += (o, e) => RefineType = RefineType.DC;
@@ -7966,7 +7966,7 @@ namespace Client.Scenes.Views
             SPCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Spell Power" },
+                Label = { Text = CEnvir.Language.NpcDialogSpellPower },
                 ReadOnly = true,
             };
             SPCheckBox.MouseClick += (o, e) => RefineType = RefineType.SpellPower;
@@ -7974,7 +7974,7 @@ namespace Client.Scenes.Views
             FireCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Fire" },
+                Label = { Text = CEnvir.Language.NpcDialogFire },
                 ReadOnly = true,
             };
             FireCheckBox.MouseClick += (o, e) => RefineType = RefineType.Fire;
@@ -7982,7 +7982,7 @@ namespace Client.Scenes.Views
             IceCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Ice" },
+                Label = { Text = CEnvir.Language.NpcDialogIce },
                 ReadOnly = true,
             };
             IceCheckBox.MouseClick += (o, e) => RefineType = RefineType.Ice;
@@ -7990,7 +7990,7 @@ namespace Client.Scenes.Views
             LightningCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Lightning" },
+                Label = { Text = CEnvir.Language.NpcDialogLightning },
                 ReadOnly = true,
             };
             LightningCheckBox.MouseClick += (o, e) => RefineType = RefineType.Lightning;
@@ -7998,7 +7998,7 @@ namespace Client.Scenes.Views
             WindCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Wind" },
+                Label = { Text = CEnvir.Language.NpcDialogWind },
                 ReadOnly = true,
             };
             WindCheckBox.MouseClick += (o, e) => RefineType = RefineType.Wind;
@@ -8006,7 +8006,7 @@ namespace Client.Scenes.Views
             HolyCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Holy" },
+                Label = { Text = CEnvir.Language.NpcDialogHoly },
                 ReadOnly = true,
             };
             HolyCheckBox.MouseClick += (o, e) => RefineType = RefineType.Holy;
@@ -8014,7 +8014,7 @@ namespace Client.Scenes.Views
             DarkCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Dark" },
+                Label = { Text = CEnvir.Language.NpcDialogDark },
                 ReadOnly = true,
             };
             DarkCheckBox.MouseClick += (o, e) => RefineType = RefineType.Dark;
@@ -8022,7 +8022,7 @@ namespace Client.Scenes.Views
             PhantomCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Phantom" },
+                Label = { Text = CEnvir.Language.NpcDialogPhantom },
                 ReadOnly = true,
             };
             PhantomCheckBox.MouseClick += (o, e) => RefineType = RefineType.Phantom;
@@ -8030,7 +8030,7 @@ namespace Client.Scenes.Views
             HealthCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Health" },
+                Label = { Text = CEnvir.Language.NpcDialogHealth },
                 ReadOnly = true,
             };
             HealthCheckBox.MouseClick += (o, e) => RefineType = RefineType.Health;
@@ -8038,7 +8038,7 @@ namespace Client.Scenes.Views
             ManaCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Mana" },
+                Label = { Text = CEnvir.Language.NpcDialogMana },
                 ReadOnly = true,
             };
             ManaCheckBox.MouseClick += (o, e) => RefineType = RefineType.Mana;
@@ -8046,7 +8046,7 @@ namespace Client.Scenes.Views
             ACCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "AC" },
+                Label = { Text = CEnvir.Language.NpcDialogAC },
                 ReadOnly = true,
             };
             ACCheckBox.MouseClick += (o, e) => RefineType = RefineType.AC;
@@ -8054,7 +8054,7 @@ namespace Client.Scenes.Views
             MRCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "MR" },
+                Label = { Text = CEnvir.Language.NpcDialogMR },
                 ReadOnly = true,
             };
             MRCheckBox.MouseClick += (o, e) => RefineType = RefineType.MR;
@@ -8062,7 +8062,7 @@ namespace Client.Scenes.Views
             AccuracyCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Accuracy" },
+                Label = { Text = CEnvir.Language.NpcDialogAccuracy },
                 ReadOnly = true,
             };
             AccuracyCheckBox.MouseClick += (o, e) => RefineType = RefineType.Accuracy;
@@ -8070,7 +8070,7 @@ namespace Client.Scenes.Views
             AgilityCheckBox = new DXCheckBox
             {
                 Parent = this,
-                Label = { Text = "Agility" },
+                Label = { Text = CEnvir.Language.NpcDialogAgility },
                 ReadOnly = true,
             };
             AgilityCheckBox.MouseClick += (o, e) => RefineType = RefineType.Agility;
@@ -8089,14 +8089,14 @@ namespace Client.Scenes.Views
 
             new DXLabel
             {
-                Text = "Attack Element",
+                Text = CEnvir.Language.NpcDialogAttackElement,
                 Location = new Point(ClientArea.Right - HealthCheckBox.Size.Width - 150, ClientArea.Y + 73),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
             };
             new DXLabel
             {
-                Text = "Refine Options",
+                Text = CEnvir.Language.NpcDialogRefineOptions,
                 Location = new Point(ClientArea.Right - HealthCheckBox.Size.Width - 150, ClientArea.Y + 5),
                 Parent = this,
                 Font = new Font(Config.FontName, CEnvir.FontSize(8F), FontStyle.Underline)
@@ -8138,13 +8138,13 @@ namespace Client.Scenes.Views
                 DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter,
                 Parent = this,
                 Location = new Point(ClientArea.Left, ClientArea.Bottom - 45),
-                Text = "Refine Cost:",
+                Text = CEnvir.Language.NpcDialogRefineCostLabel,
                 Size = new Size(79, 20),
                 IsControl = false,
             };
             RefineButton = new DXButton
             {
-                Label = { Text = "Refine" },
+                Label = { Text = CEnvir.Language.NpcDialogRefine },
                 Location = new Point(ClientArea.Right - 80, CostLabel.Location.Y + CostLabel.Size.Height + 5),
                 ButtonType = ButtonType.SmallButton,
                 Parent = this,

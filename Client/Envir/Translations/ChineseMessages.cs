@@ -3,7 +3,7 @@
 namespace Client.Envir.Translations
 {
     [ConfigPath(@".\Translations\ChineseMessages.ini", Disabled = false)]
-    public class ChineseMessages : StringMessages
+    public partial class ChineseMessages : StringMessages
     {
         [ConfigSection("Message")]
         public override string CannotChangeGenderWhileWearingArmour { get; set; } = "衣服穿戴中无法进行变性操作.";

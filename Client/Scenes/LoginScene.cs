@@ -429,39 +429,39 @@ namespace Client.Scenes
             ClientDataReceiver clientData = CEnvir.ClientData; // cleared by the update task when it finishes
             if (clientData != null)
             {
-                SystemDatabaseVersionLabel.Text = clientData.Total > 0 ? $"Database: Updating {clientData.Received * 100L / clientData.Total}%" : "Database: Updating";
+                SystemDatabaseVersionLabel.Text = clientData.Total > 0 ? string.Format(CEnvir.Language.ViewsUiLoginDatabaseUpdatingPercent, clientData.Received * 100L / clientData.Total) : CEnvir.Language.ViewsUiLoginDatabaseUpdating;
                 SystemDatabaseVersionLabel.ForeColour = Color.Yellow;
             }
             else if (CEnvir.Loading)
             {
-                SystemDatabaseVersionLabel.Text = "Database: Loading";
+                SystemDatabaseVersionLabel.Text = CEnvir.Language.ViewsUiLoginDatabaseLoading;
                 SystemDatabaseVersionLabel.ForeColour = Color.Yellow;
             }
             else if (!CEnvir.DatabaseLoadAttempted)
             {
                 // The game data is loaded once the server answers: say which server it is waiting for.
                 // The address really used: Zircon.ini's only counts with UseNetworkConfig=True.
-                SystemDatabaseVersionLabel.Text = (Config.UseNetworkConfig ? $"Database: Waiting for server {Config.IPAddress}:{Config.Port}" : $"Database: Waiting for server {Config.DefaultIPAddress}:{Config.DefaultPort} (default; set UseNetworkConfig=True to use {Config.IPAddress})")
+                SystemDatabaseVersionLabel.Text = (Config.UseNetworkConfig ? string.Format(CEnvir.Language.ViewsUiLoginDatabaseWaitingServer, Config.IPAddress, Config.Port) : string.Format(CEnvir.Language.ViewsUiLoginDatabaseWaitingDefaultServer, Config.DefaultIPAddress, Config.DefaultPort, Config.IPAddress))
                     + (string.IsNullOrEmpty(LastConnectError) ? "" : $" ({LastConnectError})");
                 SystemDatabaseVersionLabel.ForeColour = Color.Yellow;
             }
             else if (!CEnvir.ClientSystemDatabaseExists)
             {
                 SystemDatabaseVersionLabel.Text = string.IsNullOrWhiteSpace(serverVersion)
-                    ? "Database: Missing"
-                    : $"Database: Missing (Server {serverVersion})";
+                    ? CEnvir.Language.ViewsUiLoginDatabaseMissing
+                    : string.Format(CEnvir.Language.ViewsUiLoginDatabaseMissingServer, serverVersion);
                 SystemDatabaseVersionLabel.ForeColour = Color.Red;
             }
             else if (string.IsNullOrWhiteSpace(clientVersion))
             {
                 SystemDatabaseVersionLabel.Text = string.IsNullOrWhiteSpace(serverVersion)
-                    ? "Database: Unversioned"
-                    : $"Database: Unversioned (Expected {serverVersion})";
+                    ? CEnvir.Language.ViewsUiLoginDatabaseUnversioned
+                    : string.Format(CEnvir.Language.ViewsUiLoginDatabaseUnversionedExpected, serverVersion);
                 SystemDatabaseVersionLabel.ForeColour = Color.Red;
             }
             else if (string.IsNullOrWhiteSpace(serverVersion))
             {
-                SystemDatabaseVersionLabel.Text = $"Database: {clientVersion} (Server Version Missing)";
+                SystemDatabaseVersionLabel.Text = string.Format(CEnvir.Language.ViewsUiLoginDatabaseServerVersionMissing, clientVersion);
                 SystemDatabaseVersionLabel.ForeColour = Color.Yellow;
             }
             else
@@ -470,17 +470,17 @@ namespace Client.Scenes
 
                 if (result < 0)
                 {
-                    SystemDatabaseVersionLabel.Text = $"Database: {clientVersion} (Outdated, Expected {serverVersion})";
+                    SystemDatabaseVersionLabel.Text = string.Format(CEnvir.Language.ViewsUiLoginDatabaseOutdated, clientVersion, serverVersion);
                     SystemDatabaseVersionLabel.ForeColour = Color.OrangeRed;
                 }
                 else if (result > 0)
                 {
-                    SystemDatabaseVersionLabel.Text = $"Database: {clientVersion} (Newer {serverVersion})";
+                    SystemDatabaseVersionLabel.Text = string.Format(CEnvir.Language.ViewsUiLoginDatabaseNewer, clientVersion, serverVersion);
                     SystemDatabaseVersionLabel.ForeColour = Color.Yellow;
                 }
                 else
                 {
-                    SystemDatabaseVersionLabel.Text = $"Database: {clientVersion}";
+                    SystemDatabaseVersionLabel.Text = string.Format(CEnvir.Language.ViewsUiLoginDatabaseVersion, clientVersion);
                     SystemDatabaseVersionLabel.ForeColour = Color.LimeGreen;
                 }
             }

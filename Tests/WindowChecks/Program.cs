@@ -306,6 +306,15 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
     Key(EventType.Keydown, Scancode.ScancodeBackspace, sym: KeyCode.KBackspace);
     Pump();
     Check(box.TextBox.Text == "中文", $"a text box takes the IME's text and SDL's typed text once; Backspace deletes ({box.TextBox.Text})");
+    // Clicking the box (down, then up) gives it focus and keeps it: the mouse-up used to take it away again (macOS login).
+    Client.Controls.DXTextBox.ActiveTextBox = null;
+    Client.Controls.DXControl.FocusControl = null;
+    // (The recording scene keeps mouse events to itself, so the box gets them as the scene would pass them on.)
+    var click = new Client.Platform.MirMouseEventArgs(Client.Platform.MirMouseButtons.Left, 1, 150, 110, 0);
+    box.OnMouseDown(click); box.OnMouseUp(click);
+    bool keptFocus = Client.Controls.DXTextBox.ActiveTextBox == box;
+    box.OnMouseDown(click); box.OnMouseUp(click);
+    Check(box.UsesOwnEditor && keptFocus && Client.Controls.DXTextBox.ActiveTextBox == box, $"a click gives the game's own text box focus and the mouse-up does not take it away (own editor {box.UsesOwnEditor})");
     Client.Controls.DXTextBox.ActiveTextBox = null;
     box.Dispose();
 

@@ -58,6 +58,10 @@ namespace Client.Controls
                 DXTextBox control = value as DXTextBox;
 
                 if (DXTextBox.ActiveTextBox != null && DXTextBox.ActiveTextBox.KeepFocus && control == null) return;
+                // The game's own text box (macOS, Linux, or chosen on Windows) gets the mouse-up that ends its own click,
+                // which clears FocusControl: that must not take its focus away (the Windows box swallows that mouse-up).
+                // Clicking anything else still does, through the mouse-down there.
+                if (control == null && DXTextBox.ActiveTextBox is { UsesOwnEditor: true }) return;
 
                 DXTextBox.ActiveTextBox = value as DXTextBox;
             }

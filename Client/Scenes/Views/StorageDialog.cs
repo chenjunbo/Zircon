@@ -198,7 +198,7 @@ namespace Client.Scenes.Views
             new DXListBoxItem
             {
                 Parent = ItemTypeComboBox.ListBox,
-                Label = { Text = $"All" },
+                Label = { Text = CEnvir.Language.ViewsUiAll },
                 Item = null
             };
 
@@ -213,7 +213,7 @@ namespace Client.Scenes.Views
                 new DXListBoxItem
                 {
                     Parent = ItemTypeComboBox.ListBox,
-                    Label = { Text = description?.Description ?? i.ToString() },
+                    Label = { Text = GameText.EnumText(i) },
                     Item = i
                 };
             }
@@ -315,7 +315,7 @@ namespace Client.Scenes.Views
         {
             if (GameScene.Game.Observer) return;
 
-            DXMessageBox box = new DXMessageBox("Are you sure you want to sort your storage?", "Confirm Sort", DXMessageBoxButtons.YesNo);
+            DXMessageBox box = new DXMessageBox(CEnvir.Language.ViewsUiStorageSortConfirm, CEnvir.Language.ViewsUiStorageSortCaption, DXMessageBoxButtons.YesNo);
 
             box.YesButton.MouseClick += (o1, e1) =>
             {
