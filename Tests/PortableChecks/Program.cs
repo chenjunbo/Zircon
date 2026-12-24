@@ -37,6 +37,10 @@ Check(unix ? d3d == RenderingPipelineIds.SilkVulkan && RenderingPipelineManager.
 if (unix)
     Check(PatchUpdater.ClientFolderFor("/Users/player/Games/Zircon.app/Contents/MacOS/", null) == "/Users/player/Games/"
           && PatchUpdater.ClientFolderFor("/opt/zircon/", null) == "/opt/zircon/", "client folder: the folder holding Zircon.app, else the program's folder");
+if (unix)
+    Check(ConfigReader.ConfigBaseDirectory("/Users/player/Games/Zircon.app/Contents/MacOS/") == "/Users/player/Games/"
+          && ConfigReader.AdjustPath(@".\Zircon.ini", typeof(ConfigReader).Assembly) == System.IO.Path.Combine(AppContext.BaseDirectory, "Zircon.ini"),
+        "Zircon.ini: next to Zircon.app, else in the program's folder");
 
 // Font stand-in (on Windows the real System.Drawing.Font: same members).
 using (Font font = new Font("Microsoft Sans Serif", 9F, FontStyle.Bold))

@@ -64,10 +64,23 @@ namespace Library
 
             if (!string.IsNullOrEmpty(subFolder))
             {
-                return Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, subFolder, $"{originalPath}"));
+                return Path.GetFullPath(Path.Combine(ConfigBaseDirectory(AppDomain.CurrentDomain.BaseDirectory), subFolder, $"{originalPath}"));
             }
 
-            return Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, $"{originalPath}"));
+            return Path.GetFullPath(Path.Combine(ConfigBaseDirectory(AppDomain.CurrentDomain.BaseDirectory), $"{originalPath}"));
+        }
+
+        /// <summary>
+        /// The folder config files live in: the program's folder, or, for a program inside a macOS <c>.app</c> bundle,
+        /// the folder holding the app (writing into the bundle would break its signature; P4-7).
+        /// </summary>
+        public static string ConfigBaseDirectory(string baseDirectory)
+        {
+            string dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory));
+            int app = dir.Replace('\\', '/').LastIndexOf(".app/Contents/MacOS", StringComparison.OrdinalIgnoreCase);
+            if (app < 0) return dir + Path.DirectorySeparatorChar;
+            string bundle = dir.Substring(0, app + ".app".Length);
+            return Path.GetDirectoryName(bundle) + Path.DirectorySeparatorChar;
         }
 
         private static string GetSubFolder(Assembly assembly)
