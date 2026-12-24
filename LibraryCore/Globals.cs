@@ -358,9 +358,17 @@ namespace Library
             MagicType.BloodLust, MagicType.CelestialLight, MagicType.ChangeOfSeasons, MagicType.Cloak, MagicType.DarkConversion, MagicType.Defiance, MagicType.ElectricShock, MagicType.ElementalSuperiority, MagicType.Evasion, MagicType.FrostBite, MagicType.GeoManipulation, MagicType.Heal, MagicType.Invisibility, MagicType.JudgementOfHeaven, MagicType.LifeSteal, MagicType.MagicResistance, MagicType.MagicShield, MagicType.MassHeal, MagicType.MassInvisibility, MagicType.Might, MagicType.MirrorImage, MagicType.PoisonousCloud, MagicType.RagingWind, MagicType.ReflectDamage, MagicType.Renounce, MagicType.Repulsion, MagicType.Resilience, MagicType.Resurrection, MagicType.StrengthOfFaith, MagicType.SummonDemonicCreature, MagicType.SummonJinSkeleton, MagicType.SummonPuppet, MagicType.SummonShinsu, MagicType.SummonSkeleton, MagicType.Teleportation, MagicType.TheNewBeginning, MagicType.Transparency
         };
 
-        /// <summary>The wait after casting <paramref name="magic"/>, for the client and the server alike.</summary>
-        public static TimeSpan CastDelay(MagicType magic, int magicSpeed)
+        /// <summary>P2-18 (fork): with the server's FastFireMagic switch these fire spells wait 2/3 of <see cref="MagicDelay"/>.</summary>
+        public static readonly TimeSpan FireMagicDelay = TimeSpan.FromMilliseconds(2000 * 2 / 3);
+        public static readonly HashSet<MagicType> FastFireSkills = new HashSet<MagicType>
         {
+            MagicType.FireBall, MagicType.AdamantineFireBall, MagicType.ScortchedEarth, MagicType.FireWall, MagicType.FireStorm, MagicType.MeteorShower, MagicType.Asteroid
+        };
+
+        /// <summary>The wait after casting <paramref name="magic"/>, for the client and the server alike.</summary>
+        public static TimeSpan CastDelay(MagicType magic, int magicSpeed, bool fastFireMagic = false)
+        {
+            if (fastFireMagic && FastFireSkills.Contains(magic)) return FireMagicDelay;
             if (magicSpeed <= 0 || !MagicSpeedSkills.Contains(magic)) return MagicDelay;
             return MagicDelay - TimeSpan.FromMilliseconds(Math.Min(MagicSpeedCap, magicSpeed) * MagicSpeedRate);
         }

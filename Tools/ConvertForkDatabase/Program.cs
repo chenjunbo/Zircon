@@ -123,18 +123,38 @@ static void Count(Dictionary<string, Dictionary<long, int>> d, string e, long v)
 var types = assemblies.SelectMany(a => a.GetTypes()).Where(t => t.IsSubclassOf(typeof(DBObject)) && !t.IsAbstract).OrderBy(t => t.FullName).ToList();
 foreach (Type type in types)
 {
-    var properties = new DBMapping(assemblies, type).Properties.Select(p => p.Property).Where(p => p != null && p.PropertyType.IsEnum && p.CanWrite).ToList();
-    if (properties.Count == 0) continue;
+    var mapped = new DBMapping(assemblies, type).Properties.Select(p => p.Property).Where(p => p != null && p.CanWrite).ToList();
+    var properties = mapped.Where(p => p.PropertyType.IsEnum).ToList();
+    // Stat lists saved inside a row (a buff's stats, a companion's level stats, a character's last stats): renumbered too.
+    var statLists = mapped.Where(p => p.PropertyType == typeof(Stats)).ToList();
+    if (properties.Count == 0 && statLists.Count == 0) continue;
     ADBCollection collection = session.GetCollection(type);
     if (collection.GetType().GetField("Binding")?.GetValue(collection) is not IEnumerable rows) continue;
     foreach (object row in rows)
+    {
+        foreach (PropertyInfo p in statLists)
+        {
+            if (p.GetValue(row) is not Stats stats || stats.Values.Count == 0) continue;
+            var fresh = new Stats();
+            bool differs = false;
+            foreach (var (stat, amount) in stats.Values)
+            {
+                if (!TryMap(typeof(Stat), (long)stat, out long v)) { Count(inert, $"{type.Name}.{p.Name} stats removed", (long)stat); differs = true; continue; }
+                if (v != (long)stat) differs = true;
+                fresh[(Stat)v] += amount;
+            }
+            if (!differs) continue;
+            p.SetValue(row, fresh);
+            string key = $"{type.Name}.{p.Name} (stat list)";
+            changed[key] = changed.GetValueOrDefault(key) + 1;
+        }
         foreach (PropertyInfo p in properties)
         {
             long forkValue = Convert.ToInt64(p.GetValue(row));
             if (!TryMap(p.PropertyType, forkValue, out long value))
             {
                 // Values the fork's source names nowhere or comments out (器魄/翅膀/飞升 item kinds 29-35, the 声望 item effect,
-                // stats 10007+ such as 蕴灵等级, a Defiance stat on a monster): no logic there, so they become inert here.
+                // stats 10007+ such as 蕴灵等级): no logic there, so they become inert here.
                 // A stat list row (ItemInfoStat, UserItemStat...) goes; a parameter elsewhere (an NPC check of a weapon's stat)
                 // becomes Stat.None, which reads 0 as the unknown stat did in the fork.
                 if (p.PropertyType == typeof(Stat) && type.Name.EndsWith("Stat")) { removeRows.Add((DBObject)row); Count(inert, $"{type.Name} rows removed, Stat", forkValue); }
@@ -147,6 +167,7 @@ foreach (Type type in types)
             string key = $"{type.Name}.{p.Name}";
             changed[key] = changed.GetValueOrDefault(key) + 1;
         }
+    }
 }
 
 foreach (DBObject row in removeRows) row.Delete();
@@ -192,7 +213,49 @@ foreach (AccountInfo account in session.GetCollection<AccountInfo>().Binding)
         gmLevels++;
     }
     if (account.ForkForceGuild && account.GuildMember != null && !account.GuildMember.Forced) { account.GuildMember.Forced = true; forced++; }
+    if (account.ForkGlobalTime > account.GlobalShoutExpiry) account.GlobalShoutExpiry = account.ForkGlobalTime;
+    // The fork's password hash is PBKDF2-SHA1; SEnvir.AccountPasswordMatch accepts it once and rehashes it.
+    if (account.Password != null) account.LegacyPasswordHash = true;
 }
+
+// Slots that do not exist here: the fork's bag has 49 slots (here 48), a companion's 40 (here 30). Such an item goes to a
+// free slot of the same bag, else the owner's bag, else account storage; an item that fits nowhere is reported.
+int moved = 0; var stuck = new List<string>();
+int FreeSlot(IEnumerable<UserItem> items, int size, Func<UserItem, bool> inGrid)
+{
+    var used = items.Where(inGrid).Select(i => i.Slot).ToHashSet();
+    for (int s = 0; s < size; s++) if (!used.Contains(s)) return s;
+    return -1;
+}
+bool ToStorage(UserItem item, AccountInfo account)
+{
+    if (account == null) return false;
+    int s = FreeSlot(account.Items, account.StorageSize, i => true);
+    if (s < 0) return false;
+    item.Character = null; item.Companion = null; item.Account = account; item.Slot = s;
+    return true;
+}
+foreach (UserItem item in session.GetCollection<UserItem>().Binding.ToList())
+{
+    if (item.Character != null && item.Slot >= Globals.InventorySize && item.Slot < Globals.EquipmentOffSet)
+    {
+        int s = FreeSlot(item.Character.Items, Globals.InventorySize, i => i.Slot < Globals.EquipmentOffSet && i != item);
+        if (s >= 0) { item.Slot = s; moved++; }
+        else if (ToStorage(item, item.Character.Account)) moved++;
+        else stuck.Add($"{item.Info?.ItemName} ({item.Character.CharacterName} bag slot {item.Slot})");
+    }
+    else if (item.Companion != null && item.Slot >= Globals.CompanionInventorySize && item.Slot < Globals.EquipmentOffSet)
+    {
+        int s = FreeSlot(item.Companion.Items, Globals.CompanionInventorySize, i => i.Slot < Globals.EquipmentOffSet && i != item);
+        CharacterInfo owner = item.Companion.Character;
+        int b = s >= 0 || owner == null ? -1 : FreeSlot(owner.Items, Globals.InventorySize, i => i.Slot < Globals.EquipmentOffSet);
+        if (s >= 0) { item.Slot = s; moved++; }
+        else if (b >= 0) { item.Companion = null; item.Character = owner; item.Slot = b; moved++; }
+        else if (ToStorage(item, item.Companion.Account)) moved++;
+        else stuck.Add($"{item.Info?.ItemName} (companion bag slot {item.Slot})");
+    }
+}
+
 
 session.RewriteAll();
 
@@ -202,7 +265,11 @@ foreach (Type t in new[] { typeof(MapInfo), typeof(ItemInfo), typeof(MonsterInfo
 Console.WriteLine("Renumbered enum fields:");
 foreach (var (k, n) in changed.OrderBy(x => x.Key)) Console.WriteLine($"  {k,-40} {n,7:N0}");
 Console.WriteLine("Currencies added: " + (added.Count == 0 ? "none" : string.Join("; ", added)));
-Console.WriteLine($"Accounts: {balances} balance(s) moved to currencies, {bans} ban end(s), {gmLevels} GM level(s), {forced} forced guild member(s)");
+Console.WriteLine($"Accounts: {balances} balance(s) moved to currencies, {bans} ban end(s), {gmLevels} GM level(s), {forced} forced guild member(s); "
+                  + "fork passwords are accepted at the next game login and rehashed (log in to the game once before the web admin)");
+Console.WriteLine($"Items in bag slots this code does not have: {moved} moved" + (stuck.Count == 0 ? "" : $", {stuck.Count} with no free slot left where they were: " + string.Join("; ", stuck)));
+Console.WriteLine("Fork fields with no place here (dropped): account/character TotalPlaySeconds (play time), UserMagic.Cooldown (skill cooldowns start over), "
+                  + "AccountInfo.RealPassword (the fork client's MD5 login, not used by this client), ShengWang / CanXuanfengZhan / CanXuanlonghuansha");
 var dropped = session.UnloadedTables.Distinct().ToList();
 Console.WriteLine("Tables this code has no place for (dropped): " + (dropped.Count == 0 ? "none" : string.Join(", ", dropped)));
 if (goldItem == null) Console.WriteLine("  WARNING: no gold item found (ItemName Gold / 金币): set CurrencyInfo Gold's DropItem in the web editor");

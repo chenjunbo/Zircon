@@ -15084,7 +15084,7 @@ namespace Server.Models
                 RegenTime = SEnvir.Now + RegenDelay;
 
             ActionTime = SEnvir.Now + Globals.CastTime;
-            MagicTime = SEnvir.Now + Globals.CastDelay(p.Type, Stats[Stat.MagicSpeed]); // P2-18: MagicSpeed (0 = upstream)
+            MagicTime = SEnvir.Now + Globals.CastDelay(p.Type, Stats[Stat.MagicSpeed], Config.FastFireMagic); // P2-18 (0 / off = upstream)
 
             if (BagWeight > Stats[Stat.BagWeight] || (Poison & PoisonType.Neutralize) == PoisonType.Neutralize)
                 MagicTime += Globals.MagicDelay;

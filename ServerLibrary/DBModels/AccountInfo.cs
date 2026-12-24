@@ -524,6 +524,7 @@ namespace Server.DBModels
         // moves them to this code's places: balances to UserCurrency, the ban end to BanExpiry, Identify to GMLevel, the
         // forced guild flag to GuildMemberInfo.Forced.
         [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("Gold")] public long ForkGold { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("GlobalTime")] public DateTime ForkGlobalTime { get; set; } // now GlobalShoutExpiry
         [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("GameGold")] public int ForkGameGold { get; set; }
         [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("HuntGold")] public int ForkHuntGold { get; set; }
         [System.Text.Json.Serialization.JsonIgnore, MigrationProperty("ExpiryDate")] public DateTime ForkExpiryDate { get; set; }
@@ -532,6 +533,21 @@ namespace Server.DBModels
 
         /// <summary>P2-17 ⑩: auto-hunt seconds left (Config.AutoHuntTimeLimited). Same name as the fork's field, so converted
         /// accounts keep it; <see cref="FlashTime"/> is the month it was last cleared (the fork's name too).</summary>
+        /// <summary>P2-15: the password hash came from the fork (PBKDF2-SHA1). The next right password is checked that way once
+        /// and rehashed with this code's SHA256; set by Tools/ConvertForkDatabase only.</summary>
+        public bool LegacyPasswordHash
+        {
+            get { return _LegacyPasswordHash; }
+            set
+            {
+                if (_LegacyPasswordHash == value) return;
+                var oldValue = _LegacyPasswordHash;
+                _LegacyPasswordHash = value;
+                OnChanged(oldValue, value, "LegacyPasswordHash");
+            }
+        }
+        private bool _LegacyPasswordHash;
+
         public long AutoTime
         {
             get { return _AutoTime; }

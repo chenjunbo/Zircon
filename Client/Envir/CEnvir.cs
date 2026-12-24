@@ -59,6 +59,8 @@ namespace Client.Envir
         public static string ClientSystemDatabaseVersion, ServerSystemDatabaseVersion;
         /// <summary>Decision 15: the server's weapon level cap by quality (0: none); see Globals.WeaponMaxLevel.</summary>
         public static int WeaponRefineCap, WeaponRefineCapRarityStep = 3;
+        /// <summary>P2-18: the server's FastFireMagic switch (S.ZZZCastSettings).</summary>
+        public static bool FastFireMagic;
         public static int WeaponMaxLevel(Rarity rarity) => Globals.WeaponMaxLevel(rarity, WeaponRefineCap, WeaponRefineCapRarityStep);
         public static bool ClientSystemDatabaseExists;
 

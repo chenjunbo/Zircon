@@ -1560,6 +1560,12 @@ namespace Library.Network.ServerPackets
         public List<Rarity> SkipRarities { get; set; }
         public List<int> SkipItems { get; set; }
     }
+    /// <summary>P2-18: the server's cast-speed settings the client needs for its own wait (sent on entering the game and when they change).
+    /// Named to sort after every older packet.</summary>
+    public sealed class ZZZCastSettings : Packet
+    {
+        public bool FastFireMagic { get; set; }
+    }
     /// <summary>Decision 18: auto-hunt state and settings (on entering the game, on every change and when it stops, with the reason).</summary>
     public sealed class ZZAutoHunt : Packet
     {

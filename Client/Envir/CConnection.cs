@@ -186,6 +186,8 @@ namespace Client.Envir
         {
             GameScene.Game?.PickupFilterBox?.Update(p);
         }
+        public void Process(S.ZZZCastSettings p) => CEnvir.FastFireMagic = p.FastFireMagic; // P2-18
+
         public void Process(S.ZWeaponRefineLimit p)
         {
             CEnvir.WeaponRefineCap = p.Cap;

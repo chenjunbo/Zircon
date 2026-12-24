@@ -3452,7 +3452,7 @@ namespace Server.Envir
                 account.BanExpiry = DateTime.MinValue;
             }
 
-            if (!admin && !PasswordMatch(p.Password, account.Password))
+            if (!admin && !AccountPasswordMatch(account, p.Password))
             {
                 Log($"[Wrong Password] IP Address: {con.IPAddress}, Account: {account.EMailAddress}, Security: {p.CheckSum}");
                 if (DeviceBlocks.WrongPassword(account, p.CheckSum, account.WrongPasswordCount + 1)) // P2-17 ⑧: the device, not the account
@@ -3760,7 +3760,7 @@ namespace Server.Envir
                 account.BanExpiry = DateTime.MinValue;
             }
 
-            if (!PasswordMatch(p.CurrentPassword, account.Password))
+            if (!AccountPasswordMatch(account, p.CurrentPassword))
             {
                 Log($"[Wrong Password] IP Address: {con.IPAddress}, Account: {account.EMailAddress}, Security: {p.CheckSum}");
 
@@ -4158,6 +4158,7 @@ namespace Server.Envir
                 PlayerObject player = new PlayerObject(character, con);
                 player.StartGame();
                 con.Enqueue(WeaponRefineLimitPacket()); // decision 15
+                con.Enqueue(CastSettingsPacket()); // P2-18
                 con.Enqueue(player.PickupFilterPacket()); // decision 18
                 con.Enqueue(player.AutoHuntPacket());
                 return;
@@ -4210,6 +4211,23 @@ namespace Server.Envir
             byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, hashSize);
 
             return CryptographicOperations.FixedTimeEquals(totalHash.AsSpan(SaltSize, hashSize), hash);
+        }
+
+        /// <summary>P2-15: checks an account's password; an account converted from the fork (<see cref="AccountInfo.LegacyPasswordHash"/>)
+        /// still has the fork's PBKDF2-SHA1 hash, which is accepted once and replaced by a SHA256 one.</summary>
+        public static bool AccountPasswordMatch(AccountInfo account, string password)
+        {
+            if (PasswordMatch(password, account.Password)) return true;
+            if (!account.LegacyPasswordHash || account.Password == null || account.Password.Length != SaltSize + hashSize) return false;
+
+            byte[] salt = account.Password.AsSpan(0, SaltSize).ToArray();
+            byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA1, hashSize);
+            if (!CryptographicOperations.FixedTimeEquals(account.Password.AsSpan(SaltSize, hashSize), hash)) return false;
+
+            account.Password = CreateHash(password);
+            account.LegacyPasswordHash = false;
+            Log($"[Password] {account.EMailAddress}: the fork's password hash was replaced by a SHA256 one");
+            return true;
         }
         #endregion
 
@@ -4390,6 +4408,16 @@ namespace Server.Envir
         public static int WeaponMaxLevel(Rarity rarity) => Globals.WeaponMaxLevel(rarity, Config.WeaponRefineCap, Config.WeaponRefineCapRarityStep);
 
         public static S.ZWeaponRefineLimit WeaponRefineLimitPacket() => new() { Cap = Config.WeaponRefineCap, RarityStep = Config.WeaponRefineCapRarityStep };
+
+        public static S.ZZZCastSettings CastSettingsPacket() => new() { FastFireMagic = Config.FastFireMagic };
+
+        /// <summary>P2-18: tells every player in the game the changed cast settings.</summary>
+        public static void BroadcastCastSettings()
+        {
+            foreach (SConnection con in Connections)
+                if (con.Stage == GameStage.Game || con.Stage == GameStage.Observer)
+                    con.Enqueue(CastSettingsPacket());
+        }
 
         /// <summary>Decision 15: tells every player in the game the changed cap (the client shows levels and "Max" with it).</summary>
         public static void BroadcastWeaponRefineLimit()

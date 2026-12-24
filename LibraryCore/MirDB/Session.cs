@@ -172,7 +172,7 @@ namespace MirDB
                     ADBCollection value;
                     if (mapping.Type == null || !Collections.TryGetValue(mapping.Type, out value))
                     {
-                        if (data.Length > 4) UnloadedTables.Add(mapping.StoredTypeName); // a table no class here reads: dropped
+                        if (data.Length > 8) UnloadedTables.Add(mapping.StoredTypeName); // a table no class here reads: dropped
                         continue;
                     }
 
@@ -230,7 +230,7 @@ namespace MirDB
                     ADBCollection value;
                     if (mapping.Type == null || !Collections.TryGetValue(mapping.Type, out value))
                     {
-                        if (data.Length > 4) UnloadedTables.Add(mapping.StoredTypeName); // a table no class here reads: dropped
+                        if (data.Length > 8) UnloadedTables.Add(mapping.StoredTypeName); // a table no class here reads: dropped
                         continue;
                     }
 

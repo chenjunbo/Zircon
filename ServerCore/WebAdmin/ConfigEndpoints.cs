@@ -285,6 +285,8 @@ namespace Server.WebAdmin
             if (changes.Any(c => Rates.Contains(c.Key.Name)) && SEnvir.Started) SEnvir.ServerBuffChanged = true;
             if (changes.Any(c => c.Key.Name is nameof(Config.WeaponRefineCap) or nameof(Config.WeaponRefineCapRarityStep)) && SEnvir.Started)
                 SEnvir.BroadcastWeaponRefineLimit(); // decision 15
+            if (changes.Any(c => c.Key.Name == nameof(Config.FastFireMagic)) && SEnvir.Started)
+                SEnvir.BroadcastCastSettings(); // P2-18
             if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoPickup)) && SEnvir.Started)
                 SEnvir.BroadcastPickupFilters(); // decision 18
             if (changes.Any(c => c.Key.Name == nameof(Config.AllowAutoHunt)) && SEnvir.Started)

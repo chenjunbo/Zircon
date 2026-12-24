@@ -138,9 +138,10 @@ Check(gmBlocked && gmLeft > TimeSpan.FromHours(23) && playerFree && kept && offL
 // P2-18: casting speed (the client and the server use the same Globals.CastDelay).
 Check(Globals.CastDelay(MagicType.Heal, 0) == Globals.MagicDelay && Globals.CastDelay(MagicType.Heal, 3) == Globals.MagicDelay - TimeSpan.FromMilliseconds(63)
       && Globals.CastDelay(MagicType.Heal, 40) == Globals.MagicDelay - TimeSpan.FromMilliseconds(16 * 21) && Globals.CastDelay(MagicType.FireBall, 10) == Globals.MagicDelay
-      && Globals.MagicSpeedSkills.Count == 37,
+      && Globals.MagicSpeedSkills.Count == 37
+      && Globals.CastDelay(MagicType.FireBall, 0, true) == TimeSpan.FromMilliseconds(1333) && Globals.CastDelay(MagicType.FireBall, 0) == Globals.MagicDelay,
       "P2-18: each MagicSpeed point takes 21 ms off the wait after the fork's 37 support spells (capped at 16), attack spells unchanged");
-Check(!Server.Envir.Config.MagicSpeedByLevel && !Server.Envir.Config.PetHPByRebirth && !Server.Envir.Config.MonsterCritFromStats,
+Check(!Server.Envir.Config.MagicSpeedByLevel && !Server.Envir.Config.PetHPByRebirth && !Server.Envir.Config.MonsterCritFromStats && !Server.Envir.Config.FastFireMagic,
       "P2-18 / P2-17 ①: casting speed by level, pet health by rebirth and monsters' own crit chance are off by default (upstream)");
 
 // P2-17 ⑩: auto-hunt time card, cleared each month.
@@ -230,6 +231,10 @@ else
     Directory.CreateDirectory(usersDir);
     File.Copy(Path.Combine(forkDb, "System.db"), Path.Combine(usersDir, "System.db"));
     DateTime banEnd = DateTime.Now.AddDays(3);
+    // The fork's password hash: PBKDF2-SHA1, 1354 rounds, 16-byte salt + 20-byte hash (test value only).
+    byte[] forkSalt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+    byte[] forkHash = forkSalt.Concat(System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2("fork-test-pass", forkSalt, 1354, System.Security.Cryptography.HashAlgorithmName.SHA1, 20)).ToArray();
+    int bagItemInfo = raw.GetCollection<ItemInfo>().Binding.First(i => i.ItemType == ItemType.Consumable).Index;
     var tables = new (string Type, (string Name, string Type)[] Fields, Action<BinaryWriter>[] Rows)[]
     {
         ("Server.DBModels.AccountInfo",
@@ -237,12 +242,16 @@ else
                  ("Gold", "System.Int64"), ("GameGold", "System.Int32"), ("HuntGold", "System.Int32"), ("Identify", "System.Int32"), ("ForceGuild", "System.Boolean") },
          new Action<BinaryWriter>[]
          {
-             w => { w.Write(1); w.Write("forkgm@test.local"); w.Write(24); w.Write(new byte[24]); w.Write(true); w.Write(true); w.Write(banEnd.ToBinary()); w.Write(123456789L); w.Write(500); w.Write(70); w.Write(2); w.Write(true); },
+             w => { w.Write(1); w.Write("forkgm@test.local"); w.Write(forkHash.Length); w.Write(forkHash); w.Write(true); w.Write(true); w.Write(banEnd.ToBinary()); w.Write(123456789L); w.Write(500); w.Write(70); w.Write(2); w.Write(true); },
          }),
         ("Server.DBModels.GuildInfo", new[] { ("Index", "System.Int32"), ("GuildName", "System.String") },
          new Action<BinaryWriter>[] { w => { w.Write(1); w.Write("分支行会"); } }),
         ("Server.DBModels.GuildMemberInfo", new[] { ("Index", "System.Int32"), ("Account", "System.Int32"), ("Guild", "System.Int32") },
          new Action<BinaryWriter>[] { w => { w.Write(1); w.Write(1); w.Write(1); } }),
+        ("Server.DBModels.CharacterInfo", new[] { ("Index", "System.Int32"), ("Account", "System.Int32"), ("CharacterName", "System.String") },
+         new Action<BinaryWriter>[] { w => { w.Write(1); w.Write(1); w.Write("分支角色"); } }),
+        ("Server.DBModels.UserItem", new[] { ("Index", "System.Int32"), ("Info", "System.Int32"), ("Character", "System.Int32"), ("Slot", "System.Int32"), ("Count", "System.Int64") },
+         new Action<BinaryWriter>[] { w => { w.Write(1); w.Write(bagItemInfo); w.Write(1); w.Write(48); w.Write(1L); } }),
     };
     using (var ms = new MemoryStream())
     using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8))
@@ -279,6 +288,13 @@ else
           $"the fork's account gold, 元宝 and 赏金 move to currencies ({Bal(CurrencyType.Gold)}, {Bal(CurrencyType.GameGold)}, {Bal(CurrencyType.HuntGold)}; exit {urun.ExitCode})");
     Check(acc != null && acc.Banned && Math.Abs((acc.BanExpiry - banEnd).TotalSeconds) < 1 && acc.GMLevel == Server.Envir.Commands.GMLevel.Operator && acc.GuildMember?.Forced == true,
           $"its ban end, GM level (Identify 2 = 运营者) and forced guild flag carry over ({acc?.BanExpiry}, {acc?.GMLevel}, forced {acc?.GuildMember?.Forced})");
+    var bagItem = uconv.GetCollection<Server.DBModels.UserItem>().Binding.FirstOrDefault();
+    Check(bagItem?.Character != null && bagItem.Slot >= 0 && bagItem.Slot < Globals.InventorySize,
+          $"an item in the fork's 49th bag slot moves to a slot this code has (slot {bagItem?.Slot}; the fork's slot 48 crashes the login here)");
+    bool wrongRefused = acc != null && !Server.Envir.SEnvir.AccountPasswordMatch(acc, "wrong-pass") && acc.LegacyPasswordHash;
+    bool forkAccepted = acc != null && Server.Envir.SEnvir.AccountPasswordMatch(acc, "fork-test-pass");
+    bool rehashed = acc != null && !acc.LegacyPasswordHash && Server.Envir.SEnvir.PasswordMatch("fork-test-pass", acc.Password);
+    Check(wrongRefused && forkAccepted && rehashed, "a converted account logs in with its fork password (PBKDF2-SHA1) once, then has this code's SHA256 hash; a wrong password is refused");
 }
 
 Console.WriteLine(failed == 0 ? $"Passed {passed} fork content checks." : $"{failed} of {passed + failed} fork content checks failed.");
