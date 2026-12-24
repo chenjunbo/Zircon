@@ -4,6 +4,7 @@
 // Windows:  dotnet run --project Tests/PortableChecks -- D:\code\ZirconTestData\client-latest
 // Linux (Docker, see docs/ROADMAP_zh.md P4-7): publish -r linux-x64 --self-contained, mount the client's Data read-only.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -83,6 +84,46 @@ foreach (var pair in Libraries.LibraryList)
     if (opened >= 6) break;
 }
 Check(opened >= 3 && images > 0, $"libraries: {opened} opened by Windows-style names and read, {images} images indexed");
+
+// P5-14: Chinese names of the game's content, for every row of the client's (official) game data.
+{
+    var tables = GameText.ChineseTables;
+    Check(tables[GameText.Items].Count >= 1000 && tables[GameText.Magics].Count >= 150 && tables[GameText.Monsters].Count >= 250 && tables[GameText.Stats].Count >= 100,
+        $"Chinese names: {tables[GameText.Items].Count} items, {tables[GameText.Magics].Count} skills, {tables[GameText.Monsters].Count} monsters, {tables[GameText.Stats].Count} stat titles built in");
+    string dataDb = PathUtil.Native(@".\Data\System.db");
+    if (File.Exists(dataDb))
+    {
+        string copy = Path.Combine(Path.GetTempPath(), "zircon-gametext-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(copy);
+        File.Copy(dataDb, Path.Combine(copy, "System.db"));
+        var session = new MirDB.Session(MirDB.SessionMode.Users, copy + Path.DirectorySeparatorChar) { BackUp = false };
+        session.Initialize(typeof(Library.SystemModels.ItemInfo).Assembly);
+        List<string> Missing<T>(string table, Func<T, string> name) where T : MirDB.DBObject, new() =>
+            session.GetCollection<T>().Binding.Select(name).Where(n => !string.IsNullOrWhiteSpace(n) && GameText.ChineseName(table, n) == null).Distinct().ToList();
+        var mItems = Missing<Library.SystemModels.ItemInfo>(GameText.Items, x => x.ItemName);
+        var mMagic = Missing<Library.SystemModels.MagicInfo>(GameText.Magics, x => x.Name);
+        var mMon = Missing<Library.SystemModels.MonsterInfo>(GameText.Monsters, x => x.MonsterName);
+        var mMap = Missing<Library.SystemModels.MapInfo>(GameText.Maps, x => x.Description);
+        var mQuest = Missing<Library.SystemModels.QuestInfo>(GameText.Quests, x => x.QuestName);
+        var mNpc = Missing<Library.SystemModels.NPCInfo>(GameText.NPCs, x => x.NPCName);
+        var mDesc = Missing<Library.SystemModels.ItemInfo>(GameText.ItemDescriptions, x => x.Description).Concat(Missing<Library.SystemModels.MagicInfo>(GameText.MagicDescriptions, x => x.Description)).ToList();
+        var all = mItems.Concat(mMagic).Concat(mMon).Concat(mMap).Concat(mQuest).Concat(mNpc).Concat(mDesc).ToList();
+        Check(all.Count == 0, $"every item, skill, monster, map, quest, NPC and description of the client's game data has a Chinese name ({session.GetCollection<Library.SystemModels.ItemInfo>().Binding.Count} items){(all.Count == 0 ? "" : "; missing: " + string.Join(", ", all.Take(10)))}");
+        Directory.Delete(copy, true);
+    }
+    else Console.WriteLine("  skip: no Data/System.db here for the Chinese name check");
+
+    var dc = new Stats { [Stat.MinDC] = 2, [Stat.MaxDC] = 5 };
+    GameText.Chinese = false;
+    string en = dc.GetDisplay(Stat.MaxDC);
+    GameText.Chinese = true;
+    string zh = dc.GetDisplay(Stat.MaxDC);
+    string zhSpell = new Stats { [Stat.MinMC] = 1, [Stat.MaxMC] = 3, [Stat.MinSC] = 1, [Stat.MaxSC] = 3 }.GetDisplay(Stat.MaxSC);
+    GameText.Chinese = false;
+    Check(en == "DC: 2-5" && zh == "攻击: 2-5" && zhSpell != null && zhSpell.StartsWith("魔法/道术"), $"stat titles follow the language: \"{en}\" / \"{zh}\" / \"{zhSpell}\"");
+    Check(GameText.Show(GameText.Items, "Bronze Sword") == "Bronze Sword" && GameText.ChineseName(GameText.Items, "Bronze Sword") == "青铜剑"
+          && GameText.ChineseName(GameText.Items, "No Such Item") == null, "names: English while off, Chinese looked up by the English name, unknown names left alone");
+}
 
 Console.WriteLine(failed == 0 ? $"Passed {passed} portable checks." : $"{failed} of {passed + failed} portable checks failed.");
 return failed == 0 ? 0 : 1;

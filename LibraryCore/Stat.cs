@@ -141,9 +141,9 @@ namespace Library
 
                     if (stat != Stat.MaxSC) return null;
 
-                    return "Spell Power";
+                    return GameText.Show(GameText.Stats, "Spell Power");
                 case StatType.AttackElement:
-                    return $"E. Atk";
+                    return GameText.Show(GameText.Stats, "E. Atk");
                 case StatType.ElementResistance:
 
                     list = new List<Stat>();
@@ -182,7 +182,7 @@ namespace Library
                         if (!ei && list[1] != stat) return null; //Impossible to be false and have less than 2 stats.
                     }
 
-                    value = ei ? $"E. Adv" : $"E. Dis";
+                    value = GameText.Show(GameText.Stats, ei ? "E. Adv" : "E. Dis");
 
                     return value;
                 default: return null;
@@ -220,7 +220,7 @@ namespace Library
                     return description.Title;
                 case StatType.Time:
                     if (this[stat] < 0)
-                        return description.Title + ": Permanent";
+                        return description.Title + ": " + GameText.Show(GameText.Stats, "Permanent");
 
                     return description.Title + ": " + Functions.ToString(TimeSpan.FromSeconds(this[stat]), true);
                 case StatType.SpellPower:
@@ -238,7 +238,7 @@ namespace Library
                         if (stat != Stat.MinSC) return null;
                     }
 
-                    return "Spell Power: " + string.Format(description.Format, this[description.MinStat], this[stat]);
+                    return GameText.Show(GameText.Stats, "Spell Power") + ": " + string.Format(description.Format, this[description.MinStat], this[stat]);
                 case StatType.AttackElement:
 
                     list = new List<Stat>();
@@ -248,7 +248,7 @@ namespace Library
                     if (list.Count == 0 || list[0] != stat)
                         return null;
 
-                    value = $"E. Atk: ";
+                    value = GameText.Show(GameText.Stats, "E. Atk") + ": ";
 
                     neecComma = false;
                     foreach (Stat s in list)
@@ -301,7 +301,7 @@ namespace Library
                     }
 
 
-                    value = ei ? $"E. Adv: " : $"E. Dis: ";
+                    value = GameText.Show(GameText.Stats, ei ? "E. Adv" : "E. Dis") + ": ";
 
                     neecComma = false;
 
@@ -931,7 +931,9 @@ namespace Library
     [AttributeUsage(AttributeTargets.Field)]
     public class StatDescription : Attribute
     {
-        public string Title { get; set; }
+        private string _title;
+        /// <summary>The title shown; Chinese when <see cref="GameText.Chinese"/> is on (P5-14).</summary>
+        public string Title { get => GameText.Show(GameText.Stats, _title); set => _title = value; }
         public string Format { get; set; }
         public StatType Mode { get; set; }
         public Stat MinStat { get; set; }

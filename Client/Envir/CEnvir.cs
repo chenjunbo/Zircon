@@ -203,6 +203,7 @@ namespace Client.Envir
                     break;
             }
             if (Language != null) Globals.MissingItemName = Language.ClientDataMissingItem; // decision 12
+            GameText.Chinese = string.Equals(Config.Language, "Chinese", StringComparison.OrdinalIgnoreCase); // P5-14
 
         }
 
@@ -525,6 +526,8 @@ namespace Client.Envir
 
                     Globals.GoldInfo = Globals.CurrencyInfoList.Binding.First(x => x.Type == CurrencyType.Gold).DropItem;
 
+                    ApplyGameText();
+
                     CheckKeyBinds();
 
                     // Decision 22: the saved size is the chosen one, the full-screen size is worked out again below.
@@ -563,6 +566,37 @@ namespace Client.Envir
                     Loading = false;
                 }
             });
+        }
+
+        /// <summary>
+        /// P5-14: in Chinese, show the Chinese names of items, skills, monsters, NPCs, maps and quests. Only this
+        /// read-only copy of the game data changes (the client never saves System.db), and it is loaded again each time.
+        /// </summary>
+        public static int ApplyGameText()
+        {
+            if (!GameText.Chinese) return 0;
+            int changed = 0;
+            void Set<T>(DBCollection<T> list, string table, Func<T, string> get, Action<T, string> set) where T : DBObject, new()
+            {
+                if (list == null) return;
+                foreach (T ob in list.Binding)
+                {
+                    string name = GameText.ChineseName(table, get(ob));
+                    if (name == null) continue;
+                    set(ob, name);
+                    changed++;
+                }
+            }
+            // Descriptions first: they are looked up by their English text.
+            Set(Globals.ItemInfoList, GameText.ItemDescriptions, x => x.Description, (x, v) => x.Description = v);
+            Set(Globals.MagicInfoList, GameText.MagicDescriptions, x => x.Description, (x, v) => x.Description = v);
+            Set(Globals.ItemInfoList, GameText.Items, x => x.ItemName, (x, v) => x.ItemName = v);
+            Set(Globals.MagicInfoList, GameText.Magics, x => x.Name, (x, v) => x.Name = v);
+            Set(Globals.MonsterInfoList, GameText.Monsters, x => x.MonsterName, (x, v) => x.MonsterName = v);
+            Set(Globals.NPCInfoList, GameText.NPCs, x => x.NPCName, (x, v) => x.NPCName = v);
+            Set(Globals.MapInfoList, GameText.Maps, x => x.Description, (x, v) => x.Description = v);
+            Set(Globals.QuestInfoList, GameText.Quests, x => x.QuestName, (x, v) => x.QuestName = v);
+            return changed;
         }
 
         /// <summary>

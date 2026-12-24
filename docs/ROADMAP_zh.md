@@ -32,7 +32,7 @@
 | T-TEXT | `dotnet run --project Tests/TextEngineChecks [输出目录]` | 输出 `Passed N text engine checks`（当前 28）。同样的文字分别用 GDI 和 Skia 测量、绘制，比较尺寸（宽 ±10%、高 ±1 像素）和字迹位置（±2 像素），并输出并排对比图 `text-gdi-vs-skia.png`（左 GDI、右 Skia） |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 30；含 Users.db 单独密钥：客户端拿到的 System.db 密钥打不开 Users.db、旧服务器换密钥后拆开、Users.db 密钥错误被拒）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
-| T-PORT | `dotnet run --project Tests/PortableChecks -- <客户端目录>`；Linux：`dotnet publish Tests/PortableChecks -c Release -r linux-x64 --self-contained -o <输出>`，再 `docker run --rm --network none -v <输出>:/app:ro -v <客户端>\Data:/client/Data:ro -w /client ubuntu:20.04 /app/PortableChecks` | 输出 `Passed N portable checks`（Windows 14，Linux 17）。Mac/Linux 版自己的代码：Windows 写法的路径（`.\Data\...`）找得到文件、字体替身、SkiaSharp 解码调色板和游戏加载器一致、光照贴图、用 Windows 写法的名字打开并读出 .Zl 图库 |
+| T-PORT | `dotnet run --project Tests/PortableChecks -- <客户端目录>`；Linux：`dotnet publish Tests/PortableChecks -c Release -r linux-x64 --self-contained -o <输出>`，再 `docker run --rm --network none -v <输出>:/app:ro -v <客户端>\Data:/client/Data:ro -w /client ubuntu:20.04 /app/PortableChecks` | 输出 `Passed N portable checks`（Windows 18，Linux 21）。Mac/Linux 版自己的代码：Windows 写法的路径（`.\Data\...`）找得到文件、字体替身、SkiaSharp 解码调色板和游戏加载器一致、光照贴图、用 Windows 写法的名字打开并读出 .Zl 图库 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -446,7 +446,12 @@
 - [x] **P5-11 世界事件**（2026-12-24，「世界事件」页 + `api/events`：世界/玩家/怪物事件的触发器、动作、当前进度和各玩家进度；推进事件时经过的动作照游戏触发器的方式执行，玩家/怪物事件按指定在线玩家计；进度归零。**测试数据里一个事件都没有**，所以只测到了列表、出错的情况和接口本身，推进后真正刷怪/发公告要等有事件数据时在游戏里看）：查看事件触发器状态、手动触发/重置怪物事件和世界事件。
 - [x] **P5-12 角色的进度与社交数据**（2026-12-24，用户确认的缺口 1–6；角色详情页新的「进度与社交」部分 + `api/characters/{i}/progress` 等，代码 `ServerCore/WebAdmin/CharacterDataEndpoints.cs`、`wwwroot/js/pages/charprogress.js`）：①任务：列出角色和账号任务（目标、进度、接取/完成时间），「完成目标」（填满进度，玩家仍去 NPC 交任务领奖励）、「直接完成」（不给奖励，用来解开卡住的任务链）、「删除」（可重新接）；②修炼：等级、经验、专注点、修炼技能，改等级/经验（属性马上重算），清除修炼（连带修炼技能，要等下线）；③成就：已获得的成就和成就统计，删除成就（要等下线）；④好友（以及谁加了他）、黑名单（账号的，以及被多少账号拉黑），删除；⑤精炼中的武器：「立即完成」（成功与否仍在取回时决定）、「退回武器」（原样邮件退回）；⑥账号的掉落进度、福运和商城购买记录（寄售成交在库里没有按人记录，只有全服价格历史）。在线玩家用游戏自己的数据包马上同步（任务、修炼、好友、黑名单、精炼、邮件）；游戏没有数据包的（删除成就、清除修炼、账号在选角色界面时的黑名单）拒绝，并提示要等下线。测试：T-WEB 698（+16），机器人在游戏里真的接一个任务、加好友、拉黑，再由网页完成/删除，检查客户端收到的数据包；所有新错误码都有中英文。
 - [ ] **P5-13 运维**（用户确认的缺口 7–10，按顺序做）：⑦网页执行 GM 命令；⑧后台操作记录；⑨手动备份、下载和恢复数据库；⑩在线人数等的历史趋势图。
-- [ ] **P5-14 游戏内容汉化**（2026-12-24 用户提出：中文模式下物品、属性、技能、怪物、NPC、地图、任务等也显示中文）。
+- [x] **P5-14 游戏内容汉化**（2026-12-24 用户提出：中文模式下物品、属性、技能、怪物、NPC、地图、任务等也显示中文）。2026-12-24 完成：
+  - 对照表 `LibraryCore/Localization/zh-CN.json`（嵌入程序集，按官方英文名查）：物品 1078、技能 190、怪物 301、NPC 97、地图 214、任务 34、属性标题 130、物品说明 44、技能说明 190。来源：fork 数据库里有的中文名（按类型/外形/图片/需求匹配，技能按枚举匹配）、fork 的 Stat.cs 属性标题，其余手工翻译；属性改用经典叫法（攻击/魔法/道术/防御/魔御）。查找类 `Library.GameText`。
+  - 客户端：语言是中文时 `GameText.Chinese = true`，加载 System.db 后 `CEnvir.ApplyGameText()` 在内存里把名字和说明换成中文（客户端从不写 System.db）；属性标题由 `StatDescription.Title` 直接按语言给出。表里没有的名字（服务器自己加的物品）保持原样。切换语言后要重启客户端才全部生效（和界面文字一样）。
+  - 服务端：`StringMessages.IsChinese()/Show()`，57 处系统消息里的物品/技能/怪物/地图名按玩家语言显示；中文玩家在商城/寄售搜索里输入中文名也能搜到；GM 命令（@make 等）的物品名、怪物名也接受中文。
+  - NPC 对话页面（脚本里的文字）不在这次范围内。
+  - 测试：T-PORT 新增 4 项（对照表覆盖客户端 System.db 的每一行、属性标题随语言切换、未知名字不变），Windows 18 / Linux 21；T-WEB 698、T-PLAT 43、T-WIN 40 通过；整个解决方案 0 错误。
 
 ## 风险与待决事项
 
@@ -552,6 +557,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-24 | P5-14 游戏内容汉化 | 物品/技能/怪物/NPC/地图/任务名、属性标题、物品和技能说明在中文模式下显示中文；服务端消息里的名字、商城搜索、GM 命令也支持中文。Mac 包加了本地网络权限说明，登录界面显示正在等待的服务器地址。T-PORT 18/21，T-WEB 698 |
 | 2026-12-24 | P5-12 角色进度与社交 | 任务、修炼、成就、好友/黑名单、精炼、掉落与购买：网页查看和修改，在线玩家马上同步 | T-WEB 698（+16，机器人真实接任务、加好友、拉黑后由网页处理） |
 | 2026-12-24 | P4-7 Mac 实测修复 | 数据库路径改到 app 旁边（原来一直 Loading）；Mac 上不按 DPI 放大窗口（原来比屏幕大、看不到标题栏）；全屏用系统全屏 | T-PORT 在假 Zircon.app 里 17 项、原地 17 项、Windows 14 项；T-PLAT 43、T-WIN 40、T-EDIT 65 |
 | 2026-12-24 | P4-7 完整包 | `BuildMacApp.ps1 -ClientData … -Server …` 出解开即玩的 `Zircon-<架构>-full.tar.gz`（app + Data/Map/Sound + 写好服务端地址的 Zircon.ini） | Docker 检查：2191 个数据文件、System.db MD5 一致、ini 正确、权限 755；打包 41 秒、3.1 GB |

@@ -539,7 +539,7 @@ namespace Server.Models
                     else
                     {
                         foreach (SConnection con in SEnvir.Connections)
-                            con.ReceiveChat(string.Format(con.Language.BossSpawn, CurrentMap.Info.Description), MessageType.System);
+                            con.ReceiveChat(string.Format(con.Language.BossSpawn, con.Language.Show(GameText.Maps, CurrentMap.Info.Description)), MessageType.System);
                     }
                 }
 
@@ -777,7 +777,7 @@ namespace Server.Models
                     {
                         if (player.GetItemCount(movement.NeedItem) == 0)
                         {
-                            player.Connection.ReceiveChatWithObservers(con => string.Format(con.Language.NeedItem, movement.NeedItem.ItemName), MessageType.System);
+                            player.Connection.ReceiveChatWithObservers(con => string.Format(con.Language.NeedItem, con.Language.Show(GameText.Items, movement.NeedItem.ItemName)), MessageType.System);
                             break;
                         }
 

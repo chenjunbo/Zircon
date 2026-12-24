@@ -153,6 +153,8 @@ foreach ($rid in $Runtimes) {
     <string>public.app-category.role-playing-games</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connects to the game server on your local network.</string>
 </dict>
 </plist>
 "@

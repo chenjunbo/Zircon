@@ -5,6 +5,8 @@ namespace Server.Envir.Translations
     [ConfigPath("./Translations/ChineseMessages.ini")]
     public class ChineseMessages : StringMessages
     {
+        public override bool IsChinese() => true;
+
         public override string BannedWrongPassword { get; set; } = "错误密码登录尝试次数太多";
 
 

@@ -2336,6 +2336,11 @@ namespace Server.Envir
                 if (string.Compare(ItemInfoList[i].ItemName.Replace(" ", ""), name, StringComparison.OrdinalIgnoreCase) == 0)
                     return ItemInfoList[i];
 
+            // P5-14: the Chinese name works too (GM commands typed by a Chinese player).
+            for (int i = 0; i < ItemInfoList.Count; i++)
+                if (string.Equals(GameText.ChineseName(GameText.Items, ItemInfoList[i].ItemName)?.Replace(" ", ""), name, StringComparison.OrdinalIgnoreCase))
+                    return ItemInfoList[i];
+
             return null;
         }
 
@@ -2348,7 +2353,8 @@ namespace Server.Envir
         {
             return MonsterInfoList.Binding.FirstOrDefault
             (monster => string.Compare(monster.MonsterName.Replace(" ", ""), name,
-                            StringComparison.OrdinalIgnoreCase) == 0);
+                            StringComparison.OrdinalIgnoreCase) == 0)
+                ?? MonsterInfoList.Binding.FirstOrDefault(monster => string.Equals(GameText.ChineseName(GameText.Monsters, monster.MonsterName)?.Replace(" ", ""), name, StringComparison.OrdinalIgnoreCase)); // P5-14
         }
 
 

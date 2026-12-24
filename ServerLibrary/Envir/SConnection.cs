@@ -1014,7 +1014,9 @@ namespace Server.Envir
             {
                 try
                 {
-                    if (!string.IsNullOrEmpty(p.Name) && info.ItemName.IndexOf(p.Name, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    // P5-14: a Chinese player finds items by their Chinese name too.
+                    if (!string.IsNullOrEmpty(p.Name) && info.ItemName.IndexOf(p.Name, StringComparison.OrdinalIgnoreCase) < 0
+                        && (!Language.IsChinese() || (GameText.ChineseName(GameText.Items, info.ItemName)?.IndexOf(p.Name, StringComparison.OrdinalIgnoreCase) ?? -1) < 0)) continue;
 
                     matches.Add(info.Index);
 

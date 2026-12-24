@@ -419,7 +419,8 @@ namespace Client.Scenes
             }
             else if (!CEnvir.DatabaseLoadAttempted)
             {
-                SystemDatabaseVersionLabel.Text = "Database: Waiting";
+                // The game data is loaded once the server answers: say which server it is waiting for.
+                SystemDatabaseVersionLabel.Text = $"Database: Waiting for server {Config.IPAddress}:{Config.Port}";
                 SystemDatabaseVersionLabel.ForeColour = Color.Yellow;
             }
             else if (!CEnvir.ClientSystemDatabaseExists)

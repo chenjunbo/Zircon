@@ -602,7 +602,7 @@ namespace Server.Models
 
                 if (item.ExpireTime > TimeSpan.Zero) continue;
 
-                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.Expired, item.Info.ItemName), MessageType.System);
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.Expired, con.Language.Show(GameText.Items, item.Info.ItemName)), MessageType.System);
 
                 RemoveItem(item);
                 Equipment[i] = null;
@@ -629,7 +629,7 @@ namespace Server.Models
 
                 if (item.ExpireTime > TimeSpan.Zero) continue;
 
-                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.Expired, item.Info.ItemName), MessageType.System);
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.Expired, con.Language.Show(GameText.Items, item.Info.ItemName)), MessageType.System);
 
                 RemoveItem(item);
                 Inventory[i] = null;
@@ -657,7 +657,7 @@ namespace Server.Models
 
                     if (item.ExpireTime > TimeSpan.Zero) continue;
 
-                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.Expired, item.Info.ItemName), MessageType.System);
+                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.Expired, con.Language.Show(GameText.Items, item.Info.ItemName)), MessageType.System);
 
                     RemoveItem(item);
                     Companion.Inventory[i] = null;
@@ -682,7 +682,7 @@ namespace Server.Models
 
                     if (item.ExpireTime > TimeSpan.Zero) continue;
 
-                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.Expired, item.Info.ItemName), MessageType.System);
+                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.Expired, con.Language.Show(GameText.Items, item.Info.ItemName)), MessageType.System);
 
                     RemoveItem(item);
                     Companion.Equipment[i] = null;
@@ -2244,7 +2244,7 @@ namespace Server.Models
 
                             magicObject = SetupMagic(magic);
                             Enqueue(new S.NewMagic { Magic = magic.ToClientInfo() });
-                            Connection.ReceiveChatWithObservers(con => string.Format(con.Language.LearnBookSuccess, magic.Info.Name), MessageType.System);
+                            Connection.ReceiveChatWithObservers(con => string.Format(con.Language.LearnBookSuccess, con.Language.Show(GameText.Magics, magic.Info.Name)), MessageType.System);
                         }
                     }
                 }
@@ -3155,7 +3155,7 @@ namespace Server.Models
 
             if (info.Available || Character.Account.CompanionUnlocks.Any(x => x.CompanionInfo == info))
             {
-                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.CompanionAppearanceAlready, info.MonsterInfo.MonsterName), MessageType.System);
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.CompanionAppearanceAlready, con.Language.Show(GameText.Monsters, info.MonsterInfo.MonsterName)), MessageType.System);
                 return;
             }
 
@@ -3971,7 +3971,7 @@ namespace Server.Models
                 foreach (GuildMemberInfo member in Character.Account.GuildMember.Guild.Members)
                 {
                     member.Account.Connection?.Player?.Enqueue(new S.GuildFundsChanged { Change = -cost, ObserverPacket = false });
-                    member.Account.Connection?.ReceiveChat(string.Format(Connection.Language.ConsignGuildFundsUsed, Name, cost, item.Info.ItemName, result.Link.Count, p.Price), MessageType.System);
+                    member.Account.Connection?.ReceiveChat(string.Format(Connection.Language.ConsignGuildFundsUsed, Name, cost, Connection.Language.Show(GameText.Items, item.Info.ItemName), result.Link.Count, p.Price), MessageType.System);
                 }
             }
             else
@@ -4151,7 +4151,7 @@ namespace Server.Models
                 foreach (GuildMemberInfo member in Character.Account.GuildMember.Guild.Members)
                 {
                     member.Account.Connection?.Player?.Enqueue(new S.GuildFundsChanged { Change = -cost, ObserverPacket = false });
-                    member.Account.Connection?.ReceiveChat(string.Format(member.Account.Connection.Language.ConsignBuyGuildFundsUsed, Name, cost, info.Item.Info.ItemName, p.Count, info.Price), MessageType.System);
+                    member.Account.Connection?.ReceiveChat(string.Format(member.Account.Connection.Language.ConsignBuyGuildFundsUsed, Name, cost, member.Account.Connection.Language.Show(GameText.Items, info.Item.Info.ItemName), p.Count, info.Price), MessageType.System);
                 }
             }
             else
@@ -5074,7 +5074,7 @@ namespace Server.Models
             {
                 if (GetItemCount(castle.Item) == 0)
                 {
-                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.GuildConquestNeedItem, castle.Item.ItemName, castle.Name), MessageType.System);
+                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.GuildConquestNeedItem, con.Language.Show(GameText.Items, castle.Item.ItemName), castle.Name), MessageType.System);
                     return;
                 }
 
@@ -5214,14 +5214,14 @@ namespace Server.Models
                     gate.CloseDoor();
 
                     foreach (GuildMemberInfo member in Character.Account.GuildMember.Guild.Members)
-                        member.Account.Connection?.ReceiveChat(con => string.Format(con.Language.GuildGateClosed, castle.Name, gate.MonsterInfo.MonsterName), MessageType.System);
+                        member.Account.Connection?.ReceiveChat(con => string.Format(con.Language.GuildGateClosed, castle.Name, con.Language.Show(GameText.Monsters, gate.MonsterInfo.MonsterName)), MessageType.System);
                 }
                 else
                 {
                     gate.OpenDoor();
 
                     foreach (GuildMemberInfo member in Character.Account.GuildMember.Guild.Members)
-                        member.Account.Connection?.ReceiveChat(con => string.Format(con.Language.GuildGateOpened, castle.Name, gate.MonsterInfo.MonsterName), MessageType.System);
+                        member.Account.Connection?.ReceiveChat(con => string.Format(con.Language.GuildGateOpened, castle.Name, con.Language.Show(GameText.Monsters, gate.MonsterInfo.MonsterName)), MessageType.System);
                 }
             }
         }
@@ -6674,7 +6674,7 @@ namespace Server.Models
 
                                     if (!CompanionLevelLock3)
                                     {
-                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, item.Info.ItemName, 3), MessageType.System);
+                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, con.Language.Show(GameText.Items, item.Info.ItemName), 3), MessageType.System);
                                         return;
                                     }
 
@@ -6693,7 +6693,7 @@ namespace Server.Models
 
                                     if (!CompanionLevelLock5)
                                     {
-                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, item.Info.ItemName, 5), MessageType.System);
+                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, con.Language.Show(GameText.Items, item.Info.ItemName), 5), MessageType.System);
                                         return;
                                     }
 
@@ -6711,7 +6711,7 @@ namespace Server.Models
 
                                     if (!CompanionLevelLock7)
                                     {
-                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, item.Info.ItemName, 7), MessageType.System);
+                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, con.Language.Show(GameText.Items, item.Info.ItemName), 7), MessageType.System);
 
                                         return;
                                     }
@@ -6730,7 +6730,7 @@ namespace Server.Models
 
                                     if (!CompanionLevelLock10)
                                     {
-                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, item.Info.ItemName, 10), MessageType.System);
+                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, con.Language.Show(GameText.Items, item.Info.ItemName), 10), MessageType.System);
                                         return;
                                     }
 
@@ -6748,7 +6748,7 @@ namespace Server.Models
 
                                     if (!CompanionLevelLock11)
                                     {
-                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, item.Info.ItemName, 11), MessageType.System);
+                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, con.Language.Show(GameText.Items, item.Info.ItemName), 11), MessageType.System);
                                         return;
                                     }
 
@@ -6766,7 +6766,7 @@ namespace Server.Models
 
                                     if (!CompanionLevelLock13)
                                     {
-                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, item.Info.ItemName, 13), MessageType.System);
+                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, con.Language.Show(GameText.Items, item.Info.ItemName), 13), MessageType.System);
                                         return;
                                     }
 
@@ -6784,7 +6784,7 @@ namespace Server.Models
 
                                     if (!CompanionLevelLock15)
                                     {
-                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, item.Info.ItemName, 15), MessageType.System);
+                                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.ConnotResetCompanionSkill, con.Language.Show(GameText.Items, item.Info.ItemName), 15), MessageType.System);
                                         return;
                                     }
 
@@ -6817,7 +6817,7 @@ namespace Server.Models
                         case 18: //Football Whistle
                             if (item.Info.Stats[Stat.MapSummoning] > 0 && CurrentMap.HasSafeZone)
                             {
-                                Connection.ReceiveChat(string.Format(Connection.Language.CannotUseItemWithSafeZone, item.Info.ItemName), MessageType.System);
+                                Connection.ReceiveChat(string.Format(Connection.Language.CannotUseItemWithSafeZone, Connection.Language.Show(GameText.Items, item.Info.ItemName)), MessageType.System);
                                 return;
                             }
 
@@ -7195,7 +7195,7 @@ namespace Server.Models
 
                         if (magic.Level >= Globals.MagicMaxLevel)
                         {
-                            Connection.ReceiveChatWithObservers(con => string.Format(con.Language.MagicMaxLevelReached, magic.Info.Name), MessageType.System);
+                            Connection.ReceiveChatWithObservers(con => string.Format(con.Language.MagicMaxLevelReached, con.Language.Show(GameText.Magics, magic.Info.Name)), MessageType.System);
 
                             return;
                         }
@@ -7223,7 +7223,7 @@ namespace Server.Models
 
                             Enqueue(new S.MagicLeveled { InfoIndex = magic.Info.Index, Level = magic.Level, Experience = magic.Experience });
 
-                            Connection.ReceiveChatWithObservers(con => string.Format(con.Language.LearnBook4Success, magic.Info.Name, magic.Level), MessageType.System);
+                            Connection.ReceiveChatWithObservers(con => string.Format(con.Language.LearnBook4Success, con.Language.Show(GameText.Magics, magic.Info.Name), magic.Level), MessageType.System);
 
                             RefreshStats();
                         }
@@ -7246,7 +7246,7 @@ namespace Server.Models
 
                         Enqueue(new S.NewMagic { Magic = magic.ToClientInfo() });
 
-                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.LearnBookSuccess, magic.Info.Name), MessageType.System);
+                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.LearnBookSuccess, con.Language.Show(GameText.Magics, magic.Info.Name)), MessageType.System);
 
                         RefreshStats();
                     }
@@ -9334,7 +9334,7 @@ namespace Server.Models
 
             if (count == 0)
             {
-                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.NeedItem, SEnvir.FortuneCheckerInfo.ItemName), MessageType.System);
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.NeedItem, con.Language.Show(GameText.Items, SEnvir.FortuneCheckerInfo.ItemName)), MessageType.System);
                 return;
             }
 
@@ -10434,7 +10434,7 @@ namespace Server.Models
                     foreach (GuildMemberInfo member in Character.Account.GuildMember.Guild.Members)
                     {
                         member.Account.Connection?.Player?.Enqueue(new S.GuildFundsChanged { Change = -cost, ObserverPacket = false });
-                        member.Account.Connection?.ReceiveChat(string.Format(member.Account.Connection.Language.NPCFundsBuy, Name, cost, item.Info.ItemName, item.Count), MessageType.System);
+                        member.Account.Connection?.ReceiveChat(string.Format(member.Account.Connection.Language.NPCFundsBuy, Name, cost, member.Account.Connection.Language.Show(GameText.Items, item.Info.ItemName), item.Count), MessageType.System);
                     }
                 }
                 else
@@ -10829,7 +10829,7 @@ namespace Server.Models
             {
                 if ((targetItem.Flags & UserItemFlags.Refinable) == UserItemFlags.Refinable)
                 {
-                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.AccessoryLeveled, targetItem.Info.ItemName), MessageType.System);
+                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.AccessoryLeveled, con.Language.Show(GameText.Items, targetItem.Info.ItemName)), MessageType.System);
                 }
 
                 Companion?.RefreshWeight();
@@ -11776,13 +11776,13 @@ namespace Server.Models
                         return;
                 }
                 targetItem.StatsChanged();
-                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.AccessoryRefineSuccess, targetItem.Info.ItemName, p.RefineType, amount), MessageType.System);
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.AccessoryRefineSuccess, con.Language.Show(GameText.Items, targetItem.Info.ItemName), p.RefineType, amount), MessageType.System);
                 RefreshStats();
             }
             #endregion
             else
             {
-                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.AccessoryRefineFailed, targetItem.Info.ItemName), MessageType.System);
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.AccessoryRefineFailed, con.Language.Show(GameText.Items, targetItem.Info.ItemName)), MessageType.System);
                 targetArray[targetItem.Slot] = null;
                 result.Links.Add(p.Target);
                 RemoveItem(targetItem);
@@ -11859,23 +11859,23 @@ namespace Server.Models
                     case ItemType.Shield:
                         break;
                     default:
-                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFail, item.Info.ItemName), MessageType.System);
+                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFail, con.Language.Show(GameText.Items, item.Info.ItemName)), MessageType.System);
                         return;
                 }
 
                 if (item.CurrentDurability >= item.MaxDurability)
                 {
-                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFailRepaired, item.Info.ItemName), MessageType.System);
+                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFailRepaired, con.Language.Show(GameText.Items, item.Info.ItemName)), MessageType.System);
                     return;
                 }
                 if (NPCPage.Types.FirstOrDefault(x => x.ItemType == item.Info.ItemType) == null)
                 {
-                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFailLocation, item.Info.ItemName), MessageType.System);
+                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFailLocation, con.Language.Show(GameText.Items, item.Info.ItemName)), MessageType.System);
                     return;
                 }
                 if (p.Special && SEnvir.Now < item.SpecialRepairCoolDown)
                 {
-                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFailCooldown, item.Info.ItemName, Functions.ToString(item.SpecialRepairCoolDown - SEnvir.Now, false)), MessageType.System);
+                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFailCooldown, con.Language.Show(GameText.Items, item.Info.ItemName), Functions.ToString(item.SpecialRepairCoolDown - SEnvir.Now, false)), MessageType.System);
 
                     return;
                 }
@@ -17424,7 +17424,7 @@ namespace Server.Models
                     break;
                 case InstanceResult.MissingItem:
                     {
-                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.InstanceMissingItem, instance.RequiredItem.ItemName), MessageType.System);
+                        Connection.ReceiveChatWithObservers(con => string.Format(con.Language.InstanceMissingItem, con.Language.Show(GameText.Items, instance.RequiredItem.ItemName)), MessageType.System);
                     }
                     break;
                 case InstanceResult.UserCooldown:

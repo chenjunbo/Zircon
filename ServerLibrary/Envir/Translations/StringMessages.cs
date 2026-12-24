@@ -4,6 +4,12 @@ namespace Server.Envir
 {
     public abstract class StringMessages
     {
+        /// <summary>P5-14: this language shows the game's content in Chinese (a method, so it is not a config line).</summary>
+        public virtual bool IsChinese() => false;
+
+        /// <summary>The name of an item, skill, monster or map for this language (see <see cref="GameText"/>).</summary>
+        public string Show(string table, string english) => IsChinese() ? GameText.ChineseName(table, english) ?? english : english;
+
         [ConfigSection("Account")]
         public abstract string BannedWrongPassword { get; set; }
 
