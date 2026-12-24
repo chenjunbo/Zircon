@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 682，其中 331 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 698，其中 331 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 32）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
@@ -444,6 +444,9 @@
 - [x] **P5-9 定时公告**（2026-12-24，「定时公告」页 + `api/announcements`，存 `Announcements.json`；停机时错过的时间不补发）：按间隔或时间点自动发公告，可开关，存在服务器文件里，重启保留。
 - [~] **P5-10 副本**（2026-12-24，「副本」页 + `api/instances`：列表、运行中的副本、冷却，关闭副本、清冷却。**还没测到**：关闭一个真正运行中的副本——测试机器人进不了副本，需要你在游戏里开一个副本后在网页上点一次「关闭」）：正在运行的副本实例（类型、队伍/行会、地图、剩余时间、人数），关闭实例。
 - [x] **P5-11 世界事件**（2026-12-24，「世界事件」页 + `api/events`：世界/玩家/怪物事件的触发器、动作、当前进度和各玩家进度；推进事件时经过的动作照游戏触发器的方式执行，玩家/怪物事件按指定在线玩家计；进度归零。**测试数据里一个事件都没有**，所以只测到了列表、出错的情况和接口本身，推进后真正刷怪/发公告要等有事件数据时在游戏里看）：查看事件触发器状态、手动触发/重置怪物事件和世界事件。
+- [x] **P5-12 角色的进度与社交数据**（2026-12-24，用户确认的缺口 1–6；角色详情页新的「进度与社交」部分 + `api/characters/{i}/progress` 等，代码 `ServerCore/WebAdmin/CharacterDataEndpoints.cs`、`wwwroot/js/pages/charprogress.js`）：①任务：列出角色和账号任务（目标、进度、接取/完成时间），「完成目标」（填满进度，玩家仍去 NPC 交任务领奖励）、「直接完成」（不给奖励，用来解开卡住的任务链）、「删除」（可重新接）；②修炼：等级、经验、专注点、修炼技能，改等级/经验（属性马上重算），清除修炼（连带修炼技能，要等下线）；③成就：已获得的成就和成就统计，删除成就（要等下线）；④好友（以及谁加了他）、黑名单（账号的，以及被多少账号拉黑），删除；⑤精炼中的武器：「立即完成」（成功与否仍在取回时决定）、「退回武器」（原样邮件退回）；⑥账号的掉落进度、福运和商城购买记录（寄售成交在库里没有按人记录，只有全服价格历史）。在线玩家用游戏自己的数据包马上同步（任务、修炼、好友、黑名单、精炼、邮件）；游戏没有数据包的（删除成就、清除修炼、账号在选角色界面时的黑名单）拒绝，并提示要等下线。测试：T-WEB 698（+16），机器人在游戏里真的接一个任务、加好友、拉黑，再由网页完成/删除，检查客户端收到的数据包；所有新错误码都有中英文。
+- [ ] **P5-13 运维**（用户确认的缺口 7–10，按顺序做）：⑦网页执行 GM 命令；⑧后台操作记录；⑨手动备份、下载和恢复数据库；⑩在线人数等的历史趋势图。
+- [ ] **P5-14 游戏内容汉化**（2026-12-24 用户提出：中文模式下物品、属性、技能、怪物、NPC、地图、任务等也显示中文）。
 
 ## 风险与待决事项
 
@@ -549,6 +552,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-24 | P5-12 角色进度与社交 | 任务、修炼、成就、好友/黑名单、精炼、掉落与购买：网页查看和修改，在线玩家马上同步 | T-WEB 698（+16，机器人真实接任务、加好友、拉黑后由网页处理） |
 | 2026-12-24 | P4-7 Mac 实测修复 | 数据库路径改到 app 旁边（原来一直 Loading）；Mac 上不按 DPI 放大窗口（原来比屏幕大、看不到标题栏）；全屏用系统全屏 | T-PORT 在假 Zircon.app 里 17 项、原地 17 项、Windows 14 项；T-PLAT 43、T-WIN 40、T-EDIT 65 |
 | 2026-12-24 | P4-7 完整包 | `BuildMacApp.ps1 -ClientData … -Server …` 出解开即玩的 `Zircon-<架构>-full.tar.gz`（app + Data/Map/Sound + 写好服务端地址的 Zircon.ini） | Docker 检查：2191 个数据文件、System.db MD5 一致、ini 正确、权限 755；打包 41 秒、3.1 GB |
 | 2026-12-24 | P4-7 补 | Mac 上 `Zircon.ini` 改为放在 `Zircon.app` 旁边（原来在 app 包里，会破坏签名）；写了 Mac 客户端连 Windows 服务端的配置 | T-PORT Linux 16/Windows 13；T-BUILD 0 错误；T-PLAT 43、T-WIN 40、T-PATCH 32、T-PLUGIN 15 |
