@@ -107,7 +107,9 @@ namespace Client.Controls
             {
                 Size logical = SceneLayoutSize;
                 Size client = CEnvir.Target?.ClientSize ?? logical;
-                return logical.Width > 0 ? client.Width / (float)logical.Width : 1F;
+                // The texture is in drawing-surface pixels (twice the window's points on a Retina Mac), as the text is.
+                float ratio = CEnvir.Target?.PixelRatio ?? 1F;
+                return (logical.Width > 0 ? client.Width / (float)logical.Width : 1F) * ratio;
             }
         }
 
@@ -353,7 +355,8 @@ namespace Client.Controls
             int top = _own.Multiline ? OwnInset : Math.Max(0, (TextureSize.Height - lineHeight) / 2);
             int x = (int)Math.Round(DisplayArea.Left * scale) + OwnInset - _scrollX + OwnX(_own.Caret);
             int y = (int)Math.Round(DisplayArea.Top * scale) + top + (line - _firstLine) * lineHeight;
-            PlatformServices.Window.SetTextInputArea(new Rectangle(x, y, 1, lineHeight));
+            float ratio = Math.Max(1F, CEnvir.Target?.PixelRatio ?? 1F); // the input method works in window points
+            PlatformServices.Window.SetTextInputArea(new Rectangle((int)(x / ratio), (int)(y / ratio), 1, Math.Max(1, (int)Math.Ceiling(lineHeight / ratio))));
         }
 
         private void OwnActivated()

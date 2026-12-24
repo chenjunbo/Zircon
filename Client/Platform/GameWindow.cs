@@ -80,6 +80,8 @@ namespace Client.Platform
         float UIScale { get; }
         /// <summary>WindowScale × UIScale: the pixel scale text is drawn at.</summary>
         float TextRasterScale { get; }
+        /// <summary>Pixels of the drawing surface per window point: 2 on a Retina Mac, else 1.</summary>
+        float PixelRatio => 1F;
         /// <summary>Sizes the window for a game area of <paramref name="size"/> at the current window scale.</summary>
         void SetLogicalClientSize(Size size);
         void ApplyWindowScale();
