@@ -245,6 +245,36 @@ namespace Server.Envir
         public static string PatchOutputFolder { get; set; } = @".\Patch\";
         /// <summary>Serve the patch folder without signing in at http://(web admin address)/patch/ for the Launcher's Host. Off: upstream.</summary>
         public static bool PatchServeHttp { get; set; } = false;
+        /// <summary>Patches for other systems, whose program files differ from Windows: name=folder pairs separated by ';',
+        /// e.g. mac-arm64=D:\Patch\mac-arm64;mac-x64=D:\Patch\mac-x64. Each folder holds that system's program files (the
+        /// Mac's Zircon.app); the shared game files (<see cref="PatchSharedFolders"/>) come from <see cref="PatchClientFolder"/>.
+        /// Each is written to (output folder)\(name)\ and served at /patch/(name)/. Empty: Windows only.</summary>
+        public static string PatchPlatformFolders { get; set; } = "";
+        /// <summary>Folders of <see cref="PatchClientFolder"/> that every system's patch takes (game art, maps, sounds).</summary>
+        public static string PatchSharedFolders { get; set; } = "Data;Map;Sound";
+        /// <summary>A port that serves only the patch (/patch/), for Launchers on other computers while the web admin stays
+        /// on its own address. 0: none (the patch is then only on the web admin's address).</summary>
+        public static int PatchHttpPort { get; set; } = 0;
+        public static string PatchHttpBindAddress { get; set; } = "0.0.0.0";
+        /// <summary>Clients whose Zircon.dll is in the patch's client folders may connect, besides <see cref="VersionPath"/>, so a
+        /// new patch also lets its clients in (reloaded after each build).</summary>
+        public static bool PatchAllowsClientVersion { get; set; } = true;
+
+        /// <summary>The <see cref="PatchPlatformFolders"/> entries with a valid name (letters, digits, '-').</summary>
+        public static System.Collections.Generic.List<(string Name, string Folder)> PatchPlatforms()
+        {
+            var list = new System.Collections.Generic.List<(string, string)>();
+            foreach (string part in (PatchPlatformFolders ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                string name = part[..eq].Trim().ToLowerInvariant(), folder = part[(eq + 1)..].Trim();
+                if (folder.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z0-9][a-z0-9-]{0,31}$")) continue;
+                if (list.Exists(x => x.Item1 == name)) continue;
+                list.Add((name, Path.GetFullPath(Library.PathUtil.Native(folder))));
+            }
+            return list;
+        }
 
         [ConfigSection("WebAdmin")]
         public static bool EnableWebAdmin { get; set; } = true;
@@ -292,6 +322,30 @@ namespace Server.Envir
                 catch (Exception ex)
                 {
                     SEnvir.Log(ex.ToString());
+                }
+            }
+
+            if (PatchAllowsClientVersion)
+            {
+                var candidates = new System.Collections.Generic.List<string>();
+                if (!string.IsNullOrWhiteSpace(PatchClientFolder))
+                    candidates.Add(Path.Combine(Path.GetFullPath(Library.PathUtil.Native(PatchClientFolder)), "Zircon.dll"));
+                foreach (var (_, folder) in PatchPlatforms())
+                {
+                    candidates.Add(Path.Combine(folder, "Zircon.dll"));
+                    candidates.Add(Path.Combine(folder, "Zircon.app", "Contents", "MacOS", "Zircon.dll"));
+                }
+                foreach (string file in candidates)
+                {
+                    try
+                    {
+                        if (!File.Exists(file)) continue;
+                        byte[] hash;
+                        using (FileStream stream = File.OpenRead(file))
+                            hash = SHA256.HashData(stream);
+                        if (!hashes.Exists(h => h.AsSpan().SequenceEqual(hash))) hashes.Add(hash);
+                    }
+                    catch (Exception ex) { SEnvir.Log($"[Version] {file}: {ex.Message}"); }
                 }
             }
             ClientHashes = hashes;

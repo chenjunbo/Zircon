@@ -3091,6 +3091,9 @@ namespace Client.Scenes
                 .Replace("\\r\\n", "\r\n")
                 .Replace("\\n", "\n")
                 .Replace("\\r", "\r");
+            // A translated line has no spaces to wrap at: break the long ones (the English text keeps its own breaks).
+            if (Library.GameText.Chinese)
+                description = string.Join("\n", description.Replace("\r\n", "\n").Split('\n').Select(l => Functions.BreakStringIntoLines(l, 45)));
 
             if (!useCurrentSection)
                 builder.StartSection();

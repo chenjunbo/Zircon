@@ -128,5 +128,41 @@ Check(opened >= 3 && images > 0, $"libraries: {opened} opened by Windows-style n
           && GameText.ChineseName(GameText.Items, "No Such Item") == null, "names: English while off, Chinese looked up by the English name, unknown names left alone");
 }
 
+// Tooltip line breaking (2026-12-25): Chinese descriptions have no spaces and stayed one long line (the tooltip filled the screen).
+{
+    static string OldBreak(string input, int max)
+    {
+        string result = ""; int len = 0;
+        foreach (string word in input.Split(' '))
+        {
+            if (len + word.Length + 1 <= max) { result += word + " "; len += word.Length + 1; }
+            else { result += "\n" + word + " "; len = word.Length + 1; }
+        }
+        return result.Trim();
+    }
+    string[] english =
+    {
+        "Strikes the target with a powerful blow that deals extra damage and has a chance to stun the enemy for a short time.",
+        "Short text.", "A verylongwordwithoutanyspacesthatisfarlongerthanthelimitofthisline and more", "",
+    };
+    static string Lines(string s) => string.Join("\n", s.Split('\n').Select(l => l.TrimEnd())); // the old one left a space before each break
+    bool same = english.All(t => Lines(Functions.BreakStringIntoLines(t, 45)) == Lines(OldBreak(t, 45)));
+    Check(same, "English descriptions break into the same lines as before (trailing spaces aside)");
+
+    GameText.Chinese = true;
+    string desc = GameText.Show(GameText.MagicDescriptions, "Swordsmanship") ?? "";
+    var zhDescs = new[] { desc, "对目标造成强力一击，造成额外伤害，并有几率使敌人短时间内陷入眩晕状态。持续时间随技能等级提升而增加，冷却时间减少。" }
+        .Where(s => s.Length > 30).ToList();
+    GameText.Chinese = false;
+    static int W(string s) => s.Sum(c => c >= 0x2E80 && c <= 0x9FFF || c >= 0xFF00 && c <= 0xFFEF || c >= 0x3000 && c <= 0x303F ? 2 : 1);
+    bool ok = zhDescs.Count > 0 && zhDescs.All(d =>
+    {
+        string[] lines = Functions.BreakStringIntoLines(d, 45).Split('\n');
+        return lines.Length > 1 && lines.All(l => W(l) <= 46) && lines.Skip(1).All(l => l.Length > 0 && "，。、；：！？）".IndexOf(l[0]) < 0)
+               && string.Concat(lines) == d.Replace(" ", "") || string.Join("", lines).Replace(" ", "") == d.Replace(" ", "");
+    });
+    Check(ok, $"Chinese descriptions break between characters into lines about as wide as English ones, punctuation never starts a line: {Functions.BreakStringIntoLines(zhDescs.FirstOrDefault() ?? "", 45).Replace("\n", " | ")}");
+}
+
 Console.WriteLine(failed == 0 ? $"Passed {passed} portable checks." : $"{failed} of {passed + failed} portable checks failed.");
 return failed == 0 ? 0 : 1;

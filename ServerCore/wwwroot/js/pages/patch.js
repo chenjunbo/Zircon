@@ -27,7 +27,7 @@
     status.append(facts, bar, progress, lastBox);
     root.appendChild(status);
 
-    function fact(label, value) { facts.append(el('dt', null, t(label)), el('dd', null, value)); }
+    function fact(label, value) { facts.append(el('dt', null, label.startsWith('patch.') ? t(label) : label), el('dd', null, value)); }
     let running = false;
 
     function paint(s) {
@@ -36,6 +36,10 @@
       fact('patch.output', s.outputFolder);
       fact('patch.list', s.list ? t('patch.listInfo', { n: number(s.list.files), size: Ui.bytes(s.list.compressedBytes), when: Ui.dateTime(s.list.written) }) : t('patch.noList'));
       fact('patch.serve', s.serveHttp ? t('patch.serveOn', { url: location.origin + '/patch/' }) : t('patch.serveOff'));
+      if (s.serveHttp && s.httpPort > 0) fact('patch.port', t('patch.portInfo', { url: 'http://' + t('patch.serverAddress') + ':' + s.httpPort + '/patch/' }));
+      (s.platforms || []).forEach(p => fact(t('patch.platform', { name: p.name }),
+        p.folder + (p.exists ? '' : ' — ' + t('patch.missing')) + ' · '
+        + (p.files == null ? t('patch.noList') : t('patch.platformInfo', { n: number(p.files), size: Ui.bytes(p.compressedBytes), url: p.url }))));
       running = !!s.running;
       btnBuild.disabled = running || !s.clientExists;
       progress.textContent = running ? t('patch.running', { step: s.running.step }) : '';
@@ -44,6 +48,8 @@
         const l = s.last;
         lastBox.appendChild(el('p', l.error ? 'action-result error' : 'action-result',
           l.error ? t('patch.failed', { msg: l.error }) : t('patch.done', { n: number(l.files), c: number(l.changed.length), r: number(l.removed.length), size: Ui.bytes(l.changedBytes), s: l.seconds, when: Ui.dateTime(l.finished) })));
+        (l.platforms || []).forEach(p => lastBox.appendChild(el('p', 'action-result',
+          t('patch.platformDone', { name: p.name, n: number(p.files), c: number(p.changed), r: number(p.removed), size: Ui.bytes(p.changedBytes) }))));
         if (!l.error && (l.changed.length || l.removed.length)) {
           const d = el('details');
           d.appendChild(el('summary', null, t('patch.changedFiles')));

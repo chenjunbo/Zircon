@@ -39,7 +39,17 @@ namespace Server.WebAdmin
             builder.Logging.ClearProviders();
             builder.Logging.AddConsole();
             builder.Logging.SetMinimumLevel(LogLevel.Warning);
-            builder.WebHost.ConfigureKestrel(options => options.Listen(address, Config.WebAdminPort));
+            // The patch port (PatchHttpPort) serves /patch/ only, so Launchers on other computers can update while the admin
+            // pages stay on WebAdminBindAddress (127.0.0.1 by default).
+            IPAddress patchAddress = null;
+            int patchPort = Config.PatchHttpPort;
+            if (patchPort > 0 && patchPort != Config.WebAdminPort && !IPAddress.TryParse(Config.PatchHttpBindAddress, out patchAddress))
+                throw new ApplicationException($"Invalid [Patch] PatchHttpBindAddress: {Config.PatchHttpBindAddress}");
+            builder.WebHost.ConfigureKestrel(options =>
+            {
+                options.Listen(address, Config.WebAdminPort);
+                if (patchAddress != null) options.Listen(patchAddress, patchPort);
+            });
 
             builder.Services
                 .AddAuthentication(AdminTokenHandler.SchemeName)
@@ -47,6 +57,7 @@ namespace Server.WebAdmin
             builder.Services.AddAuthorization();
 
             var app = builder.Build();
+            if (patchAddress != null) app.Use((context, next) => PatchPortOnly(context, next, patchPort));
             app.Use(AddSecurityHeaders);
             app.UseDefaultFiles();
             app.UseStaticFiles();
@@ -59,6 +70,7 @@ namespace Server.WebAdmin
             _app = app;
 
             SEnvir.Log($"Web admin started: http://{address}:{Config.WebAdminPort}/");
+            if (patchAddress != null) SEnvir.Log($"Patch download started: http://{patchAddress}:{patchPort}/patch/");
         }
 
         public static void Stop()
@@ -70,6 +82,16 @@ namespace Server.WebAdmin
             using (var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5)))
                 app.StopAsync(timeout.Token).GetAwaiter().GetResult();
             app.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        /// <summary>On the patch port only GET/HEAD of /patch/... is answered; everything else (admin pages, the API) is 404.</summary>
+        private static Task PatchPortOnly(HttpContext context, Func<Task> next, int patchPort)
+        {
+            if (context.Connection.LocalPort != patchPort) return next();
+            if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) && context.Request.Path.StartsWithSegments("/patch"))
+                return next();
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
         }
 
         /// <summary>

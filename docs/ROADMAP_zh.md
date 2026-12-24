@@ -1,4 +1,4 @@
-# Zircon 改造路线图（去 DevExpress / 移植皓石分支功能 / 客户端跨平台）
+﻿# Zircon 改造路线图（去 DevExpress / 移植皓石分支功能 / 客户端跨平台）
 
 > 本文档是这次改造的唯一进度记录。**每完成一个任务：先跑该任务的验收测试 → 通过后勾选状态 → 在文末「进度日志」追加一条记录**。
 > 测试没通过的任务不得勾选；跳过的测试必须在日志里写明原因。
@@ -20,19 +20,19 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6735） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 715，其中 362 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 722，其中 362 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 32）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
-| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 45）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
+| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 46）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
 | T-WIN | `dotnet run --project Tests/WindowChecks` | 输出 `Passed N window checks`（当前 42）。SDL 游戏窗口：窗口句柄、客户区大小、位置、边框、置顶、标题；SDL 报的显示器和 Windows 一致；Silk D3D11 和 Vulkan 两条管线画进 SDL 窗口（D3D11 读回后备缓冲区核对颜色，两条都核对缓冲区尺寸）；事件循环：排队的调用、事件送到客户端、关窗先确认；客户端 `SdlGameWindow` 把 SDL 事件转成游戏输入（按键顺序和字符同 WinForms、键码映射、鼠标按下/点击/双击/抬起、滚轮、失焦松开修饰键、输入法文字进输入框、SDL 剪贴板中文）；可选分辨率一直到显示器原生尺寸（4K 屏上有 3840x2160）；P4-6：Vulkan 从 SDL 窗口拿表面（SDL 报的实例扩展、管线确实走 SDL 表面、5 帧都画出并显示、交换链尺寸、改分辨率后重建），不带 Vulkan 支持的窗口走 Win32 句柄 |
 | T-AUDIO | `dotnet run --project Tests/AudioChecks` | 输出 `Passed N audio checks`（当前 39）。让 OpenAL Soft 把混音写进 wav 文件（不需要声卡），分析录到的声音：音高、时长、音量（-6 dB 正好一半）、静音、循环、停止、叠加播放、失去焦点时静音；游戏声音文件夹里的所有格式（16 位单/双声道、22050/44100、32 位浮点、24 位、8 位、带 bext 块的游戏原文件）经 `DXSound` 播放都对；默认的 DirectSound 也测一遍（静音播放，没有声卡时跳过） |
 | T-EDIT | `dotnet run --project Tests/TextEditChecks` | 输出 `Passed N text edit checks`（当前 65）。第一部分测编辑逻辑（输入、长度上限、单行/多行、选区、按词移动、退格/删除、剪贴板、撤销、密码框、只读、中文和代理对）；第二部分在离屏游戏窗口里建自研 `DXTextBox`，测按键、Tab 切换、鼠标点选/拖选/双击、数字框过滤、多行换行和滚动、密码框，并用 GDI 和 Skia 各画一遍检查字迹和选区，输出 `text-edit-gdi.png` / `text-edit-skia.png` |
 | T-TEXT | `dotnet run --project Tests/TextEngineChecks [输出目录]` | 输出 `Passed N text engine checks`（当前 28）。同样的文字分别用 GDI 和 Skia 测量、绘制，比较尺寸（宽 ±10%、高 ±1 像素）和字迹位置（±2 像素），并输出并排对比图 `text-gdi-vs-skia.png`（左 GDI、右 Skia） |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 10）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 30；含 Users.db 单独密钥：客户端拿到的 System.db 密钥打不开 Users.db、旧服务器换密钥后拆开、Users.db 密钥错误被拒）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
-| T-PORT | `dotnet run --project Tests/PortableChecks -- <客户端目录>`；Linux：`dotnet publish Tests/PortableChecks -c Release -r linux-x64 --self-contained -o <输出>`，再 `docker run --rm --network none -v <输出>:/app:ro -v <客户端>\Data:/client/Data:ro -w /client ubuntu:20.04 /app/PortableChecks` | 输出 `Passed N portable checks`（Windows 18，Linux 21）。Mac/Linux 版自己的代码：Windows 写法的路径（`.\Data\...`）找得到文件、字体替身、SkiaSharp 解码调色板和游戏加载器一致、光照贴图、用 Windows 写法的名字打开并读出 .Zl 图库 |
+| T-PORT | `dotnet run --project Tests/PortableChecks -- <客户端目录>`；Linux：`dotnet publish Tests/PortableChecks -c Release -r linux-x64 --self-contained -o <输出>`，再 `docker run --rm --network none -v <输出>:/app:ro -v <客户端>\Data:/client/Data:ro -w /client ubuntu:20.04 /app/PortableChecks` | 输出 `Passed N portable checks`（Windows 20，Linux 23）。Mac/Linux 版自己的代码：Windows 写法的路径（`.\Data\...`）找得到文件、字体替身、SkiaSharp 解码调色板和游戏加载器一致、光照贴图、用 Windows 写法的名字打开并读出 .Zl 图库 |
 | T-SRV | （人工）用官方库加地图启动 ServerCore：把 `D:\code\Debug\ServerCore\` 复制到临时目录，放入官方 System.db 和 `ZirconTestData\server-config\Server.ini` | 日志出现 `Web admin started`、`Network Started`，没有地图相关错误；访问 `/api/health` 返回 `running`；输入 `exit` 后退出码为 0 |
 
 注意：多个项目的输出目录在仓库**外面**（例如 `D:\code\Debug\ServerCore\`）。测试数据和数据库要放在测试专用目录，**不能指向正式数据库**。
@@ -454,6 +454,15 @@
   - 服务端：`StringMessages.IsChinese()/Show()`，57 处系统消息里的物品/技能/怪物/地图名按玩家语言显示；中文玩家在商城/寄售搜索里输入中文名也能搜到；GM 命令（@make 等）的物品名、怪物名也接受中文。
   - NPC 对话页面（脚本里的文字）不在这次范围内。
   - 测试：T-PORT 新增 4 项（对照表覆盖客户端 System.db 的每一行、属性标题随语言切换、未知名字不变），Windows 18 / Linux 21；T-WEB 698、T-PLAT 43、T-WIN 40 通过；整个解决方案 0 错误。
+- [x] **P5-15 客户端检查更新（用启动器）**（2026-12-25 用户提出「客户端应该增加检查更新功能吧，是不是像通过启动器来检查」）。启动器（P3-1/P4-8）和补丁（P3-3/决定 17）原来就有，这次补齐 Mac 那条路：
+  - 补丁分系统：`[Patch] PatchPlatformFolders`（`名字=目录;...`，例如 `osx-arm64=D:\Zircon\artifacts\mac\osx-arm64`），目录里只放该系统的程序（Mac 的 Zircon.app），共用的游戏文件取自干净客户端目录的 `PatchSharedFolders`（默认 `Data;Map;Sound`）。生成到 `输出目录\名字\`，地址 `/patch/名字/`；共用文件只在主补丁里压缩一次，各系统的补丁从那里取。
+  - 单独的补丁端口 `PatchHttpPort`（0 = 不开）/ `PatchHttpBindAddress`（默认 0.0.0.0）：只回答 GET /patch/…，后台页面、API、登录都是 404，后台仍只监听本机。改了要重启服务端。
+  - `PatchAllowsClientVersion`（默认开）：补丁目录里的 Zircon.dll（Windows 根目录、Mac 的 Zircon.app/Contents/MacOS/）也允许连接，每次生成补丁后自动重新读取，不用再手动改 VersionPath。
+  - 客户端：版本不对时，如果旁边有启动器（Windows `Launcher.exe`、Mac `Launcher.app`、Linux `Launcher`），提示「客户端需要更新，现在打开启动器吗」，点「是」打开启动器并关闭游戏；没有启动器时提示去更新。
+  - Mac 包：`Tools/BuildMacApp.ps1` 同时打 `Launcher.app`；带 `-Server 地址 -PatchPort 端口` 时附带 `Launcher.ini`（`MacHost=http://地址:端口/patch/osx-arm64/`）。程序目录 `artifacts/mac/<rid>/` 就是服务端的系统补丁目录。
+  - 网页「客户端补丁」页显示各系统补丁和补丁端口地址；配置页有新选项的中文说明。
+  - 测试：T-WEB +7（722）：Windows/Mac 补丁内容各自正确、共用文件只压缩一次、补丁端口只给补丁、未知系统 404、补丁里的客户端可连接、换新 Mac 版本并生成补丁后立即可连接。T-PLAT +1（46）：找得到旁边的启动器。T-PATCH 32 通过。
+  - 待你实测：在 Mac 上用启动器更新一次（需要服务端开补丁端口，并在防火墙放行）。
 
 ## 风险与待决事项
 
@@ -559,6 +568,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-25 | P5-15 客户端检查更新；技能说明换行 | 见 P5-15。另外：技能、声望、Buff 说明原来按空格断行（每行 45 个字母），中文没有空格，整段成一行，浮窗撑满屏幕（Windows 也一样）。`Functions.BreakStringIntoLines` 改为中文字符按 2 个字母宽、可以在字与字之间断行、行首不出现「，。、！？」等；英文断行结果和原来一样。中文模式下物品说明的长行也按宽度断行。T-PORT +2（Windows 20，Linux 23）。 |
 | 2026-12-25 | Mac 输入框文字只露上半截 | Retina 改动后文字按 2 倍像素画，自绘输入框的贴图还按「点」建，行高是框高的两倍。贴图改按实际像素（`IGameWindow.PixelRatio`），输入法候选框位置换回点。Windows 上像素比为 1，不变；T-WIN 42 通过（Windows 上测不到 Retina，需你在 Mac 上确认） |
 | 2026-12-25 | 界面汉化补全；Mac 输入框焦点；Retina 清晰度 | 客户端剩下约 430 处写死的英文界面文字改为中英文表（新增 partial 文字表 `Translations/*.NpcDialog.cs / *.Game.cs / *.Views.cs`，共约 410 条，界面文字总数 1266），包括物品提示框、技能提示、断线原因、NPC 对话窗口按钮、各对话框；职业/性别/物品类型/稀有度/攻击模式/宠物模式/技能系别/任务类型/精炼品质等通过 `GameText.EnumText` 显示中文（对照表 enums 125 条）。T-PLAT 新增 2 项：每条界面文字都有中文、中英文占位符一致（45）。Mac：自绘输入框点一下就失去焦点（鼠标抬起清空了 FocusControl），已修，T-WIN +1（42）。Retina：SDL 窗口开 AllowHighdpi，Vulkan 交换链按像素尺寸（`IVulkanSurfaceSource.DrawableSize`），文字栅格化倍率乘像素比，窗口大小仍按点。 |
 | 2026-12-25 | P5-13⑧ 操作记录；多客户端版本；Mac 鼠标指针和怪物信息框；NPC 对话/任务汉化 | 操作记录（见 P5-13）。`VersionPath` 可用 `;` 写多个客户端文件（Windows 和 Mac 是不同的编译，各有各的哈希），之前 Mac 客户端被 Wrong Version 拒绝；T-WEB +2。Mac：临时的拉伸箭头鼠标在鼠标移开后恢复（SDL 没有 WinForms 的 Cursor.Current 语义），T-WIN 41。怪物信息框在鼠标离开且没有锁定目标时 1 秒后关闭（原来要按 Esc）。NPC 对话 164 段、任务文本 121 段的中文加入对照表（fork 的译文只在按钮编号一致时采用，其余手译），T-PORT 检查覆盖。T-WEB 715 |

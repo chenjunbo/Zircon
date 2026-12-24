@@ -750,37 +750,52 @@ namespace Library
             return gridPoints.ToArray();
         }
 
+        /// <summary>
+        /// Breaks <paramref name="input"/> into lines of about <paramref name="maxLineLength"/> letters, at spaces. Chinese,
+        /// Japanese and Korean text has no spaces: it breaks between its characters, each counted as two letters (it is about
+        /// twice as wide), and closing punctuation (，。、！？ and so on) stays at the end of the line before.
+        /// </summary>
         public static string BreakStringIntoLines(string input, int maxLineLength)
         {
-            // Split the input string into an array of words
-            string[] words = input.Split(' ');
+            if (string.IsNullOrEmpty(input)) return input ?? "";
+            static bool Wide(char c) => c >= 0x2E80 && c <= 0x9FFF || c >= 0xAC00 && c <= 0xD7AF || c >= 0xF900 && c <= 0xFAFF || c >= 0xFF00 && c <= 0xFFEF || c >= 0x3000 && c <= 0x303F;
+            static bool Closing(char c) => "，。、；：！？）」』】》〉…·,.;:!?)]".IndexOf(c) >= 0;
 
-            // Initialize variables
-            int currentLineLength = 0;
-            string result = "";
-
-            // Iterate through the words
-            foreach (string word in words)
+            // Tokens: a run of narrow letters (a word), one wide character, or a space.
+            var tokens = new System.Collections.Generic.List<string>();
+            var word = new StringBuilder();
+            foreach (char c in input)
             {
-                // Check if adding the current word exceeds the maxLineLength limit
-                if (currentLineLength + word.Length + 1 <= maxLineLength)
+                if (c == ' ' || c == '\n' || Wide(c))
                 {
-                    // Add the word and a space to the result
-                    result += word + " ";
-                    currentLineLength += word.Length + 1;
+                    if (word.Length > 0) { tokens.Add(word.ToString()); word.Clear(); }
+                    tokens.Add(c.ToString());
                 }
-                else
-                {
-                    // Start a new line and reset the line length
-                    result += "\n" + word + " ";
-                    currentLineLength = word.Length + 1;
-                }
+                else word.Append(c);
             }
+            if (word.Length > 0) tokens.Add(word.ToString());
 
-            // Trim any leading or trailing whitespace
-            result = result.Trim();
+            static int Width(string t) { int w = 0; foreach (char c in t) w += Wide(c) ? 2 : 1; return w; }
 
-            return result;
+            var result = new StringBuilder();
+            var line = new StringBuilder();
+            int lineWidth = 0;
+            foreach (string token in tokens)
+            {
+                if (token == "\n") { result.Append(line.ToString().Trim()).Append('\n'); line.Clear(); lineWidth = 0; continue; }
+                int w = Width(token);
+                // A word counts the space after it, as before (English lines are unchanged).
+                bool fits = lineWidth + w + (Wide(token[0]) ? 0 : 1) <= maxLineLength || token == " " || token.Length == 1 && Closing(token[0]) || lineWidth == 0;
+                if (!fits)
+                {
+                    result.Append(line.ToString().Trim()).Append('\n');
+                    line.Clear(); lineWidth = 0;
+                }
+                if (lineWidth == 0 && token == " ") continue;
+                line.Append(token); lineWidth += w;
+            }
+            result.Append(line.ToString().Trim());
+            return result.ToString().Trim();
         }
 
         public static void Shuffle<T>(this IList<T> list, int seed)

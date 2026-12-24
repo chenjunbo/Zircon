@@ -8,6 +8,9 @@ namespace Client.Envir.Translations
         public override string GameUiDisconnectedCaption { get; set; } = "Disconnected";
         public override string GameUiDisconnectedConnectionTimedOut { get; set; } = "Disconnected from server\nReason: Connection timed out.";
         public override string GameUiDisconnectedWrongVersion { get; set; } = "Disconnected from server\nReason: Wrong Version.";
+        public override string GameUiWrongVersionUpdate { get; set; } = "This client needs an update.\nOpen the Launcher to update it now? (The game closes.)";
+        public override string GameUiWrongVersionNoLauncher { get; set; } = "This client needs an update.\nUpdate it with the Launcher, or get the new client from the server's owner.";
+        public override string GameUiWrongVersionLauncherFailed { get; set; } = "The Launcher did not start. Start it yourself to update the client.";
         public override string GameUiDisconnectedUnknown { get; set; } = "Disconnected from server\nReason: Unknown";
         public override string GameUiDisconnectedTimedOut { get; set; } = "Disconnected from server\nReason: Connection Timed out.";
         public override string GameUiDisconnectedServerShuttingDown { get; set; } = "Disconnected from server\nReason: Server shutting down.";

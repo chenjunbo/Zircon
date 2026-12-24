@@ -24,11 +24,15 @@ sealed class TestServer : IAsyncDisposable
     private Process _process = null!;
     private readonly StringBuilder _output = new();
 
-    public static Task<TestServer> StartAsync(string serverCoreDir, string systemSection, string webAdminSection, params TestAccount[] accounts)
+    public static Task<TestServer> StartAsync(string serverCoreDir, string systemSection, string webAdminSection, params TestAccount[] accounts) =>
+        StartWithSectionsAsync(serverCoreDir, systemSection, webAdminSection, "", accounts);
+
+    /// <summary>The same, with more ini sections (each a "[Name]\r\n..." block that is not System or WebAdmin).</summary>
+    public static Task<TestServer> StartWithSectionsAsync(string serverCoreDir, string systemSection, string webAdminSection, string extraSections, params TestAccount[] accounts)
     {
         string folder = NewFolder(serverCoreDir);
         TestDatabaseSeeder.Seed(folder, accounts);
-        return LaunchAsync(folder, systemSection, webAdminSection, "", TimeSpan.FromSeconds(60));
+        return LaunchAsync(folder, systemSection, webAdminSection, extraSections, TimeSpan.FromSeconds(60));
     }
 
     /// <summary>

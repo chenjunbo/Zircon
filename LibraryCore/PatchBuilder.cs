@@ -61,19 +61,54 @@ namespace Library
         }
 
         /// <summary>Every file in the client folder with its MD5 (the checksum the Launcher compares).</summary>
-        public static List<PatchFile> Scan(string clientFolder, IProgress<string> progress = null)
+        public static List<PatchFile> Scan(string clientFolder, IProgress<string> progress = null) => Scan(Sources(clientFolder), progress);
+
+        /// <summary>Every file of <paramref name="sources"/> (name in the client, with backslashes → file on this computer) with its MD5.</summary>
+        public static List<PatchFile> Scan(IReadOnlyDictionary<string, string> sources, IProgress<string> progress = null)
         {
-            string root = Path.GetFullPath(clientFolder);
-            string[] paths = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
-            var files = new PatchFile[paths.Length];
+            var items = sources.ToArray();
+            var files = new PatchFile[items.Length];
             int done = 0;
-            Parallel.For(0, paths.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+            Parallel.For(0, items.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
             {
-                using (var stream = File.OpenRead(paths[i]))
-                    files[i] = new PatchFile { FileName = RelativeName(root, paths[i]), CheckSum = MD5.HashData(stream) };
-                progress?.Report($"Checked {Interlocked.Increment(ref done)} of {paths.Length} files");
+                using (var stream = File.OpenRead(items[i].Value))
+                    files[i] = new PatchFile { FileName = items[i].Key, CheckSum = MD5.HashData(stream) };
+                progress?.Report($"Checked {Interlocked.Increment(ref done)} of {items.Length} files");
             });
             return files.OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>The files of a client folder: name in the client → file.</summary>
+        public static Dictionary<string, string> Sources(string clientFolder)
+        {
+            string root = Path.GetFullPath(clientFolder);
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+                map[RelativeName(root, path)] = path;
+            return map;
+        }
+
+        /// <summary>
+        /// The files of another system's client: <paramref name="sharedFolders"/> of the main client (art, maps, sounds, the same on
+        /// every system), then everything in <paramref name="platformFolder"/> (that system's program, e.g. the Mac's Zircon.app),
+        /// which wins where both have a file.
+        /// </summary>
+        public static Dictionary<string, string> PlatformSources(string mainClientFolder, IEnumerable<string> sharedFolders, string platformFolder)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string main = Path.GetFullPath(mainClientFolder);
+            foreach (string shared in sharedFolders)
+            {
+                string clean = shared.Trim().Trim('/', '\\');
+                if (clean.Length == 0 || clean.Contains("..")) continue;
+                string folder = Path.Combine(main, clean.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
+                if (!Directory.Exists(folder)) continue;
+                foreach (string path in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                    map[RelativeName(main, path)] = path;
+            }
+            foreach (var pair in Sources(platformFolder))
+                map[pair.Key] = pair.Value;
+            return map;
         }
 
         /// <summary>The name inside the client folder, with backslashes on every system.</summary>
@@ -99,13 +134,31 @@ namespace Library
         /// </summary>
         public static Result Build(string clientFolder, string outputFolder, IProgress<string> progress = null)
         {
-            var watch = Stopwatch.StartNew();
             if (!Directory.Exists(clientFolder)) throw new DirectoryNotFoundException($"Client folder not found: {clientFolder}");
             string root = Path.GetFullPath(clientFolder), output = Path.GetFullPath(outputFolder);
             if (IsInside(output, root)) throw new ArgumentException("The output folder must not be inside the client folder.");
+            return Build(Sources(root), output, progress);
+        }
+
+        /// <summary>The same for a list of files (name in the client → file), e.g. <see cref="PlatformSources"/>.</summary>
+        public static Result Build(IReadOnlyDictionary<string, string> sources, string outputFolder, IProgress<string> progress = null) =>
+            Build(sources, outputFolder, null, progress);
+
+        /// <summary>
+        /// The same; a file that <paramref name="sharedOutput"/> (another patch, e.g. the main one) already has with the same
+        /// checksum is not compressed again: the list names it and its .gz is served from there (see the server's /patch/).
+        /// </summary>
+        public static Result Build(IReadOnlyDictionary<string, string> sources, string outputFolder, string sharedOutput, IProgress<string> progress = null)
+        {
+            var watch = Stopwatch.StartNew();
+            string output = Path.GetFullPath(outputFolder);
+            Dictionary<string, PatchFile> shared = sharedOutput == null ? new Dictionary<string, PatchFile>(StringComparer.OrdinalIgnoreCase)
+                : (ReadList(Path.Combine(sharedOutput, ListFileName)) ?? new List<PatchFile>())
+                    .GroupBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Last(), StringComparer.OrdinalIgnoreCase);
+            if (sources.Values.Any(path => IsInside(path, output))) throw new ArgumentException("The client files must not be inside the output folder.");
             Directory.CreateDirectory(output);
 
-            List<PatchFile> current = Scan(root, progress);
+            List<PatchFile> current = Scan(sources, progress);
             Dictionary<string, PatchFile> old = (ReadList(Path.Combine(output, ListFileName)) ?? new List<PatchFile>())
                 .GroupBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Last(), StringComparer.OrdinalIgnoreCase);
 
@@ -121,7 +174,15 @@ namespace Library
                     return;
                 }
 
-                file.CompressedLength = Compress(Path.Combine(root, file.FileName.Replace('\\', Path.DirectorySeparatorChar)), gz);
+                if (shared.TryGetValue(file.FileName, out PatchFile same) && same.CheckSum.AsSpan().SequenceEqual(file.CheckSum)
+                    && File.Exists(Path.Combine(sharedOutput, WebName(file.FileName))) && new FileInfo(Path.Combine(sharedOutput, WebName(file.FileName))).Length == same.CompressedLength)
+                {
+                    file.CompressedLength = same.CompressedLength;
+                    if (File.Exists(gz)) File.Delete(gz); // an older copy of its own
+                    return;
+                }
+
+                file.CompressedLength = Compress(sources[file.FileName], gz);
                 lock (result)
                 {
                     result.Changed.Add(file.FileName);

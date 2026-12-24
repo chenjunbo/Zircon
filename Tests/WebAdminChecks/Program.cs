@@ -1185,6 +1185,81 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(winAns == "good" && macAns == "good", $"VersionPath with several client builds (a;b): each build is let in ({winAns}, {macAns})");
         Check(otherAns == nameof(DisconnectReason.WrongVersion), $"a client of another build is refused ({otherAns}); a missing file in the list is skipped");
     }
+
+    // Patches for other systems, the patch-only port, and the patch's clients let in without editing VersionPath.
+    string pclient = Path.Combine(vdir, "client"), pmac = Path.Combine(vdir, "mac-arm64"), pout = Path.Combine(vdir, "out");
+    string macDllPath = Path.Combine(pmac, "Zircon.app", "Contents", "MacOS", "Zircon.dll");
+    Directory.CreateDirectory(Path.Combine(pclient, "Data")); Directory.CreateDirectory(Path.Combine(pclient, "Map")); Directory.CreateDirectory(Path.GetDirectoryName(macDllPath)!);
+    File.WriteAllText(Path.Combine(pclient, "Zircon.dll"), "windows patch build");
+    File.WriteAllText(Path.Combine(pclient, "Zircon.exe"), "windows exe");
+    File.WriteAllBytes(Path.Combine(pclient, "Data", "Interface.Zl"), Enumerable.Repeat((byte)5, 5000).ToArray());
+    File.WriteAllText(Path.Combine(pclient, "Map", "0.map"), "map");
+    File.WriteAllText(macDllPath, "mac patch build");
+    File.WriteAllText(Path.Combine(pmac, "Zircon.app", "Contents", "MacOS", "Zircon"), "mac exe");
+    int patchPort = TestServer.FreePort();
+    string patchSection = $"[Patch]\r\nPatchClientFolder={pclient}\r\nPatchOutputFolder={pout}\r\nPatchServeHttp=True\r\nPatchPlatformFolders=mac-arm64={pmac};Bad Name=x\r\n"
+        + $"PatchHttpPort={patchPort}\r\nPatchHttpBindAddress=127.0.0.1\r\n";
+    await using (var server = await TestServer.StartWithSectionsAsync(serverCoreDir, $"CheckVersion=True\r\nVersionPath={winDll}\r\nMasterPassword={MasterPassword}\r\n", "", patchSection, admin))
+    {
+        async Task<string> TryVersion(byte[] hash)
+        {
+            await using var b = await GameBot.ConnectAsync(server.GamePort);
+            await b.WaitAsync<G.CheckVersion>(null, TimeSpan.FromSeconds(10));
+            b.Send(new G.Version { ClientHash = hash });
+            try { await b.WaitAsync<G.GoodVersion>(null, TimeSpan.FromSeconds(4)); return "good"; } catch (Exception) { }
+            try { return (await b.WaitAsync<G.Disconnect>(null, TimeSpan.FromSeconds(2))).Reason.ToString(); } catch (Exception) { return "no answer"; }
+        }
+        string a1 = await TryVersion(Sha(winDll)), a2 = await TryVersion(Sha(Path.Combine(pclient, "Zircon.dll"))), a3 = await TryVersion(Sha(macDllPath));
+        Check(a1 == "good" && a2 == "good" && a3 == "good", $"the clients in the patch folders (Windows Zircon.dll, the Mac's Zircon.app) are let in besides VersionPath ({a1}, {a2}, {a3})");
+
+        string token = (await Master(server.Http, MasterPassword)).Token!;
+        async Task<JsonElement> Api(HttpMethod m, string path)
+        {
+            var req = new HttpRequestMessage(m, path); req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var res = await server.Http.SendAsync(req); string text = await res.Content.ReadAsStringAsync();
+            return string.IsNullOrEmpty(text) ? default : JsonDocument.Parse(text).RootElement.Clone();
+        }
+        async Task<JsonElement> Build()
+        {
+            await Api(HttpMethod.Post, "api/patch/build");
+            for (int i = 0; i < 100; i++)
+            {
+                var st = await Api(HttpMethod.Get, "api/patch");
+                if (st.GetProperty("running").ValueKind == JsonValueKind.Null && st.GetProperty("last").ValueKind == JsonValueKind.Object) return st;
+                await Task.Delay(200);
+            }
+            return default;
+        }
+        var built = await Build();
+        var plat = built.GetProperty("platforms");
+        Check(plat.GetArrayLength() == 1 && plat[0].GetProperty("name").GetString() == "mac-arm64" && built.GetProperty("last").GetProperty("platforms").GetArrayLength() == 1,
+              $"each system in PatchPlatformFolders gets its own patch (a bad name is skipped): {plat}");
+
+        using var patchHttp = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{patchPort}/"), Timeout = TimeSpan.FromSeconds(10) };
+        var macList = PatchBuilder.ReadList(new MemoryStream(await patchHttp.GetByteArrayAsync("patch/mac-arm64/PList.Bin"))).Select(f => f.FileName).ToList();
+        var winList = PatchBuilder.ReadList(new MemoryStream(await patchHttp.GetByteArrayAsync("patch/PList.Bin"))).Select(f => f.FileName).ToList();
+        Check(macList.Contains(@"Data\Interface.Zl") && macList.Contains(@"Map\0.map") && macList.Contains(@"Zircon.app\Contents\MacOS\Zircon.dll")
+              && !macList.Contains("Zircon.exe") && !macList.Contains("Zircon.dll") && winList.Contains("Zircon.exe") && !winList.Any(n => n.StartsWith("Zircon.app")),
+              $"the Mac patch has the shared Data and Map files and its own Zircon.app, not the Windows program ({string.Join(", ", macList)})");
+        var gz = await patchHttp.GetByteArrayAsync("patch/mac-arm64/" + PatchBuilder.WebName(@"Zircon.app\Contents\MacOS\Zircon"));
+        using (var unzip = new System.IO.Compression.GZipStream(new MemoryStream(gz), System.IO.Compression.CompressionMode.Decompress))
+        using (var ms = new MemoryStream()) { unzip.CopyTo(ms); Check(System.Text.Encoding.UTF8.GetString(ms.ToArray()) == "mac exe", "the patch port serves the Mac files at /patch/mac-arm64/"); }
+        var sharedGz = await patchHttp.GetAsync("patch/mac-arm64/" + PatchBuilder.WebName(@"Data\Interface.Zl"));
+        Check(sharedGz.StatusCode == HttpStatusCode.OK && !File.Exists(Path.Combine(pout, "mac-arm64", PatchBuilder.WebName(@"Data\Interface.Zl")))
+              && File.Exists(Path.Combine(pout, "mac-arm64", PatchBuilder.WebName(@"Zircon.app\Contents\MacOS\Zircon"))),
+              "shared game files are compressed once (in the main patch) and served for the Mac from there");
+        var apiOnPatch = await patchHttp.GetAsync("api/health");
+        var pageOnPatch = await patchHttp.GetAsync("app.html");
+        var postOnPatch = await patchHttp.PostAsync("api/auth/master", JsonContent.Create(new { Password = MasterPassword }));
+        var unknown = await patchHttp.GetAsync("patch/nope/PList.Bin");
+        Check(apiOnPatch.StatusCode == HttpStatusCode.NotFound && pageOnPatch.StatusCode == HttpStatusCode.NotFound && postOnPatch.StatusCode == HttpStatusCode.NotFound && unknown.StatusCode == HttpStatusCode.NotFound,
+              "the patch port answers /patch/ only: no admin pages, API or sign-in, and no unknown system");
+
+        File.WriteAllText(macDllPath, "mac patch build 2");
+        await Build();
+        string a4 = await TryVersion(Sha(macDllPath));
+        Check(a4 == "good", $"after a new Mac build is put in its patch folder and the patch is built, that client is let in at once ({a4})");
+    }
     try { Directory.Delete(vdir, true); } catch { }
 }
 

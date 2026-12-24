@@ -8,6 +8,9 @@ namespace Client.Envir.Translations
         public abstract string GameUiDisconnectedCaption { get; set; }
         public abstract string GameUiDisconnectedConnectionTimedOut { get; set; }
         public abstract string GameUiDisconnectedWrongVersion { get; set; }
+        public abstract string GameUiWrongVersionUpdate { get; set; }
+        public abstract string GameUiWrongVersionNoLauncher { get; set; }
+        public abstract string GameUiWrongVersionLauncherFailed { get; set; }
         public abstract string GameUiDisconnectedUnknown { get; set; }
         public abstract string GameUiDisconnectedTimedOut { get; set; }
         public abstract string GameUiDisconnectedServerShuttingDown { get; set; }

@@ -1,8 +1,12 @@
-# P4-7: builds the macOS client as Zircon.app (Apple silicon and Intel) and packs each in a .tar.gz that keeps the
+﻿# P4-7: builds the macOS client as Zircon.app (Apple silicon and Intel) and packs each in a .tar.gz that keeps the
 # Unix permissions (a zip made on Windows loses the executable bit). Runs on Windows or macOS with PowerShell 7.
 #
 #   pwsh Tools/BuildMacApp.ps1 [-Output artifacts/mac] [-Runtimes osx-arm64,osx-x64] [-Version 1.0.0]
-#                              [-ClientData D:\client] [-Server 192.168.1.10[:7000]]
+#                              [-ClientData D:\client] [-Server 192.168.1.10[:7000]] [-PatchPort 7100]
+#
+# Zircon-<rid>.tar.gz holds Zircon.app and Launcher.app (the Launcher updates the client from the server's patch).
+# With -Server and -PatchPort it also holds a Launcher.ini whose MacHost is http://server:PatchPort/patch/<rid>/
+# (the server's [Patch] PatchHttpPort and PatchPlatformFolders, with <rid>=artifacts/mac/<rid> as the platform folder).
 #
 # The game's data is not inside the app: Data, Map, Sound and Zircon.ini sit in the folder that holds Zircon.app
 # (the client and the Launcher both use that folder; updating them does not break the app's signature).
@@ -15,7 +19,8 @@ param(
     [string]$Configuration = "Release",
     [string]$Version = "1.0.0",
     [string]$ClientData = "",
-    [string]$Server = ""
+    [string]$Server = "",
+    [int]$PatchPort = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -73,7 +78,7 @@ function Add-TarFolder($tar, [string]$folder, [string]$top) {
             continue
         }
         $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::RegularFile, $name)
-        $isProgram = $name.EndsWith(".app/Contents/MacOS/Zircon") -or $name.EndsWith(".dylib")
+        $isProgram = $name.EndsWith(".app/Contents/MacOS/Zircon") -or $name.EndsWith(".app/Contents/MacOS/Launcher") -or $name.EndsWith(".dylib")
         $entry.Mode = if ($isProgram) { $exec } else { $plain }
         $stream = [System.IO.File]::OpenRead($item.FullName)
         $entry.DataStream = $stream
@@ -111,36 +116,34 @@ if ($ClientData) {
     }
 }
 
-foreach ($rid in $Runtimes) {
-    Write-Host "== $rid"
-    $publish = Join-Path $Output "publish-$rid"
+function New-MacApp([string]$project, [string]$rid, [string]$appPath, [string]$executable, [string]$displayName, [string]$identifier, [string]$extraKeys) {
+    $publish = Join-Path $Output "publish-$executable-$rid"
     if (Test-Path $publish) { Remove-Item -Recurse -Force $publish }
-    dotnet publish (Join-Path $root "Client/Client.csproj") -f net10.0 -c $Configuration -r $rid --self-contained -o $publish -p:Version=$Version
-    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $rid" }
-
-    $app = Join-Path $Output "$rid/Zircon.app"
-    if (Test-Path $app) { Remove-Item -Recurse -Force $app }
-    $macos = Join-Path $app "Contents/MacOS"
-    $resources = Join-Path $app "Contents/Resources"
+    $framework = if ($project -like "*Client.csproj") { @("-f", "net10.0") } else { @() }
+    dotnet publish $project @framework -c $Configuration -r $rid --self-contained -o $publish -p:Version=$Version
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $project $rid" }
+    if (Test-Path $appPath) { Remove-Item -Recurse -Force $appPath }
+    $macos = Join-Path $appPath "Contents/MacOS"
+    $resources = Join-Path $appPath "Contents/Resources"
     New-Item -ItemType Directory -Force $macos, $resources | Out-Null
     Copy-Item -Recurse (Join-Path $publish "*") $macos
     Get-ChildItem $macos -Recurse -Filter *.pdb | Remove-Item
-
-    $hasIcon = New-Icns (Join-Path $root "Client/Zircon.ico") (Join-Path $resources "Zircon.icns")
-    $iconLine = if ($hasIcon) { "`n    <key>CFBundleIconFile</key>`n    <string>Zircon</string>" } else { "" }
+    Remove-Item -Recurse -Force $publish
+    $hasIcon = New-Icns (Join-Path (Split-Path -Parent $project) "Zircon.ico") (Join-Path $resources "$executable.icns")
+    $iconLine = if ($hasIcon) { "`n    <key>CFBundleIconFile</key>`n    <string>$executable</string>" } else { "" }
     $plist = @"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Zircon</string>
+    <string>$executable</string>
     <key>CFBundleDisplayName</key>
-    <string>Legend of Mir 3</string>
+    <string>$displayName</string>
     <key>CFBundleIdentifier</key>
-    <string>org.zircon.client</string>
+    <string>$identifier</string>
     <key>CFBundleExecutable</key>
-    <string>Zircon</string>$iconLine
+    <string>$executable</string>$iconLine
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -149,21 +152,44 @@ foreach ($rid in $Runtimes) {
     <string>$Version</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
-    <key>LSApplicationCategoryType</key>
-    <string>public.app-category.role-playing-games</string>
     <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>Connects to the game server on your local network.</string>
+    <true/>$extraKeys
 </dict>
 </plist>
 "@
-    [System.IO.File]::WriteAllText((Join-Path $app "Contents/Info.plist"), $plist.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
-    [xml]$check = Get-Content -Raw (Join-Path $app "Contents/Info.plist")   # fails here if the plist is not valid XML
+    [System.IO.File]::WriteAllText((Join-Path $appPath "Contents/Info.plist"), $plist.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    [xml]$check = Get-Content -Raw (Join-Path $appPath "Contents/Info.plist")   # fails here if the plist is not valid XML
+}
+
+foreach ($rid in $Runtimes) {
+    Write-Host "== $rid"
+    # Zircon.app alone in artifacts/mac/<rid>/ (that folder is the server's patch platform folder); the Launcher beside it.
+    $app = Join-Path $Output "$rid/Zircon.app"
+    New-MacApp (Join-Path $root "Client/Client.csproj") $rid $app "Zircon" "Legend of Mir 3" "org.zircon.client" @"
+
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.role-playing-games</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connects to the game server on your local network.</string>
+"@
+    $launcherApp = Join-Path $Output "launcher-$rid/Launcher.app"
+    New-MacApp (Join-Path $root "Launcher/Launcher.csproj") $rid $launcherApp "Launcher" "Zircon Launcher" "org.zircon.launcher" @"
+
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Downloads game updates from the server on your local network.</string>
+"@
+    $launcherIni = $null
+    if ($Server -and $PatchPort -gt 0) {
+        $launcherIni = "[Patcher]`nMacHost=http://$($Server.Split(':')[0]):$PatchPort/patch/$rid/`n[Launcher]`nCheckOnStart=True`n"
+    }
 
     $tarPath = Join-Path $Output "Zircon-$rid.tar.gz"
-    Write-Tar $tarPath ([System.IO.Compression.CompressionLevel]::Optimal) { param($tar) Add-TarFolder $tar $app "Zircon.app" }
-    Remove-Item -Recurse -Force $publish
+    Write-Tar $tarPath ([System.IO.Compression.CompressionLevel]::Optimal) {
+        param($tar)
+        Add-TarFolder $tar $app "Zircon.app"
+        Add-TarFolder $tar $launcherApp "Launcher.app"
+        if ($launcherIni) { Add-TarText $tar "Launcher.ini" $launcherIni }
+    }
     Write-Host "   $app"
     Write-Host "   $tarPath"
 
@@ -174,6 +200,8 @@ foreach ($rid in $Runtimes) {
         Write-Tar $fullPath ([System.IO.Compression.CompressionLevel]::Fastest) {
             param($tar)
             Add-TarFolder $tar $app "Zircon/Zircon.app"
+            Add-TarFolder $tar $launcherApp "Zircon/Launcher.app"
+            if ($launcherIni) { Add-TarText $tar "Zircon/Launcher.ini" $launcherIni }
             foreach ($d in $fullData) { Add-TarFolder $tar $d[0] "Zircon/$($d[1])" }
             Add-TarText $tar "Zircon/Zircon.ini" $ini
         }

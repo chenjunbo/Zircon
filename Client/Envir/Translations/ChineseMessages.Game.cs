@@ -8,6 +8,9 @@ namespace Client.Envir.Translations
         public override string GameUiDisconnectedCaption { get; set; } = "已断开";
         public override string GameUiDisconnectedConnectionTimedOut { get; set; } = "已与服务器断开连接\n原因：连接超时。";
         public override string GameUiDisconnectedWrongVersion { get; set; } = "已与服务器断开连接\n原因：版本不匹配。";
+        public override string GameUiWrongVersionUpdate { get; set; } = "客户端需要更新。\n现在打开启动器更新吗？（游戏会关闭）";
+        public override string GameUiWrongVersionNoLauncher { get; set; } = "客户端需要更新。\n请用启动器更新，或向服务器管理员要新的客户端。";
+        public override string GameUiWrongVersionLauncherFailed { get; set; } = "启动器没有打开，请手动打开启动器更新客户端。";
         public override string GameUiDisconnectedUnknown { get; set; } = "已与服务器断开连接\n原因：未知";
         public override string GameUiDisconnectedTimedOut { get; set; } = "已与服务器断开连接\n原因：连接超时。";
         public override string GameUiDisconnectedServerShuttingDown { get; set; } = "已与服务器断开连接\n原因：服务器正在关闭。";

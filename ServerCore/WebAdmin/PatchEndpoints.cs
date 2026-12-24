@@ -32,6 +32,7 @@ namespace Server.WebAdmin
             public string By { get; init; }
             public PatchBuilder.Result Result { get; set; }
             public string Error { get; set; }
+            public List<object> Platforms { get; } = new();
         }
 
         public record DeleteRequest(string Path);
@@ -42,14 +43,15 @@ namespace Server.WebAdmin
         public static void Map(IEndpointRouteBuilder app)
         {
             // Anonymous, for Launchers: only the files of the output folder itself (PList.Bin and name-with-dashes.gz).
-            app.MapGet("/patch/{file}", (string file) =>
+            app.MapGet("/patch/{file}", (string file) => Serve(OutputFolder, file));
+            // Other systems' patches (PatchPlatformFolders): /patch/mac-arm64/PList.Bin and so on.
+            app.MapGet("/patch/{platform}/{file}", (string platform, string file) =>
             {
-                if (!Config.PatchServeHttp) return Results.NotFound();
-                if (string.IsNullOrEmpty(file) || file.Contains('/') || file.Contains('\\') || file.Contains("..") || file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
-                    return Results.NotFound();
-                string path = Path.Combine(OutputFolder, file);
-                if (!File.Exists(path)) return Results.NotFound();
-                return Results.File(path, "application/octet-stream", enableRangeProcessing: true);
+                var match = Config.PatchPlatforms().FirstOrDefault(p => p.Name == platform);
+                if (match.Name == null) return Results.NotFound();
+                // Shared game files are compressed once, in the main patch (see the build): served from there.
+                IResult own = Serve(PlatformOutput(match.Name), file);
+                return own is Microsoft.AspNetCore.Http.HttpResults.NotFound ? Serve(OutputFolder, file) : own;
             });
 
             var g = app.MapGroup("/api/patch").RequireAuthorization();
@@ -59,6 +61,23 @@ namespace Server.WebAdmin
             g.MapPost("/files/delete", (DeleteRequest body, HttpContext c) => Delete(body, c));
             g.MapPost("/build", (Delegate)((HttpContext c) => Build(c)));
         }
+
+        /// <summary>Where a system's patch is written: (output folder)\(name).</summary>
+        public static string PlatformOutput(string name) => Path.Combine(OutputFolder, name);
+
+        private static IResult Serve(string folder, string file)
+        {
+            if (!Config.PatchServeHttp) return Results.NotFound();
+            if (string.IsNullOrEmpty(file) || file.Contains('/') || file.Contains('\\') || file.Contains("..") || file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                return Results.NotFound();
+            string path = Path.Combine(folder, file);
+            if (!File.Exists(path)) return Results.NotFound();
+            return Results.File(path, "application/octet-stream", enableRangeProcessing: true);
+        }
+
+        /// <summary>A system's patch files: the shared folders of the main client, then that system's own folder.</summary>
+        public static System.Collections.Generic.Dictionary<string, string> PlatformSources(string folder) =>
+            PatchBuilder.PlatformSources(ClientFolder, (Config.PatchSharedFolders ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), folder);
 
         private static bool Busy() { lock (JobLock) return _job != null; }
         private static IResult BusyError() => GameThread.Error(StatusCodes.Status409Conflict, "busy", "A patch is being built; try again when it is done.");
@@ -81,14 +100,21 @@ namespace Server.WebAdmin
             {
                 clientFolder = client, clientExists = client != null && Directory.Exists(client),
                 clientFiles = client != null && Directory.Exists(client) ? Directory.EnumerateFiles(client, "*", SearchOption.AllDirectories).Count() : 0,
-                outputFolder = output, serveHttp = Config.PatchServeHttp,
+                outputFolder = output, serveHttp = Config.PatchServeHttp, httpPort = Config.PatchHttpPort,
+                platforms = Config.PatchPlatforms().Select(pl =>
+                {
+                    List<PatchFile> pList = null;
+                    try { pList = PatchBuilder.ReadList(Path.Combine(PlatformOutput(pl.Name), PatchBuilder.ListFileName)); } catch (Exception) { }
+                    return new { name = pl.Name, folder = pl.Folder, exists = Directory.Exists(pl.Folder),
+                        files = pList?.Count, compressedBytes = pList?.Sum(f => f.CompressedLength), url = "/patch/" + pl.Name + "/" };
+                }).ToList(),
                 list = list == null ? null : new { files = list.Count, compressedBytes = list.Sum(f => f.CompressedLength), written = listWritten },
                 running = job == null ? null : new { started = job.Started, step = job.Step, by = job.By },
                 last = last == null ? null : new
                 {
                     started = last.Started, finished = last.Finished, by = last.By, error = last.Error,
                     files = last.Result?.Files, changed = last.Result?.Changed, removed = last.Result?.Removed,
-                    changedBytes = last.Result?.ChangedBytes, seconds = last.Result == null ? (double?)null : Math.Round(last.Result.Elapsed.TotalSeconds, 1),
+                    changedBytes = last.Result?.ChangedBytes, platforms = last.Platforms, seconds = last.Result == null ? (double?)null : Math.Round(last.Result.Elapsed.TotalSeconds, 1),
                 },
             });
         }
@@ -180,6 +206,16 @@ namespace Server.WebAdmin
                 {
                     job.Result = PatchBuilder.Build(client, output, new Progress(job));
                     SEnvir.Log($"[Web Admin] Patch built: {job.Result.Files} files, {job.Result.Changed.Count} compressed, {job.Result.Removed.Count} removed");
+                    foreach (var (name, folder) in Config.PatchPlatforms())
+                    {
+                        if (!Directory.Exists(folder)) { SEnvir.Log($"[Web Admin] Patch {name}: folder not found: {folder}"); continue; }
+                        job.Step = $"{name}: starting";
+                        var r = PatchBuilder.Build(PlatformSources(folder), PlatformOutput(name), output, new Progress(job, name + ": "));
+                        lock (job.Platforms) job.Platforms.Add(new { name, files = r.Files, changed = r.Changed.Count, removed = r.Removed.Count, changedBytes = r.ChangedBytes });
+                        SEnvir.Log($"[Web Admin] Patch {name} built: {r.Files} files, {r.Changed.Count} compressed, {r.Removed.Count} removed");
+                    }
+                    Config.LoadVersion(); // PatchAllowsClientVersion: the new clients may connect
+                    SEnvir.Log($"[Version] {Config.ClientHashes.Count} client versions allowed");
                 }
                 catch (Exception ex)
                 {
@@ -195,8 +231,9 @@ namespace Server.WebAdmin
         private sealed class Progress : IProgress<string>
         {
             private readonly Job Job;
-            public Progress(Job job) { Job = job; }
-            public void Report(string value) => Job.Step = value;
+            private readonly string Prefix;
+            public Progress(Job job, string prefix = "") { Job = job; Prefix = prefix; }
+            public void Report(string value) => Job.Step = Prefix + value;
         }
     }
 }

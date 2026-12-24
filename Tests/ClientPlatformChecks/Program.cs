@@ -174,6 +174,19 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(Pick("Microsoft Sans Serif", "Chinese", "Arial") == "Microsoft Sans Serif", "no Chinese font installed: unchanged");
     Check(Client.Platform.DefaultFont.InstalledFamilies().Any(), "installed font families can be listed (SkiaSharp)");
 }
+// Wrong version (2026-12-25): the client offers the Launcher beside it (Launcher.exe on Windows, Launcher.app on macOS).
+{
+    string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zircon-launcher-" + Guid.NewGuid().ToString("N"));
+    System.IO.Directory.CreateDirectory(dir);
+    bool none = Client.Envir.LauncherStart.Find(dir) == null;
+    string name = OperatingSystem.IsWindows() ? "Launcher.exe" : "Launcher";
+    System.IO.File.WriteAllText(System.IO.Path.Combine(dir, name), "");
+    if (OperatingSystem.IsMacOS()) System.IO.Directory.CreateDirectory(System.IO.Path.Combine(dir, "Launcher.app"));
+    string found = Client.Envir.LauncherStart.Find(dir);
+    Check(none && found != null && System.IO.Path.GetFileName(found) == (OperatingSystem.IsMacOS() ? "Launcher.app" : name),
+          $"the Launcher beside the client is found ({System.IO.Path.GetFileName(found)}), none when it is missing");
+    System.IO.Directory.Delete(dir, true);
+}
 // Interface text (2026-12-25): every English text has Chinese, and both use the same {0}-style placeholders
 // (a missing one would throw in string.Format while playing).
 {

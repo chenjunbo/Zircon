@@ -32,7 +32,7 @@ namespace Server.WebAdmin
 
         /// <summary>Read once when the process starts (the web admin listener itself).</summary>
         public static readonly HashSet<string> NeedsProcessRestart = new(StringComparer.Ordinal)
-            { nameof(Config.EnableWebAdmin), nameof(Config.WebAdminBindAddress), nameof(Config.WebAdminPort) };
+            { nameof(Config.EnableWebAdmin), nameof(Config.WebAdminBindAddress), nameof(Config.WebAdminPort), nameof(Config.PatchHttpPort), nameof(Config.PatchHttpBindAddress) };
 
         /// <summary>Read when the game world starts (stop and start it from the dashboard).</summary>
         public static readonly HashSet<string> NeedsWorldRestart = new(StringComparer.Ordinal)
@@ -186,7 +186,7 @@ namespace Server.WebAdmin
                     string s = json.GetString();
                     if (s.Length > MaxStringLength) return $"must be at most {MaxStringLength} characters";
                     if (s.Any(char.IsControl)) return "must not contain line breaks or control characters";
-                    if ((f.Name == nameof(Config.IPAddress) || f.Name == nameof(Config.WebAdminBindAddress)) && !IPAddress.TryParse(s, out _))
+                    if ((f.Name == nameof(Config.IPAddress) || f.Name == nameof(Config.WebAdminBindAddress) || f.Name == nameof(Config.PatchHttpBindAddress)) && !IPAddress.TryParse(s, out _))
                         return "must be an IP address";
                     if (f.Name == nameof(Config.MasterPassword) && s.Length < MinMasterPasswordLength)
                         return $"must be at least {MinMasterPasswordLength} characters";
@@ -295,7 +295,8 @@ namespace Server.WebAdmin
 
         private static void SaveAfter(List<KeyValuePair<Field, object>> changes)
         {
-            if (changes.Any(c => c.Key.Name == nameof(Config.VersionPath) || c.Key.Name == nameof(Config.CheckVersion)))
+            if (changes.Any(c => c.Key.Name is nameof(Config.VersionPath) or nameof(Config.CheckVersion) or nameof(Config.PatchAllowsClientVersion)
+                    or nameof(Config.PatchClientFolder) or nameof(Config.PatchPlatformFolders)))
                 Config.LoadVersion();
             lock (SaveLock)
                 ConfigReader.Save(typeof(Config).Assembly);

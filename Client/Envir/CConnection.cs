@@ -84,7 +84,18 @@ namespace Client.Envir
                 {
                     CEnvir.WrongVersion = true;
 
-                    DXMessageBox.Show(CEnvir.Language.GameUiDisconnectedWrongVersion, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.Close).Modal = false;
+                    // The Launcher beside the game updates it from the patch: offer to start it (the game closes, as its files change).
+                    if (LauncherStart.Find() != null)
+                    {
+                        DXMessageBox box = new DXMessageBox(CEnvir.Language.GameUiWrongVersionUpdate, CEnvir.Language.GameUiDisconnectedCaption, DXMessageBoxButtons.YesNo);
+                        box.YesButton.MouseClick += (o, e) =>
+                        {
+                            if (LauncherStart.Start()) CEnvir.Target?.Close();
+                            else DXMessageBox.Show(CEnvir.Language.GameUiWrongVersionLauncherFailed, CEnvir.Language.GameUiDisconnectedCaption);
+                        };
+                    }
+                    else
+                        DXMessageBox.Show(CEnvir.Language.GameUiWrongVersionNoLauncher, CEnvir.Language.GameUiDisconnectedCaption, DialogAction.Close).Modal = false;
                 }
 
                 scene.Disconnected();
