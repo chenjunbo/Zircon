@@ -2,15 +2,20 @@
 # Unix permissions (a zip made on Windows loses the executable bit). Runs on Windows or macOS with PowerShell 7.
 #
 #   pwsh Tools/BuildMacApp.ps1 [-Output artifacts/mac] [-Runtimes osx-arm64,osx-x64] [-Version 1.0.0]
+#                              [-ClientData D:\client] [-Server 192.168.1.10[:7000]]
 #
-# The game's data is not inside the app: put Data, Map, Sound (and Zircon.ini) in the folder that holds Zircon.app;
-# the client and the Launcher both use that folder. Signing: see docs/ROADMAP_zh.md P4-7 (on the Mac, without an Apple
+# The game's data is not inside the app: Data, Map, Sound and Zircon.ini sit in the folder that holds Zircon.app
+# (the client and the Launcher both use that folder; updating them does not break the app's signature).
+# -ClientData also makes Zircon-<rid>-full.tar.gz: a ready-to-play folder "Zircon" with Zircon.app, the Data, Map and
+# Sound folders taken from that client folder, and a Zircon.ini (windowed; with -Server, that server's address). Signing: see docs/ROADMAP_zh.md P4-7 (on the Mac, without an Apple
 # developer ID: xattr -cr Zircon.app && codesign --force --deep --sign - Zircon.app).
 param(
     [string]$Output = "artifacts/mac",
     [string[]]$Runtimes = @("osx-arm64", "osx-x64"),
     [string]$Configuration = "Release",
-    [string]$Version = "1.0.0"
+    [string]$Version = "1.0.0",
+    [string]$ClientData = "",
+    [string]$Server = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -51,13 +56,11 @@ function New-Icns([string]$icoPath, [string]$icnsPath) {
     return $true
 }
 
-function Write-TarGz([string]$folder, [string]$top, [string]$target) {
-    # Entries under "$top/", folders and programs 755 (Contents/MacOS/Zircon, *.dylib), other files 644.
-    $file = [System.IO.File]::Create($target)
-    $gz = New-Object System.IO.Compression.GZipStream($file, [System.IO.Compression.CompressionLevel]::Optimal)
-    $tar = [System.Formats.Tar.TarWriter]::new($gz, [System.Formats.Tar.TarEntryFormat]::Pax, $false)
-    $exec = [System.IO.UnixFileMode]"UserRead, UserWrite, UserExecute, GroupRead, GroupExecute, OtherRead, OtherExecute"
-    $plain = [System.IO.UnixFileMode]"UserRead, UserWrite, GroupRead, OtherRead"
+$exec = [System.IO.UnixFileMode]"UserRead, UserWrite, UserExecute, GroupRead, GroupExecute, OtherRead, OtherExecute"
+$plain = [System.IO.UnixFileMode]"UserRead, UserWrite, GroupRead, OtherRead"
+
+function Add-TarFolder($tar, [string]$folder, [string]$top) {
+    # Entries under "$top/", folders and programs 755 (.app/Contents/MacOS/Zircon, *.dylib), other files 644.
     $base = (Get-Item $folder).FullName
     $items = @(Get-Item $folder) + @(Get-ChildItem $folder -Recurse | Sort-Object FullName)
     foreach ($item in $items) {
@@ -70,14 +73,42 @@ function Write-TarGz([string]$folder, [string]$top, [string]$target) {
             continue
         }
         $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::RegularFile, $name)
-        $isProgram = $relative -eq "Contents/MacOS/Zircon" -or $relative.EndsWith(".dylib")
+        $isProgram = $name.EndsWith(".app/Contents/MacOS/Zircon") -or $name.EndsWith(".dylib")
         $entry.Mode = if ($isProgram) { $exec } else { $plain }
         $stream = [System.IO.File]::OpenRead($item.FullName)
         $entry.DataStream = $stream
         $tar.WriteEntry($entry)
         $stream.Dispose()
     }
-    $tar.Dispose(); $gz.Dispose(); $file.Dispose()
+}
+
+function Add-TarText($tar, [string]$name, [string]$text) {
+    $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::RegularFile, $name)
+    $entry.Mode = $plain
+    $entry.DataStream = New-Object System.IO.MemoryStream(, [System.Text.Encoding]::UTF8.GetBytes($text))
+    $tar.WriteEntry($entry)
+}
+
+function Write-Tar([string]$target, [System.IO.Compression.CompressionLevel]$level, [scriptblock]$fill) {
+    $file = [System.IO.File]::Create($target)
+    $gz = New-Object System.IO.Compression.GZipStream($file, $level)
+    $tar = [System.Formats.Tar.TarWriter]::new($gz, [System.Formats.Tar.TarEntryFormat]::Pax, $false)
+    try { & $fill $tar } finally { $tar.Dispose(); $gz.Dispose(); $file.Dispose() }
+}
+
+$fullData = @()
+if ($ClientData) {
+    $ClientData = [System.IO.Path]::GetFullPath($ClientData)
+    foreach ($folder in @("Data", "Map", "Sound")) {
+        $path = Join-Path $ClientData $folder
+        if (-not (Test-Path $path -PathType Container)) { throw "$path is missing: -ClientData must be a client folder with Data, Map and Sound." }
+        $fullData += , @($path, $folder)
+    }
+    $ini = "[Graphics]`nFullScreen=False`n"
+    if ($Server) {
+        $parts = $Server.Split(':')
+        $ini = "[Network]`nIPAddress=$($parts[0])`nPort=$(if ($parts.Length -gt 1) { $parts[1] } else { 7000 })`n" + $ini
+    }
 }
 
 foreach ($rid in $Runtimes) {
@@ -129,8 +160,21 @@ foreach ($rid in $Runtimes) {
     [xml]$check = Get-Content -Raw (Join-Path $app "Contents/Info.plist")   # fails here if the plist is not valid XML
 
     $tarPath = Join-Path $Output "Zircon-$rid.tar.gz"
-    Write-TarGz $app "Zircon.app" $tarPath
+    Write-Tar $tarPath ([System.IO.Compression.CompressionLevel]::Optimal) { param($tar) Add-TarFolder $tar $app "Zircon.app" }
     Remove-Item -Recurse -Force $publish
     Write-Host "   $app"
     Write-Host "   $tarPath"
+
+    if ($fullData.Count -gt 0) {
+        # The game's data is already compressed: pack it fast rather than small.
+        $fullPath = Join-Path $Output "Zircon-$rid-full.tar.gz"
+        Write-Host "   packing the game data from $ClientData (several GB, takes a few minutes)"
+        Write-Tar $fullPath ([System.IO.Compression.CompressionLevel]::Fastest) {
+            param($tar)
+            Add-TarFolder $tar $app "Zircon/Zircon.app"
+            foreach ($d in $fullData) { Add-TarFolder $tar $d[0] "Zircon/$($d[1])" }
+            Add-TarText $tar "Zircon/Zircon.ini" $ini
+        }
+        Write-Host "   $fullPath"
+    }
 }
