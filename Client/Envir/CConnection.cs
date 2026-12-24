@@ -45,6 +45,7 @@ namespace Client.Envir
         }
         public override void Disconnect()
         {
+            ClientLog.Write("Disconnected from the server");
             base.Disconnect();
 
             if (CEnvir.Connection == this)
@@ -78,6 +79,7 @@ namespace Client.Envir
 
             if (scene != null)
             {
+                ClientLog.Write("Server disconnected us: " + p.Reason);
                 if (p.Reason == DisconnectReason.WrongVersion)
                 {
                     CEnvir.WrongVersion = true;
@@ -128,6 +130,7 @@ namespace Client.Envir
         {
             Enqueue(new G.Connected());
             ServerConnected = true;
+            ClientLog.Write("Server answered (handshake 1/3)");
 
         }
         public void Process(G.CheckVersion p)
@@ -140,11 +143,13 @@ namespace Client.Envir
             }
 
             Enqueue(new G.Version { ClientHash = clientHash });
+            ClientLog.Write("Version sent (handshake 2/3)");
         }
         public void Process(G.GoodVersion p)
         {
             Encryption.SetKey(p.DatabaseKey);
             CEnvir.ServerSystemDatabaseVersion = p.SystemDatabaseVersion;
+            ClientLog.Write($"Version accepted (handshake 3/3); server game data version {p.SystemDatabaseVersion}, ours {ClientDataReceiver.LocalVersion(CEnvir.SystemDbPath)}");
 
             LoginScene scene = DXControl.ActiveScene as LoginScene;
 

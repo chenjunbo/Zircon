@@ -13,6 +13,7 @@
     { group: 'nav.overview', pages: [{ id: 'dashboard', label: 'nav.dashboard' }] },
     { group: 'nav.operations', pages: [
       { id: 'players', label: 'nav.players' },
+      { id: 'gm', label: 'nav.gm' },
       { id: 'accounts', label: 'nav.accounts' },
       { id: 'characters', label: 'nav.characters' },
       { id: 'guilds', label: 'nav.guilds' },

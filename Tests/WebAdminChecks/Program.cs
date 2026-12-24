@@ -1894,6 +1894,55 @@ async Task RunGameChecks(TestServer server)
         }
     }
 
+    // GM commands from the web (P5-13 item 7): run as an online character, replies come back, not to the chat.
+    {
+        int meIdx = (await Me()).GetProperty("index").GetInt32();
+        var gl = await ItemCall(HttpMethod.Get, "api/gm/commands");
+        var gcmds = gl.Body.GetProperty("commands").EnumerateArray().ToList();
+        var makeCmd = gcmds.FirstOrDefault(c => c.GetProperty("name").GetString() == "MAKE");
+        Check(gl.Status == HttpStatusCode.OK && gl.Body.GetProperty("level").GetString() == "SuperAdmin" && gcmds.Count > 20
+              && makeCmd.ValueKind == JsonValueKind.Object && makeCmd.GetProperty("aliases").EnumerateArray().Any(a => a.GetString() == "制造") && makeCmd.GetProperty("allowed").GetBoolean()
+              && gcmds.Any(c => c.GetProperty("kind").GetString() == "player")
+              && gl.Body.GetProperty("online").EnumerateArray().Any(o => o.GetProperty("index").GetInt32() == meIdx),
+            $"GM command list: {gcmds.Count} commands with levels and other names, the master is 超级管理员, online characters listed");
+
+        // An item to make: one that stacks and is no currency, by its name without spaces (as the command takes it).
+        var gmItem = (await ItemCall(HttpMethod.Get, "api/db/ItemInfo?pageSize=500")).Body.GetProperty("items").EnumerateArray()
+            .First(i => i.GetProperty("StackSize").GetInt32() > 1 && i.GetProperty("ItemType").GetString() == "Consumable" && !string.IsNullOrEmpty(i.GetProperty("ItemName").GetString()));
+        int gmItemIdx = gmItem.GetProperty("index").GetInt32();
+        string gmItemName = gmItem.GetProperty("ItemName").GetString()!.Replace(" ", "");
+        bot.Drain<S.ItemsGained>();
+        var made = await ItemCall(HttpMethod.Post, "api/gm/run", new { character = meIdx.ToString(), command = $"@make {gmItemName} 2" });
+        var gainedGm = await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == gmItemIdx), TimeSpan.FromSeconds(5));
+        Check(made.Status == HttpStatusCode.OK && made.Body.GetProperty("character").GetString() == GameCharacter && gainedGm.Items.Any(i => i.InfoIndex == gmItemIdx && i.Count == 2),
+            $"@make run from the web puts the item in the character's bag ({gmItemName} x2, the client is told)");
+        bot.Drain<S.ItemsGained>();
+        var madeZh = await ItemCall(HttpMethod.Post, "api/gm/run", new { character = GameCharacter, command = $"制造 {gmItemName}" });
+        Check(madeZh.Status == HttpStatusCode.OK && (await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == gmItemIdx), TimeSpan.FromSeconds(5))) != null,
+            "a Chinese command name works too, without the @, by character name");
+
+        bot.Drain<S.Chat>();
+        var unknownCmd = await ItemCall(HttpMethod.Post, "api/gm/run", new { character = meIdx.ToString(), command = "@nosuchcommand" });
+        var badItem = await ItemCall(HttpMethod.Post, "api/gm/run", new { character = meIdx.ToString(), command = "@make NoSuchItemAtAll" });
+        bool chatLeaked = false;
+        try { await bot.WaitAsync<S.Chat>(c => c.Text.Contains("NOSUCHCOMMAND") || c.Text.Contains("NoSuchItemAtAll"), TimeSpan.FromSeconds(1)); chatLeaked = true; } catch (TimeoutException) { }
+        Check(unknownCmd.Status == HttpStatusCode.OK && unknownCmd.Body.GetProperty("messages").EnumerateArray().Any(m => m.GetString()!.Contains("does not exist"))
+              && badItem.Body.GetProperty("messages").EnumerateArray().Any(m => m.GetString()!.Contains("NoSuchItemAtAll")) && !chatLeaked,
+            "replies (unknown command, unknown item) come back to the page and are not sent to the character's chat");
+        Check((await ItemCall(HttpMethod.Post, "api/gm/run", new { character = "NoSuchCharacterX", command = "@make x" })).Status == HttpStatusCode.NotFound
+              && (await ItemCall(HttpMethod.Post, "api/gm/run", new { character = meIdx.ToString(), command = " @ " })).Status == HttpStatusCode.BadRequest
+              && (await ItemCall(HttpMethod.Post, "api/gm/run", new { character = "", command = "@make x" })).Status == HttpStatusCode.BadRequest,
+            "a command needs an online character and a command (404 / 400)");
+        // The character keeps their own level afterwards (the bot is no GM): a command typed in the game is refused.
+        bot.Drain<S.Chat>();
+        bot.Send(new C.Chat { Text = $"@make {gmItemName}" });
+        var own = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("does not exist") || c.Text.Contains("MAKE"), TimeSpan.FromSeconds(5));
+        Check(own != null, $"after a web command the character has their own level again (typed @make: \"{own?.Text}\")");
+        var logsGm = await ReadJson(await Get(http, "api/logs/system?limit=1000", token));
+        Check(logsGm.ToString().Contains("[Web Admin] Command @make"), "web commands are written to the server log");
+        Check((await http.GetStringAsync("app.html")).Contains("js/pages/gm.js") && (await http.GetStringAsync("js/pages/gm.js")).Contains("api/gm/run"), "the GM command page is loaded by app.html");
+    }
+
     // Character progress (2026-12-24 gap list 1-6): quests, discipline, friends, blocks, milestones, refines.
     {
         int meIdx = (await Me()).GetProperty("index").GetInt32();

@@ -107,7 +107,7 @@ if ($ClientData) {
     $ini = "[Graphics]`nFullScreen=False`n"
     if ($Server) {
         $parts = $Server.Split(':')
-        $ini = "[Network]`nIPAddress=$($parts[0])`nPort=$(if ($parts.Length -gt 1) { $parts[1] } else { 7000 })`n" + $ini
+        $ini = "[Network]`nUseNetworkConfig=True`nIPAddress=$($parts[0])`nPort=$(if ($parts.Length -gt 1) { $parts[1] } else { 7000 })`n" + $ini
     }
 }
 

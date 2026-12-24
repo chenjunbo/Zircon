@@ -216,8 +216,18 @@ namespace Server.Envir
                 observer.Enqueue(p);
         }
 
+        /// <summary>P5-13 item 7: chat for this connection is collected here instead of sent (a command run from the web).</summary>
+        internal static SConnection CaptureConnection;
+        internal static List<string> CapturedChat;
+
         public void ReceiveChat(string text, MessageType type, List<ClientUserItem> linkedItems = null, uint objectID = 0)
         {
+            if (this == CaptureConnection && CapturedChat != null)
+            {
+                CapturedChat.Add(text);
+                return;
+            }
+
             switch (Stage)
             {
                 case GameStage.Game:

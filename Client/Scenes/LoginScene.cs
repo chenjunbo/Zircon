@@ -337,11 +337,22 @@ namespace Client.Scenes
             if (CEnvir.Now < ConnectionTime) return;
 
             ConnectingClient?.Close();
-            ConnectingClient = new TcpClient();
-            if (Config.UseNetworkConfig)
-                ConnectingClient.BeginConnect(Config.IPAddress, Config.Port, Connecting, ConnectingClient);
-            else
-                ConnectingClient.BeginConnect(Config.DefaultIPAddress, Config.DefaultPort, Connecting, ConnectingClient);
+            string host = Config.UseNetworkConfig ? Config.IPAddress : Config.DefaultIPAddress;
+            int port = Config.UseNetworkConfig ? Config.Port : Config.DefaultPort;
+            // An IPv4 address gets an IPv4 socket: macOS's local network check can refuse a dual-mode (IPv6) socket
+            // that connects to an IPv4 address on the LAN.
+            ConnectingClient = System.Net.IPAddress.TryParse(host, out System.Net.IPAddress address)
+                ? new TcpClient(address.AddressFamily)
+                : new TcpClient();
+            ClientLog.Write($"Connecting to {host}:{port} ({(address != null ? address.AddressFamily.ToString() : "name")})");
+            try
+            {
+                if (address != null)
+                    ConnectingClient.BeginConnect(address, port, Connecting, ConnectingClient);
+                else
+                    ConnectingClient.BeginConnect(host, port, Connecting, ConnectingClient);
+            }
+            catch (Exception ex) { LastConnectError = ex.Message; ClientLog.Write("Connect failed at once: " + ex); }
 
             ConnectionTime = CEnvir.Now.AddSeconds(5);
             ConnectionAttempt++;
@@ -389,10 +400,19 @@ namespace Client.Scenes
                 ConnectionTime = CEnvir.Now.AddSeconds(5); //Add 5 more seconds to timeout for delayed HandShake
                 ConnectingClient = null;
 
+                LastConnectError = null;
+                ClientLog.Write($"Connected to {client.Client.RemoteEndPoint}");
                 CEnvir.Connection = new CConnection(client);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                LastConnectError = (ex as System.Net.Sockets.SocketException)?.SocketErrorCode + ": " + ex.Message;
+                ClientLog.Write("Connect failed: " + ex.GetType().Name + " " + LastConnectError);
+            }
         }
+
+        /// <summary>Why the last attempt to reach the server failed (shown under the database state).</summary>
+        public static string LastConnectError;
 
         public void LoadDatabase()
         {
@@ -420,7 +440,9 @@ namespace Client.Scenes
             else if (!CEnvir.DatabaseLoadAttempted)
             {
                 // The game data is loaded once the server answers: say which server it is waiting for.
-                SystemDatabaseVersionLabel.Text = $"Database: Waiting for server {Config.IPAddress}:{Config.Port}";
+                // The address really used: Zircon.ini's only counts with UseNetworkConfig=True.
+                SystemDatabaseVersionLabel.Text = (Config.UseNetworkConfig ? $"Database: Waiting for server {Config.IPAddress}:{Config.Port}" : $"Database: Waiting for server {Config.DefaultIPAddress}:{Config.DefaultPort} (default; set UseNetworkConfig=True to use {Config.IPAddress})")
+                    + (string.IsNullOrEmpty(LastConnectError) ? "" : $" ({LastConnectError})");
                 SystemDatabaseVersionLabel.ForeColour = Color.Yellow;
             }
             else if (!CEnvir.ClientSystemDatabaseExists)

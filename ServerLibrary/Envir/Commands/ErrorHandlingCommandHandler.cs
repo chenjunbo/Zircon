@@ -12,6 +12,9 @@ namespace Server.Envir.Commands
     {
         private readonly List<IValidatingCommandHandler> CommandHandlers;
 
+        /// <summary>The handlers, in the order they are tried (admin commands first).</summary>
+        public IReadOnlyList<IValidatingCommandHandler> Handlers => CommandHandlers;
+
         public ErrorHandlingCommandHandler(params IValidatingCommandHandler[] CommandHandlers)
         {
             this.CommandHandlers = CommandHandlers.ToList();

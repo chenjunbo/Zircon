@@ -47,7 +47,11 @@ namespace Server.Envir.Commands
 
         /// <summary>The level an account plays with: the master password sign-in is the highest.</summary>
         public static GMLevel Of(AccountInfo account) =>
-            account == null ? GMLevel.None : account.TempAdmin ? GMLevel.SuperAdmin : account.GMLevel;
+            account == null ? GMLevel.None : account == OverrideAccount ? OverrideLevel : account.TempAdmin ? GMLevel.SuperAdmin : account.GMLevel;
+
+        // P5-13 item 7: while the web admin runs a command as a character, that account plays with the web admin's level.
+        internal static AccountInfo OverrideAccount;
+        internal static GMLevel OverrideLevel;
 
         /// <summary>
         /// How well an account is protected from other game masters: its GM level, and at least 管理员 for accounts with

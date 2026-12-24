@@ -479,6 +479,7 @@ namespace Client.Envir
             ClientSystemDatabaseExists = false;
 
             Loading = true;
+            ClientLog.Write("Loading the game data (Data/System.db)");
             Task.Run(() =>
             {
                 try
@@ -493,7 +494,7 @@ namespace Client.Envir
                     ClientSystemDatabaseVersion = Session.SystemDatabaseVersion;
                     ClientSystemDatabaseExists = Session.SystemDatabaseExists;
 
-                    if (!ClientSystemDatabaseExists) return;
+                    if (!ClientSystemDatabaseExists) { ClientLog.Write("Data/System.db is missing (Database: Missing)"); return; }
 
                     Globals.ItemInfoList = Session.GetCollection<ItemInfo>();
                     Globals.MagicInfoList = Session.GetCollection<MagicInfo>();
@@ -560,6 +561,12 @@ namespace Client.Envir
                     ApplyFullScreenGameSize();
 
                     Loaded = true;
+                    ClientLog.Write($"Game data loaded: version {ClientSystemDatabaseVersion}, {Globals.ItemInfoList.Count} items, {Globals.MapInfoList.Count} maps");
+                }
+                catch (Exception ex)
+                {
+                    ClientLog.Write("Loading the game data failed: " + ex);
+                    throw;
                 }
                 finally
                 {
@@ -1170,6 +1177,7 @@ namespace Client.Envir
                 string LogPath = Library.PathUtil.Native(@".\Errors\");
 
                 LastError = ex;
+                ClientLog.Write("Error: " + ex);
                 string state = $"State = {(Target == null ? "" : new System.Drawing.Rectangle(System.Drawing.Point.Empty, Target.ClientSize).ToString())}";
 
                 if (!Directory.Exists(LogPath))

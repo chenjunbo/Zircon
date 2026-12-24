@@ -254,3 +254,7 @@ ul.plain { list-style: none; padding: 0; margin: 0 0 8px; }
 ul.plain li { padding: 4px 0; }
 .action-box.wide { grid-column: 1 / -1; flex-basis: 100%; }
 .actions-inline { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+/* GM commands (P5-13 item 7) */
+.log li.gm-in { color: var(--accent, #2457c5); font-weight: 600; }
+.log li.error { color: #b42318; }
+.log li.muted { color: var(--muted); }

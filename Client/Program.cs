@@ -32,6 +32,8 @@ namespace Client
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 #endif
             ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
+            ClientLog.Started();
+            AppDomain.CurrentDomain.UnhandledException += (o, e) => ClientLog.Write("Unhandled error: " + e.ExceptionObject);
             Config.FontName = Client.Platform.DefaultFont.Pick(Config.FontName, Config.Language, Client.Platform.DefaultFont.InstalledFamilies());
             Client.Platform.MirText.Engine = Client.Platform.MirText.Parse(Config.TextEngine);
             Client.Platform.PlatformServices.OwnTextEditor = Client.Platform.PlatformServices.ParseOwnTextEditor(Config.TextInput);
@@ -116,6 +118,7 @@ namespace Client
                 Config.RenderingPipeline = requestedPipelineId;
 
             string activePipelineId = RenderingPipelineManager.InitializeWithFallback(requestedPipelineId, context);
+            ClientLog.Write($"Renderer: asked {requestedPipelineId}, using {activePipelineId}");
             if (!string.Equals(Config.RenderingPipeline, activePipelineId, StringComparison.OrdinalIgnoreCase))
                 Config.RenderingPipeline = activePipelineId;
             DXSoundManager.Create();
