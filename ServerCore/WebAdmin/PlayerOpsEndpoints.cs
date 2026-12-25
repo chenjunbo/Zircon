@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Library;
@@ -19,7 +19,6 @@ namespace Server.WebAdmin
     /// </summary>
     public static class PlayerOpsEndpoints
     {
-        public record CurrencyRequest(string Currency, long? Add, long? Set);
         public record PkRequest(int Points);
         /// <summary>
         /// Buff types the web can add and remove: skill buffs that carry stats. The others are kept by the game itself:
@@ -44,7 +43,7 @@ namespace Server.WebAdmin
         {
             var p = app.MapGroup("/api/players").RequireAuthorization();
             p.MapGet("/{index:int}/state", (int index) => GameThread.Run(() => State(index)));
-            p.MapPost("/{index:int}/currency", (int index, CurrencyRequest body, HttpContext c) => GameThread.Run(() => Currency(index, body, c)));
+            p.MapPost("/{index:int}/currency", (int index, CurrencyOps.CurrencyRequest body, HttpContext c) => GameThread.Run(() => Currency(index, body, c)));
             p.MapPost("/{index:int}/pk", (int index, PkRequest body, HttpContext c) => GameThread.Run(() => Pk(index, body, c)));
             p.MapPost("/{index:int}/revive", (int index, HttpContext c) => GameThread.Run(() => Revive(index, c)));
             p.MapPost("/{index:int}/buffs", (int index, BuffRequest body, HttpContext c) => GameThread.Run(() => AddBuff(index, body, c)));
@@ -86,25 +85,11 @@ namespace Server.WebAdmin
             return player == null ? GameThread.NotFound("Online player") : Results.Ok(Snapshot(player));
         }
 
-        private static IResult Currency(int index, CurrencyRequest body, HttpContext context)
+        private static IResult Currency(int index, CurrencyOps.CurrencyRequest body, HttpContext context)
         {
             PlayerObject player = Find(index);
             if (player == null) return GameThread.NotFound("Online player");
-            if (body == null || (body.Add == null) == (body.Set == null)) return GameThread.Invalid("Give either Add (a change, may be negative) or Set (the new amount).");
-            CurrencyInfo info = int.TryParse(body.Currency, out int ci)
-                ? SEnvir.CurrencyInfoList.Binding.FirstOrDefault(x => x.Index == ci)
-                : SEnvir.CurrencyInfoList.Binding.FirstOrDefault(x => string.Equals(x.Name, body.Currency?.Trim(), StringComparison.OrdinalIgnoreCase)
-                                                                     || string.Equals(x.Abbreviation, body.Currency?.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (info == null) return GameThread.NotFound("Currency");
-            UserCurrency currency = player.Character.Account.Currencies.FirstOrDefault(c => c.Info == info);
-            if (currency == null) return GameThread.Error(StatusCodes.Status409Conflict, "no_currency", "This account has no wallet for that currency.");
-            long before = currency.Amount;
-            long after = body.Set ?? (body.Add > 0 && before > long.MaxValue - body.Add.Value ? long.MaxValue : before + body.Add.Value);
-            if (after < 0) return GameThread.Invalid($"That would leave {after:#,##0}; the player has {before:#,##0}.");
-            currency.Amount = after;
-            player.CurrencyChanged(currency);
-            SEnvir.Log($"[Web Admin] {info.Name} of {player.Name}: {before:#,##0} -> {after:#,##0}; by {GameThread.Who(context)}");
-            return Results.Ok(new { currency = info.Name, before, amount = after });
+            return CurrencyOps.Change(player.Character.Account, body, player.Name, context);
         }
 
         private static IResult Pk(int index, PkRequest body, HttpContext context)

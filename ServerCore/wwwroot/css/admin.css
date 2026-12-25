@@ -364,3 +364,6 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 .grid td.nowrap { white-space: nowrap; }
 .db-flags { display: flex; flex-wrap: wrap; gap: 4px 12px; min-height: 34px; align-items: center; } /* [Flags] enum: one checkbox per flag */
 .grid th, .grid td { word-break: keep-all; } /* Chinese words stay whole in narrow columns (战士 broke into one character a line) */
+.wallet { display: flex; flex-wrap: wrap; gap: 6px 16px; font-variant-numeric: tabular-nums; } /* an account's currencies */
+.action-box > .filter:not(.short) { width: 100%; }
+.button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

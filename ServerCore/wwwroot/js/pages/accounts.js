@@ -350,7 +350,7 @@
           const [list, types] = await Promise.all([Api.get('api/accounts/' + a.index + '/companions'), Api.get('api/lookup/companions')]);
           const giveRow = el('div', 'toolbar');
           const gType = el('select', 'select'); gType.setAttribute('aria-label', t('cmp.type'));
-          for (const ty of types) { const o = el('option', null, ty.name + (ty.available ? '' : ' · ' + t('cmp.locked'))); o.value = String(ty.index); gType.appendChild(o); }
+          for (const ty of types) { const o = el('option', null, Names.monster(ty.name) + (ty.available ? '' : ' · ' + t('cmp.locked'))); o.value = String(ty.index); gType.appendChild(o); }
           const gName = el('input', 'filter'); gName.placeholder = t('cmp.newNameShort'); gName.title = t('cmp.newName'); gName.setAttribute('aria-label', t('cmp.newName'));
           const gBtn = button(t('cmp.give'));
           gBtn.addEventListener('click', async () => {
@@ -378,13 +378,18 @@
               try { await Api.put('api/companions/' + c.index, body); result.textContent = t('ie.saved'); }
               catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
             });
-            const info = t('cmp.info', { type: c.type || '?', exp: c.maxExperience, hunger: c.maxHunger, items: c.items.length })
+            const info = t('cmp.info', { type: c.type ? Names.monster(c.type) : '?', exp: c.maxExperience, hunger: c.maxHunger, items: c.items.length })
               + (c.outWith ? ' · ' + t('cmp.outWith', { name: c.outWith }) : '') + (c.active ? ' · ' + t('gld.online') : '');
             row.append(nm, el('span', 'muted', t('acc.level')), lv, el('span', 'muted', t('rnk.exp')), ex, el('span', 'muted', t('cmp.hunger')), hu, save);
             compBody.append(row, el('p', 'muted small', info));
           }
         } catch (err) { compBody.appendChild(el('p', 'muted', Api.errorText(err))); }
       })();
+
+      // currencies: give, take, set (online or offline)
+      if (d.wallet && d.wallet.length) actions.appendChild(Ui.walletBox(d.wallet, 'api/accounts/' + a.index + '/currency',
+        async text => { await loadDetail(); const r = detail.querySelector('.action-result'); if (r) { r.classList.remove('error'); r.textContent = text; } load(); },
+        text => { result.classList.add('error'); result.textContent = text; }));
 
       // kick
       if (a.online) {

@@ -46,6 +46,8 @@ namespace Server.WebAdmin
             }));
             accounts.MapPost("/{index:int}/ban", (int index, BanRequest body, HttpContext context) => GameThread.Run(() => Ban(index, body, context)));
             accounts.MapPost("/{index:int}/unban", (int index, HttpContext context) => GameThread.Run(() => Unban(index, context)));
+            accounts.MapPost("/{index:int}/currency", (int index, CurrencyOps.CurrencyRequest body, HttpContext context) => GameThread.Run(() =>
+                Find(index) is AccountInfo a ? CurrencyOps.Change(a, body, a.EMailAddress, context) : GameThread.NotFound("Account")));
             accounts.MapPost("/{index:int}/chat-ban", (int index, ChatBanRequest body, HttpContext context) => GameThread.Run(() => ChatBan(index, body, context)));
             accounts.MapPost("/{index:int}/flags", (int index, FlagsRequest body, HttpContext context) => GameThread.Run(() => Flags(index, body, context)));
             accounts.MapPost("/{index:int}/password", (int index, PasswordRequest body, HttpContext context) => GameThread.Run(() => SetPassword(index, body, context)));
@@ -136,6 +138,7 @@ namespace Server.WebAdmin
                 gold = Amount(a, CurrencyType.Gold),
                 gameGold = Amount(a, CurrencyType.GameGold),
                 huntGold = Amount(a, CurrencyType.HuntGold),
+                wallet = CurrencyOps.Wallet(a),
                 autoHuntSeconds = Config.AutoHuntTimeLimited ? a.AutoTime : (long?)null, // P2-17 ⑩
                 characterList = a.Characters
                     .OrderBy(c => c.Deleted).ThenByDescending(c => c.Level)

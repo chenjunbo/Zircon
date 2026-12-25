@@ -69,6 +69,76 @@
     return { input, list };
   }
 
+  // A currency's name in the interface language (金币/元宝/赏金; others by their database name).
+  const currencyName = c => (window.DbNames && DbNames.value('CurrencyType', c.type) !== c.type && c.type !== 'Other') ? DbNames.value('CurrencyType', c.type) : c.name;
+
+  // The account's currencies with gift / take / set (characters and accounts pages). wallet: [{index, name, type, amount}];
+  // path: the POST endpoint; done(text, r): after a change (r.wallet is the new list).
+  function walletBox(wallet, path, done, fail) {
+    const t = (k, v) => I18n.t(k, v);
+    const box = el('div', 'action-box');
+    box.appendChild(el('h3', null, t('cur.title')));
+    const list = el('div', 'wallet');
+    const sel = el('select', 'select'); sel.setAttribute('aria-label', t('ply.currency'));
+    for (const c of wallet) {
+      list.appendChild(el('span', 'wallet-item', currencyName(c) + ' ' + number(c.amount)));
+      const o = el('option', null, currencyName(c)); o.value = String(c.index); sel.appendChild(o);
+    }
+    const amt = el('input', 'filter short'); amt.type = 'number'; amt.min = '0'; amt.placeholder = t('cur.amount'); amt.setAttribute('aria-label', t('cur.amount'));
+    const note = el('input', 'filter'); note.title = t('cur.noteHint'); note.maxLength = 100; note.setAttribute('aria-label', t('cur.note'));
+    const give = button(t('cur.give'), 'btn btn-primary'), take = button(t('cur.take')), set = button(t('cur.set'));
+    const send = async body => {
+      const n = Number(amt.value);
+      if (!amt.value || !Number.isFinite(n) || n < 0 || (body.set === undefined && n === 0)) { fail(t('cur.badAmount')); return; }
+      if (body.add !== undefined) body.add = body.add * n; else body.set = n;
+      try {
+        const r = await Api.post(path, Object.assign({ currency: sel.value, note: note.value.trim() || null }, body));
+        done(t('ply.currencyOk', { c: currencyName(r.wallet.find(w => w.name === r.currency) || { name: r.currency, type: '' }), a: number(r.before), b: number(r.amount) })
+          + (r.online ? ' ' + t('cur.toldPlayer') : ''), r);
+      } catch (err) { fail(Api.errorText(err)); }
+    };
+    give.addEventListener('click', () => send({ add: 1 }));
+    take.addEventListener('click', () => send({ add: -1 }));
+    set.addEventListener('click', () => send({ set: 0 }));
+    const form = el('div', 'db-form');
+    const field = (label, node) => { const w = el('div', 'db-field'); w.append(el('label', null, label), node); form.appendChild(w); };
+    field(t('ply.currencyBox'), sel); field(t('cur.amount'), amt);
+    const noteField = el('div', 'db-field wide'); noteField.append(el('label', null, t('cur.note')), note); form.appendChild(noteField);
+    const row = el('div', 'button-row'); row.append(give, take, set);
+    box.append(list, form, row, el('p', 'muted small', t('cur.hint')));
+    return box;
+  }
+
+  // Send items to a character by mail (online or offline; nothing is lost to a full bag).
+  function giftBox(character, done, fail) {
+    const t = (k, v) => I18n.t(k, v);
+    const box = el('div', 'action-box');
+    box.appendChild(el('h3', null, t('gift.title')));
+    const item = lookupInput('api/lookup/items', t('gift.item'), r => r.name, r => (window.Names ? Names.item(r.name) : r.name));
+    const count = el('input', 'filter short'); count.type = 'number'; count.min = '1'; count.value = '1'; count.setAttribute('aria-label', t('gift.count'));
+    const subject = el('input', 'filter'); subject.value = t('gift.subjectDefault'); subject.maxLength = 50; subject.setAttribute('aria-label', t('gift.subject'));
+    const message = el('input', 'filter'); message.maxLength = 1000; message.setAttribute('aria-label', t('gift.message'));
+    const go = button(t('gift.send'), 'btn btn-primary');
+    go.addEventListener('click', async () => {
+      const name = item.input.value.trim(), n = Number(count.value);
+      if (!name) { fail(t('gift.noItem')); return; }
+      if (!Number.isInteger(n) || n < 1) { fail(t('gift.badCount')); return; }
+      try {
+        await Api.post('api/mail', { to: 'characters', characters: [character], sender: t('gift.sender'), subject: subject.value.trim() || t('gift.subjectDefault'),
+          message: message.value, gold: 0, items: [{ item: name, count: n }] });
+        done(t('gift.sent', { item: window.Names ? Names.item(name) : name, n: number(n), who: character }));
+        item.input.value = ''; count.value = '1';
+      } catch (err) { fail(Api.errorText(err)); }
+    });
+    const form = el('div', 'db-form');
+    const field = (label, cls, ...nodes) => { const w = el('div', 'db-field' + (cls ? ' ' + cls : '')); w.append(el('label', null, label), ...nodes); form.appendChild(w); };
+    field(t('gift.itemLabel'), '', item.input, item.list); field(t('gift.count'), '', count);
+    field(t('gift.subject'), 'wide', subject); field(t('gift.message'), 'wide', message);
+    const row = el('div', 'button-row'); row.append(go);
+    box.append(form, row, el('p', 'muted small', t('gift.hint')));
+    return box;
+  }
+
   // A button that acts on the second click within 4 seconds (the first one asks "click again to confirm").
   function confirmClick(btn, action) {
     const label = btn.textContent;
@@ -113,7 +183,7 @@
   }
 
   window.Ui = {
-    el, button, pageButtons, bytes, number, duration, time, dateTime, lookupInput, confirmClick, dataName, asDialog,
+    el, button, pageButtons, bytes, number, duration, time, dateTime, lookupInput, confirmClick, dataName, asDialog, walletBox, giftBox, currencyName,
     page(id, render) { pages[id] = { render }; },
     pages,
   };

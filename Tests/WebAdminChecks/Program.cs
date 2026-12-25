@@ -348,6 +348,45 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             Check((await CPost($"api/characters/{hero}/restore", new { })).Status == HttpStatusCode.Conflict, "restoring a live character returns 409");
             var ck = await CPost($"api/characters/{hero}/kick", new { });
             Check(ck.Status == HttpStatusCode.Conflict && ck.Body.GetProperty("error").GetString() == "not_online", "kicking an offline character returns 409 not_online");
+
+            // Currencies of an offline character's account, from the character page and the account page; items by mail.
+            {
+                var hd = await ReadJson(await Get(http, $"api/characters/{hero}", ct));
+                var wallet = hd.GetProperty("wallet");
+                var first = wallet[0];
+                int ci = first.GetProperty("index").GetInt32();
+                long had = first.GetProperty("amount").GetInt64();
+                var give = await CPost($"api/characters/{hero}/currency", new { currency = ci.ToString(), add = 1234, note = "test gift" });
+                var take = await CPost($"api/characters/{hero}/currency", new { currency = ci.ToString(), add = -234 });
+                Check(wallet.GetArrayLength() >= 3 && give.Status == HttpStatusCode.OK && give.Body.GetProperty("amount").GetInt64() == had + 1234 && !give.Body.GetProperty("online").GetBoolean()
+                      && take.Status == HttpStatusCode.OK && take.Body.GetProperty("amount").GetInt64() == had + 1000,
+                    $"offline character: give 1234 then take 234 of currency #{ci} (the account's wallet lists {wallet.GetArrayLength()} currencies)");
+                int accIdx = (await ReadJson(await Get(http, "api/accounts?q=" + Uri.EscapeDataString(player.Email), ct))).GetProperty("items")[0].GetProperty("index").GetInt32();
+                var accD = await ReadJson(await Get(http, $"api/accounts/{accIdx}", ct));
+                var accSet = await CPost($"api/accounts/{accIdx}/currency", new { currency = ci.ToString(), set = 50 });
+                Check(accD.GetProperty("wallet").EnumerateArray().First(w => w.GetProperty("index").GetInt32() == ci).GetProperty("amount").GetInt64() == had + 1000
+                      && accSet.Status == HttpStatusCode.OK && accSet.Body.GetProperty("amount").GetInt64() == 50
+                      && (await ReadJson(await Get(http, $"api/characters/{hero}", ct))).GetProperty("wallet")[0].GetProperty("amount").GetInt64() == 50,
+                    "the account page shows the same wallet and can set it (characters share the account's currencies)");
+                Check((await CPost($"api/characters/{hero}/currency", new { currency = ci.ToString(), add = -51 })).Status == HttpStatusCode.BadRequest
+                      && (await CPost($"api/characters/{hero}/currency", new { currency = ci.ToString(), add = 0 })).Status == HttpStatusCode.BadRequest
+                      && (await CPost($"api/accounts/999999/currency", new { currency = ci.ToString(), add = 1 })).Status == HttpStatusCode.NotFound,
+                    "taking more than the account has, giving 0, and an unknown account are refused");
+                string sword = "Test Sword";
+                var gift = await CPost("api/mail", new { to = "characters", characters = new[] { "Hero" }, sender = "系统", subject = "管理员赠送", message = "", gold = 0, items = new[] { new { item = sword, count = 1 } } });
+                // The mail checks further down count the seeded mails: take this one away again.
+                var mails = (await ReadJson(await Get(http, "api/userdata/mail?pageSize=100", ct))).GetProperty("items").EnumerateArray()
+                    .Where(m => m.EnumerateObject().Any(f => f.Value.ValueKind == JsonValueKind.String && f.Value.GetString() == "管理员赠送")).ToList();
+                bool removed = false;
+                foreach (var m in mails)
+                {
+                    using var delMail = new HttpRequestMessage(HttpMethod.Delete, $"api/userdata/mail/{m.GetProperty("index").GetInt32()}");
+                    delMail.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ct);
+                    removed = (await http.SendAsync(delMail)).StatusCode == HttpStatusCode.NoContent;
+                }
+                Check(gift.Status == HttpStatusCode.OK && gift.Body.GetProperty("sent").GetInt32() == 1 && mails.Count == 1 && removed,
+                    "give an item to an offline character by mail (the character page's 赠送物品); the mail is in the mail records");
+            }
         }
 
         // Dashboard and server control (P1-6)
@@ -1074,6 +1113,11 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             string dbJsFlags = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "pages", "db.js"));
             Check(dbJsFlags.Contains("case 'flags':") && dbJsFlags.Contains("db.unknownValue"),
                 "the editor shows flags as checkboxes and keeps a number its enum no longer names (ItemInfo Effect 1) instead of an empty box that blocks saving");
+            string Js(params string[] parts) => File.ReadAllText(Path.Combine(new[] { serverCoreDir, "wwwroot", "js" }.Concat(parts).ToArray()));
+            string charsJs = Js("pages", "characters.js"), accJs = Js("pages", "accounts.js"), uiJs = Js("ui.js"), i18nJs = Js("i18n.js");
+            Check(charsJs.Contains("Ui.walletBox(") && charsJs.Contains("Ui.giftBox(") && accJs.Contains("Ui.walletBox(")
+                  && uiJs.Contains("'/currency'") == false && uiJs.Contains("api/mail") && i18nJs.Contains("'cur.give': '赠送'") && i18nJs.Contains("'gift.title': '赠送物品'"),
+                "the character page has 货币 (give / take / set) and 赠送物品 (by mail); the account page has 货币");
         }
         var monster = await ReadJson(await DbSend(HttpMethod.Post, "api/db/MonsterInfo", new { values = new Dictionary<string, object> { ["MonsterName"] = "Web Slime" } }));
         int monsterIdx = monster.GetProperty("row").GetProperty("index").GetInt32();
@@ -2158,6 +2202,11 @@ async Task RunGameChecks(TestServer server)
               && (await Post($"api/players/{pi}/currency", new { currency = cur, add = 1, set = 2 })).Status == HttpStatusCode.BadRequest
               && (await Post($"api/players/{pi}/currency", new { currency = "no such money", add = 1 })).Status == HttpStatusCode.NotFound,
             "currency refuses going below 0, add+set together and unknown currencies");
+        bot.Drain<S.Chat>();
+        var cg = await Post($"api/characters/{pi}/currency", new { currency = cur, add = 77, note = "节日礼物" });
+        var told = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("77") && c.Text.Contains("节日礼物"), TimeSpan.FromSeconds(5));
+        Check(cg.Status == HttpStatusCode.OK && cg.Body.GetProperty("online").GetBoolean() && cg.Body.GetProperty("amount").GetInt64() == 3877 && told != null && told.Type == MessageType.System,
+            $"currency from the character page while online: the amount changes at once and the player gets a system message ({told?.Text})");
         var pkSet = await Post($"api/players/{pi}/pk", new { points = 250 });
         Check(pkSet.Status == HttpStatusCode.OK && pkSet.Body.GetProperty("pk").GetInt32() == 250, "set PK points to 250 (turns the name red)");
         var pk0 = await Post($"api/players/{pi}/pk", new { points = 0 });

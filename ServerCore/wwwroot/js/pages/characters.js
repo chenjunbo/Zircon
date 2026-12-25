@@ -307,6 +307,12 @@
         if (c.online) pBox.appendChild(el('p', 'muted small', t('chr.profileOnline')));
         actions.appendChild(pBox);
 
+        // Currencies (the account's, shared by its characters) and items by mail: online or offline.
+        const say = (text, error) => { result.classList.toggle('error', !!error); result.textContent = text; };
+        if (d.wallet && d.wallet.length && c.account) actions.appendChild(Ui.walletBox(d.wallet, 'api/characters/' + c.index + '/currency',
+          async text => { await loadDetail(text); }, text => say(text, true)));
+        actions.appendChild(Ui.giftBox(c.name, text => say(text), text => say(text, true)));
+
         if (c.online) {
           const kBox = el('div', 'action-box');
           kBox.appendChild(el('h3', null, t('acc.kick')));

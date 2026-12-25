@@ -27,6 +27,9 @@ namespace Server.WebAdmin
             chars.MapPost("/{index:int}/delete", (int index, HttpContext context) => GameThread.Run(() => Delete(index, context)));
             chars.MapPost("/{index:int}/restore", (int index, HttpContext context) => GameThread.Run(() => Restore(index, context)));
             chars.MapPost("/{index:int}/kick", (int index, HttpContext context) => GameThread.Run(() => Kick(index, context)));
+            // The account's currencies (shared by its characters), online or offline.
+            chars.MapPost("/{index:int}/currency", (int index, CurrencyOps.CurrencyRequest body, HttpContext context) => GameThread.Run(() =>
+                Find(index) is CharacterInfo c ? CurrencyOps.Change(c.Account, body, $"{c.CharacterName} ({c.Account?.EMailAddress})", context) : GameThread.NotFound("Character")));
         }
 
         /// <summary>Highest level the experience table defines.</summary>
@@ -124,6 +127,7 @@ namespace Server.WebAdmin
                 mp = c.CurrentMP,
                 partner = c.Partner?.CharacterName,
                 guild = c.Account?.GuildMember?.Guild?.GuildName,
+                wallet = CurrencyOps.Wallet(c.Account),
                 equipment,
                 inventory,
                 storage,

@@ -340,5 +340,11 @@ namespace Server.Envir.Translations
         public override string FameNeedSpace { get; set; } = "Unable to promote fame, Not enough space in your inventory.";
         public override string CraftingCannotStart { get; set; } = "Unable to craft this recipe. Check its level, gold, ingredients, and inventory space.";
         public override string CraftingInterrupted { get; set; } = "Crafting interrupted.";
+
+        public override string AdminCurrencyGiven { get; set; } = "An administrator gave you {0:#,##0} {1}.{2}";
+        public override string AdminCurrencyTaken { get; set; } = "An administrator took {0:#,##0} {1} from you.{2}";
+        public override string CurrencyNameGold { get; set; } = "";
+        public override string CurrencyNameGameGold { get; set; } = "";
+        public override string CurrencyNameHuntGold { get; set; } = "";
     }
 }

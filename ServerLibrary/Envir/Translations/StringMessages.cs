@@ -368,5 +368,13 @@ namespace Server.Envir
         public abstract string FameNeedSpace { get; set; }
         public abstract string CraftingCannotStart { get; set; }
         public abstract string CraftingInterrupted { get; set; }
+
+        // Web admin currency changes, as the player sees them: {0} amount, {1} currency, {2} the admin's note (may be empty).
+        public abstract string AdminCurrencyGiven { get; set; }
+        public abstract string AdminCurrencyTaken { get; set; }
+        /// <summary>The three standard currencies by name (the database has English names only). Empty: the database name.</summary>
+        public abstract string CurrencyNameGold { get; set; }
+        public abstract string CurrencyNameGameGold { get; set; }
+        public abstract string CurrencyNameHuntGold { get; set; }
     }
 }
