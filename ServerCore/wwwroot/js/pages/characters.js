@@ -136,7 +136,10 @@
         cell.appendChild(el('span', 'equip-slot', t('slot.' + s) === 'slot.' + s ? s : t('slot.' + s)));
         if (i) {
           const a = Ui.dataName('item', i.name, 'a', 'equip-name'); a.href = '#';
-          a.addEventListener('click', e => { e.preventDefault(); ItemEditor.open(itemPanel, i.index, () => loadDetail()); });
+          // the whole cell opens the editor (the link keeps it reachable by keyboard)
+          a.addEventListener('click', e => e.preventDefault());
+          cell.classList.add('clickable');
+          cell.addEventListener('click', () => ItemEditor.open(itemPanel, i.index, () => loadDetail()));
           cell.appendChild(a);
           const meta = [t('chr.itemLevel') + ' ' + number(i.level)];
           if (i.durability) meta.push(t('chr.durability') + ' ' + i.durability);

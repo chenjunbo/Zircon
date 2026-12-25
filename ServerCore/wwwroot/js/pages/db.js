@@ -375,9 +375,9 @@
       btnExportRow.addEventListener('click', () => exportRows([row.index]));
       const confirmBox = el('span', 'db-confirm');
       actions.append(btnApply, btnInsert, btnExportRow, btnDelete, confirmBox);
-      editor.appendChild(actions);
+      // The hint goes above the buttons: the bar is pinned to the bottom of the pop-up and covered anything after it.
       const hint = el('p', 'muted', t('db.stopHint'));
-      editor.appendChild(hint);
+      editor.append(hint, actions);
 
       function showErrors(err) {
         for (const i of inputs) i.err.textContent = '';

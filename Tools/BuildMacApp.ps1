@@ -4,6 +4,8 @@
 #   pwsh Tools/BuildMacApp.ps1 [-Output artifacts/mac] [-Runtimes osx-arm64,osx-x64] [-Version 1.0.0]
 #                              [-ClientData D:\client] [-Server 192.168.1.10[:7000]] [-PatchPort 7100]
 #
+# Launcher-<rid>.tar.gz holds only Launcher.app and FirstRun.command: unpacked into the folder of an earlier package it
+# replaces the Launcher and keeps everything else (Launcher.ini included). -LauncherOnly builds just that file.
 # Zircon-<rid>.tar.gz holds Zircon.app and Launcher.app (the Launcher updates the client from the server's patch).
 # With -Server and -PatchPort it also holds a Launcher.ini whose MacHost is http://server:PatchPort/patch/<rid>/
 # (the server's [Patch] PatchHttpPort and PatchPlatformFolders, with <rid>=artifacts/mac/<rid> as the platform folder).
@@ -23,7 +25,8 @@ param(
     [string]$ClientData = "",
     [string]$Server = "",
     [string[]]$Extra = @(),
-    [int]$PatchPort = 0
+    [int]$PatchPort = 0,
+    [switch]$LauncherOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -215,6 +218,7 @@ function New-MacApp([string]$project, [string]$rid, [string]$appPath, [string]$e
 
 foreach ($rid in $Runtimes) {
     Write-Host "== $rid"
+    if (-not $LauncherOnly) {
     # Zircon.app alone in artifacts/mac/<rid>/ (that folder is the server's patch platform folder); the Launcher beside it.
     $app = Join-Path $Output "$rid/Zircon.app"
     New-MacApp (Join-Path $root "Client/Client.csproj") $rid $app "Zircon" "Legend of Mir 3" "org.zircon.client" @"
@@ -224,12 +228,22 @@ foreach ($rid in $Runtimes) {
     <key>NSLocalNetworkUsageDescription</key>
     <string>Connects to the game server on your local network.</string>
 "@
+    }
     $launcherApp = Join-Path $Output "launcher-$rid/Launcher.app"
     New-MacApp (Join-Path $root "Launcher/Launcher.csproj") $rid $launcherApp "Launcher" "Zircon Launcher" "org.zircon.launcher" @"
 
     <key>NSLocalNetworkUsageDescription</key>
     <string>Downloads game updates from the server on your local network.</string>
 "@
+    $launcherTar = Join-Path $Output "Launcher-$rid.tar.gz"
+    Write-Tar $launcherTar ([System.IO.Compression.CompressionLevel]::Optimal) {
+        param($tar)
+        Add-TarFolder $tar $launcherApp "Launcher.app"
+        Add-TarText $tar "FirstRun.command" $firstRun $true
+    }
+    Write-Host "   $launcherTar"
+    if ($LauncherOnly) { continue }
+
     $launcherIni = $null
     if ($Server -and $PatchPort -gt 0) {
         $launcherIni = "[Patcher]`nMacHost=http://$($Server.Split(':')[0]):$PatchPort/patch/$rid/`n[Launcher]`nCheckOnStart=True`n"

@@ -22,7 +22,7 @@
     const wrap = el('div', 'table-wrap');
     const table = el('table', 'grid');
     const hr = el('tr');
-    for (const h of ['aud.time', 'aud.who', 'aud.ip', 'aud.action', 'aud.result', 'aud.details']) hr.appendChild(el('th', null, t(h)));
+    for (const h of ['aud.time', 'aud.who', 'aud.ip', 'aud.action', 'aud.result', 'aud.details']) hr.appendChild(el('th', h === 'aud.result' ? 'num' : null, t(h)));
     const thead = el('thead'); thead.appendChild(hr);
     const tbody = el('tbody');
     table.append(thead, tbody); wrap.appendChild(table);

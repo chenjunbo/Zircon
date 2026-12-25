@@ -318,6 +318,7 @@
 
       // profile: e-mail, real name, birth date, referral (the old manager's editable columns)
       const prof = actionBlock('acc.profile');
+      prof.classList.add('span2'); // two columns wide, its four fields two by two: the row beside it no longer stretches to a tall empty box
       const pfm = el('div', 'db-form');
       const fld = (label, node) => { const w = el('div', 'db-field'); w.append(el('label', null, t(label)), node); pfm.appendChild(w); return node; };
       const pMail = fld('acc.email', el('input', 'filter')); pMail.value = a.email || '';

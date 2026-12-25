@@ -150,9 +150,8 @@
       const btnDelete = button(t('ud.delete'), 'btn btn-danger');
       const confirmBox = el('span', 'db-confirm');
       bar.append(btnSave, btnDelete, confirmBox);
-      detail.appendChild(bar);
       const result = el('p', 'action-result' + (isError ? ' error' : ''), message || '');
-      detail.appendChild(result);
+      detail.append(result, bar); // the bar is pinned to the bottom of the pop-up: the result goes above it
 
       btnSave.addEventListener('click', async () => {
         const values = {};

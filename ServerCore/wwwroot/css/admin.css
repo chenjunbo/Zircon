@@ -38,6 +38,8 @@ button, input, select { font: inherit; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
 .btn-small { height: 30px; padding: 0 12px; }
+/* next to a select or an input a small button takes their height, so the row lines up */
+.toolbar:has(> select, > .select, > input:not([type=checkbox]):not([type=radio])) > .btn-small { height: 34px; }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
 .field label { font-weight: 600; font-size: 13px; }
@@ -119,7 +121,7 @@ button, input, select { font: inherit; }
 }
 
 /* Dashboard controls (P1-6) */
-.toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } /* labels sit level with the controls next to them */
 .btn-danger { color: var(--bad); border-color: #e3b9b5; }
 .btn-danger:hover { background: #fbeaea; border-color: var(--bad); }
 .action-result { margin: 12px 0 0; min-height: 21px; color: var(--muted); }
@@ -258,6 +260,8 @@ td .check.small { margin-right: 8px; font-size: 12px; }
 ul.plain { list-style: none; padding: 0; margin: 0 0 8px; }
 ul.plain li { padding: 4px 0; }
 .action-box.wide { grid-column: 1 / -1; flex-basis: 100%; }
+@media (min-width: 1100px) { .action-box.span2 { grid-column: span 2; } .action-box.span2 > .db-form { grid-template-columns: 1fr 1fr; } }
+.action-box > .db-form { width: 100%; }
 .actions-inline { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 /* GM commands (P5-13 item 7) */
 .log li.gm-in { color: var(--accent, #2457c5); font-weight: 600; }
@@ -283,6 +287,11 @@ td.error { color: #b42318; }
 .chart-key { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
+th.num { text-align: right; } /* a number column's header sits over its numbers */
+/* a file picker is as tall as the inputs and buttons next to it */
+input[type=file] { height: 34px; padding: 3px 10px 3px 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; }
+input[type=file]::file-selector-button { height: 26px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; cursor: pointer; }
+input[type=file]::file-selector-button:hover { border-color: var(--accent); }
 
 /* Layout pass (2026-12-25): character card and tabs, equipment grid, presence, empty lists, hints */
 .hint { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
@@ -310,6 +319,8 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .equip-cell { display: flex; flex-direction: column; gap: 2px; min-height: 84px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 0; }
 .equip-cell:not(.empty) { background: linear-gradient(#fdfaf6, #faf5ef); border-color: #eadccb; }
 .equip-cell.empty { background: #fafbfc; }
+.equip-cell.clickable { cursor: pointer; transition: border-color .15s; }
+.equip-cell.clickable:hover { border-color: var(--accent); }
 .equip-slot { font-size: 12px; color: var(--muted); }
 .equip-name { font-weight: 500; text-decoration: none; align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .equip-cell.empty .equip-name { color: #b8bec8; font-weight: 400; }
@@ -337,5 +348,6 @@ dialog.modal::backdrop { background: rgba(20, 24, 32, .45); }
 dialog.modal > .panel, dialog.modal > section { border: 0; margin: 0; border-radius: 0; padding: 24px 28px 28px; }
 dialog.modal > .panel > h2:first-child, dialog.modal > .panel > h3:first-child { margin-top: 0; padding-right: 40px; font-size: 18px; }
 .modal-close { position: sticky; top: 12px; float: right; margin: 12px 12px 0 0; width: 32px; height: 32px; padding: 0; font-size: 20px; line-height: 1; z-index: 1; }
-dialog.modal > .detail > .toolbar:not(.search-bar) { position: sticky; bottom: -28px; margin: 16px -28px -28px; padding: 12px 28px; background: var(--surface); border-top: 1px solid var(--border); z-index: 1; }
+/* pinned only when it is the last thing, so it never covers text after it */
+dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky; bottom: -28px; margin: 16px -28px -28px; padding: 12px 28px; background: var(--surface); border-top: 1px solid var(--border); z-index: 1; }
 .grid td.nowrap { white-space: nowrap; }

@@ -148,7 +148,7 @@
       const tb = el('table', 'grid');
       const hr = el('tr');
       const cols = [['t', 'trd.time'], ['players', 'trd.players'], ['playersMax', 'trd.peak'], ['connections', 'trd.connections'], ['cpu', 'trd.cpu'], ['memoryMb', 'trd.memory'], ['loops', 'trd.loops'], ['objects', 'trd.objects'], ['down', 'trd.down'], ['up', 'trd.up']];
-      for (const [, k] of cols) hr.appendChild(el('th', null, t(k)));
+      for (const [c, k] of cols) hr.appendChild(el('th', c === 't' ? null : 'num', t(k))); // headers align with their numbers
       const thead = el('thead'); thead.appendChild(hr);
       const body = el('tbody');
       for (const p of data.points.slice().reverse()) {

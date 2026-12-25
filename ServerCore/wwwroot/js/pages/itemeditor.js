@@ -120,7 +120,7 @@
       tb.append(thead, body); tw.appendChild(tb);
       container.appendChild(tw);
       const totals = Object.entries(it.total);
-      container.appendChild(el('p', 'muted', t('ie.total') + ' ' + (totals.length ? totals.map(([k, v]) => k + ' ' + (v > 0 ? '+' : '') + number(v)).join(' · ') : '–')));
+      container.appendChild(el('p', 'muted', t('ie.total') + ' ' + (totals.length ? totals.map(([k, v]) => DbNames.value('Stat', k) + ' ' + (v > 0 ? '+' : '') + number(v)).join(' · ') : '–')));
       container.appendChild(result);
     }
 
