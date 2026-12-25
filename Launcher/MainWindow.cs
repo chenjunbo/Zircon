@@ -87,7 +87,7 @@ namespace Launcher
             PatchUpdateResult r;
             try { r = await updater.RunAsync(repair); }
             catch (Exception ex) { r = new PatchUpdateResult { Ok = false, Error = ex.Message }; LauncherLog.Write("Update error: " + ex); }
-            LauncherLog.Write(r.Ok ? $"Update: checked {r.Checked}, updated {r.Updated.Count}, failed {r.Failed.Count}{(r.Failed.Count > 0 ? ": " + string.Join("; ", r.Failed.Take(5)) : "")}" : "Update failed: " + r.Error);
+            LauncherLog.Write(r.Ok ? $"Update: checked {r.Checked}, updated {r.Updated.Count}, removed {r.Removed.Count}{(r.RemovalSkipped != null ? " (" + r.RemovalSkipped + ")" : "")}, failed {r.Failed.Count}{(r.Failed.Count > 0 ? ": " + string.Join("; ", r.Failed.Take(5)) : "")}" : "Update failed: " + r.Error);
             _running = false;
             _start.IsEnabled = _repair.IsEnabled = _check.IsEnabled = true;
             if (!r.Ok) { _status.Text = Text.Status_(r.Error); return; }

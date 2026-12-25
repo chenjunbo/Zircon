@@ -123,9 +123,10 @@ namespace Server
             {
                 var result = PatchBuilder.Build(client, output);
                 foreach (string name in result.Changed) Console.WriteLine("  + " + name);
-                foreach (string name in result.Removed) Console.WriteLine("  - " + name + " (no longer in the client folder)");
+                foreach (string name in result.Removed) Console.WriteLine("  - " + name + " (no longer in the client folder; launchers delete it)");
+                foreach (string name in result.Ignored) Console.WriteLine("  x " + name + " (not sent: PatchIgnore)");
                 Console.WriteLine($"{result.Files} files, {result.Changed.Count} compressed ({result.ChangedBytes / 1048576.0:0.0} MB), " +
-                                  $"{result.Removed.Count} removed, patch size {result.TotalCompressedBytes / 1048576.0:0.0} MB, {result.Elapsed.TotalSeconds:0.0}s.");
+                                  $"{result.Removed.Count} removed, {result.Ignored.Count} not sent, patch size {result.TotalCompressedBytes / 1048576.0:0.0} MB, {result.Elapsed.TotalSeconds:0.0}s.");
                 Console.WriteLine($"Put the output folder on the patch web site (the Launcher's Host); {PatchBuilder.ListFileName} is written last.");
                 return 0;
             }

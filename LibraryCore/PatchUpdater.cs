@@ -28,6 +28,10 @@ namespace Library
         public int Checked { get; init; }
         public List<string> Updated { get; } = new();
         public List<string> Failed { get; } = new();
+        /// <summary>Files an earlier update installed that the patch no longer has: deleted.</summary>
+        public List<string> Removed { get; } = new();
+        /// <summary>Set when the patch drops more than half of the files installed before: nothing was deleted (a patch built from the wrong folder?).</summary>
+        public string RemovalSkipped { get; set; }
         /// <summary>Files that were in use (the running launcher's own files) were replaced: start the launcher again.</summary>
         public bool RestartNeeded { get; set; }
     }
@@ -123,7 +127,9 @@ namespace Library
                 return new PatchUpdateResult { Ok = false, Error = "The patch list could not be downloaded: " + ex.Message };
             }
 
-            List<PatchFile> current = repair ? null : PatchBuilder.ReadList(Path.Combine(ClientFolder, VersionFileName));
+            // What earlier updates installed (also when repairing: it says which files are the patch's to remove).
+            List<PatchFile> installed = PatchBuilder.ReadList(Path.Combine(ClientFolder, VersionFileName));
+            List<PatchFile> current = repair ? null : installed;
             var result = new PatchUpdateResult { Ok = true, Checked = live.Count };
             var todo = new List<PatchFile>();
             for (int i = 0; i < live.Count; i++)
@@ -213,6 +219,36 @@ namespace Library
                     file.CheckSum = new byte[8];
                     result.Failed.Add(file.FileName + ": " + ex.Message);
                 }
+            }
+
+            // Files an earlier update installed that the patch no longer lists: removed. Only names from Version.bin (the
+            // patch's own files), never anything else in the client folder; a file in use is moved to .old like an update.
+            // When the patch drops most of what was installed it was probably built from the wrong folder: nothing goes.
+            if (installed != null && live.Count > 0)
+            {
+                var names = new HashSet<string>(live.Select(f => f.FileName), StringComparer.OrdinalIgnoreCase);
+                var gone = installed.Select(f => f.FileName).Where(n => !string.IsNullOrWhiteSpace(n) && !names.Contains(n))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (gone.Count > 0 && gone.Count * 2 > installed.Count)
+                    result.RemovalSkipped = $"the patch no longer has {gone.Count} of the {installed.Count} files installed before; none was deleted";
+                else
+                    foreach (string name in gone)
+                    {
+                        string local = LocalPath(name);
+                        if (local == null || !File.Exists(local)) continue;
+                        try { File.Delete(local); result.Removed.Add(name); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            try
+                            {
+                                File.Move(local, local + ".old", overwrite: true);
+                                oldFiles.Add(Path.GetRelativePath(ClientFolder, local + ".old"));
+                                result.Removed.Add(name);
+                                result.RestartNeeded = true;
+                            }
+                            catch (Exception ex2) when (ex2 is IOException or UnauthorizedAccessException) { result.Failed.Add(name + ": could not be removed: " + ex2.Message); }
+                        }
+                    }
             }
 
             try

@@ -58,6 +58,15 @@
           d.appendChild(pre);
           lastBox.appendChild(d);
         }
+        if (!l.error && l.ignored && l.ignored.length) {
+          const d = el('details');
+          d.appendChild(el('summary', null, t('patch.ignoredFiles', { n: number(l.ignored.length) })));
+          d.appendChild(el('p', 'hint', t('patch.ignoreHint')));
+          const pre = el('pre', 'mail-body');
+          pre.textContent = l.ignored.join('\n');
+          d.appendChild(pre);
+          lastBox.appendChild(d);
+        }
       }
     }
     async function load() {

@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -25,6 +26,66 @@ namespace Library
     /// --build</c>) and from the web admin. The output folder is what goes on the patch web site: <c>PList.Bin</c> plus one
     /// <c>name-with-dashes.gz</c> per file.
     /// </summary>
+    /// <summary>
+    /// Files of the client folder that are not sent to players: <see cref="Defaults"/> (accounts database, database copies, backups,
+    /// logs, settings, the launcher's own bookkeeping) and the lines of <c>PatchIgnore.txt</c> in the client folder, written like
+    /// .gitignore: <c>*.psd</c> (a name in any folder), <c>Tools\</c> (a folder, in any folder), <c>Data\Old\*.Zl</c> (a path from the
+    /// client folder), <c>!Zircon.ini</c> (send it after all), <c>#</c> a comment. The last rule that matches a file decides.
+    /// </summary>
+    public sealed class PatchIgnore
+    {
+        public const string FileName = "PatchIgnore.txt";
+
+        public static readonly string[] Defaults =
+        {
+            "Users.db",          // the server's accounts: never on a player's computer
+            "*.db.*",            // copies of a database (System.db.bak, System.db.upstream, System.db.2019-backup)
+            "*.bak", "*.backup", "*-backup", "*.old", "*.part", "*.tmp",
+            "*.log", "Logs\\", "Chat Logs.txt", "Screenshots\\",
+            "*.ini",             // each player's own settings (Zircon.ini, Launcher.ini): sending one would reset them every update
+            "Version.bin", "PList.Bin", "Patch\\", FileName,
+            "Thumbs.db", ".DS_Store",
+        };
+
+        private readonly List<(Regex Pattern, bool Keep)> _rules = new();
+
+        public PatchIgnore(IEnumerable<string> rules)
+        {
+            foreach (string line in rules)
+            {
+                string rule = line.Trim().Replace('/', '\\');
+                if (rule.Length == 0 || rule.StartsWith("#")) continue;
+                bool keep = rule.StartsWith("!");
+                if (keep) rule = rule.Substring(1).Trim();
+                if (rule.Length == 0) continue;
+                bool folder = rule.EndsWith("\\");
+                rule = rule.TrimEnd('\\').TrimStart('\\');
+                string glob = Regex.Escape(rule).Replace(@"\*\*", ".*").Replace(@"\*", @"[^\\]*").Replace(@"\?", @"[^\\]");
+                bool anchored = rule.Contains('\\');
+                // A folder: everything under it. A name with no folder in it: that name in any folder. Otherwise a path from the client folder.
+                string regex = folder ? (anchored ? "^" : @"(^|.*\\)") + glob + @"\\.*$"
+                             : anchored ? "^" + glob + "$" : @"(^|.*\\)" + glob + "$";
+                _rules.Add((new Regex(regex, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), keep));
+            }
+        }
+
+        /// <summary>The defaults, then the client folder's PatchIgnore.txt when there is one.</summary>
+        public static PatchIgnore For(string clientFolder)
+        {
+            string file = Path.Combine(clientFolder, FileName);
+            return new PatchIgnore(File.Exists(file) ? Defaults.Concat(File.ReadAllLines(file)) : Defaults);
+        }
+
+        /// <summary>True when the file (name inside the client folder, backslashes) is not sent.</summary>
+        public bool Ignores(string relativeName)
+        {
+            bool ignored = false;
+            foreach (var (pattern, keep) in _rules)
+                if (pattern.IsMatch(relativeName)) ignored = !keep;
+            return ignored;
+        }
+    }
+
     public static class PatchBuilder
     {
         public const string ListFileName = "PList.Bin";
@@ -79,12 +140,21 @@ namespace Library
         }
 
         /// <summary>The files of a client folder: name in the client → file.</summary>
-        public static Dictionary<string, string> Sources(string clientFolder)
+        public static Dictionary<string, string> Sources(string clientFolder) => Sources(clientFolder, null);
+
+        /// <summary>The same; the files <see cref="PatchIgnore"/> leaves out go to <paramref name="ignored"/>.</summary>
+        public static Dictionary<string, string> Sources(string clientFolder, List<string> ignored)
         {
             string root = Path.GetFullPath(clientFolder);
+            PatchIgnore ignore = PatchIgnore.For(root);
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
-                map[RelativeName(root, path)] = path;
+            {
+                string name = RelativeName(root, path);
+                if (ignore.Ignores(name)) { ignored?.Add(name); continue; }
+                map[name] = path;
+            }
+            ignored?.Sort(StringComparer.OrdinalIgnoreCase);
             return map;
         }
 
@@ -97,6 +167,7 @@ namespace Library
         {
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             string main = Path.GetFullPath(mainClientFolder);
+            PatchIgnore ignore = PatchIgnore.For(main);
             foreach (string shared in sharedFolders)
             {
                 string clean = shared.Trim().Trim('/', '\\');
@@ -104,7 +175,7 @@ namespace Library
                 string folder = Path.Combine(main, clean.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
                 if (!Directory.Exists(folder)) continue;
                 foreach (string path in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
-                    map[RelativeName(main, path)] = path;
+                    if (!ignore.Ignores(RelativeName(main, path))) map[RelativeName(main, path)] = path;
             }
             foreach (var pair in Sources(platformFolder))
                 map[pair.Key] = pair.Value;
@@ -122,6 +193,8 @@ namespace Library
             public List<string> Changed { get; } = new();
             /// <summary>Files in the old list that are no longer in the client folder (their .gz is left; the new list no longer has them).</summary>
             public List<string> Removed { get; } = new();
+            /// <summary>Files of the client folder left out of the patch (<see cref="PatchIgnore"/>).</summary>
+            public List<string> Ignored { get; } = new();
             public long ChangedBytes { get; set; }
             public long TotalCompressedBytes { get; set; }
             public TimeSpan Elapsed { get; set; }
@@ -137,7 +210,10 @@ namespace Library
             if (!Directory.Exists(clientFolder)) throw new DirectoryNotFoundException($"Client folder not found: {clientFolder}");
             string root = Path.GetFullPath(clientFolder), output = Path.GetFullPath(outputFolder);
             if (IsInside(output, root)) throw new ArgumentException("The output folder must not be inside the client folder.");
-            return Build(Sources(root), output, progress);
+            var ignored = new List<string>();
+            Result result = Build(Sources(root, ignored), output, progress);
+            result.Ignored.AddRange(ignored);
+            return result;
         }
 
         /// <summary>The same for a list of files (name in the client → file), e.g. <see cref="PlatformSources"/>.</summary>

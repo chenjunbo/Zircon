@@ -49,7 +49,8 @@ namespace PatchManager
                         var result = PatchBuilder.Build(args[1], args[2]);
                         foreach (string name in result.Changed) Console.WriteLine("  + " + name);
                         foreach (string name in result.Removed) Console.WriteLine("  - " + name);
-                        Console.WriteLine($"{result.Files} files, {result.Changed.Count} compressed, {result.Removed.Count} removed.");
+                        foreach (string name in result.Ignored) Console.WriteLine("  x " + name + " (not sent)");
+                        Console.WriteLine($"{result.Files} files, {result.Changed.Count} compressed, {result.Removed.Count} removed, {result.Ignored.Count} not sent.");
                         return 0;
                     }
                     catch (Exception ex)

@@ -1,6 +1,6 @@
 // T-FORKART (P2-14): the client draws the fork's (zircon-legend) monster looks, MonsterImage 2000+, as the fork client does.
 // Reads the fork region of Client/Models/MonsterObject.cs, then checks each look against the art:
-//   ForkArtChecks [official client folder] [fork client folder]
+//   ForkArtChecks [official client folder] [fork client folder] [fork patch folder]
 // Libraries in Data\Fork\ come from the fork client's Data\; every other library from the official client, and its art
 // at the shape used must be the fork's (same images) or the monster would look different from the fork.
 using System.Text.RegularExpressions;
@@ -18,6 +18,7 @@ string repo = AppContext.BaseDirectory;
 while (!File.Exists(Path.Combine(repo, "Zircon Server.sln"))) repo = Path.GetDirectoryName(repo.TrimEnd(Path.DirectorySeparatorChar))!;
 string official = args.Length > 0 ? args[0] : @"D:\code\ZirconTestData\client-latest";
 string fork = args.Length > 1 ? args[1] : @"D:\code\ZirconTestData\fork-client";
+string patch = args.Length > 2 ? args[2] : @"D:\code\ZirconTestData\fork-patch"; // Tools/BuildForkPatch.ps1's output
 
 string source = File.ReadAllText(Path.Combine(repo, "Client", "Models", "MonsterObject.cs"));
 int start = source.IndexOf("#region Fork (zircon-legend) monsters"), end = source.IndexOf("#endregion", start);
@@ -75,6 +76,7 @@ else
     var notDrawable = new List<string>();
     foreach (var c in cases)
     {
+        if (c.Image == MonsterImage.Yuehe06) continue; // drawn here (Tools/PangolinArt), checked below
         var frames = new Dictionary<MirAnimation, Frame>(FrameSet.DefaultMonster);
         if (FramesOf(c) is { } set)
             foreach (var f in set) frames[f.Key] = f.Value;
@@ -101,9 +103,31 @@ else
     }
     Console.WriteLine("  info looks the fork client cannot draw either: " + (notDrawable.Count == 0 ? "none" : string.Join("; ", notDrawable)));
     Check(notDrawable.Count == 0, "every drawn fork look has art");
-    var yuehe = cases.Where(c => c.Image is MonsterImage.Yuehe05 or MonsterImage.Yuehe06).ToList();
-    Check(yuehe.Count == 2 && yuehe.All(c => c.Library == LibraryFile.Mon_31 && c.Shape == 5),
-          "月河穿山甲 (Yuehe06), whose Mon-31 shape 6 no client has, borrows 月河红爬虾 (shape 5), decision #28");
+    // 月河穿山甲 (Yuehe06): the fork drew Mon-31 shape 6, which no client has; Tools/PangolinArt draws it into
+    // Data\ForkMon-31.Zl, the fallback of the official Mon-31 (decision #28).
+    var pangolin = cases.Single(c => c.Image == MonsterImage.Yuehe06);
+    Check(pangolin.Library == LibraryFile.Mon_31 && pangolin.Shape == 6 && pangolin.Frames == null && cases.Single(c => c.Image == MonsterImage.Yuehe05).Shape == 5,
+          "月河穿山甲 (Yuehe06) is Mon-31 shape 6 as in the fork, with the default monster frames; 月河红爬虾 stays shape 5");
+    var officialMon31 = Load(Path.Combine(official, "Data", "Mon-31.Zl"))!;
+    Check(Enumerable.Range(6000, 1000).All(i => Img(officialMon31, i) == null), "the official Mon-31 has nothing at shape 6 (the drawn pangolin hides nothing)");
+    string drawn = Path.Combine(patch, "Data", "ForkMon-31.Zl");
+    if (!File.Exists(drawn)) Check(false, $"the drawn pangolin is in the fork patch ({drawn}; run Tools/BuildForkPatch.ps1)");
+    else
+    {
+        var art = Load(drawn)!;
+        var mon31 = new MirLibrary(Path.Combine(official, "Data", "Mon-31.Zl")) { Fallback = new MirLibrary(drawn) };
+        var want = new[] { MirAnimation.Standing, MirAnimation.Walking, MirAnimation.Combat1, MirAnimation.Struck, MirAnimation.Die, MirAnimation.Dead }
+            .SelectMany(a => Enumerable.Range(0, 8).SelectMany(d => Enumerable.Range(0, FrameSet.DefaultMonster[a].FrameCount).Select(f => 6000 + FrameSet.DefaultMonster[a].StartIndex + d * FrameSet.DefaultMonster[a].OffSet + f)))
+            .Distinct().ToList();
+        var holes = want.Where(i => !mon31.HasImage(i) || mon31.GetSize(i).Width <= 0).ToList();
+        Check(holes.Count == 0, $"月河穿山甲: Mon-31 + ForkMon-31 draw every frame of stand, walk, attack, struck, die and dead in 8 directions ({want.Count})" + (holes.Count > 0 ? ": missing " + string.Join(", ", holes.Take(5)) : ""));
+        var others = Enumerable.Range(0, art.Images.Length).Where(i => Img(art, i) != null && !want.Contains(i)).ToList();
+        Check(others.Count == 0 && want.All(i => Img(art, i) is { } im && im.Width % 4 == 0 && im.Height % 4 == 0 && im.Width <= 200 && im.Height <= 200),
+              "ForkMon-31.Zl holds only those frames, in 4x4 blocks, each at most 200x200 (about the size of the other 月河 monsters)");
+        Check(Enumerable.Range(0, 6000).All(i => mon31.GetSize(i) == (Img(officialMon31, i) is { } o ? new System.Drawing.Size(o.Width, o.Height) : mon31.GetSize(i))),
+              "the other Mon-31 monsters still come from the official file");
+        mon31.Dispose();
+    }
 
     // #27: Data\ForkX.Zl next to Data\X.Zl is X's fallback: the images the official X lacks come from the fork's X,
     // the ones both have stay official. The six libraries where the fork has images the official one lacks:

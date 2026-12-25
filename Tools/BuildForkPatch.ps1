@@ -26,7 +26,12 @@ foreach ($name in 'Equip', 'Ground', 'MiniMap', 'GameInter', 'CBIcons', 'MonMagi
     Copy-Item (Join-Path $ForkClient "Data\$name.Zl") (Join-Path $Out "Data\Fork$name.Zl")
 }
 
-# 3. Maps the official client does not have, and the fork's changed 15.map (it replaces the official one: the fork
+# 3. 月河穿山甲 (Yuehe06): no client ever had its art (Mon-31 shape 6); Tools/PangolinArt draws it into ForkMon-31.Zl, the
+#    official Mon-31's fallback.
+dotnet run --project (Join-Path $PSScriptRoot 'PangolinArt') -- (Join-Path $Out 'Data\ForkMon-31.Zl')
+if ($LASTEXITCODE -ne 0) { throw "Tools/PangolinArt failed" }
+
+# 4. Maps the official client does not have, and the fork's changed 15.map (it replaces the official one: the fork
 #    database's NPCs and spawns on map 15 are placed for it).
 $official = @{}
 Get-ChildItem (Join-Path $OfficialClient 'Map') -File | ForEach-Object { $official[$_.Name.ToLowerInvariant()] = $true }
@@ -37,4 +42,4 @@ Get-ChildItem (Join-Path $ForkClient 'Map') -File | Where-Object { -not $officia
 }
 
 $size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
-Write-Output ("Fork patch in {0}: 4 monster libraries, 6 fallback libraries, {1} maps, {2:N0} MB" -f $Out, $maps, $size)
+Write-Output ("Fork patch in {0}: 4 monster libraries, 6 fallback libraries, the drawn pangolin, {1} maps, {2:N0} MB" -f $Out, $maps, $size)

@@ -87,11 +87,40 @@ try
     }
 
     await LauncherChecks();
+    IgnoreChecks();
 }
 finally
 {
     try { Directory.Delete(work, true); } catch { }
 }
+// What the patch does not send to players (PatchIgnore: defaults and the client folder's PatchIgnore.txt).
+void IgnoreChecks()
+{
+    string src = Path.Combine(work, "isrc"), site = Path.Combine(work, "isite");
+    void Make(string rel) { string path = Path.Combine(src, rel.Replace('\\', Path.DirectorySeparatorChar)); Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, rel); }
+    foreach (string f in new[] { "Zircon.exe", "Data\\System.db", "Data\\Interface.Zl", "Map\\0.map", "Users.db", "Data\\System.db.upstream", "Data\\System.db.2019-backup",
+                                 "Data\\Old.bak", "Zircon.ini", "Launcher.ini", "Logs\\2026.txt", "Error.log", "Chat Logs.txt", "Screenshots\\a.png", "Version.bin", "Thumbs.db",
+                                 "Art\\x.psd", "Tools\\a.exe", "Data\\Tools\\b.txt", "Data\\Old\\c.Zl", "Data\\Old\\keep.txt", "Default.ini" })
+        Make(f);
+    File.WriteAllLines(Path.Combine(src, PatchIgnore.FileName), new[] { "# local rules", "*.psd", "Tools/", "Data/Old/*.Zl", "!Default.ini", "" });
+    var result = PatchBuilder.Build(src, site);
+    var sent = PatchBuilder.ReadList(Path.Combine(site, PatchBuilder.ListFileName)).Select(f => f.FileName).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+    var expected = new[] { "Data\\Interface.Zl", "Data\\Old\\keep.txt", "Data\\System.db", "Default.ini", "Map\\0.map", "Zircon.exe" };
+    Check(sent.SequenceEqual(expected), $"the patch sends the game files only ({string.Join(", ", sent)})");
+    Check(result.Ignored.Count == 17 && result.Ignored.Contains("Users.db") && result.Ignored.Contains("Data\\System.db.upstream") && result.Ignored.Contains("Zircon.ini")
+          && result.Ignored.Contains("Data\\Tools\\b.txt") && result.Ignored.Contains(PatchIgnore.FileName) && !result.Ignored.Contains("Default.ini"),
+          $"the files left out are listed ({result.Ignored.Count}: {string.Join(", ", result.Ignored)})");
+    Check(!File.Exists(Path.Combine(site, "Users.db.gz")) && !File.Exists(Path.Combine(site, "Zircon.ini.gz")), "nothing left out is compressed onto the patch site");
+
+    var platform = PatchBuilder.PlatformSources(src, new[] { "Data" }, Path.Combine(src, "Map"));
+    Check(platform.ContainsKey("Data\\System.db") && !platform.ContainsKey("Data\\System.db.upstream") && !platform.ContainsKey("Data\\Old\\c.Zl"),
+          "another system's patch leaves the same files out of the shared folders");
+
+    var rules = new PatchIgnore(new[] { "a/b/", "*.x", "!keep.x", "c?.txt" });
+    Check(rules.Ignores("a\\b\\c.Zl") && !rules.Ignores("z\\a\\b\\c.Zl") && rules.Ignores("q\\w.X") && !rules.Ignores("keep.x") && rules.Ignores("c1.txt") && !rules.Ignores("c12.txt"),
+          "rules: a folder path from the client folder, a name in any folder (any case), ! sends it after all, ? one character");
+}
+
 // P3-1: the new launcher's update (LibraryCore/PatchUpdater) against a patch the builder made.
 async Task LauncherChecks()
 {
@@ -174,6 +203,32 @@ async Task LauncherChecks()
     Check(r.Ok && r.Failed.Count == 2 && !File.Exists(Path.Combine(work, "outside.txt")) && New().LocalPath("..\\outside.txt") == null && New().LocalPath("Data\\Small.txt") != null,
           "list entries outside the client folder are refused and not written");
     PatchBuilder.Build(src, site);
+
+    // Files dropped from the patch are deleted on the player's computer; the player's own files are not.
+    File.WriteAllText(Path.Combine(src, "Data", "Extra.txt"), "extra");
+    PatchBuilder.Build(src, site);
+    await New().RunAsync(false);
+    File.WriteAllText(Path.Combine(game, "Mine.txt"), "the player's own file");
+    File.Delete(Path.Combine(src, "Data", "Extra.txt"));
+    var built = PatchBuilder.Build(src, site);
+    r = await New().RunAsync(false);
+    Check(built.Removed.SequenceEqual(new[] { "Data\\Extra.txt" }) && r.Ok && r.Removed.SequenceEqual(new[] { "Data\\Extra.txt" }) && !File.Exists(Path.Combine(game, "Data", "Extra.txt"))
+          && File.Exists(Path.Combine(game, "Mine.txt")) && Same("Zircon.exe") && r.RemovalSkipped == null,
+          $"a file dropped from the patch is deleted by the next update; files the patch never had stay ({string.Join(",", r.Removed)})");
+    r = await New().RunAsync(true);
+    Check(r.Ok && r.Removed.Count == 0 && File.Exists(Path.Combine(game, "Mine.txt")), "repair deletes nothing more");
+
+    // A patch built from the wrong folder (it drops most files) deletes nothing.
+    string wrong = Path.Combine(work, "lwrong");
+    Directory.CreateDirectory(wrong);
+    File.WriteAllText(Path.Combine(wrong, "Zircon.exe"), "game v2");
+    PatchBuilder.Build(wrong, site);
+    r = await New().RunAsync(false);
+    Check(r.Ok && r.Removed.Count == 0 && r.RemovalSkipped != null && Same(Path.Combine("Data", "Big.Zl")) && Same(Path.Combine("Data", "Small.txt")),
+          $"a patch that drops most installed files deletes none of them ({r.RemovalSkipped})");
+    PatchBuilder.Build(src, site);
+    r = await New().RunAsync(false);
+    Check(r.Ok && r.Removed.Count == 0 && Same(Path.Combine("Data", "Big.Zl")), "the right patch again: nothing to delete");
 
     var down = await new PatchUpdater { ClientFolder = game, Host = "http://patch.test/missing/", Handler = handler }.RunAsync(false);
     Check(!down.Ok && down.Error.StartsWith("The patch list could not be downloaded"), $"no list on the site: an error, nothing changed ({down.Error})");

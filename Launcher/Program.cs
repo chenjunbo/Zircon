@@ -129,9 +129,11 @@ namespace Launcher
             string last = null;
             updater.Progress += p => { if (p.Status != last) { last = p.Status; Console.WriteLine(p.Status + (p.Total > 0 ? $" ({p.Done}/{p.Total} bytes)" : "")); } };
             PatchUpdateResult r = await updater.RunAsync(repair);
-            LauncherLog.Write(r.Ok ? $"Update: checked {r.Checked}, updated {r.Updated.Count}, failed {r.Failed.Count}" : "Update failed: " + r.Error);
+            LauncherLog.Write(r.Ok ? $"Update: checked {r.Checked}, updated {r.Updated.Count}, removed {r.Removed.Count}, failed {r.Failed.Count}" : "Update failed: " + r.Error);
             if (!r.Ok) { Console.Error.WriteLine(r.Error); return 1; }
-            Console.WriteLine($"Checked {r.Checked} file(s), updated {r.Updated.Count}, failed {r.Failed.Count}.");
+            Console.WriteLine($"Checked {r.Checked} file(s), updated {r.Updated.Count}, removed {r.Removed.Count}, failed {r.Failed.Count}.");
+            foreach (string f in r.Removed) Console.WriteLine("Removed: " + f);
+            if (r.RemovalSkipped != null) Console.WriteLine("Nothing removed: " + r.RemovalSkipped);
             foreach (string f in r.Failed) Console.Error.WriteLine("Failed: " + f);
             if (r.RestartNeeded) { Console.WriteLine("The launcher's own files were updated: start it again."); return 3; }
             return r.Failed.Count == 0 ? 0 : 1;

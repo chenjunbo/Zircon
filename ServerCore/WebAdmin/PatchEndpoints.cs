@@ -113,7 +113,7 @@ namespace Server.WebAdmin
                 last = last == null ? null : new
                 {
                     started = last.Started, finished = last.Finished, by = last.By, error = last.Error,
-                    files = last.Result?.Files, changed = last.Result?.Changed, removed = last.Result?.Removed,
+                    files = last.Result?.Files, changed = last.Result?.Changed, removed = last.Result?.Removed, ignored = last.Result?.Ignored,
                     changedBytes = last.Result?.ChangedBytes, platforms = last.Platforms, seconds = last.Result == null ? (double?)null : Math.Round(last.Result.Elapsed.TotalSeconds, 1),
                 },
             });
