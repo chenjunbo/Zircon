@@ -135,11 +135,18 @@ namespace Client
 
             RenderingPipelineManager.RunMessageLoop(CEnvir.GameLoop);
 
+            // Settings first: what follows talks to native code (renderer, sound) and on the Mac a crash there ended the program
+            // before Main wrote Zircon.ini. Each step is logged, so a client log shows where an exit stopped.
+            ClientLog.Write("Closing: game loop ended");
+            Config.Save("closing");
             CEnvir.Session?.Save(true);
             CEnvir.Unload();
+            ClientLog.Write("Closing: renderer");
             RenderingPipelineManager.Shutdown();
+            ClientLog.Write("Closing: sound");
             DXSoundManager.Unload();
             sdlWindow?.Dispose();
+            ClientLog.Write("Closing: done");
         }
 
 #if WINDOWS

@@ -322,6 +322,13 @@ namespace Client.Scenes.Views
             ScrollBar.MaxValue = _historyHeight;
         }
 
+        /// <summary>
+        /// Which chat windows show an announcement (the welcome, a GM notice). Upstream put it in every window, so the default
+        /// layout showed the welcome twice: in the chat window above the chat box and in the system window at the bottom right.
+        /// Now only windows that show system messages; when none does, every window (an announcement is never lost).
+        /// </summary>
+        public static bool ShowsAnnouncement(bool thisShowsSystem, bool anyShowsSystem) => thisShowsSystem || !anyShowsSystem;
+
         public void ReceiveChat(string message, MessageType type, List<ClientUserItem> linkedItems)
         {
             if (Panel == null) return;
@@ -329,6 +336,7 @@ namespace Client.Scenes.Views
             switch (type)
             {
                 case MessageType.Announcement:
+                    if (!ShowsAnnouncement(Panel.SystemCheckBox.Checked, Tabs.Any(t => t.Panel != null && t.Panel.SystemCheckBox.Checked))) return;
                     break;
                 case MessageType.Normal:
                     if (!Panel.LocalCheckBox.Checked) return;

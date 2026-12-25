@@ -10,6 +10,25 @@ namespace Client.Envir
     {
         public static readonly Size IntroSceneSize = new Size(1024, 768);
 
+        /// <summary>
+        /// Writes Zircon.ini now. It used to be written only after the window closed and everything was shut down: on the Mac a
+        /// crash in that shutdown (the renderer, sound) or the system ending the program lost every setting changed in the
+        /// session, "remember account" included. Called when a setting that matters changes and as soon as the game loop ends.
+        /// </summary>
+        public static void Save(string why)
+        {
+            try
+            {
+                ConfigReader.Save(typeof(Config).Assembly);
+                ClientLog.Write("Settings saved (" + why + ")");
+            }
+            catch (Exception ex)
+            {
+                ClientLog.Write("Settings could not be saved (" + why + "): " + ex.Message);
+            }
+        }
+
+
         public const string DefaultIPAddress = "127.0.0.1";
         public const int DefaultPort = 7000;
 

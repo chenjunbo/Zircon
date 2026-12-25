@@ -580,6 +580,7 @@ namespace Client.Envir
                         Config.RememberedEMail = login.LoginBox.EMailTextBox.TextBox.Text;
                         Config.RememberedPassword = login.LoginBox.PasswordTextBox.TextBox.Text;
                     }
+                    Config.Save("logged in");
 
                     login.Dispose();
                     DXSoundManager.Stop(SoundIndex.LoginScene2);

@@ -214,5 +214,51 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(holes.Count == 0, $"interface text: Chinese and English use the same placeholders{(holes.Count == 0 ? "" : "; differ: " + string.Join(", ", holes.Take(8)))}");
     Console.WriteLine($"  note: {untranslated.Count} texts are the same in both languages{(untranslated.Count == 0 ? "" : " (" + string.Join(", ", untranslated.Take(12)) + ")")}");
 }
+// Announcements (the welcome): only chat windows that show system messages, else all of them. The default layout has a chat
+// window above the chat box (system off) and a system window at the bottom right (system on): the welcome once, not twice.
+{
+    bool chatWindow = Client.Scenes.Views.ChatTab.ShowsAnnouncement(false, true), systemWindow = Client.Scenes.Views.ChatTab.ShowsAnnouncement(true, true);
+    Check(!chatWindow && systemWindow, "announcement: default layout shows the welcome only in the system window, not again above the chat box");
+    Check(Client.Scenes.Views.ChatTab.ShowsAnnouncement(false, false), "announcement: with no window showing system messages, every window still shows it");
+}
+
+// "Remember account": Zircon.ini is written when it matters, not only at the end of a clean exit (on the Mac the program
+// could end in the renderer's shutdown before that, and the remembered account was gone the next time).
+{
+    string before = System.IO.Directory.GetCurrentDirectory();
+    string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ZirconConfigCheck-" + Guid.NewGuid().ToString("N"));
+    System.IO.Directory.CreateDirectory(dir);
+    // Zircon.ini lives in the program's folder (next to Zircon.app on the Mac): keep whatever is there and put it back.
+    string ini = Library.ConfigReader.AdjustPath(@".\Zircon.ini", typeof(Client.Envir.Config).Assembly);
+    byte[] kept = System.IO.File.Exists(ini) ? System.IO.File.ReadAllBytes(ini) : null;
+    try
+    {
+        System.IO.Directory.SetCurrentDirectory(dir);
+        Library.ConfigReader.Load(typeof(Client.Envir.Config).Assembly); // as the client does first thing at start
+        Client.Envir.Config.RememberDetails = true;
+        Client.Envir.Config.RememberedEMail = "someone@example.test";
+        Client.Envir.Config.RememberedPassword = "not-a-real-one";
+        Client.Envir.Config.Save("logged in");
+        // As if the program ended right here: read the file back the way the next start does.
+        Client.Envir.Config.RememberDetails = false; Client.Envir.Config.RememberedEMail = ""; Client.Envir.Config.RememberedPassword = "";
+        Library.ConfigReader.Load(typeof(Client.Envir.Config).Assembly);
+        Check(System.IO.File.Exists(ini) && Client.Envir.Config.RememberDetails
+              && Client.Envir.Config.RememberedEMail == "someone@example.test" && Client.Envir.Config.RememberedPassword == "not-a-real-one",
+              "remember account: saved at login, read back on the next start even if the program never reached its normal exit");
+        string log = System.IO.File.ReadAllText(Client.Envir.ClientLog.CurrentFile);
+        Check(log.Contains("Settings saved (logged in)"), "remember account: the client log says when settings were saved" + (log.Contains("Settings saved (logged in)") ? "" : " — log: " + log.Trim().Replace("\n", " | ")));
+        string program = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/Program.cs"));
+        int save = program.IndexOf("Config.Save(\"closing\")", StringComparison.Ordinal), shut = program.IndexOf("RenderingPipelineManager.Shutdown();", StringComparison.Ordinal);
+        Check(save > 0 && shut > save, "settings are written before the renderer and sound shut down (a crash there no longer loses them)");
+    }
+    finally
+    {
+        Client.Envir.Config.RememberDetails = false; Client.Envir.Config.RememberedEMail = ""; Client.Envir.Config.RememberedPassword = "";
+        System.IO.Directory.SetCurrentDirectory(before);
+        if (kept != null) System.IO.File.WriteAllBytes(ini, kept); else System.IO.File.Delete(ini);
+        try { System.IO.Directory.Delete(dir, true); } catch { }
+    }
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

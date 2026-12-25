@@ -908,7 +908,12 @@ namespace Client.Scenes
                     Checked = Config.RememberDetails,
                 };
                 RememberCheckBox.Location = new Point(NewAccountButton.Location.X + 5, 38);
-                RememberCheckBox.CheckedChanged += (o, e) => Config.RememberDetails = RememberCheckBox.Checked;
+                RememberCheckBox.CheckedChanged += (o, e) =>
+                {
+                    Config.RememberDetails = RememberCheckBox.Checked;
+                    if (!Config.RememberDetails) { Config.RememberedEMail = string.Empty; Config.RememberedPassword = string.Empty; } // unticked: forget them now
+                    Config.Save("remember account " + (Config.RememberDetails ? "on" : "off"));
+                };
 
                 ForgotPasswordLabel = new DXLabel()
                 {
