@@ -43,8 +43,16 @@
   }
 
   // A row's display name in the interface language (the name fields themselves stay as stored).
-  const NAME_KIND = { ItemInfo: 'item', MonsterInfo: 'monster', MapInfo: 'map', NPCInfo: 'npc', MagicInfo: 'magic', QuestInfo: 'quest' };
-  const rowLabel = (type, label) => NAME_KIND[type] ? Names[NAME_KIND[type]](label) : Names.any(label);
+  const NAME_KIND = { ItemInfo: 'item', MonsterInfo: 'monster', MapInfo: 'map', NPCInfo: 'npc', MagicInfo: 'magic', QuestInfo: 'quest', CastleInfo: 'castle', InstanceInfo: 'instance' };
+  const rowLabel = (type, label) => {
+    const m = /^(.*?)( #\d+)$/.exec(label || ''); // some labels end in " #<index>" (a store entry names its item)
+    if (m) return rowLabel(type, m[1]) + m[2];
+    if (NAME_KIND[type]) return Names[NAME_KIND[type]](label);
+    const any = Names.any(label);
+    if (any !== label || !label) return any;
+    const r = /^(.+?) - (.+)$/.exec(label); // a map region: "<map> - <region>"
+    return r && Names.map(r[1]) !== r[1] ? Names.map(r[1]) + ' - ' + r[2] : label;
+  };
 
   function display(f, v) {
     if (v === null || v === undefined || v === '') return '–';
@@ -111,7 +119,9 @@
     panel.append(whereNote, summary, wrap, pager);
     const editor = el('section', 'panel detail');
     editor.hidden = true;
-    root.append(panel, editor);
+    // The row editor is a pop-up window; closing it leaves the row selected in the list but drops it from the address.
+    root.append(panel, Ui.asDialog(editor, () => { if (type) history.replaceState(null, '', hashFor(type, null, where)); }));
+    let editorMsg = null; // the message line inside the pop-up (the page's own one is behind it)
 
     let type = route.type, where = route.where, schema = null, page = 1, sort = null, desc = false, selected = route.index;
 
@@ -119,6 +129,7 @@
       message.hidden = !text;
       message.className = 'notice ' + (kind === 'error' ? 'notice-error' : 'notice-info');
       message.textContent = text || '';
+      if (editorMsg) { editorMsg.hidden = message.hidden; editorMsg.className = message.className; editorMsg.textContent = message.textContent; }
     }
 
     function paintStatus(s) {
@@ -185,7 +196,7 @@
             const num = f.kind === 'int' || f.kind === 'decimal' || f.kind === 'float';
             tr.appendChild(el('td', num ? 'num' : null, display(f, row[f.name])));
           }
-          const open = () => { selected = row.index; history.replaceState(null, '', hashFor(type, row.index, where)); tbody.querySelectorAll('tr').forEach(x => x.classList.toggle('selected', x === tr)); openRow(row.index); };
+          const open = () => { say(null); selected = row.index; history.replaceState(null, '', hashFor(type, row.index, where)); tbody.querySelectorAll('tr').forEach(x => x.classList.toggle('selected', x === tr)); openRow(row.index); };
           tr.addEventListener('click', open);
           tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
           tbody.appendChild(tr);
@@ -296,9 +307,12 @@
       try { d = await Api.get('api/db/' + type + '/' + index); }
       catch (err) { editor.hidden = false; editor.textContent = Api.errorText(err); return; }
       editor.textContent = '';
+      editorMsg = el('div', message.className); editorMsg.hidden = message.hidden; editorMsg.textContent = message.textContent;
       editor.hidden = false;
       const row = d.row;
-      editor.appendChild(el('h2', null, DbNames.table(type) + ' #' + row.index + ' · ' + row.label));
+      const heading = el('h2', null, DbNames.table(type) + ' #' + row.index + ' · ' + rowLabel(type, row.label));
+      if (rowLabel(type, row.label) !== row.label) heading.title = row.label;
+      editor.append(heading, editorMsg);
 
       const form = el('div', 'db-form');
       const inputs = [];

@@ -96,7 +96,10 @@
 
     const detail = el('section', 'panel detail');
     detail.hidden = true;
-    root.appendChild(detail);
+    root.appendChild(Ui.asDialog(detail, () => {
+      selected = null; builtFor = null;
+      root.querySelectorAll('tr.selected').forEach(r => r.classList.remove('selected'));
+    }));
 
     let selected = null, rows = [];
 

@@ -56,6 +56,8 @@ var dictionary = new SortedDictionary<string, Dictionary<string, string>>
     ["npc"] = Match(s => s.GetCollection<NPCInfo>().Binding, n => n.NPCName,
                     n => (n.Region?.Map?.FileName?.ToLowerInvariant(), n.Region?.PointList?.FirstOrDefault()), n => n.Index),
     ["quest"] = Match(s => s.GetCollection<QuestInfo>().Binding, q => q.QuestName, q => q.Index, q => q.Index),
+    ["castle"] = Match(s => s.GetCollection<CastleInfo>().Binding, c => c.Name, c => c.Index, c => c.Index),
+    ["instance"] = Match(s => s.GetCollection<InstanceInfo>().Binding, x => x.Name, x => x.Index, x => x.Index),
     ["item"] = Match(s => s.GetCollection<ItemInfo>().Binding, i => i.ItemName, i => (i.ItemType, i.Image, i.Shape, i.RequiredType, i.RequiredAmount), i => i.Index),
 };
 var translated = dictionary.Keys.ToDictionary(k => k, _ => new SortedSet<string>(StringComparer.Ordinal));
@@ -90,6 +92,8 @@ foreach (var m in official.GetCollection<MonsterInfo>().Binding) if (!string.IsN
 foreach (var n in official.GetCollection<NPCInfo>().Binding) if (!string.IsNullOrWhiteSpace(n.NPCName) && Resolve("npc", n.NPCName) == null) left.Add("npc: " + n.NPCName);
 foreach (var m in official.GetCollection<MapInfo>().Binding) if (!string.IsNullOrWhiteSpace(m.Description) && Resolve("map", m.Description) == null) left.Add("map: " + m.Description);
 foreach (var q in official.GetCollection<QuestInfo>().Binding) if (!string.IsNullOrWhiteSpace(q.QuestName) && Resolve("quest", q.QuestName) == null) left.Add("quest: " + q.QuestName);
+foreach (var c in official.GetCollection<CastleInfo>().Binding) if (!string.IsNullOrWhiteSpace(c.Name) && Resolve("castle", c.Name) == null) left.Add("castle: " + c.Name);
+foreach (var x in official.GetCollection<InstanceInfo>().Binding) if (!string.IsNullOrWhiteSpace(x.Name) && Resolve("instance", x.Name) == null) left.Add("instance: " + x.Name);
 
 var output = new JsonObject
 {

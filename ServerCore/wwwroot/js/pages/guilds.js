@@ -60,7 +60,10 @@
 
     const detail = el('section', 'panel detail');
     detail.hidden = true;
-    root.appendChild(detail);
+    root.appendChild(Ui.asDialog(detail, () => {
+      selected = null; history.replaceState(null, '', '#/guilds');
+      root.querySelectorAll('tr.selected').forEach(r => r.classList.remove('selected'));
+    }));
 
     let page = 1;
     let selected = Number((location.hash.match(/^#\/guilds\/(\d+)/) || [])[1]) || null;
@@ -75,7 +78,7 @@
           tr.tabIndex = 0;
           tr.classList.toggle('selected', selected === g.index);
           tr.append(el('td', 'strong', g.name), el('td', 'num', number(g.level)), el('td', 'num', number(g.members) + ' / ' + number(g.memberLimit)),
-            el('td', 'num', number(g.online)), el('td', 'num', number(g.funds)), el('td', null, g.leader || '–'), el('td', null, g.castle || '–'));
+            el('td', 'num', number(g.online)), el('td', 'num', number(g.funds)), el('td', null, g.leader || '–'), el('td', null, g.castle ? Names.castle(g.castle) : '–'));
           const open = () => { selected = g.index; for (const x of tbody.children) x.classList.remove('selected'); tr.classList.add('selected'); history.replaceState(null, '', '#/guilds/' + g.index); loadDetail(); };
           tr.addEventListener('click', open);
           tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
@@ -108,7 +111,7 @@
       const g = d.guild;
       detail.hidden = false;
       detail.textContent = '';
-      detail.appendChild(el('h2', null, g.name + (g.castle ? ' · ' + g.castle : '')));
+      detail.appendChild(el('h2', null, g.name + (g.castle ? ' · ' + Names.castle(g.castle) : '')));
       const result = el('p', 'action-result', message || '');
 
       async function call(method, path, payload, okText) {
@@ -207,7 +210,7 @@
       // Storage and wars
       detail.appendChild(el('h3', null, t('gld.items', { n: d.items.length, m: d.storageSize })));
       const items = el('p', 'badges');
-      for (const i of d.items) items.appendChild(el('span', 'badge', i.name + (i.count > 1 ? ' ×' + number(i.count) : '')));
+      for (const i of d.items) items.appendChild(el('span', 'badge', Names.item(i.name) + (i.count > 1 ? ' ×' + number(i.count) : '')));
       if (!d.items.length) items.appendChild(el('span', 'muted', t('gld.noItems')));
       detail.appendChild(items);
       detail.appendChild(el('h3', null, t('gld.wars')));

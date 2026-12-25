@@ -116,7 +116,7 @@
       const rows = [];
       for (const m of r.items) {
         if (loadedOnly.checked && !m.loaded) continue;
-        if (needle && !(m.fileName + ' ' + m.description).toLowerCase().includes(needle)) continue;
+        if (needle && !(m.fileName + ' ' + m.description + ' ' + Names.map(m.description)).toLowerCase().includes(needle)) continue;
         if (!m.copies.length) rows.push({ m, c: null });
         for (const c of m.copies) rows.push({ m, c });
       }
@@ -129,7 +129,9 @@
       const tbody = el('tbody');
       for (const { m, c } of rows) {
         const tr = el('tr');
-        tr.appendChild(el('td', null, m.description + ' [' + m.fileName + ']'));
+        const mapCell = el('td', null, Names.map(m.description) + ' [' + m.fileName + ']');
+        if (Names.original('map', m.description)) mapCell.title = m.description;
+        tr.appendChild(mapCell);
         tr.appendChild(el('td', 'mono', c ? (c.instance || t('diag.m.world')) : t('diag.m.notLoaded')));
         tr.appendChild(el('td', 'num', c ? c.width + '×' + c.height : ''));
         tr.appendChild(el('td', 'num', c ? number(c.cells) : ''));
@@ -144,7 +146,7 @@
             const b = button(t('diag.m.unloadNow'), 'btn btn-small');
             b.addEventListener('click', async () => {
               b.disabled = true;
-              try { lastMaps = await Api.post('api/diagnostics/maps/' + m.index + '/unload'); paintMaps(); say(t('diag.unloaded', { map: m.description })); }
+              try { lastMaps = await Api.post('api/diagnostics/maps/' + m.index + '/unload'); paintMaps(); say(t('diag.unloaded', { map: Names.map(m.description) })); }
               catch (err) { say(Api.errorText(err), 'error'); b.disabled = false; }
             });
             act.appendChild(b);

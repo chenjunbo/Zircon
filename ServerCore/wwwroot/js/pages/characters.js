@@ -88,9 +88,10 @@
       }
     }
 
-    // Item editor panel (P1-25): kept across detail reloads so an open editor stays open.
+    // Item editor (P1-25) in a pop-up window; it stays open across detail reloads.
     const itemPanel = el('section', 'panel ie-panel');
     itemPanel.hidden = true;
+    root.appendChild(Ui.asDialog(itemPanel));
 
     function itemTable(items, slotLabel) {
       const tw = el('div', 'table-wrap');
@@ -105,7 +106,7 @@
         const slot = slotLabel === 'chr.slotEquip' ? (t('slot.' + i.slot) === 'slot.' + i.slot ? i.slot : t('slot.' + i.slot)) : i.slot;
         const nameCell = el('td', 'strong');
         const edit = Ui.dataName('item', i.name, 'a'); edit.href = '#'; edit.title = (edit.title ? edit.title + ' · ' : '') + t('ie.edit');
-        edit.addEventListener('click', e => { e.preventDefault(); itemPanel.scrollIntoView({ block: 'nearest' }); ItemEditor.open(itemPanel, i.index, () => loadDetail()); });
+        edit.addEventListener('click', e => { e.preventDefault(); ItemEditor.open(itemPanel, i.index, () => loadDetail()); });
         nameCell.appendChild(edit);
         tr.append(el('td', 'muted', slot), nameCell, el('td', 'num', number(i.count)), el('td', 'num', number(i.level)),
           el('td', 'mono', i.durability || '–'));
@@ -135,13 +136,13 @@
         cell.appendChild(el('span', 'equip-slot', t('slot.' + s) === 'slot.' + s ? s : t('slot.' + s)));
         if (i) {
           const a = Ui.dataName('item', i.name, 'a', 'equip-name'); a.href = '#';
-          a.addEventListener('click', e => { e.preventDefault(); ItemEditor.open(itemPanel, i.index, () => loadDetail()); itemPanel.scrollIntoView({ block: 'nearest' }); });
+          a.addEventListener('click', e => { e.preventDefault(); ItemEditor.open(itemPanel, i.index, () => loadDetail()); });
           cell.appendChild(a);
           const meta = [t('chr.itemLevel') + ' ' + number(i.level)];
           if (i.durability) meta.push(t('chr.durability') + ' ' + i.durability);
           if (i.bound) meta.push(t('chr.bound'));
           if (i.addedStats) meta.push(t('chr.addedStats', { n: i.addedStats }));
-          cell.appendChild(el('span', 'equip-meta', meta.join(' · ')));
+          const m = el('span', 'equip-meta', meta.join(' · ')); m.title = m.textContent; cell.appendChild(m);
         } else cell.appendChild(el('span', 'equip-name', '–'));
         grid.appendChild(cell);
       }
@@ -210,9 +211,6 @@
       panes.items.appendChild(el('h3', null, t('chr.storage') + ' · ' + number(d.storage.length)));
       panes.items.appendChild(itemTable(d.storage, 'chr.slot'));
       panes.items.appendChild(el('p', 'hint', t('ie.hint')));
-      // the item editor opens under the tab that was clicked
-      (tab === 'items' ? panes.items : panes.overview).appendChild(itemPanel);
-      bar.addEventListener('click', () => { if (tab === 'items' || tab === 'overview') panes[tab].appendChild(itemPanel); });
 
       if (d.magics.length) {
         const tw = el('div', 'table-wrap'); const tb = el('table', 'grid compact');

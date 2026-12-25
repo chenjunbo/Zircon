@@ -982,6 +982,22 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             Check(missing.Count == 0, $"editor names: {tableCount} tables, {dbFieldCount} fields and {valueCount} enum values all have Chinese names{(missing.Count > 0 ? " — missing: " + string.Join(", ", missing.Distinct().Take(15)) : "")}");
             Check(enumNames.GetProperty("Stat").GetProperty("MinAC").GetString() == "最小物防" && enumNames.GetProperty("MirClass").GetProperty("Warrior").GetString() == "战士",
                 "editor names: stats and classes read as in the game (最小物防, 战士)");
+            // Two values with one Chinese name look the same in a drop-down (火焰攻击 and 火焰抗性 were both 火焰).
+            var twins = new List<string>();
+            foreach (var en in enumNames.EnumerateObject())
+            {
+                if (en.Name == "MonsterImage" || en.Name == "SoundIndex") continue; // these show their code too
+                foreach (var g in en.Value.EnumerateObject().GroupBy(v => v.Value.GetString()).Where(g => g.Count() > 1))
+                    twins.Add(en.Name + ": " + g.Key + " = " + string.Join("/", g.Select(v => v.Name)));
+            }
+            Check(twins.Count == 0, $"editor names: no two values of one type share a Chinese name{(twins.Count > 0 ? " — " + string.Join("; ", twins.Take(10)) : "")}");
+            // Game data names (data/names-zh.json, Tools/BuildNameDictionary): served, every kind present.
+            var nameFile = await http.GetAsync("data/names-zh.json");
+            using var gameNames = JsonDocument.Parse(await nameFile.Content.ReadAsStringAsync());
+            Check(nameFile.StatusCode == HttpStatusCode.OK
+                  && new[] { "item", "map", "monster", "npc", "magic", "quest", "castle", "instance" }.All(k => gameNames.RootElement.TryGetProperty(k, out var kv) && kv.ValueKind == JsonValueKind.Object)
+                  && gameNames.RootElement.GetProperty("item").GetProperty("Wood Sword").GetString() == "木剑",
+                "game data names: data/names-zh.json is served with every kind (Wood Sword = 木剑)");
         }
         var items0 = await DbRows("ItemInfo");
         int potionIdx = RowIndex(items0, "Test Potion"), swordIdx = RowIndex(items0, "Test Sword");

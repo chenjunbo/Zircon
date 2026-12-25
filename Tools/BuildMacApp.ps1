@@ -11,7 +11,9 @@
 # The game's data is not inside the app: Data, Map, Sound and Zircon.ini sit in the folder that holds Zircon.app
 # (the client and the Launcher both use that folder; updating them does not break the app's signature).
 # -ClientData also makes Zircon-<rid>-full.tar.gz: a ready-to-play folder "Zircon" with Zircon.app, the Data, Map and
-# Sound folders taken from that client folder, and a Zircon.ini (windowed; with -Server, that server's address). Signing: see docs/ROADMAP_zh.md P4-7 (on the Mac, without an Apple
+# Sound folders taken from that client folder (plus -Extra folders laid over them, such as the fork patch made by
+# Tools/BuildForkPatch.ps1: their Data/Map/Sound files are added, a file with the same name replaces the client's),
+# and a Zircon.ini (windowed; with -Server, that server's address). Signing: see docs/ROADMAP_zh.md P4-7 (on the Mac, without an Apple
 # developer ID: xattr -cr Zircon.app && codesign --force --deep --sign - Zircon.app).
 param(
     [string]$Output = "artifacts/mac",
@@ -20,6 +22,7 @@ param(
     [string]$Version = "1.0.0",
     [string]$ClientData = "",
     [string]$Server = "",
+    [string[]]$Extra = @(),
     [int]$PatchPort = 0
 )
 
@@ -64,13 +67,15 @@ function New-Icns([string]$icoPath, [string]$icnsPath) {
 $exec = [System.IO.UnixFileMode]"UserRead, UserWrite, UserExecute, GroupRead, GroupExecute, OtherRead, OtherExecute"
 $plain = [System.IO.UnixFileMode]"UserRead, UserWrite, GroupRead, OtherRead"
 
-function Add-TarFolder($tar, [string]$folder, [string]$top) {
+function Add-TarFolder($tar, [string]$folder, [string]$top, $skip = $null) {
     # Entries under "$top/", folders and programs 755 (.app/Contents/MacOS/Zircon, *.dylib), other files 644.
+    # $skip: entry names (case-insensitive) left out, because another folder adds them.
     $base = (Get-Item $folder).FullName
     $items = @(Get-Item $folder) + @(Get-ChildItem $folder -Recurse | Sort-Object FullName)
     foreach ($item in $items) {
         $relative = [System.IO.Path]::GetRelativePath($base, $item.FullName).Replace('\', '/')
         $name = if ($relative -eq ".") { "$top/" } else { "$top/$relative" }
+        if ($skip -and $skip.Contains($name.TrimEnd('/'))) { continue }
         if ($item.PSIsContainer) {
             $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::Directory, ($name.TrimEnd('/') + "/"))
             $entry.Mode = $exec
@@ -109,6 +114,22 @@ if ($ClientData) {
         if (-not (Test-Path $path -PathType Container)) { throw "$path is missing: -ClientData must be a client folder with Data, Map and Sound." }
         $fullData += , @($path, $folder)
     }
+    # -Extra: each folder's Data/Map/Sound go over the client's (files only, under the same names).
+    $extraData = @()
+    $extraNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($e in $Extra) {
+        $e = [System.IO.Path]::GetFullPath($e)
+        foreach ($folder in @("Data", "Map", "Sound")) {
+            $path = Join-Path $e $folder
+            if (-not (Test-Path $path -PathType Container)) { continue }
+            foreach ($f in Get-ChildItem $path -Recurse -File) {
+                $name = "Zircon/$folder/" + [System.IO.Path]::GetRelativePath($path, $f.FullName).Replace('\', '/')
+                if ($extraNames.Add($name)) { $extraData += , @($f.FullName, $name) }
+                else { throw "$name is in two -Extra folders" }
+            }
+        }
+    }
+    Write-Host "   -Extra: $($extraData.Count) files"
     $ini = "[Graphics]`nFullScreen=False`n"
     if ($Server) {
         $parts = $Server.Split(':')
@@ -134,12 +155,25 @@ chmod +x Zircon.app/Contents/MacOS/Zircon Launcher.app/Contents/MacOS/Launcher 2
 "@
 $firstRun = $firstRun.Replace("`r`n", "`n")
 
+# The program must be built for the Mac it is packed for (Mach-O 64-bit header: magic, then the CPU type).
+function Assert-MachO([string]$file, [string]$rid) {
+    $bytes = [System.IO.File]::ReadAllBytes($file)
+    $magic = [System.BitConverter]::ToUInt32($bytes, 0)
+    $cpu = [System.BitConverter]::ToUInt32($bytes, 4)
+    $want = if ($rid -eq "osx-arm64") { 0x0100000C } else { 0x01000007 }
+    # 4277009103 = 0xFEEDFACF (written as 0xFEEDFACF, PowerShell reads a negative Int32)
+    if ($magic -ne [uint32]4277009103 -or $cpu -ne [uint32]$want) { throw ("{0} is not a {1} program (CPU type 0x{2:X8})" -f $file, $rid, $cpu) }
+}
+
 function New-MacApp([string]$project, [string]$rid, [string]$appPath, [string]$executable, [string]$displayName, [string]$identifier, [string]$extraKeys) {
     $publish = Join-Path $Output "publish-$executable-$rid"
     if (Test-Path $publish) { Remove-Item -Recurse -Force $publish }
     $framework = if ($project -like "*Client.csproj") { @("-f", "net10.0") } else { @() }
-    dotnet publish $project @framework -c $Configuration -r $rid --self-contained -o $publish -p:Version=$Version
+    # AppendRuntimeIdentifierToOutputPath: the Launcher project turns it off, so its obj folder (and the apphost in it)
+    # was shared by every runtime and the osx-x64 Launcher got the osx-arm64 program. Each runtime builds apart.
+    dotnet publish $project @framework -c $Configuration -r $rid --self-contained -o $publish -p:Version=$Version -p:AppendRuntimeIdentifierToOutputPath=true
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $project $rid" }
+    Assert-MachO (Join-Path $publish $executable) $rid
     if (Test-Path $appPath) { Remove-Item -Recurse -Force $appPath }
     $macos = Join-Path $appPath "Contents/MacOS"
     $resources = Join-Path $appPath "Contents/Resources"
@@ -222,7 +256,12 @@ foreach ($rid in $Runtimes) {
             Add-TarFolder $tar $launcherApp "Zircon/Launcher.app"
             if ($launcherIni) { Add-TarText $tar "Zircon/Launcher.ini" $launcherIni }
             Add-TarText $tar "Zircon/FirstRun.command" $firstRun $true
-            foreach ($d in $fullData) { Add-TarFolder $tar $d[0] "Zircon/$($d[1])" }
+            foreach ($d in $fullData) { Add-TarFolder $tar $d[0] "Zircon/$($d[1])" $extraNames }
+            foreach ($x in $extraData) {
+                $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::RegularFile, $x[1])
+                $entry.Mode = $plain
+                $stream = [System.IO.File]::OpenRead($x[0]); $entry.DataStream = $stream; $tar.WriteEntry($entry); $stream.Dispose()
+            }
             Add-TarText $tar "Zircon/Zircon.ini" $ini
         }
         Write-Host "   $fullPath"

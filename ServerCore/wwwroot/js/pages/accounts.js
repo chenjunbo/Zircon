@@ -77,7 +77,11 @@
     // ---- details ----
     const detail = el('section', 'panel detail');
     detail.hidden = true;
-    root.appendChild(detail);
+    // details in a pop-up window; closing it deselects the account (so the list refresh does not open it again)
+    root.appendChild(Ui.asDialog(detail, () => {
+      selected = null; history.replaceState(null, '', '#/accounts');
+      root.querySelectorAll('tr.selected').forEach(r => r.classList.remove('selected'));
+    }));
 
     let page = 1, selected = Number((location.hash.match(/^#\/accounts\/(\d+)/) || [])[1]) || null, lastList = null;
 

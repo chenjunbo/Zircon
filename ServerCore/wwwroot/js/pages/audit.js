@@ -45,11 +45,11 @@
         for (const e of r.items) {
           const tr = el('tr');
           const ok = e.status < 400;
-          const res = el('td', ok ? null : 'error', `${e.status} · ${e.ms} ms`);
+          const res = el('td', 'nowrap num' + (ok ? '' : ' error'), `${e.status} · ${e.ms} ms`);
           const det = el('td');
           for (const d of e.details || []) det.appendChild(el('div', null, d));
-          tr.append(el('td', null, new Date(e.time).toLocaleString()), el('td', null, `${e.who}${e.role ? ' (' + e.role + ')' : ''}`), el('td', null, e.ip),
-            el('td', 'mono', `${e.method} ${e.path}`), res, det);
+          tr.append(el('td', 'nowrap muted', new Date(e.time).toLocaleString()), el('td', 'nowrap', `${e.who}${e.role ? ' (' + e.role + ')' : ''}`), el('td', 'nowrap mono', e.ip),
+            el('td', 'nowrap mono', `${e.method} ${e.path}`), res, det);
           tbody.appendChild(tr);
         }
       } catch (err) { summary.textContent = Api.errorText(err); }

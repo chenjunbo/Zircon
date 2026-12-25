@@ -28,7 +28,7 @@
     panel.append(summary, wrap, pager);
     const detail = el('section', 'panel detail');
     detail.hidden = true;
-    root.append(tabs, bar, panel, detail);
+    root.append(tabs, bar, panel, Ui.asDialog(detail)); // details and editing in a pop-up window
 
     const asked = new URLSearchParams((location.hash.split('?')[1]) || '').get('kind'); // e.g. #/userdata?kind=sales (store page)
     let kind = KINDS.includes(asked) ? asked : KINDS[0], page = 1, sort = null, desc = null, last = null;

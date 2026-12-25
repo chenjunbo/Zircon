@@ -85,8 +85,27 @@
     return node;
   }
 
+  // Shows a page's editor panel in a pop-up window: the window opens when the panel is shown (node.hidden = false) and
+  // closes when it is hidden; closing the window (×, Esc, a click outside it) hides the panel and calls onClose.
+  // Returns the <dialog> to put in the page in place of the panel. (A <dialog>, not alert/confirm: the page keeps running.)
+  function asDialog(node, onClose) {
+    const dlg = el('dialog', 'modal');
+    const close = el('button', 'btn modal-close', '×'); close.type = 'button';
+    close.setAttribute('aria-label', I18n.t('ui.close')); close.title = I18n.t('ui.close');
+    close.addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); // the backdrop
+    dlg.addEventListener('close', () => { if (!node.hidden) node.hidden = true; if (onClose) onClose(); });
+    dlg.append(close, node);
+    const sync = () => {
+      if (!node.hidden && !dlg.open && dlg.isConnected) dlg.showModal();
+      else if (node.hidden && dlg.open) dlg.close();
+    };
+    new MutationObserver(sync).observe(node, { attributes: true, attributeFilter: ['hidden'] });
+    return dlg;
+  }
+
   window.Ui = {
-    el, button, bytes, number, duration, time, dateTime, lookupInput, confirmClick, dataName,
+    el, button, bytes, number, duration, time, dateTime, lookupInput, confirmClick, dataName, asDialog,
     page(id, render) { pages[id] = { render }; },
     pages,
   };

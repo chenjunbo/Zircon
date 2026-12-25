@@ -61,7 +61,11 @@
     "Crescent Moon": "新月斩",
     "_Blank_": "（空）"
   },
-  "_prefixes": { "Advanced ": "强化", "Empowered ": "强化", "Augmented ": "强化" },
+  "_prefixes": {
+    "Advanced ": "强化",
+    "Empowered ": "强化",
+    "Augmented ": "强化"
+  },
   "item": {
     "Gold": "金币",
     "Fame Point": "声望点",
@@ -99,5 +103,8 @@
   },
   "npc": {
     "Chief Yonghyeon": "族长容贤"
+  },
+  "instance": {
+    "Test": "测试副本"
   }
 }

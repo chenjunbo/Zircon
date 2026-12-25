@@ -39,7 +39,7 @@
       for (const c of castles) {
         const card = el('section', 'panel');
         const title = el('h2');
-        title.append(c.name + ' ');
+        title.append(Names.castle(c.name) + ' ');
         const badges = el('span', 'badges');
         badges.appendChild(el('span', c.atWar ? 'badge accent' : 'badge', c.atWar ? t('cst.atWar') : t('cst.peace')));
         title.appendChild(badges);
@@ -72,11 +72,11 @@
         warBox.appendChild(el('h3', null, t('cst.siege')));
         if (c.atWar) {
           const end = button(t('cst.end'), 'btn btn-danger');
-          Ui.confirmClick(end, () => call(c.index + '/end', {}, t('cst.ended', { name: c.name })));
+          Ui.confirmClick(end, () => call(c.index + '/end', {}, t('cst.ended', { name: Names.castle(c.name) })));
           warBox.appendChild(end);
         } else {
           const start = button(t('cst.start'), 'btn btn-primary');
-          Ui.confirmClick(start, () => call(c.index + '/start', {}, t('cst.started', { name: c.name })));
+          Ui.confirmClick(start, () => call(c.index + '/start', {}, t('cst.started', { name: Names.castle(c.name) })));
           warBox.append(start, el('p', 'muted small', t('cst.startHint')));
         }
         actions.appendChild(warBox);

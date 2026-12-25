@@ -28,7 +28,7 @@
         if (!r.items.length) list.appendChild(el('p', 'muted', t('ins.none')));
         for (const i of r.items) {
           const panel = el('section', 'panel');
-          panel.appendChild(el('h2', null, i.name + ' · ' + DbNames.value('InstanceType', i.type)));
+          panel.appendChild(el('h2', null, Names.instance(i.name) + ' · ' + DbNames.value('InstanceType', i.type)));
           panel.appendChild(el('p', 'muted small', t('ins.meta', { max: i.maxInstances, min: i.minLevel, maxLv: i.maxLevel || '∞', limit: i.timeLimit || '∞', cd: i.cooldown })));
           if (!i.running.length) panel.appendChild(el('p', 'muted', t('ins.notRunning')));
           for (const c of i.running) {
