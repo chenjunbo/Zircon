@@ -67,6 +67,12 @@ sealed class GameBot : IAsyncDisposable
         return bot;
     }
 
+    /// <summary>Sends bytes as they are (a broken packet, for the server's handling of one).</summary>
+    public void SendRaw(byte[] bytes)
+    {
+        lock (_sendLock) _stream.Write(bytes, 0, bytes.Length);
+    }
+
     public void Send(Packet p)
     {
         byte[] bytes = p.GetPacketBytes();

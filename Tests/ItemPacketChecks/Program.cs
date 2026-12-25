@@ -289,6 +289,34 @@ var reloadedSwap = reload.GetCollection<UserItem>().Binding.Single(x => x.Index 
 Check(reloadedMove.Character?.Index == characterIndex && reloadedMove.Account == null && reloadedSwap.Character == null &&
     reloadedSwap.Account?.Index == accountIndex, "Exclusive ownership survives save and reload");
 
+// Packet numbers: a total order, so a client and a server built from slightly different code (one packet more) still
+// agree on every packet both have. Upstream's order treated C.X and S.X as equal and the unstable sort swapped them
+// (a Mac client one build older than its server sent Login under the number the server reads as S.Login).
+{
+    var all = Packet.PacketTypes.ToList();
+    bool total = true;
+    for (int i = 0; i < all.Count && total; i++)
+        for (int j = 0; j < all.Count; j++)
+            if (i != j && Packet.ComparePackets(all[i], all[j]) == 0) { total = false; break; }
+    Check(total && all.Count > 300, $"packet order: no two of the {all.Count} packets compare equal (C.Login and S.Login included)");
+    var rng = new Random(7); bool sameEveryTime = true;
+    for (int n = 0; n < 50 && sameEveryTime; n++)
+    {
+        var shuffled = all.OrderBy(_ => rng.Next()).ToList(); shuffled.Sort(Packet.ComparePackets);
+        sameEveryTime = shuffled.SequenceEqual(all);
+    }
+    Check(sameEveryTime, "packet order: the same numbers whatever order the types are found in");
+    bool keepsOthers = true;
+    foreach (Type gone in all)
+    {
+        var rest = all.Where(t => t != gone).OrderBy(_ => rng.Next()).ToList(); rest.Sort(Packet.ComparePackets);
+        if (!rest.SequenceEqual(all.Where(t => t != gone))) { keepsOthers = false; break; }
+    }
+    Check(keepsOthers, "packet order: one packet more or less never reorders the others");
+    int cLogin = all.IndexOf(typeof(C.Login)), sLogin = all.IndexOf(typeof(Library.Network.ServerPackets.Login));
+    Check(cLogin >= 0 && sLogin == cLogin + 1, $"packet order: C.Login ({cLogin}) comes right before S.Login ({sLogin})");
+}
+
 Console.WriteLine($"Passed {checks} item packet regression checks. Disposable database: {root}");
 
 // Stats and world broadcasts are outside these transaction checks; all item and MirDB code is production code.

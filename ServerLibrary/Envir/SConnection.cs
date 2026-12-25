@@ -86,6 +86,32 @@ namespace Server.Envir
 
             CleanUp();
         }
+        private bool _unreadableLogged;
+        /// <summary>
+        /// A packet this server cannot read nearly always comes from a client built from other code (its packet numbers
+        /// differ): the version check let it in because the server still lists that build. Logged once per connection, so
+        /// a login that silently drops the player back to the login screen can be told apart from a network fault.
+        /// </summary>
+        protected override void ReceiveFailed(Exception ex)
+        {
+            if (ex is System.Net.Sockets.SocketException || ex is ObjectDisposedException) { base.ReceiveFailed(ex); return; } // the player closed or lost the connection
+            LogUnreadable($"{ex.GetType().Name}: {ex.Message}");
+        }
+
+        /// <summary>A packet the server never takes from a client (S.Login, say): read with another build's numbers. Same message, then closed.</summary>
+        protected override void ProcessUnhandledPacket(Packet p)
+        {
+            LogUnreadable("no handler for " + p.PacketType.FullName);
+            Disconnecting = true;
+        }
+
+        private void LogUnreadable(string detail)
+        {
+            if (_unreadableLogged) return;
+            _unreadableLogged = true;
+            SEnvir.Log($"[Packet] Could not read a packet from {IPAddress} (stage {Stage}; {detail}). The client is probably not the same build as this server: build the patch again and update the client.");
+        }
+
         public override void TryDisconnect()
         {
             if (Stage == GameStage.Game)

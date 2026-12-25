@@ -1336,6 +1336,26 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             var bye = await b.WaitAsync<G.Disconnect>(null, TimeSpan.FromSeconds(5));
             Check(bye.Reason == DisconnectReason.WrongVersion && string.IsNullOrEmpty(bye.UpdateUrl), "P2-16: with no patch site set, the refused client is told none (its Launcher keeps its own)");
         }
+        // A client of another build sends Login under a number this server reads as another packet: the server cannot read
+        // it and closes the connection. That used to leave nothing in the log (the player was just back at the login screen).
+        await using (var b = await GameBot.ConnectAsync(server.GamePort))
+        {
+            await b.WaitAsync<G.CheckVersion>(null, TimeSpan.FromSeconds(10));
+            b.Send(new G.Version { ClientHash = Sha(winDll) });
+            await b.WaitAsync<G.GoodVersion>(null, TimeSpan.FromSeconds(5));
+            // What the Mac client one build older sent: a Login under the number this server gives S.Login.
+            short id = (short)Library.Network.Packet.PacketTypes.ToList().IndexOf(typeof(Library.Network.ServerPackets.Login));
+            byte[] login = new Library.Network.ClientPackets.Login { EMailAddress = "someone@example.test", Password = "password1", CheckSum = "device" }.GetPacketBytes();
+            login[4] = (byte)id; login[5] = (byte)(id >> 8);
+            b.SendRaw(login);
+            string logFile = Path.Combine(server.Folder, "Logs.txt"); bool logged = false;
+            for (int i = 0; i < 50 && !logged; i++)
+            {
+                await Task.Delay(200);
+                try { using var fs = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); logged = new StreamReader(fs).ReadToEnd().Contains("[Packet] Could not read a packet from"); } catch (IOException) { }
+            }
+            Check(logged, "a packet the server cannot read (a client of another build) is logged, with what to do");
+        }
     }
 
     // Patches for other systems, the patch-only port, and the patch's clients let in without editing VersionPath.

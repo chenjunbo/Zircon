@@ -10,6 +10,8 @@ namespace Library.Network
     public abstract class Packet
     {
         private static readonly List<Type> Packets;
+        /// <summary>Every packet type in number order (the number is its position).</summary>
+        public static IReadOnlyList<Type> PacketTypes => Packets;
         private static readonly Dictionary<Type, Action<object, BinaryWriter>> TypeWrite;
         private static readonly Dictionary<Type, Func<BinaryReader, object>> TypeRead;
 
@@ -33,19 +35,7 @@ namespace Library.Network
                 Packets.Add(type);
             }
 
-            Packets.Sort((x1, x2) =>
-            {
-                if (String.Compare(x1.Namespace, x2.Namespace, StringComparison.Ordinal) == 0)
-                    return String.Compare(x1.Name, x2.Name, StringComparison.Ordinal);
-
-                if (string.Compare(x1.Namespace, @"Library.Network.GeneralPackets", StringComparison.Ordinal) == 0) //We want General Packets shifted To the top.
-                    return -1;
-
-                if (string.Compare(x2.Namespace, @"Library.Network.GeneralPackets", StringComparison.Ordinal) == 0) //We want General Packets shifted To the top.
-                    return 1;
-
-                return String.Compare(x1.Name, x2.Name, StringComparison.Ordinal);
-            });
+            Packets.Sort(ComparePackets);
 
             #region Writes
 
@@ -116,6 +106,21 @@ namespace Library.Network
 
             #endregion
 
+        }
+
+        /// <summary>
+        /// The order that numbers the packets: general packets first, then by name; a client and a server packet with the
+        /// same name (C.Login, S.Login) by namespace. Upstream compared only the name there, so the two counted as equal and
+        /// the sort (not stable) could put them either way round: adding one packet swapped every such pair, and a client
+        /// one build older than its server sent Login under the number the server reads as S.Login.
+        /// </summary>
+        public static int ComparePackets(Type x1, Type x2)
+        {
+            const string general = "Library.Network.GeneralPackets";
+            bool g1 = string.Equals(x1.Namespace, general, StringComparison.Ordinal), g2 = string.Equals(x2.Namespace, general, StringComparison.Ordinal);
+            if (g1 != g2) return g1 ? -1 : 1; // general packets at the top
+            int byName = string.Compare(x1.Name, x2.Name, StringComparison.Ordinal);
+            return byName != 0 ? byName : string.Compare(x1.Namespace, x2.Namespace, StringComparison.Ordinal);
         }
 
         public static Packet ReceivePacket(byte[] rawBytes, out byte[] extra)

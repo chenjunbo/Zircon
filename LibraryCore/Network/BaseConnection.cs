@@ -114,10 +114,16 @@ namespace Library.Network
             }
             catch (Exception ex)
             {
-                if (AdditionalLogging)
-                    OnException(this, ex);
+                ReceiveFailed(ex);
                 Disconnecting = true;
             }
+        }
+
+        /// <summary>Receiving or reading a packet failed (the connection is then closed).</summary>
+        protected virtual void ReceiveFailed(Exception ex)
+        {
+            if (AdditionalLogging)
+                OnException(this, ex);
         }
         private void BeginSend(List<byte> data)
         {
