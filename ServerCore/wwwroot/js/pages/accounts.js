@@ -386,6 +386,48 @@
         } catch (err) { compBody.appendChild(el('p', 'muted', Api.errorText(err))); }
       })();
 
+      // storage, auto-hunt time, horse, guild cooldown, companion unlocks (P5-16 ③)
+      (async () => {
+        let v;
+        try { v = await Api.get('api/accounts/' + a.index + '/advanced'); } catch { return; }
+        const box = actionBlock('aa.title');
+        const form = el('div', 'db-form');
+        const fieldOf = (label, node) => { const w = el('div', 'db-field'); w.append(el('label', null, t(label)), node); form.appendChild(w); return node; };
+        const st = fieldOf('aa.storage', el('input', 'filter')); st.type = 'number'; st.min = String(v.minStorageSize); st.max = String(v.maxStorageSize); st.value = String(v.storageSize);
+        const at = fieldOf('aa.autoTime', el('input', 'filter')); at.type = 'number'; at.min = '0'; at.value = String(Math.floor(v.autoTimeSeconds / 60));
+        const hs = fieldOf('aa.horse', el('select', 'select'));
+        for (const h of v.horses) { const o = el('option', null, t('aa.horse.' + h)); o.value = h; if (h === v.horse) o.selected = true; hs.appendChild(o); }
+        const save = button(t('ud.save'), 'btn btn-primary');
+        save.addEventListener('click', async () => {
+          const body = {};
+          if (Number(st.value) !== v.storageSize) body.storageSize = Number(st.value);
+          if (Number(at.value) !== Math.floor(v.autoTimeSeconds / 60)) body.autoTimeSeconds = Number(at.value) * 60;
+          if (hs.value !== v.horse) body.horse = hs.value;
+          if (!Object.keys(body).length) { result.classList.add('error'); result.textContent = t('ca.nothing'); return; }
+          try { await Api.put('api/accounts/' + a.index + '/advanced', body); await loadDetail(); const r = detail.querySelector('.action-result'); if (r) r.textContent = t('ie.saved'); }
+          catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
+        });
+        const row1 = el('div', 'button-row'); row1.append(save);
+        const facts = el('dl', 'facts');
+        const cd = el('div'); cd.append(el('dt', null, t('aa.guildCooldown')), el('dd', null, v.guildCooldownUntil ? dateTime(v.guildCooldownUntil) : t('aa.noCooldown'))); facts.appendChild(cd);
+        const clear = button(t('aa.clearCooldown')); clear.disabled = !v.guildCooldownUntil;
+        clear.addEventListener('click', () => act('guild-cooldown/clear', {}, t('aa.cooldownCleared')));
+        const row2 = el('div', 'button-row'); row2.append(clear);
+        const comp = el('div', 'db-flags');
+        for (const c of v.companions) {
+          const lab = el('label', 'check');
+          const cb = el('input'); cb.type = 'checkbox'; cb.checked = c.unlocked; cb.disabled = c.available;
+          cb.addEventListener('change', async () => {
+            try { await Api.post('api/accounts/' + a.index + '/companion-unlocks', { companion: c.index, unlocked: cb.checked }); result.classList.remove('error'); result.textContent = t('aa.unlockOk'); }
+            catch (err) { cb.checked = !cb.checked; result.classList.add('error'); result.textContent = Api.errorText(err); }
+          });
+          lab.append(cb, document.createTextNode(' ' + Names.monster(c.name || '?') + (c.available ? ' ' + t('aa.always') : '')));
+          comp.appendChild(lab);
+        }
+        box.append(form, row1, facts, row2, el('h4', null, t('aa.companions')), comp, el('p', 'muted small', t('aa.hint') + (v.autoTimeLimited ? '' : ' ' + t('aa.autoUnlimited'))));
+        actions.insertBefore(box, actions.querySelector('.wallet') ? actions.querySelector('.wallet').closest('.action-box') : null);
+      })();
+
       // currencies: give, take, set (online or offline)
       if (d.wallet && d.wallet.length) actions.appendChild(Ui.walletBox(d.wallet, 'api/accounts/' + a.index + '/currency',
         async text => { await loadDetail(); const r = detail.querySelector('.action-result'); if (r) { r.classList.remove('error'); r.textContent = text; } load(); },

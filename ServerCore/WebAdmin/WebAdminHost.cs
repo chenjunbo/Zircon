@@ -137,6 +137,7 @@ namespace Server.WebAdmin
             PlayerOpsEndpoints.Map(app);
             ProfileEndpoints.Map(app);
             CharacterAdvancedEndpoints.Map(app);
+            AccountAdvancedEndpoints.Map(app);
             RankingEndpoints.Map(app);
             ScheduledAnnouncements.Map(app);
             CompanionEndpoints.Map(app);

@@ -20,7 +20,9 @@ namespace Server.WebAdmin
     {
         public record Attachment(string Item, long Count);
         /// <param name="To">"characters" (with Characters), "online" or "all".</param>
-        public record SendRequest(string To, string[] Characters, string Sender, string Subject, string Message, long Gold, Attachment[] Items);
+        public record CurrencyAttachment(string Currency, long Amount);
+        /// <param name="Currencies">Any currency (元宝, 赏金 ...): attached as its drop item, which the game adds to the wallet when taken.</param>
+        public record SendRequest(string To, string[] Characters, string Sender, string Subject, string Message, long Gold, Attachment[] Items, CurrencyAttachment[] Currencies = null);
 
         /// <summary>The client's read-mail grid has 7 slots; gold takes one.</summary>
         public const int MaxAttachments = 7;
@@ -30,6 +32,8 @@ namespace Server.WebAdmin
         public static void Map(IEndpointRouteBuilder app)
         {
             app.MapPost("/api/mail", (SendRequest body, HttpContext c) => GameThread.Run(() => Send(body, c))).RequireAuthorization();
+            // Currencies straight into wallets, for many accounts at once (元宝 has no item to go in a mail).
+            app.MapPost("/api/currency/bulk", (CurrencyOps.BulkRequest body, HttpContext c) => GameThread.Run(() => CurrencyOps.Bulk(body, c))).RequireAuthorization();
         }
 
         private static ItemInfo FindItem(string key) => int.TryParse(key, out int index)
@@ -61,7 +65,22 @@ namespace Server.WebAdmin
                     if (stacks.Count > MaxAttachments) break;
                 }
             }
-            int slots = stacks.Count + (body.Gold > 0 ? 1 : 0);
+            // Currencies: one attachment each, as its drop item (gold given here joins body.Gold).
+            var money = new List<(CurrencyInfo Info, long Amount)>();
+            long gold = body.Gold;
+            foreach (CurrencyAttachment c in body.Currencies ?? Array.Empty<CurrencyAttachment>())
+            {
+                if (c == null || c.Amount == 0) continue;
+                CurrencyInfo cinfo = CurrencyOps.Find(c.Currency);
+                if (cinfo == null) return GameThread.NotFound("Currency");
+                if (c.Amount < 0 || c.Amount > MaxGold) return GameThread.Invalid($"{cinfo.Name} must be 1–{MaxGold:#,##0}.");
+                if (cinfo.Type == CurrencyType.Gold) { gold += c.Amount; continue; }
+                if (cinfo.DropItem == null) return GameThread.Error(StatusCodes.Status409Conflict, "no_drop_item", $"{cinfo.Name} has no item to carry it (set its DropItem in the currency data).");
+                int at = money.FindIndex(m => m.Info == cinfo);
+                if (at >= 0) money[at] = (cinfo, money[at].Amount + c.Amount); else money.Add((cinfo, c.Amount));
+            }
+            if (gold > MaxGold) return GameThread.Invalid($"Gold must be 0–{MaxGold:#,##0}.");
+            int slots = stacks.Count + (gold > 0 ? 1 : 0) + money.Count;
             if (slots > MaxAttachments) return GameThread.Invalid($"A mail holds at most {MaxAttachments} attachments (gold counts as one; big counts split into stacks).");
 
             // Recipients: accounts.
@@ -101,12 +120,19 @@ namespace Server.WebAdmin
                 mail.Subject = subject;
                 mail.Message = message;
                 int slot = 0;
-                if (body.Gold > 0)
+                if (gold > 0)
                 {
-                    UserItem gold = SEnvir.CreateFreshItem(SEnvir.GoldInfo);
-                    gold.Count = body.Gold;
-                    gold.Mail = mail;
-                    gold.Slot = slot++;
+                    UserItem goldItem = SEnvir.CreateFreshItem(SEnvir.GoldInfo);
+                    goldItem.Count = gold;
+                    goldItem.Mail = mail;
+                    goldItem.Slot = slot++;
+                }
+                foreach (var (cinfo, amount) in money)
+                {
+                    UserItem carrier = SEnvir.CreateFreshItem(cinfo.DropItem);
+                    carrier.Count = amount;
+                    carrier.Mail = mail;
+                    carrier.Slot = slot++;
                 }
                 foreach (var (info, count) in stacks)
                 {
@@ -120,7 +146,8 @@ namespace Server.WebAdmin
                 if (account.Connection?.Player != null) account.Connection.Enqueue(new S.MailNew { Mail = mail.ToClientInfo(), ObserverPacket = false });
             }
 
-            string what = string.Join(", ", (body.Gold > 0 ? new[] { $"{body.Gold:#,##0} gold" } : Array.Empty<string>())
+            string what = string.Join(", ", (gold > 0 ? new[] { $"{gold:#,##0} gold" } : Array.Empty<string>())
+                .Concat(money.Select(m => $"{m.Amount:#,##0} {m.Info.Name}"))
                 .Concat(stacks.GroupBy(s => s.Info).Select(g => $"{g.Sum(x => x.Count)} x {g.Key.ItemName}")));
             SEnvir.Log($"[Web Admin] Mail '{GameThread.OneLine(subject)}' to {accounts.Count} account(s) ({body.To}){(what.Length > 0 ? " with " + what : "")}; by {GameThread.Who(context)}");
             return Results.Ok(new { sent = accounts.Count, attachments = slots });

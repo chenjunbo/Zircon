@@ -1118,7 +1118,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
                 "the editor shows flags as checkboxes and keeps a number its enum no longer names (ItemInfo Effect 1) instead of an empty box that blocks saving");
             string Js(params string[] parts) => File.ReadAllText(Path.Combine(new[] { serverCoreDir, "wwwroot", "js" }.Concat(parts).ToArray()));
             string charsJs = Js("pages", "characters.js"), accJs = Js("pages", "accounts.js"), uiJs = Js("ui.js"), i18nJs = Js("i18n.js");
-            Check(charsJs.Contains("Ui.walletBox(") && charsJs.Contains("Ui.giftBox(") && accJs.Contains("Ui.walletBox(")
+            Check(charsJs.Contains("Ui.walletBox(") && charsJs.Contains("Ui.giftBox(") && accJs.Contains("Ui.walletBox(") && accJs.Contains("/advanced") && Js("pages", "mail.js").Contains("currencies:") && charsJs.Contains("CharAdvanced.actions(")
                   && uiJs.Contains("'/currency'") == false && uiJs.Contains("api/mail") && i18nJs.Contains("'cur.give': '赠送'") && i18nJs.Contains("'gift.title': '赠送物品'"),
                 "the character page has 货币 (give / take / set) and 赠送物品 (by mail); the account page has 货币");
         }
@@ -2134,6 +2134,38 @@ async Task RunGameChecks(TestServer server)
         Check(m1.Status == HttpStatusCode.OK && m1.Body.GetProperty("sent").GetInt32() == 1 && mailPkt.Mail.Sender == "GM" && mailPkt.Mail.HasItem
               && mailPkt.Mail.Items.Count >= 2 && mailPkt.Mail.Items.Any(i => i.Count == 1000),
             $"mail to a character with gold and {potionName}: the online player gets it at once ({mailPkt.Mail.Items.Count} attachments)");
+        // P5-16 ④: any currency in a mail, carried by its drop item (the game adds it to the wallet when taken).
+        var currencies = (await ReadJson(await Get(http, "api/lookup/currencies", token))).EnumerateArray().ToList();
+        var carried = currencies.FirstOrDefault(c => c.GetProperty("type").GetString() != "Gold" && c.GetProperty("dropItem").ValueKind == JsonValueKind.String);
+        var bare = currencies.FirstOrDefault(c => c.GetProperty("type").GetString() != "Gold" && c.GetProperty("dropItem").ValueKind != JsonValueKind.String);
+        if (carried.ValueKind == JsonValueKind.Object)
+        {
+            string carrier = carried.GetProperty("dropItem").GetString()!;
+            int carrierIdx = (await ReadJson(await Get(http, "api/lookup/items?q=" + Uri.EscapeDataString(carrier), token))).EnumerateArray().First(i => i.GetProperty("name").GetString() == carrier).GetProperty("index").GetInt32();
+            var mc = await Post("api/mail", new { to = "characters", characters = new[] { GameCharacter }, subject = "Money", currencies = new[] { new { currency = carried.GetProperty("index").GetInt32().ToString(), amount = 321 }, new { currency = currencies.First(c => c.GetProperty("type").GetString() == "Gold").GetProperty("index").GetInt32().ToString(), amount = 50 } } });
+            var moneyPkt = await bot.WaitAsync<S.MailNew>(m => m.Mail.Subject == "Money", TimeSpan.FromSeconds(5));
+            Check(mc.Status == HttpStatusCode.OK && mc.Body.GetProperty("attachments").GetInt32() == 2 && moneyPkt.Mail.Items.Any(i => i.InfoIndex == carrierIdx && i.Count == 321) && moneyPkt.Mail.Items.Any(i => i.Count == 50),
+                $"mail with 321 {carried.GetProperty("name").GetString()} (as {carrier}) and 50 gold: two attachments");
+        }
+        if (bare.ValueKind == JsonValueKind.Object)
+            Check((await Post("api/mail", new { to = "characters", characters = new[] { GameCharacter }, subject = "x", currencies = new[] { new { currency = bare.GetProperty("index").GetInt32().ToString(), amount = 1 } } })).Body.GetProperty("error").GetString() == "no_drop_item",
+                $"a currency with no item to carry it ({bare.GetProperty("name").GetString()}) cannot be mailed");
+        Check(carried.ValueKind == JsonValueKind.Object || bare.ValueKind == JsonValueKind.Object, $"the data has currencies besides gold ({currencies.Count})");
+        // Straight into wallets, for currencies a mail cannot carry (元宝): to everyone online, then by name.
+        var gameGold = currencies.First(c => c.GetProperty("type").GetString() == "GameGold");
+        string ggIdx = gameGold.GetProperty("index").GetInt32().ToString();
+        long ggBefore = (await ReadJson(await Get(http, $"api/players/{idx}/state", token))).GetProperty("currencies").EnumerateArray().First(c => c.GetProperty("index").GetInt32().ToString() == ggIdx).GetProperty("amount").GetInt64();
+        bot.Drain<S.CurrencyChanged>(); bot.Drain<S.Chat>();
+        var bulk = await Post("api/currency/bulk", new { to = "online", currency = ggIdx, amount = 88, note = "维护补偿" });
+        var ggPkt = await bot.WaitAsync<S.CurrencyChanged>(c => c.Amount == ggBefore + 88, TimeSpan.FromSeconds(5));
+        var ggChat = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("88") && c.Text.Contains("维护补偿"), TimeSpan.FromSeconds(5));
+        Check(bulk.Status == HttpStatusCode.OK && bulk.Body.GetProperty("accounts").GetInt32() >= 1 && bulk.Body.GetProperty("online").GetInt32() >= 1 && ggPkt != null && ggChat != null,
+            $"88 game gold to everyone online, straight into the wallet; the bot sees it and the note ({ggChat?.Text})");
+        var bulkNamed = await Post("api/currency/bulk", new { to = "characters", characters = new[] { GameCharacter, GameCharacter }, currency = ggIdx, amount = 2 });
+        Check(bulkNamed.Status == HttpStatusCode.OK && bulkNamed.Body.GetProperty("accounts").GetInt32() == 1
+              && (await Post("api/currency/bulk", new { to = "online", currency = ggIdx, amount = 0 })).Status == HttpStatusCode.BadRequest
+              && (await Post("api/currency/bulk", new { to = "characters", characters = new[] { "nobody" }, currency = ggIdx, amount = 1 })).Status == HttpStatusCode.NotFound,
+            "by name each account gets it once; 0 and unknown characters are refused");
         var m2 = await Post("api/mail", new { to = "online", subject = "Online", message = "" });
         Check(m2.Status == HttpStatusCode.OK && m2.Body.GetProperty("sent").GetInt32() >= 1 && (await bot.WaitAsync<S.MailNew>(m => m.Mail.Subject == "Online", TimeSpan.FromSeconds(5))) != null, "mail to everyone online");
         var m3 = await Post("api/mail", new { to = "all", subject = "Everyone", message = "hi" });
@@ -3402,6 +3434,37 @@ async Task RunGameChecks(TestServer server)
     Check(advOn.GetProperty("online").GetBoolean() && (await ItemCall(HttpMethod.Put, $"api/characters/{idx}/advanced", new { fame = 5 })).Status == HttpStatusCode.Conflict,
         "online: rebirth / fame / crafting wait for the account to be offline");
 
+    // P5-16 ③ online: storage size, horse, companion unlock (the client is told), auto-hunt time.
+    var aa = (await ItemCall(HttpMethod.Get, $"api/accounts/{accountIdx}/advanced")).Body;
+    int aaStorage = aa.GetProperty("storageSize").GetInt32();
+    bot.Drain<S.StorageSize>();
+    var aaPut = await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { storageSize = aaStorage + 10, autoTimeSeconds = 3600, horse = "Brown" });
+    var sizePkt = await bot.WaitAsync<S.StorageSize>(s => s.Size == aaStorage + 10, TimeSpan.FromSeconds(5));
+    Check(aaPut.Status == HttpStatusCode.OK && sizePkt != null && aaPut.Body.GetProperty("horse").GetString() == "Brown" && aaPut.Body.GetProperty("autoTimeSeconds").GetInt64() == 3600,
+        $"online: storage {aaStorage} -> {aaStorage + 10} (the client is told), brown horse, 1 hour of auto-hunt");
+    Check((await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { storageSize = aa.GetProperty("minStorageSize").GetInt32() - 1 })).Status == HttpStatusCode.BadRequest
+          && (await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { horse = "Dragon" })).Status == HttpStatusCode.BadRequest,
+        "storage smaller than the minimum and an unknown horse are refused");
+    var lockedType = aa.GetProperty("companions").EnumerateArray().FirstOrDefault(c => !c.GetProperty("available").GetBoolean() && !c.GetProperty("unlocked").GetBoolean());
+    int lockedIdx = lockedType.ValueKind == JsonValueKind.Object ? lockedType.GetProperty("index").GetInt32() : -1;
+    if (lockedIdx >= 0)
+    {
+        bot.Drain<S.CompanionUnlock>();
+        var unl = await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/companion-unlocks", new { companion = lockedIdx, unlocked = true });
+        Check(unl.Status == HttpStatusCode.OK && (await bot.WaitAsync<S.CompanionUnlock>(u => u.Index == lockedIdx, TimeSpan.FromSeconds(5))) != null
+              && unl.Body.GetProperty("companions").EnumerateArray().First(c => c.GetProperty("index").GetInt32() == lockedIdx).GetProperty("unlocked").GetBoolean(),
+            $"online: unlock companion {lockedType.GetProperty("name").GetString()}; the adopt window is told");
+        Check((await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/companion-unlocks", new { companion = lockedIdx, unlocked = false })).Status == HttpStatusCode.Conflict,
+            "online: taking an unlock away is refused (kick first)");
+    }
+    var always = aa.GetProperty("companions").EnumerateArray().FirstOrDefault(c => c.GetProperty("available").GetBoolean());
+    if (always.ValueKind == JsonValueKind.Object)
+        Check((await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/companion-unlocks", new { companion = always.GetProperty("index").GetInt32(), unlocked = true })).Body.GetProperty("error").GetString() == "always_available",
+            "a companion everyone may adopt cannot be unlocked");
+    Check((await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/guild-cooldown/clear", new { })).Body.ValueKind == JsonValueKind.Object
+          && (await ItemCall(HttpMethod.Get, $"api/accounts/{accountIdx}/advanced")).Body.GetProperty("guildCooldownUntil").ValueKind == JsonValueKind.Null,
+        "the guild join cooldown can be cleared");
+
     // Chat ban while online, then kick.
     Check((await Post($"api/accounts/{accountIdx}/chat-ban", new { minutes = 5 })).Status == HttpStatusCode.OK, "chat ban an online account");
     Check((await Post($"api/characters/{idx}/kick", new { })).Status == HttpStatusCode.NoContent, "kick returns 204");
@@ -3415,6 +3478,13 @@ async Task RunGameChecks(TestServer server)
     var offDel = await ItemCall(HttpMethod.Delete, $"api/items/{itemIdx}");
     Check(offDel.Status == HttpStatusCode.OK && !offDel.Body.GetProperty("online").GetBoolean() && (await ItemCall(HttpMethod.Get, $"api/items/{itemIdx}")).Status == HttpStatusCode.NotFound,
         "P5-6 offline: delete an item; it is gone");
+
+    if (lockedIdx >= 0)
+        Check((await ItemCall(HttpMethod.Post, $"api/accounts/{accountIdx}/companion-unlocks", new { companion = lockedIdx, unlocked = false })).Body
+                  .GetProperty("companions").EnumerateArray().First(c => c.GetProperty("index").GetInt32() == lockedIdx).GetProperty("unlocked").GetBoolean() == false,
+            "offline: the companion unlock is taken away");
+    var horseOff = await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { horse = "None" });
+    Check(horseOff.Status == HttpStatusCode.OK && horseOff.Body.GetProperty("horse").GetString() == "None", "offline: the horse is taken away");
 
     // P5-16 offline: skills, rebirth / fame / crafting, bind point and town, hermit points, cooldowns, divorce.
     var forgetOff = await ItemCall(HttpMethod.Post, $"api/characters/{idx}/skills/{learnable[0].Index}/remove", new { });

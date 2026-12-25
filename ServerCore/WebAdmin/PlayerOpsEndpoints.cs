@@ -50,7 +50,7 @@ namespace Server.WebAdmin
             p.MapPost("/{index:int}/buffs/remove", (int index, BuffRemoveRequest body, HttpContext c) => GameThread.Run(() => RemoveBuff(index, body, c)));
             app.MapPost("/api/characters/{index:int}/rename", (int index, RenameRequest body, HttpContext c) => GameThread.Run(() => Rename(index, body, c))).RequireAuthorization();
             app.MapGet("/api/lookup/currencies", () => GameThread.Run(() => Results.Ok(
-                SEnvir.CurrencyInfoList.Binding.Select(x => new { index = x.Index, name = x.Name, abbreviation = x.Abbreviation, type = x.Type.ToString() }).ToList()))).RequireAuthorization();
+                SEnvir.CurrencyInfoList.Binding.Select(x => new { index = x.Index, name = x.Name, abbreviation = x.Abbreviation, type = x.Type.ToString(), dropItem = x.DropItem?.ItemName }).ToList()))).RequireAuthorization();
             app.MapGet("/api/lookup/buffs", () => Results.Ok(new
             {
                 types = AddableBuffs.Select(b => b.ToString()).ToArray(),
