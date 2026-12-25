@@ -448,6 +448,11 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
                     .Prepend("cfgs." + sec.GetProperty("name").GetString()))
                 .Where(k => !zh.Contains("'" + k + "':")).ToList();
             Check(untranslated.Count == 0, $"every settings section and field has a Chinese name{(untranslated.Count > 0 ? " — missing: " + string.Join(", ", untranslated.Take(10)) : "")}");
+            // English pages: no Chinese the server made up (GM level names), no setting name shown twice (name = Server.ini key).
+            string gmJs = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "pages", "gm.js"));
+            string cfgJs = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "pages", "config.js"));
+            Check(!gmJs.Contains(".levelName") && gmJs.Contains("'acc.gm.'"), "GM page: level names come from the page's language (the server's are Chinese only)");
+            Check(cfgJs.Contains("if (shown !== f.name)"), "settings page: the Server.ini key is shown under the name only when they differ (not twice in English)");
         }
         Check(CfgField(cfg, "WebAdminPort").GetProperty("value").GetInt32() == server.WebPort && CfgField(cfg, "WebAdminPort").GetProperty("restart").GetString() == "process",
             "settings show current values and which need a process restart");
@@ -1008,6 +1013,30 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
                   && new[] { "item", "map", "monster", "npc", "magic", "quest", "castle", "instance" }.All(k => gameNames.RootElement.TryGetProperty(k, out var kv) && kv.ValueKind == JsonValueKind.Object)
                   && gameNames.RootElement.GetProperty("item").GetProperty("Wood Sword").GetString() == "木剑",
                 "game data names: data/names-zh.json is served with every kind (Wood Sword = 木剑)");
+            // Monster looks were keyed by number from the fork's enum (Guard = 1 there, 36 here), so upstream's Guard showed
+            // 八角虫. Now by name; checked against the monsters that use each look in the official database (225 of 241 agree).
+            var looks = enumNames.GetProperty("MonsterImage");
+            var expect = new Dictionary<string, string> { ["Guard"] = "守卫", ["Chicken"] = "鸡", ["Oma"] = "半兽人", ["SpittingSpider"] = "喷毒蜘蛛",
+                ["CaveBat"] = "洞穴蝙蝠", ["Scarecrow"] = "稻草人", ["CarnivorousPlant"] = "食人花", ["Tornado"] = "龙卷风" };
+            var wrongLooks = expect.Where(e => !looks.TryGetProperty(e.Key, out var v) || v.GetString() != e.Value).Select(e => e.Key).ToList();
+            Check(wrongLooks.Count == 0 && looks.EnumerateObject().Select(v => v.Value.GetString()).Distinct().Count() == looks.EnumerateObject().Count(),
+                $"monster looks have the name of the monster that uses them (Guard = 守卫, not 八角虫), each name once{(wrongLooks.Count > 0 ? " — wrong: " + string.Join(", ", wrongLooks) : "")}");
+            // Skills the same way (FireBounce showed 透心链): the name the game gives the skill (MagicInfo + names-zh.json).
+            var skills = enumNames.GetProperty("MagicType");
+            var expectSkill = new Dictionary<string, string> { ["FireBounce"] = "弹跳火球", ["SwirlingBlade"] = "旋风斩", ["AugmentDestructiveSurge"] = "强化十方斩",
+                ["FourWheels"] = "四方轮斩", ["BrainStorm"] = "神识风暴", ["DragonBreath"] = "神灵守护" };
+            var wrongSkills = expectSkill.Where(e => !skills.TryGetProperty(e.Key, out var v) || v.GetString() != e.Value).Select(e => e.Key).ToList();
+            Check(wrongSkills.Count == 0, $"skill names follow the skill, not its number in the fork (FireBounce = 弹跳火球){(wrongSkills.Count > 0 ? " — wrong: " + string.Join(", ", wrongSkills) : "")}");
+            // Quest names: the fork's were half English ("固化的毒药 Pt. 1"), and matching by number gave Haylee's key quest David's name.
+            var quests = gameNames.RootElement.GetProperty("quest");
+            var halfEnglish = quests.EnumerateObject().Where(q => System.Text.RegularExpressions.Regex.IsMatch(q.Value.GetString()!, "[A-Za-z]{2,}")).Select(q => q.Name).ToList();
+            Check(halfEnglish.Count == 0 && quests.GetProperty("Hunting for Haylee's Key").GetString() != quests.GetProperty("Hunting for David's Key").GetString()
+                  && quests.GetProperty("Curing the Poison Pt. 1").GetString() == "解毒（一）",
+                $"quest names are Chinese and distinct (解毒（一）, not 固化的毒药 Pt. 1){(halfEnglish.Count > 0 ? " — still English: " + string.Join(", ", halfEnglish.Take(5)) : "")}");
+            string dbJsNames = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "pages", "db.js"));
+            string cssNames = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "css", "admin.css"));
+            Check(dbJsNames.Contains("label.split(' · ')") && dbJsNames.Contains("DbNames.anyValue(label)") && cssNames.Contains("word-break: keep-all"),
+                "row names like \"Guard · Accuracy #1\" and \"Warrior #1\" show in Chinese (守卫 · 准确, 战士); Chinese words are not broken in narrow columns");
         }
         var items0 = await DbRows("ItemInfo");
         int potionIdx = RowIndex(items0, "Test Potion"), swordIdx = RowIndex(items0, "Test Sword");
@@ -1030,6 +1059,22 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(edit.StatusCode == HttpStatusCode.OK && editBody.GetProperty("row").GetProperty("Price").GetInt32() == 77 && editBody.GetProperty("status").GetProperty("dirty").GetBoolean(),
             "an edit is applied in the editor and marked unsaved");
         Check((await ReadJson(await Get(http, "api/lookup/items?q=Elixir", token))).GetArrayLength() == 0, "the running game still has the old data before saving and restarting");
+        {
+            // [Flags] enums (RequiredClass) are edited as one checkbox per flag: the schema gives every name's number
+            // (WizTao = 6 included, the way the server names some combinations), the page sends the sum.
+            var schema = await ReadJson(await Get(http, "api/db/ItemInfo/schema", token));
+            var rc = schema.GetProperty("fields").EnumerateArray().First(f => f.GetProperty("name").GetString() == "RequiredClass");
+            var fv = rc.GetProperty("flagValues");
+            Check(rc.GetProperty("kind").GetString() == "flags" && fv.GetProperty("Warrior").GetInt64() == 1 && fv.GetProperty("Assassin").GetInt64() == 8 && fv.GetProperty("WizTao").GetInt64() == 6,
+                "a flags field lists each name's number (single flags and the named combinations)");
+            var two = await ReadJson(await DbSend(HttpMethod.Put, $"api/db/ItemInfo/{potionIdx}", new { values = new Dictionary<string, object> { ["RequiredClass"] = 3 } }));
+            var named = await ReadJson(await DbSend(HttpMethod.Put, $"api/db/ItemInfo/{potionIdx}", new { values = new Dictionary<string, object> { ["RequiredClass"] = 6 } }));
+            Check(two.GetProperty("row").GetProperty("RequiredClass").GetString() == "Warrior, Wizard" && named.GetProperty("row").GetProperty("RequiredClass").GetString() == "WizTao",
+                "ticking warrior and wizard saves both; a sum the enum names comes back by that name (the page reads either into its checkboxes)");
+            string dbJsFlags = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "pages", "db.js"));
+            Check(dbJsFlags.Contains("case 'flags':") && dbJsFlags.Contains("db.unknownValue"),
+                "the editor shows flags as checkboxes and keeps a number its enum no longer names (ItemInfo Effect 1) instead of an empty box that blocks saving");
+        }
         var monster = await ReadJson(await DbSend(HttpMethod.Post, "api/db/MonsterInfo", new { values = new Dictionary<string, object> { ["MonsterName"] = "Web Slime" } }));
         int monsterIdx = monster.GetProperty("row").GetProperty("index").GetInt32();
         var ring = await ReadJson(await DbSend(HttpMethod.Post, "api/db/ItemInfo", new { values = new Dictionary<string, object> { ["ItemName"] = "Web Ring", ["ItemType"] = "Ring" } }));
@@ -2754,7 +2799,8 @@ async Task RunGameChecks(TestServer server)
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MaxViewRange"] = 18 } });
             // Even so a pack sometimes takes the level-1 bot below 50% first: a sturdy buff and a heal (both web admin
             // actions, P5-5) keep the check about walking and attacking.
-            await Post($"api/players/{idx}/buffs", new { type = "Resilience", minutes = 10, stats = new Dictionary<string, int> { ["Health"] = 5000, ["MinAC"] = 200, ["MaxAC"] = 200, ["MinMR"] = 200, ["MaxMR"] = 200 } });
+            await Post($"api/players/{idx}/buffs", new { type = "Resilience", minutes = 10, stats = new Dictionary<string, int> { ["Health"] = 5000, ["MinAC"] = 200, ["MaxAC"] = 200, ["MinMR"] = 200, ["MaxMR"] = 200, ["MinDC"] = 2000, ["MaxDC"] = 2000 } });
+            // DC too: a level-1 bot next to a monster at the start hit it for 1-2 a swing and never walked off (failed twice in a row).
             await Post($"api/players/{idx}/revive", new { });
             bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>();
             bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
@@ -2771,8 +2817,9 @@ async Task RunGameChecks(TestServer server)
             Check(on.Active && on.Skill == MagicType.None && on.StopHpPercent == 50, $"auto-hunt starts (a skill that only switches a state is not kept; {on.Message})");
             S.ObjectAttack? swing = null; S.ObjectMove? step = null;
             try { swing = await bot.WaitAsync<S.ObjectAttack>(a => a.ObjectID == self, TimeSpan.FromSeconds(45)); } catch (TimeoutException) { }
-            // A monster may walk up to the bot first; walking shows at the latest when it goes for the next one.
-            try { step = await bot.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(15)); } catch (TimeoutException) { }
+            // A monster may walk up to the bot first; walking shows at the latest when it goes for the next one. With a pack
+            // around it the bot can fight in place for a while (one run in ~20 waited past 15 s), so give it as long as the swing.
+            try { step = await bot.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(45)); } catch (TimeoutException) { }
             S.ZZAutoHunt? stoppedEarly = null;
             try { stoppedEarly = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromMilliseconds(10)); } catch (TimeoutException) { }
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MaxViewRange"] = 40 } });

@@ -106,5 +106,28 @@
   },
   "instance": {
     "Test": "测试副本"
+  },
+  "quest": {
+    "Crushing the Remains Pt. 1": "粉碎遗骸（一）",
+    "Crushing the Remains Pt. 2": "粉碎遗骸（二）",
+    "Curing the Poison Pt. 1": "解毒（一）",
+    "Curing the Poison Pt. 2": "解毒（二）",
+    "Curing the Poison Pt. 3": "解毒（三）",
+    "Curing the Poison Pt. 4": "解毒（四）",
+    "Curing the Poison Pt. 5": "解毒（五）",
+    "Curing the Poison Pt. 6": "解毒（六）",
+    "Descent into Darkness Pt. 1": "坠入黑暗（一）",
+    "Descent into Darkness Pt. 2": "坠入黑暗（二）",
+    "Descent into Darkness Pt. 3": "坠入黑暗（三）",
+    "Descent into Darkness Pt. 4": "坠入黑暗（四）",
+    "Hunting for David's Key": "寻找大卫的钥匙",
+    "Hunting for Haylee's Key": "寻找海莉的钥匙",
+    "Reclaiming the Carved Tomb Pt. 1": "收复石阁庙（一）",
+    "Reclaiming the Carved Tomb Pt. 2": "收复石阁庙（二）",
+    "Reclaiming the Carved Tomb Pt. 3": "收复石阁庙（三）",
+    "Reclaiming the Carved Tomb Pt. 4": "收复石阁庙（四）"
+  },
+  "map": {
+    "Dragon Abyss Lv 3 - OLD": "龙渊三层（旧）"
   }
 }

@@ -2,6 +2,8 @@
 (function () {
   const { el, button } = Ui;
   const t = (k, v) => I18n.t(k, v);
+  // The level's name in the page's language (the server's levelName is Chinese only).
+  const levelName = l => t('acc.gm.' + ({ None: 0, Supervisor: 1, Operator: 2, Admin: 3, SuperAdmin: 4 }[l] ?? 0));
 
   Ui.page('gm', function (root) {
     root.appendChild(el('h1', null, t('nav.gm')));
@@ -56,7 +58,7 @@
         a.addEventListener('click', () => { cmd.value = '@' + c.name + ' '; cmd.focus(); });
         name.appendChild(a);
         tr.append(name, el('td', null, c.aliases.map(x => '@' + x).join('  ')), el('td', null, t('gm.kind.' + c.kind)),
-          el('td', null, c.kind === 'admin' ? c.levelName + (c.allowed ? '' : ' ' + t('gm.notAllowed')) : t('gm.anyone')),
+          el('td', null, c.kind === 'admin' ? levelName(c.level) + (c.allowed ? '' : ' ' + t('gm.notAllowed')) : t('gm.anyone')),
           el('td', null, c.parameters ? String(c.parameters - 1) : '0'));
         tbody.appendChild(tr);
       }
@@ -66,7 +68,7 @@
       try {
         const r = await Api.get('api/gm/commands');
         commands = r.commands;
-        level.textContent = t('gm.yourLevel', { level: r.levelName, n: r.online.length });
+        level.textContent = t('gm.yourLevel', { level: levelName(r.level), n: r.online.length });
         const keep = who.value;
         who.textContent = '';
         if (!r.online.length) { const o = el('option', null, t('gm.noneOnline')); o.value = ''; who.appendChild(o); }

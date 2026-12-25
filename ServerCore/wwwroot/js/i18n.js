@@ -4,7 +4,7 @@
   const STRINGS = {
     zh: {
       'app.title': 'Zircon 管理后台',
-      'login.subtitle': '请使用管理员账号登录',
+      'login.subtitle': '登录后管理游戏服务器',
       'login.tab.account': '管理员账号',
       'login.tab.master': '主密码',
       'login.email': '邮箱',
@@ -1111,6 +1111,7 @@
       'db.clearWhere': '显示全部',
       'db.backTo': '返回 {type} #{index}',
       'db.refHint': '输入名称搜索 {type}，留空表示无',
+      'db.unknownValue': '{v}（不在选项里，保持原值）',
       'db.hideUsed': '隐藏已被其他行用作这一项的',
       'db.open': '打开这条 {type}',
       'db.children': '下属数据',
@@ -1352,7 +1353,7 @@
     },
     en: {
       'app.title': 'Zircon Admin',
-      'login.subtitle': 'Sign in with an administrator account',
+      'login.subtitle': 'Sign in to manage the game server',
       'login.tab.account': 'Admin account',
       'login.tab.master': 'Master password',
       'login.email': 'E-mail',
@@ -2270,6 +2271,7 @@
       'db.clearWhere': 'Show all',
       'db.backTo': 'Back to {type} #{index}',
       'db.refHint': 'Type to search {type}; empty means none',
+      'db.unknownValue': '{v} (not one of the options; kept as it is)',
       'db.hideUsed': 'Hide those already used here by another row',
       'db.open': 'Open this {type}',
       'db.children': 'Child rows',

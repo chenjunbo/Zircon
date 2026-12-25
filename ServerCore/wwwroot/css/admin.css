@@ -47,8 +47,9 @@ button, input, select { font: inherit; }
   height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface); color: var(--text);
 }
-.field input:focus, .btn:focus-visible, .tab:focus-visible, .nav a:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 1px;
+.field input:focus, .btn:focus-visible, .tab:focus-visible, .nav a:focus-visible,
+:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px; /* one focus ring everywhere (was the browser's own on the rest) */
 }
 
 .notice { padding: 10px 12px; border-radius: var(--radius); margin-bottom: 16px; font-size: 13px; }
@@ -361,3 +362,5 @@ dialog.modal > .panel > h2:first-child, dialog.modal > .panel > h3:first-child {
 /* pinned only when it is the last thing, so it never covers text after it */
 dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky; bottom: -28px; margin: 16px -28px -28px; padding: 12px 28px; background: var(--surface); border-top: 1px solid var(--border); z-index: 1; }
 .grid td.nowrap { white-space: nowrap; }
+.db-flags { display: flex; flex-wrap: wrap; gap: 4px 12px; min-height: 34px; align-items: center; } /* [Flags] enum: one checkbox per flag */
+.grid th, .grid td { word-break: keep-all; } /* Chinese words stay whole in narrow columns (战士 broke into one character a line) */

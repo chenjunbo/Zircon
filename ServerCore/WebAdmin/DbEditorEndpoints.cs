@@ -78,6 +78,10 @@ namespace Server.WebAdmin
             name = f.Name, kind = f.Kind, refType = f.RefType?.Name, readOnly = f.ReadOnly,
             values = f.Property.PropertyType.IsEnum ? Enum.GetNames(f.Property.PropertyType) : null,
             enumType = f.Property.PropertyType.IsEnum ? f.Property.PropertyType.Name : null,
+            // A [Flags] enum (RequiredClass): each name's number, so the page can show one checkbox per single flag and
+            // read a combined value ("All", "Warrior, Wizard") back into them.
+            flagValues = f.Kind == "flags" ? Enum.GetNames(f.Property.PropertyType)
+                .ToDictionary(n => n, n => Convert.ToInt64(Enum.Parse(f.Property.PropertyType, n), System.Globalization.CultureInfo.InvariantCulture)) : null,
         };
 
         private static IResult Schema(Type t) => Results.Ok(new

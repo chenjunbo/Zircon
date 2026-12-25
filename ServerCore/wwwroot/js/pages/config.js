@@ -131,7 +131,9 @@
         row.classList.toggle('changed', dirty.has(f.name));
         const lab = el('label', 'config-label');
         lab.htmlFor = 'cfg-' + f.name;
-        lab.append(el('span', null, label('cfg.', f.name)), el('span', 'mono small muted', f.name));
+        const shown = label('cfg.', f.name);
+        lab.append(el('span', null, shown));
+        if (shown !== f.name) lab.append(el('span', 'mono small muted', f.name)); // the Server.ini key, unless it is the name already (English)
         const cell = el('div', 'config-input');
         cell.appendChild(input(f));
         const badges = el('span', 'badges');

@@ -46,12 +46,15 @@
   const NAME_KIND = { ItemInfo: 'item', MonsterInfo: 'monster', MapInfo: 'map', NPCInfo: 'npc', MagicInfo: 'magic', QuestInfo: 'quest', CastleInfo: 'castle', InstanceInfo: 'instance' };
   const rowLabel = (type, label) => {
     const m = /^(.*?)( #\d+)$/.exec(label || ''); // some labels end in " #<index>" (a store entry names its item)
-    if (m) return rowLabel(type, m[1]) + m[2];
+    if (m) return rowLabel(type, m[1]) + '\u00a0' + m[2].trim(); // "战士 #1" stays on one line
     if (NAME_KIND[type]) return Names[NAME_KIND[type]](label);
+    // "<owner> · <kind>" (an item's stat, a quest's task): each part on its own.
+    if (label && label.includes(' · ')) return label.split(' · ').map((p, i) => i === 0 ? rowLabel(null, p) : DbNames.anyValue(p)).join(' · ');
     const any = Names.any(label);
     if (any !== label || !label) return any;
     const r = /^(.+?) - (.+)$/.exec(label); // a map region: "<map> - <region>"
-    return r && Names.map(r[1]) !== r[1] ? Names.map(r[1]) + ' - ' + r[2] : label;
+    if (r && Names.map(r[1]) !== r[1]) return Names.map(r[1]) + ' - ' + r[2];
+    return DbNames.anyValue(label); // a row named after its class or attribute (BaseStat "Warrior", WeaponCraftStatInfo "Health")
   };
 
   function display(f, v) {
@@ -59,8 +62,17 @@
     if (f.kind === 'ref') return rowLabel(f.refType, v.label) + ' #' + v.index;
     if (f.kind === 'bool') return v ? t('ud.yes') : t('ud.no');
     if (f.kind === 'int' || f.kind === 'decimal' || f.kind === 'float') return number(v);
+    if (f.kind === 'flags') return String(v).split(/\s*,\s*/).map(n => DbNames.value(f.enumType, n)).join('、');
     if (f.enumType) return DbNames.value(f.enumType, v);
     return String(v);
+  }
+
+  // [Flags] enums: the number of a value as the server writes it ("All", "Warrior, Wizard"); the single flags, one checkbox each.
+  function flagNumber(f, v) {
+    return String(v ?? '').split(/\s*,\s*/).reduce((sum, n) => sum | (f.flagValues?.[n] ?? 0), 0);
+  }
+  function singleFlags(f) {
+    return Object.entries(f.flagValues || {}).filter(([, n]) => n > 0 && (n & (n - 1)) === 0);
   }
 
   function render(pageId, root) {
@@ -246,7 +258,24 @@
         case 'enum':
           node = el('select');
           for (const v of f.values) { const o = el('option', null, DbNames.value(f.enumType, v)); o.value = v; node.appendChild(o); }
+          // A number the enum no longer names (ItemInfo Effect 1: upstream commented out Gold = 1): keep it as its own choice,
+          // or the box showed empty and Apply sent "" for a field nobody touched, refusing the whole save.
+          if (value !== null && value !== undefined && value !== '' && !f.values.includes(value)) {
+            const o = el('option', null, t('db.unknownValue', { v: value })); o.value = value; node.appendChild(o);
+          }
           node.value = value; break;
+        case 'flags': {
+          // One checkbox per flag (not a text box holding "All" or "Warrior, Wizard").
+          node = el('div', 'db-flags');
+          const now = flagNumber(f, value);
+          for (const [name, n] of singleFlags(f)) {
+            const lab = el('label', 'db-check'); const cb = el('input'); cb.type = 'checkbox';
+            cb.checked = (now & n) === n; cb.dataset.flag = n;
+            lab.append(cb, ' ', DbNames.value(f.enumType, name)); node.appendChild(lab);
+          }
+          if (!node.children.length) { node = el('input'); node.value = value ?? ''; } // no single flags known: as text
+          break;
+        }
         case 'int': case 'decimal': case 'float':
           node = el('input'); node.type = 'number'; node.step = f.kind === 'int' ? '1' : 'any'; node.value = value ?? 0; break;
         case 'ref': {
@@ -285,6 +314,9 @@
     function readInput(f, node) {
       switch (f.kind) {
         case 'bool': return node.checked;
+        case 'flags':
+          if (node.tagName === 'INPUT') return node.value;
+          return [...node.querySelectorAll('input[data-flag]')].reduce((sum, cb) => cb.checked ? sum | Number(cb.dataset.flag) : sum, 0);
         case 'int': case 'decimal': case 'float': return node.value === '' ? null : Number(node.value);
         case 'ref': {
           const v = node.value.trim();
@@ -298,6 +330,7 @@
     function sameValue(f, original, now) {
       if (f.kind === 'ref') return (original ? original.index : null) === now;
       if (f.kind === 'string') return (original ?? '') === now;
+      if (f.kind === 'flags' && typeof now === 'number') return flagNumber(f, original) === now;
       return original === now;
     }
 
