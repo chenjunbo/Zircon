@@ -224,10 +224,13 @@ namespace Library
             // Files an earlier update installed that the patch no longer lists: removed. Only names from Version.bin (the
             // patch's own files), never anything else in the client folder; a file in use is moved to .old like an update.
             // When the patch drops most of what was installed it was probably built from the wrong folder: nothing goes.
+            // Files the patch leaves out by default (settings, logs, screenshots...) are never deleted: an older patch may have
+            // sent a Zircon.ini, which is the player's own now.
             if (installed != null && live.Count > 0)
             {
                 var names = new HashSet<string>(live.Select(f => f.FileName), StringComparer.OrdinalIgnoreCase);
-                var gone = installed.Select(f => f.FileName).Where(n => !string.IsNullOrWhiteSpace(n) && !names.Contains(n))
+                var players = new PatchIgnore(PatchIgnore.Defaults);
+                var gone = installed.Select(f => f.FileName).Where(n => !string.IsNullOrWhiteSpace(n) && !names.Contains(n) && !players.Ignores(n))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (gone.Count > 0 && gone.Count * 2 > installed.Count)
                     result.RemovalSkipped = $"the patch no longer has {gone.Count} of the {installed.Count} files installed before; none was deleted";

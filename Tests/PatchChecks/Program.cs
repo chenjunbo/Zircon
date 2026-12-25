@@ -218,6 +218,17 @@ async Task LauncherChecks()
     r = await New().RunAsync(true);
     Check(r.Ok && r.Removed.Count == 0 && File.Exists(Path.Combine(game, "Mine.txt")), "repair deletes nothing more");
 
+    // An older patch sent Zircon.ini (before PatchIgnore); the new one leaves it out: it is the player's settings now, kept.
+    var versions = PatchBuilder.ReadList(Path.Combine(game, "Version.bin"));
+    versions.Add(new PatchFile { FileName = "Zircon.ini", CompressedLength = 1, CheckSum = new byte[16] });
+    versions.Add(new PatchFile { FileName = "Logs\\old.log", CompressedLength = 1, CheckSum = new byte[16] });
+    using (var fs = File.Create(Path.Combine(game, "Version.bin"))) PatchBuilder.WriteList(fs, versions);
+    File.WriteAllText(Path.Combine(game, "Zircon.ini"), "the player's settings");
+    Directory.CreateDirectory(Path.Combine(game, "Logs")); File.WriteAllText(Path.Combine(game, "Logs", "old.log"), "log");
+    r = await New().RunAsync(false);
+    Check(r.Ok && r.Removed.Count == 0 && File.Exists(Path.Combine(game, "Zircon.ini")) && File.Exists(Path.Combine(game, "Logs", "old.log")),
+          $"settings and logs an older patch sent are not deleted when the patch stops sending them ({string.Join(",", r.Removed)})");
+
     // A patch built from the wrong folder (it drops most files) deletes nothing.
     string wrong = Path.Combine(work, "lwrong");
     Directory.CreateDirectory(wrong);
