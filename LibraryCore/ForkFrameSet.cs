@@ -9,6 +9,19 @@ namespace Library
     /// </summary>
     public static class ForkFrameSet
     {
+        // FrameSet.LobsterSpawn is declared upstream but never filled; these are the frames of Mon-45 shape 2 (the
+        // Lobster Lord's spawn): 7 standing, 4 walking, 10 attacking, 3 struck, 12 dying (directions 20 apart).
+        public static readonly Dictionary<MirAnimation, Frame> LobsterSpawn = new Dictionary<MirAnimation, Frame>()
+        {
+            [MirAnimation.Standing] = new Frame(0, 7, 10, TimeSpan.FromMilliseconds(500)),
+            [MirAnimation.Walking] = new Frame(80, 4, 10, TimeSpan.FromMilliseconds(100)),
+            [MirAnimation.Pushed] = new Frame(80, 4, 10, TimeSpan.FromMilliseconds(50)) { Reversed = true, StaticSpeed = true },
+            [MirAnimation.Combat1] = new Frame(160, 10, 10, TimeSpan.FromMilliseconds(100)),
+            [MirAnimation.Struck] = new Frame(240, 3, 10, TimeSpan.FromMilliseconds(100)),
+            [MirAnimation.Die] = new Frame(320, 12, 20, TimeSpan.FromMilliseconds(100)),
+            [MirAnimation.Dead] = new Frame(331, 1, 20, TimeSpan.FromMilliseconds(1000))
+        };
+
         public static readonly Dictionary<MirAnimation, Frame> GardenSoldier = new Dictionary<MirAnimation, Frame>()
         {
             [MirAnimation.Standing] = new Frame(0, 10, 10, TimeSpan.FromMilliseconds(500)),
@@ -277,7 +290,7 @@ namespace Library
             [MirAnimation.Combat1] = new Frame(30560, 5, 10, TimeSpan.FromMilliseconds(150)),
             [MirAnimation.Struck] = new Frame(30720, 6, 10, TimeSpan.FromMilliseconds(150)),
             [MirAnimation.Die] = new Frame(31920, 10, 10, TimeSpan.FromMilliseconds(150)),
-            [MirAnimation.Dead] = new Frame(31930, 1, 10, TimeSpan.FromMilliseconds(1000))
+            [MirAnimation.Dead] = new Frame(31929, 1, 10, TimeSpan.FromMilliseconds(1000)) // the fork had 31930: the next direction's first dying frame, and past the art facing north-west
         };
     }
 }

@@ -379,13 +379,13 @@ namespace Library
             [LibraryFile.Wood_Tilesc] = @"Data\Map Data\Wood\Tilesc.Zl",
             [LibraryFile.Wood_Wallsc] = @"Data\Map Data\Wood\Wallsc.Zl",
 
-            // Monster art the fork (zircon-legend) added. The fork ships its own Mon-57/59/60 with the
-            // same names as official files that hold other art, so fork art lives in Data\Fork\.
-            [LibraryFile.ForkMon_57] = @"Data\Fork\Mon-57.Zl",
-            [LibraryFile.ForkMon_59] = @"Data\Fork\Mon-59.Zl",
-            [LibraryFile.ForkMon_60] = @"Data\Fork\Mon-60.Zl",
-            [LibraryFile.ForkMon_61] = @"Data\Fork\Mon-61.Zl",
-            [LibraryFile.ForkMon_63] = @"Data\Fork\Mon-63.Zl",
+            // Monster art the fork (zircon-legend) added. The fork's own Mon-57/59/60 have the names of
+            // official files that hold other art (and Mon-63 a name official files may take), so they are
+            // renamed ForkMon-NN; nothing else refers to these files (the data refers to MonsterImage).
+            [LibraryFile.ForkMon_57] = @"Data\ForkMon-57.Zl",
+            [LibraryFile.ForkMon_59] = @"Data\ForkMon-59.Zl",
+            [LibraryFile.ForkMon_60] = @"Data\ForkMon-60.Zl",
+            [LibraryFile.ForkMon_63] = @"Data\ForkMon-63.Zl",
 
         };
 
@@ -837,7 +837,6 @@ namespace Library
         ForkMon_57,
         ForkMon_59,
         ForkMon_60,
-        ForkMon_61,
         ForkMon_63,
     }
 }

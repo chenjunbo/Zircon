@@ -24,25 +24,31 @@ int start = source.IndexOf("#region Fork (zircon-legend) monsters"), end = sourc
 Check(start > 0 && end > start, "MonsterObject.cs has the fork monster region");
 string region = source[start..end];
 
-var cases = Regex.Matches(region, @"case MonsterImage\.(\w+):\s*CEnvir\.LibraryList\.TryGetValue\(LibraryFile\.(\w+), out BodyLibrary\);\s*BodyShape = (\d+);(?:\s*foreach \(KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet\.(\w+)\))?")
-    .Select(m => (Image: Enum.Parse<MonsterImage>(m.Groups[1].Value), Library: Enum.Parse<LibraryFile>(m.Groups[2].Value), Shape: int.Parse(m.Groups[3].Value), Frames: m.Groups[4].Success ? m.Groups[4].Value : null))
+var cases = Regex.Matches(region, @"case MonsterImage\.(\w+):\s*CEnvir\.LibraryList\.TryGetValue\(LibraryFile\.(\w+), out BodyLibrary\);\s*BodyShape = (\d+);(?:\s*foreach \(KeyValuePair<MirAnimation, Frame> frame in (ForkFrameSet|FrameSet)\.(\w+)\))?")
+    .Select(m => (Image: Enum.Parse<MonsterImage>(m.Groups[1].Value), Library: Enum.Parse<LibraryFile>(m.Groups[2].Value), Shape: int.Parse(m.Groups[3].Value),
+                  Frames: m.Groups[5].Success ? m.Groups[5].Value : null, FromFork: m.Groups[4].Value == "ForkFrameSet"))
     .ToList();
 Check(cases.Count == Regex.Matches(region, @"case MonsterImage\.").Count, $"every case in the region is understood ({cases.Count})");
 
-// Every fork look (2000+) has a case, except the four the fork client never draws either.
-var noDrawing = new[] { MonsterImage.InfernalGuardian, MonsterImage.InfernalWarrior, MonsterImage.LobsterSpawn, MonsterImage.Huolong };
+// Every fork look (2000+) has a case, except Huolong: no art for it anywhere (the fork has no drawing for it either).
+var noDrawing = new[] { MonsterImage.Huolong };
 var forkLooks = Enum.GetValues<MonsterImage>().Where(i => (int)i >= 2000 && (int)i < 2500).ToList();
 var missing = forkLooks.Except(cases.Select(c => c.Image)).Except(noDrawing).ToList();
-Check(missing.Count == 0, $"all {forkLooks.Count} fork looks are drawn but the {noDrawing.Length} the fork leaves to the default too" + (missing.Count > 0 ? ": missing " + string.Join(", ", missing) : ""));
+Check(missing.Count == 0, $"all {forkLooks.Count} fork looks are drawn but Huolong" + (missing.Count > 0 ? ": missing " + string.Join(", ", missing) : ""));
 Check(cases.All(c => (int)c.Image >= 2000), "the region only handles fork looks (upstream looks keep upstream drawing)");
 
-foreach (var name in cases.Where(c => c.Frames != null).Select(c => c.Frames!).Distinct())
-    Check(typeof(ForkFrameSet).GetField(name)?.GetValue(null) is Dictionary<MirAnimation, Frame>, $"ForkFrameSet.{name} exists");
+Dictionary<MirAnimation, Frame>? FramesOf((MonsterImage Image, LibraryFile Library, int Shape, string? Frames, bool FromFork) c) =>
+    c.Frames == null ? null : (c.FromFork ? typeof(ForkFrameSet) : typeof(FrameSet)).GetField(c.Frames)?.GetValue(null) as Dictionary<MirAnimation, Frame>;
+foreach (var c in cases.Where(c => c.Frames != null).DistinctBy(c => (c.Frames, c.FromFork)))
+    Check(FramesOf(c) != null, $"{(c.FromFork ? "ForkFrameSet" : "FrameSet")}.{c.Frames} exists and is filled");
 
 foreach (var lib in cases.Select(c => c.Library).Distinct())
     Check(Libraries.LibraryList.ContainsKey(lib), $"{lib} has a file name ({(Libraries.LibraryList.TryGetValue(lib, out var p) ? p : "none")})");
 
-Check(Libraries.LibraryList.Where(p => p.Key.ToString().StartsWith("ForkMon_")).All(p => p.Value.StartsWith(@"Data\Fork\")), @"fork-only libraries live in Data\Fork\ (official Mon-57/59/60 hold other art)");
+var forkLibs = Libraries.LibraryList.Where(p => p.Key.ToString().StartsWith("ForkMon_")).ToList();
+Check(forkLibs.Count == 4 && forkLibs.All(p => p.Value == @"Data\Fork" + p.Key.ToString()[4..].Replace('_', '-') + ".Zl")
+      && Libraries.LibraryList.Values.Count(v => forkLibs.Any(f => string.Equals(f.Value, v, StringComparison.OrdinalIgnoreCase))) == 4,
+      @"the fork's own libraries are Data\ForkMon-57/59/60/63.Zl, names no official file has (official Mon-57/59/60 hold other art)");
 
 if (!Directory.Exists(Path.Combine(official, "Data")) || !Directory.Exists(Path.Combine(fork, "Data")))
 {
@@ -61,21 +67,17 @@ else
     MirImage? Img(MirLibrary? l, int i) => l != null && i >= 0 && i < l.Images.Length && l.Images[i] is { Width: > 0 } img ? img : null;
 
     // What the game loads: Data\Fork\X from the fork client's Data\X (that is where it is copied from), the rest official.
-    string Served(LibraryFile lib)
-    {
-        string rel = Libraries.LibraryList[lib].Replace('\\', Path.DirectorySeparatorChar);
-        string forkPrefix = "Data" + Path.DirectorySeparatorChar + "Fork" + Path.DirectorySeparatorChar;
-        return rel.StartsWith(forkPrefix) ? Path.Combine(fork, "Data", rel[forkPrefix.Length..]) : Path.Combine(official, rel);
-    }
-    // What the fork client loads for the same case: its own file of the same name.
-    string ForkFile(LibraryFile lib) => Path.Combine(fork, "Data", Path.GetFileName(Libraries.LibraryList[lib]));
+    // What the fork client loads for the same case: its own file of the original name (ForkMon-57 is its Mon-57).
+    string ForkFile(LibraryFile lib) => Path.Combine(fork, Libraries.LibraryList[lib].Replace(@"Data\ForkMon-", @"Data\Mon-").Replace('\\', Path.DirectorySeparatorChar));
+    // What the game loads: ForkMon-NN is copied from the fork client's Mon-NN, the rest is the official client's.
+    string Served(LibraryFile lib) => lib.ToString().StartsWith("ForkMon_") ? ForkFile(lib) : Path.Combine(official, Libraries.LibraryList[lib].Replace('\\', Path.DirectorySeparatorChar));
 
     var notDrawable = new List<string>();
     foreach (var c in cases)
     {
         var frames = new Dictionary<MirAnimation, Frame>(FrameSet.DefaultMonster);
-        if (c.Frames != null)
-            foreach (var f in (Dictionary<MirAnimation, Frame>)typeof(ForkFrameSet).GetField(c.Frames)!.GetValue(null)!) frames[f.Key] = f.Value;
+        if (FramesOf(c) is { } set)
+            foreach (var f in set) frames[f.Key] = f.Value;
 
         MirLibrary? served = Load(Served(c.Library)), forkLib = Load(ForkFile(c.Library));
         if (forkLib == null) { notDrawable.Add($"{c.Image} ({Path.GetFileName(Libraries.LibraryList[c.Library])} is not in the fork client either)"); continue; }
@@ -89,10 +91,16 @@ else
         bool same = indexes.All(i => Img(forkLib, i) is not { } a || Img(served, i) is { } b && a.Width == b.Width && a.Height == b.Height && a.OffSetX == b.OffSetX && a.OffSetY == b.OffSetY);
         if (!forkHas) { notDrawable.Add($"{c.Image} (no standing art at {c.Library} shape {c.Shape} in the fork client either)"); continue; }
         Check(servedHas && same, $"{c.Image}: {Path.GetFileName(Served(c.Library))} shape {c.Shape} has the fork's standing art");
+        if (c.Image is MonsterImage.LobsterSpawn or MonsterImage.Qitiandashen)
+        {
+            // Frames written here (no one had them): every frame of every animation, all 8 directions, has art.
+            var holes = FramesOf(c)!.SelectMany(a => Enumerable.Range(0, 8).SelectMany(d => Enumerable.Range(0, a.Value.FrameCount).Select(f => (a.Key, Index: baseIndex + a.Value.StartIndex + d * a.Value.OffSet + f))))
+                .Where(x => Img(served, x.Index) == null).ToList();
+            Check(holes.Count == 0, $"{c.Image}: every frame of every animation in 8 directions has art" + (holes.Count > 0 ? ": missing " + string.Join(", ", holes.Take(5)) : ""));
+        }
     }
     Console.WriteLine("  info looks the fork client cannot draw either: " + (notDrawable.Count == 0 ? "none" : string.Join("; ", notDrawable)));
-    Check(notDrawable.Count == 2 && notDrawable.Any(n => n.StartsWith("Qitiandashen")) && notDrawable.Any(n => n.StartsWith("Yuehe06")),
-          "only Qitiandashen (the fork never shipped Mon-61) and Yuehe06 (Mon-31 has no shape 6) lack art, in the fork too");
+    Check(notDrawable.Count == 1 && notDrawable[0].StartsWith("Yuehe06"), "only Yuehe06 lacks art (Mon-31 has no shape 6 in either client)");
 }
 
 Console.WriteLine($"T-FORKART: {passed} passed, {failed} failed");

@@ -1451,9 +1451,9 @@ namespace Library
         CastleFlag = 1000,
 
         // P2-14: the Chinese fork's monster looks (names as in its Enum.cs; converted fork data maps to these by name).
-        // The client draws them as the fork client does (MonsterObject, ForkFrameSet); the fork-only art goes in the
-        // client's Data\Fork\ folder (Mon-57/59/60/63; the fork never shipped its Mon-61, so Qitiandashen shows nothing).
-        // InfernalGuardian, InfernalWarrior, LobsterSpawn and Huolong have no drawing code in the fork either.
+        // The client draws them as the fork client does (MonsterObject, ForkFrameSet); the fork-only art is the client's
+        // Data\ForkMon-57/59/60/63.Zl. Qitiandashen uses the official Monkey King costume (the fork's Mon-61 was never shipped);
+        // InfernalGuardian, InfernalWarrior and LobsterSpawn, undrawn in the fork, use official art. Huolong has no art.
         InfernalGuardian = 2001,
         InfernalWarrior = 2002,
         LobsterSpawn = 2003,

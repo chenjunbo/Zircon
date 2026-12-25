@@ -2442,7 +2442,27 @@ namespace Client.Models
                         Frames[frame.Key] = frame.Value;
 
                     break;
-                #region Fork (zircon-legend) monsters, MonsterImage 2000+; fork libraries in Data\Fork\, frames in ForkFrameSet
+                #region Fork (zircon-legend) monsters, MonsterImage 2000+; fork libraries ForkMon-NN, frames in ForkFrameSet
+                // The fork has no drawing for these three; the official art is there: the Infernal Soldier's
+                // brothers (Mon-26 shapes 1 and 2, the fork names them in that order) and the Lobster Lord's spawn.
+                case MonsterImage.InfernalGuardian:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_26, out BodyLibrary);
+                    BodyShape = 1;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.InfernalSoldier)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.InfernalWarrior:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_26, out BodyLibrary);
+                    BodyShape = 2;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in FrameSet.InfernalSoldier)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.LobsterSpawn:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_45, out BodyLibrary);
+                    BodyShape = 2;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.LobsterSpawn)
+                        Frames[frame.Key] = frame.Value;
+                    break;
                 case MonsterImage.Taishan01:
                     CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_24, out BodyLibrary);
                     BodyShape = 0;
@@ -2723,8 +2743,10 @@ namespace Client.Models
                     CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_60, out BodyLibrary);
                     BodyShape = 0;
                     break;
+                // The fork drew it from a Mon-61 it never shipped; its frames (30000+) are the Monkey King
+                // costume, shape 30 of M-Costume, the same images in the official and the fork client.
                 case MonsterImage.Qitiandashen:
-                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_61, out BodyLibrary);
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.M_Costume, out BodyLibrary);
                     BodyShape = 0;
                     foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.Qitiandashen)
                         Frames[frame.Key] = frame.Value;
