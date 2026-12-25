@@ -2442,6 +2442,366 @@ namespace Client.Models
                         Frames[frame.Key] = frame.Value;
 
                     break;
+                #region Fork (zircon-legend) monsters, MonsterImage 2000+; fork libraries in Data\Fork\, frames in ForkFrameSet
+                case MonsterImage.Taishan01:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_24, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.Taishan02:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_24, out BodyLibrary);
+                    BodyShape = 1;
+                    break;
+                case MonsterImage.Taishan03:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_24, out BodyLibrary);
+                    BodyShape = 2;
+                    break;
+                case MonsterImage.Taishan04:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_24, out BodyLibrary);
+                    BodyShape = 3;
+                    break;
+                case MonsterImage.Taishan05:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_24, out BodyLibrary);
+                    BodyShape = 4;
+                    break;
+                case MonsterImage.Taishan06:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_24, out BodyLibrary);
+                    BodyShape = 5;
+                    break;
+                case MonsterImage.Taishan07:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_24, out BodyLibrary);
+                    BodyShape = 6;
+                    break;
+                case MonsterImage.Yuehe00:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.Yuehe01:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
+                    BodyShape = 1;
+                    break;
+                case MonsterImage.Yuehe02:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
+                    BodyShape = 2;
+                    break;
+                case MonsterImage.Yuehe03:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
+                    BodyShape = 3;
+                    break;
+                case MonsterImage.Yuehe04:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
+                    BodyShape = 4;
+                    break;
+                case MonsterImage.Yuehe05:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
+                    BodyShape = 5;
+                    break;
+                case MonsterImage.Yuehe06:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
+                    BodyShape = 6;
+                    break;
+                case MonsterImage.Dashewan:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_33, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.GardenSoldier:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 0;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.GardenSoldier)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.GardenDefender:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 1;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.GardenDefender)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.RedBlossom:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 2;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.RedBlossom)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.BlueBlossom:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 3;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.BlueBlossom)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.FireBird:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 4;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.FireBird)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Taohua06:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 5;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.GardenDefender)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Taohua07:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 6;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.GardenDefender)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Taohua08:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 7;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.Hehua)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Taohua09:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_38, out BodyLibrary);
+                    BodyShape = 8;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.FireBird)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Benma01:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_39, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.Benma02:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_40, out BodyLibrary);
+                    BodyShape = 6;
+                    break;
+                case MonsterImage.Benma03:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_40, out BodyLibrary);
+                    BodyShape = 7;
+                    break;
+                case MonsterImage.Qinling01:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_42, out BodyLibrary);
+                    BodyShape = 0;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.SDMob28)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Qinling02:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_42, out BodyLibrary);
+                    BodyShape = 1;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.SDMob27)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Qinling03:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_42, out BodyLibrary);
+                    BodyShape = 2;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.Xianjin)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Qinling04:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_42, out BodyLibrary);
+                    BodyShape = 3;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.Changmingdeng)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Companion_Snow:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_41, out BodyLibrary);
+                    BodyShape = 7;
+                    break;
+                case MonsterImage.CrazedPrimate:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_36, out BodyLibrary);
+                    BodyShape = 2;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.CrazedPrimate)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.HellBringer:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_36, out BodyLibrary);
+                    BodyShape = 3;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.HellBringer)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.YurinMon0:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 0;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.YurinMon0)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.YurinMon1:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 1;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.YurinMon1)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.WhiteBeardedTiger:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 2;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.WhiteBeardedTiger)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.BlackBeardedTiger:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 3;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.WhiteBeardedTiger)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.HardenedRhino:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 4;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.HardenedRhino)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Mammoth:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 5;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.Mammoth)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.CursedSlave1:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 6;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.CursedSlave1)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.CursedSlave2:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 7;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.CursedSlave2)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.CursedSlave3:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 8;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.CursedSlave3)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.PoisonousGolem:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_37, out BodyLibrary);
+                    BodyShape = 9;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.PoisonousGolem)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Huanjingsamll:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_33, out BodyLibrary);
+                    BodyShape = 2;
+                    break;
+                case MonsterImage.Luwang:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_16, out BodyLibrary);
+                    BodyShape = 1;
+                    break;
+                case MonsterImage.Yangling:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_50, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.Zhandouji:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_56, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.Wolong1:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_32, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.Wolong3:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_32, out BodyLibrary);
+                    BodyShape = 2;
+                    break;
+                case MonsterImage.Wolong4:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_32, out BodyLibrary);
+                    BodyShape = 3;
+                    break;
+                case MonsterImage.Wolong5:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_32, out BodyLibrary);
+                    BodyShape = 4;
+                    break;
+                case MonsterImage.ShengdanMan:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_16, out BodyLibrary);
+                    BodyShape = 5;
+                    break;
+                case MonsterImage.ShengdanTree:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_16, out BodyLibrary);
+                    BodyShape = 3;
+                    break;
+                case MonsterImage.Yanhua:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_59, out BodyLibrary);
+                    BodyShape = 0;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.Yanhua)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.Nian:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_46, out BodyLibrary);
+                    BodyShape = 1;
+                    break;
+                case MonsterImage.Bindu:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_60, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.Qitiandashen:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_61, out BodyLibrary);
+                    BodyShape = 0;
+                    foreach (KeyValuePair<MirAnimation, Frame> frame in ForkFrameSet.Qitiandashen)
+                        Frames[frame.Key] = frame.Value;
+                    break;
+                case MonsterImage.NewSenlingXueren:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_16, out BodyLibrary);
+                    BodyShape = 2;
+                    AttackSound = SoundIndex.ForestYetiAttack;
+                    StruckSound = SoundIndex.ForestYetiStruck;
+                    DieSound = SoundIndex.ForestYetiDie;
+                    break;
+                case MonsterImage.红狐:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_11, out BodyLibrary);
+                    BodyShape = 0;
+                    AttackSound = SoundIndex.SpiderBatAttack;
+                    StruckSound = SoundIndex.SpiderBatStruck;
+                    DieSound = SoundIndex.SpiderBatDie;
+                    break;
+                case MonsterImage.白狐:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_11, out BodyLibrary);
+                    BodyShape = 2;
+                    AttackSound = SoundIndex.SpiderBatAttack;
+                    StruckSound = SoundIndex.SpiderBatStruck;
+                    DieSound = SoundIndex.SpiderBatDie;
+                    break;
+                case MonsterImage.黄狐:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_11, out BodyLibrary);
+                    BodyShape = 3;
+                    AttackSound = SoundIndex.SpiderBatAttack;
+                    StruckSound = SoundIndex.SpiderBatStruck;
+                    DieSound = SoundIndex.SpiderBatDie;
+                    break;
+                case MonsterImage.镜中仙:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_43, out BodyLibrary);
+                    BodyShape = 3;
+                    break;
+                case MonsterImage.五雷使:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_43, out BodyLibrary);
+                    BodyShape = 4;
+                    break;
+                case MonsterImage.白泽:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_51, out BodyLibrary);
+                    BodyShape = 0;
+                    break;
+                case MonsterImage.混沌:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_57, out BodyLibrary);
+                    BodyShape = 8;
+                    break;
+                case MonsterImage.Mon63_1:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_63, out BodyLibrary);
+                    BodyShape = 1;
+                    break;
+                case MonsterImage.Mon63_2:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_63, out BodyLibrary);
+                    BodyShape = 2;
+                    break;
+                case MonsterImage.Mon63_5:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_63, out BodyLibrary);
+                    BodyShape = 5;
+                    break;
+                case MonsterImage.Mon63_6:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_63, out BodyLibrary);
+                    BodyShape = 6;
+                    break;
+                case MonsterImage.Mon63_7:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_63, out BodyLibrary);
+                    BodyShape = 7;
+                    break;
+                case MonsterImage.Mon63_8:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_63, out BodyLibrary);
+                    BodyShape = 8;
+                    break;
+                case MonsterImage.Mon63_9:
+                    CEnvir.LibraryList.TryGetValue(LibraryFile.ForkMon_63, out BodyLibrary);
+                    BodyShape = 9;
+                    break;
+                #endregion
                 default:
                     CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_1, out BodyLibrary);
                     BodyShape = 0;

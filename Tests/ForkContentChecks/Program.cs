@@ -226,6 +226,36 @@ else
     Check(wings.Count > 0 && wings.All(i => cItems[i].ItemType == ItemType.Nothing) && rawMagic.Count > 0 && rawMagic.All(i => (int)cMagic[i].Magic == 9128),
           $"the fork's kinds with no logic stay inert: wings (item type 34, {wings.Count}) do not become fishing gear, skill 128 (神力爆发, {rawMagic.Count}) does not become PhysicalImmunity");
 
+    // #25: the fork author's 2025 database (in the server package from the fork's Baidu share) converts too, and every map it
+    // names is in that package's Map folder; its music the fork client has no file for (Kunlun 43 ...) becomes no music.
+    string db2025 = Path.Combine(data, "fork-server", "datas", "Database");
+    if (!File.Exists(Path.Combine(db2025, "System.db")))
+        Console.WriteLine($"  (no fork 2025 database in {db2025}: skipped)");
+    else
+    {
+        string out2025 = Path.Combine(dir, "converted2025");
+        var run25 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet", $"run --project \"{converter}\" --no-build -- \"{db2025}\" \"{out2025}\"") { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        string report25 = run25.StandardOutput.ReadToEnd() + run25.StandardError.ReadToEnd();
+        run25.WaitForExit();
+        Check(run25.ExitCode == 0 && report25.Contains("Result: every enum value converted") && report25.Contains("MapInfo.Music -> None"),
+              $"the fork's 2025 database converts, its silent map music becomes no music (exit {run25.ExitCode})");
+        string raw25 = Path.Combine(dir, "raw2025");
+        Directory.CreateDirectory(raw25);
+        File.Copy(Path.Combine(db2025, "System.db"), Path.Combine(raw25, "System.db"));
+        var r25 = new MirDB.Session(MirDB.SessionMode.System, raw25 + Path.DirectorySeparatorChar, Path.Combine(raw25, "bk") + Path.DirectorySeparatorChar) { BackUp = false };
+        r25.Initialize(typeof(MonsterInfo).Assembly, typeof(Server.DBModels.AccountInfo).Assembly);
+        var c25 = new MirDB.Session(MirDB.SessionMode.System, out2025 + Path.DirectorySeparatorChar, Path.Combine(out2025, "bk") + Path.DirectorySeparatorChar) { BackUp = false };
+        c25.Initialize(typeof(MonsterInfo).Assembly, typeof(Server.DBModels.AccountInfo).Assembly);
+        var rawMusic = r25.GetCollection<MapInfo>().Binding.ToDictionary(m => m.Index, m => (int)m.Music);
+        var maps25 = c25.GetCollection<MapInfo>().Binding;
+        var silent = maps25.Where(m => new[] { 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52 }.Contains(rawMusic[m.Index])).ToList();
+        Check(silent.Count > 0 && silent.All(m => m.Music == SoundIndex.None) && maps25.Any(m => m.Music != SoundIndex.None),
+              $"music the fork has no file for is none ({silent.Count} maps), other map music is kept");
+        string mapDir = Path.Combine(data, "fork-server", "datas", "Map");
+        var noFile = maps25.Where(m => !File.Exists(Path.Combine(mapDir, m.FileName + ".map"))).Select(m => m.FileName).ToList();
+        Check(noFile.Count == 0, $"every one of its {maps25.Count} maps is in the server package's Map folder" + (noFile.Count > 0 ? ": missing " + string.Join(", ", noFile) : ""));
+    }
+
     // Account fields the fork kept elsewhere: a small Users.db in the fork's layout.
     string usersDir = Path.Combine(dir, "forkusers");
     Directory.CreateDirectory(usersDir);

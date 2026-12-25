@@ -56,7 +56,9 @@ var kept = new Dictionary<string, Dictionary<long, int>>();
 var parked = new Dictionary<string, Dictionary<long, int>>();
 var inert = new Dictionary<string, Dictionary<long, int>>();
 var removeRows = new List<DBObject>();
-var inertValue = new Dictionary<Type, object> { [typeof(ItemType)] = ItemType.Nothing, [typeof(ItemEffect)] = ItemEffect.None };
+// Map music: the fork names 12 tunes (Caomiaocun 41 ... TaoyuanMusic 52) that its client has no sound file for, so they were
+// silent there; kept as numbers they would play upstream's tunes 41/42 (login music), so they become no music.
+var inertValue = new Dictionary<Type, object> { [typeof(ItemType)] = ItemType.Nothing, [typeof(ItemEffect)] = ItemEffect.None, [typeof(SoundIndex)] = SoundIndex.None };
 
 bool TryMap(Type enumType, long forkValue, out long value)
 {
@@ -172,7 +174,7 @@ foreach (Type type in types)
 
 foreach (DBObject row in removeRows) row.Delete();
 // Handled above as inert: not problems.
-foreach (string e in new[] { nameof(Stat), nameof(ItemType), nameof(ItemEffect) }) { missing.Remove(e); unknownValue.Remove(e); }
+foreach (string e in new[] { nameof(Stat), nameof(ItemType), nameof(ItemEffect), nameof(SoundIndex) }) { missing.Remove(e); unknownValue.Remove(e); }
 
 // Currencies.
 var currencies = session.GetCollection<CurrencyInfo>();

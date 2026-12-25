@@ -379,6 +379,14 @@ namespace Library
             [LibraryFile.Wood_Tilesc] = @"Data\Map Data\Wood\Tilesc.Zl",
             [LibraryFile.Wood_Wallsc] = @"Data\Map Data\Wood\Wallsc.Zl",
 
+            // Monster art the fork (zircon-legend) added. The fork ships its own Mon-57/59/60 with the
+            // same names as official files that hold other art, so fork art lives in Data\Fork\.
+            [LibraryFile.ForkMon_57] = @"Data\Fork\Mon-57.Zl",
+            [LibraryFile.ForkMon_59] = @"Data\Fork\Mon-59.Zl",
+            [LibraryFile.ForkMon_60] = @"Data\Fork\Mon-60.Zl",
+            [LibraryFile.ForkMon_61] = @"Data\Fork\Mon-61.Zl",
+            [LibraryFile.ForkMon_63] = @"Data\Fork\Mon-63.Zl",
+
         };
 
         public static Dictionary<int, LibraryFile> KROrder = new Dictionary<int, LibraryFile>
@@ -825,5 +833,11 @@ namespace Library
         Wood_Tiles30c,
         Wood_Tilesc,
         Wood_Wallsc,
+
+        ForkMon_57,
+        ForkMon_59,
+        ForkMon_60,
+        ForkMon_61,
+        ForkMon_63,
     }
 }
