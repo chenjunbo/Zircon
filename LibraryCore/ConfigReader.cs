@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -139,6 +139,9 @@ namespace Library
                 ConfigPropertyIgnore ignore = property.GetCustomAttribute<ConfigPropertyIgnore>();
 
                 if (ignore != null) continue;
+                // A computed property (no public setter, e.g. the Launcher's Config.HostForThisSystem) is not a setting:
+                // setting it threw and the Launcher died on start whenever a Launcher.ini existed.
+                if (property.SetMethod?.IsPublic != true) continue;
 
                 MethodInfo method = typeof(ConfigReader).GetMethod("Read", new[] { typeof(Type), typeof(string), typeof(string), property.PropertyType });
 
@@ -164,6 +167,7 @@ namespace Library
                 ConfigPropertyIgnore ignore = property.GetCustomAttribute<ConfigPropertyIgnore>();
 
                 if (ignore != null) continue;
+                if (property.SetMethod?.IsPublic != true) continue; // computed, not a setting (see ReadConfig)
 
                 MethodInfo method = typeof(ConfigReader).GetMethod("Write", new[] { typeof(Type), typeof(string), typeof(string), property.PropertyType });
 

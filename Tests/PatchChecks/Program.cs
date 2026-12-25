@@ -327,6 +327,22 @@ async Task LauncherChecks()
     web.Stop();
 }
 
+// The Launcher's Config has a computed property (HostForThisSystem) in its [Patcher] section: reading a Launcher.ini set
+// it and threw, so the Launcher died on start whenever the file existed (the Mac package ships one).
+{
+    string ini = Path.Combine(AppContext.BaseDirectory, "ComputedSettingChecks.ini");
+    File.WriteAllText(ini, "[Patcher]\r\nHost=http://read.test/\r\nHostForThisSystem=http://ignored.test/\r\n");
+    Exception error = null;
+    try { ConfigReader.Load(typeof(ComputedSettingConfig).Assembly); } catch (Exception ex) { error = ex; }
+    Check(error == null && ComputedSettingConfig.Host == "http://read.test/" && ComputedSettingConfig.HostForThisSystem == "http://read.test/",
+          $"a config file is read past a computed property (Launcher.ini with HostForThisSystem){(error != null ? ": " + error.GetBaseException().Message : "")}");
+    error = null;
+    try { ConfigReader.Save(typeof(ComputedSettingConfig).Assembly); } catch (Exception ex) { error = ex; }
+    string saved = File.Exists(ini) ? File.ReadAllText(ini) : "";
+    Check(error == null && saved.Contains("Host=http://read.test/") && !saved.Contains("HostForThisSystem"), "a computed property is not written to the config file");
+    File.Delete(ini);
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} patch checks." : $"{failures} of {checks} patch checks failed.");
 return failures == 0 ? 0 : 1;
 
@@ -351,4 +367,13 @@ sealed class FolderHandler(string folder, List<string> served) : HttpMessageHand
         }
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
     }
+}
+
+/// <summary>Shaped like the Launcher's Config: a setting and a computed property in one section.</summary>
+[ConfigPath(@"./ComputedSettingChecks.ini")]
+static class ComputedSettingConfig
+{
+    [ConfigSection("Patcher")]
+    public static string Host { get; set; } = "http://default.test/";
+    public static string HostForThisSystem => Host;
 }
