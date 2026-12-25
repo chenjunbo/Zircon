@@ -16,7 +16,7 @@
     const th = el('thead'); th.appendChild(hr);
     const body = el('tbody');
     for (const r of rows) body.appendChild(r);
-    if (!rows.length) { const tr = el('tr'); const td = el('td', 'empty', t(empty || 'cp.none')); td.colSpan = headers.length; tr.appendChild(td); body.appendChild(tr); }
+    if (!rows.length) return el('p', 'empty-line', t(empty || 'cp.none')); // an empty list is one quiet line, not an empty table
     tb.append(th, body);
     tw.appendChild(tb);
     return tw;
@@ -61,7 +61,7 @@
       st.appendChild(q.completed ? badge(t('cp.completed'), 'ok') : q.ready ? badge(t('cp.ready'), 'accent') : badge(t('cp.inProgress')));
       if (q.account) st.appendChild(badge(t('cp.accountQuest')));
       const tasks = el('div', 'small');
-      for (const k of q.tasks) tasks.appendChild(el('div', null, ev('QuestTaskType', k.task) + (k.target ? ' · ' + k.target : '') + ' ' + number(Math.min(k.progress, k.amount)) + '/' + number(k.amount)));
+      for (const k of q.tasks) tasks.appendChild(el('div', null, ev('QuestTaskType', k.task) + (k.target ? ' · ' + Names.any(k.target) : '') + ' ' + number(Math.min(k.progress, k.amount)) + '/' + number(k.amount)));
       if (!q.tasks.length) tasks.textContent = '–';
       const ops = [];
       if (!q.completed) {
@@ -70,8 +70,8 @@
       }
       ops.push(danger(t('cp.removeQuest'), () => act('quests/' + q.index + '/remove', undefined, 'cp.ok')));
       const name = el('div');
-      name.appendChild(el('div', 'strong', q.name));
-      name.appendChild(el('div', 'muted small', ev('QuestType', q.type) + (q.finishNpc ? ' · ' + t('cp.finishAt', { npc: q.finishNpc }) : '')));
+      name.appendChild(Ui.dataName('quest', q.name, 'div', 'strong'));
+      name.appendChild(el('div', 'muted small', ev('QuestType', q.type) + (q.finishNpc ? ' · ' + t('cp.finishAt', { npc: Names.npc(q.finishNpc) }) : '')));
       return row([name, st, tasks, [dateTime(q.done || q.taken), 'muted small'], actions(...ops)]);
     })));
     box.appendChild(el('p', 'muted small', t('cp.questHint')));
@@ -139,7 +139,7 @@
       const ops = [];
       if (!r.ready) ops.push(small(t('cp.refineNow'), null, () => act('refines/' + r.index + '/finish', undefined, 'cp.ok')));
       ops.push(danger(t('cp.refineReturn'), () => act('refines/' + r.index + '/return', undefined, 'cp.ok')));
-      return row([[r.weapon, 'strong'], refineName(r.type) + ' · ' + refineName(r.quality), [r.chance + '% / ' + r.maxChance + '%', 'num'],
+      return row([Ui.dataName('item', r.weapon, 'span', 'strong'), refineName(r.type) + ' · ' + refineName(r.quality), [r.chance + '% / ' + r.maxChance + '%', 'num'],
         r.ready ? badge(t('cp.ready'), 'ok') : el('span', 'muted small', dateTime(r.retrieve)), actions(...ops)]);
     })));
     box.appendChild(el('p', 'muted small', t('cp.refineHint')));
@@ -147,15 +147,29 @@
     // The account's drops and store purchases (shared by its characters)
     box.appendChild(el('h3', null, t('cp.drops', { n: d.drops.length + d.fortunes.length })));
     box.appendChild(table([['cp.item'], ['cp.progress', 1], ['cp.dropCount', 1]],
-      d.drops.map(x => row([[x.item, 'strong'], [number(x.progress), 'num'], [number(x.dropCount), 'num']]))
-        .concat(d.fortunes.map(x => row([[x.item + ' · ' + t('cp.fortune'), 'strong'], [number(x.progress), 'num'], [number(x.dropCount), 'num']])))));
+      d.drops.map(x => row([Ui.dataName('item', x.item, 'span', 'strong'), [number(x.progress), 'num'], [number(x.dropCount), 'num']]))
+        .concat(d.fortunes.map(x => row([[Names.item(x.item) + ' · ' + t('cp.fortune'), 'strong'], [number(x.progress), 'num'], [number(x.dropCount), 'num']])))));
     box.appendChild(el('h3', null, t('cp.purchases', { n: number(d.purchaseCount) })));
     box.appendChild(table([['cp.date'], ['cp.item'], ['cp.count', 1], ['cp.price', 1]], d.purchases.map(x =>
-      row([[dateTime(x.date), 'muted small'], [x.item, 'strong'], [number(x.count), 'num'], [number(x.price) + (x.huntGold ? ' ' + t('cp.huntGold') : ''), 'num']]))));
+      row([[dateTime(x.date), 'muted small'], Ui.dataName('item', x.item, 'span', 'strong'), [number(x.count), 'num'], [number(x.price) + (x.huntGold ? ' ' + t('cp.huntGold') : ''), 'num']]))));
     if (d.purchaseCount > d.purchases.length) box.appendChild(el('p', 'muted small', t('cp.purchasesMore', { n: d.purchases.length })));
 
     if (d.atSelect) box.appendChild(el('p', 'muted small', t('cp.atSelect')));
     result.classList.add('cp-result');
+
+    // Each heading starts a card; a card with a wide table (4 columns or more) takes the whole width.
+    box.classList.add('cp-grid');
+    const nodes = [...box.childNodes];
+    box.textContent = '';
+    let sec = null;
+    for (const n of nodes) {
+      if (n.tagName === 'H3') {
+        sec = el('section', 'cp-sec');
+        box.appendChild(sec);
+      }
+      (sec || box).appendChild(n);
+    }
+    for (const s of box.querySelectorAll('.cp-sec')) if ([...s.querySelectorAll('table')].some(tb => tb.querySelectorAll('th').length >= 4)) s.classList.add('wide');
     box.appendChild(result);
   }
 

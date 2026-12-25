@@ -48,7 +48,7 @@
     const clrPanel = el('section', 'panel');
     clrPanel.appendChild(el('h2', null, t('ply.clearAnyMap')));
     const clrBar = el('div', 'toolbar');
-    const clrMap = lookupInput('api/lookup/maps', t('ply.map'), r => r.fileName, r => r.description + ' (' + r.fileName + ')');
+    const clrMap = lookupInput('api/lookup/maps', t('ply.map'), r => r.fileName, r => Names.map(r.description) + ' (' + r.fileName + ')');
     const clrBtn = button(t('ply.clearMap'), 'btn btn-danger');
     const clrResult = el('p', 'action-result');
     let clrArmed = false;
@@ -63,7 +63,7 @@
         const m = maps.find(x => x.fileName === key) || (maps.length === 1 ? maps[0] : null);
         if (!m) { clrResult.classList.add('error'); clrResult.textContent = t('ply.mapAmbiguous'); return; }
         const r = await Api.post('api/world/clear-monsters', { map: m.index });
-        clrResult.textContent = t('ply.clearedMap', { n: r.cleared, map: r.map });
+        clrResult.textContent = t('ply.clearedMap', { n: r.cleared, map: Names.map(r.map) });
       } catch (err) { clrResult.classList.add('error'); clrResult.textContent = Api.errorText(err); }
     });
     clrBar.append(clrMap.input, clrMap.list, clrBtn);
@@ -113,7 +113,7 @@
           const a = el('a', null, p.name); a.href = '#/characters/' + p.index;
           name.appendChild(a);
           tr.append(name, el('td', null, cls(p.class)), el('td', 'num', number(p.level)), el('td', null, p.account),
-            el('td', null, p.map || '–'), el('td', 'mono', p.x + ', ' + p.y), el('td', 'mono', p.ip || '–'), el('td', null, duration(p.since)));
+            p.map ? (() => { const td = el('td'); td.appendChild(Ui.dataName('map', p.map)); return td; })() : el('td', null, '–'), el('td', 'mono', p.x + ', ' + p.y), el('td', 'mono', p.ip || '–'), el('td', null, duration(p.since)));
           const st = el('td'); const b = el('span', 'badges');
           if (p.dead) b.appendChild(el('span', 'badge bad', t('ply.dead')));
           if (p.gameMaster) b.appendChild(el('span', 'badge accent', 'GM'));
@@ -141,12 +141,12 @@
       const p = rows.find(x => x.index === selected);
       if (!p) { detail.hidden = true; builtFor = null; return; }
       detail.hidden = false;
-      if (builtFor === p.index) { info.textContent = p.map + ' (' + p.mapFile + ') · ' + p.x + ', ' + p.y + ' · Lv ' + p.level; return; }
+      if (builtFor === p.index) { info.textContent = Names.map(p.map) + ' (' + p.mapFile + ') · ' + p.x + ', ' + p.y + ' · Lv ' + p.level; return; }
       builtFor = p.index;
       detail.textContent = '';
       detail.appendChild(el('h2', null, p.name));
       info = el('p', 'muted', '');
-      info.textContent = p.map + ' (' + p.mapFile + ') · ' + p.x + ', ' + p.y + ' · Lv ' + p.level;
+      info.textContent = Names.map(p.map) + ' (' + p.mapFile + ') · ' + p.x + ', ' + p.y + ' · Lv ' + p.level;
       detail.appendChild(info);
 
       const result = el('p', 'action-result');
@@ -174,7 +174,7 @@
 
       // teleport
       const tBox = box('ply.teleport');
-      const map = lookupInput('api/lookup/maps', t('ply.map'), r => r.fileName, r => r.description + ' (' + r.fileName + ')');
+      const map = lookupInput('api/lookup/maps', t('ply.map'), r => r.fileName, r => Names.map(r.description) + ' (' + r.fileName + ')');
       const x = el('input', 'filter short'); x.type = 'number'; x.placeholder = 'X'; x.setAttribute('aria-label', 'X');
       const y = el('input', 'filter short'); y.type = 'number'; y.placeholder = 'Y'; y.setAttribute('aria-label', 'Y');
       const tBtn = button(t('ply.go'));
@@ -182,16 +182,16 @@
         if (!map.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMap'); return; }
         const body = { map: map.input.value.trim() };
         if (x.value !== '' && y.value !== '') { body.x = Number(x.value); body.y = Number(y.value); }
-        act('api/players/' + p.index + '/teleport', body, r => t('ply.moved', { map: r.map, x: r.x, y: r.y }));
+        act('api/players/' + p.index + '/teleport', body, r => t('ply.moved', { map: Names.map(r.map), x: r.x, y: r.y }));
       });
       const town = button(t('ply.town'));
-      town.addEventListener('click', () => act('api/players/' + p.index + '/teleport', { town: true }, r => t('ply.moved', { map: r.map, x: r.x, y: r.y })));
+      town.addEventListener('click', () => act('api/players/' + p.index + '/teleport', { town: true }, r => t('ply.moved', { map: Names.map(r.map), x: r.x, y: r.y })));
       tBox.append(map.input, map.list, x, y, tBtn, town);
       tBox.appendChild(el('p', 'muted small', t('ply.teleportHint')));
 
       // give
       const gBox = box('ply.give');
-      const item = lookupInput('api/lookup/items', t('ply.item'), r => r.name, r => r.name + ' · ' + DbNames.value('ItemType', r.type) + (r.currency ? ' · ' + t('ply.currency') : ''));
+      const item = lookupInput('api/lookup/items', t('ply.item'), r => r.name, r => Names.item(r.name) + ' · ' + DbNames.value('ItemType', r.type) + (r.currency ? ' · ' + t('ply.currency') : ''));
       const count = el('input', 'filter short'); count.type = 'number'; count.min = '1'; count.value = '1'; count.setAttribute('aria-label', t('chr.count'));
       const gmLabel = el('label', 'check');
       const gm = el('input'); gm.type = 'checkbox'; gm.checked = true;
@@ -200,7 +200,7 @@
       gBtn.addEventListener('click', () => {
         if (!item.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needItem'); return; }
         act('api/players/' + p.index + '/give', { item: item.input.value.trim(), count: Number(count.value), markGm: gm.checked },
-          r => r.given < r.requested ? t('ply.givenPartial', { n: r.given, m: r.requested, item: r.item }) : t('ply.given', { n: r.given, item: r.item }));
+          r => r.given < r.requested ? t('ply.givenPartial', { n: r.given, m: r.requested, item: Names.item(r.item) }) : t('ply.given', { n: r.given, item: Names.item(r.item) }));
       });
       gBox.append(item.input, item.list, count, gBtn, gmLabel);
 
@@ -212,32 +212,32 @@
       sBtn.addEventListener('click', () => {
         if (!magic.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMagic'); return; }
         act('api/players/' + p.index + '/skill', { magic: magic.input.value.trim(), level: Number(sLv.value) },
-          r => t(r.added ? 'ply.skillAdded' : 'ply.skillLeveled', { magic: r.magic, level: r.level }));
+          r => t(r.added ? 'ply.skillAdded' : 'ply.skillLeveled', { magic: Names.magic(r.magic), level: r.level }));
       });
       sBox.append(magic.input, magic.list, sLv, sBtn);
 
       // spawn near the player, clear monsters (fork: 刷怪 / 清空地图怪物 / 清空怪物类型)
       const wBox = box('ply.monsters');
-      const mob = lookupInput('api/lookup/monsters', t('ply.monster'), r => r.name, r => r.name + ' · Lv ' + r.level + (r.boss ? ' · BOSS' : ''));
+      const mob = lookupInput('api/lookup/monsters', t('ply.monster'), r => r.name, r => Names.monster(r.name) + ' · Lv ' + r.level + (r.boss ? ' · BOSS' : ''));
       const mCount = el('input', 'filter short'); mCount.type = 'number'; mCount.min = '1'; mCount.max = '100'; mCount.value = '1'; mCount.setAttribute('aria-label', t('chr.count'));
       const mRange = el('input', 'filter short'); mRange.type = 'number'; mRange.min = '0'; mRange.max = '10'; mRange.value = '3'; mRange.setAttribute('aria-label', t('ply.range')); mRange.title = t('ply.range');
       const spawnBtn = button(t('ply.spawnBtn'));
       spawnBtn.addEventListener('click', () => {
         if (!mob.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMonster'); return; }
         act('api/players/' + p.index + '/spawn', { monster: mob.input.value.trim(), count: Number(mCount.value), range: Number(mRange.value) },
-          r => t('ply.spawned', { n: r.spawned, monster: r.monster }));
+          r => t('ply.spawned', { n: r.spawned, monster: Names.monster(r.monster) }));
       });
       const clearKind = button(t('ply.clearKind'), 'btn btn-danger');
       Ui.confirmClick(clearKind, () => {
         if (!mob.input.value.trim()) { result.classList.add('error'); result.textContent = t('ply.needMonster'); return; }
-        act('api/world/clear-monsters', { monster: mob.input.value.trim() }, r => t('ply.clearedKind', { n: r.cleared, monster: r.monster }));
+        act('api/world/clear-monsters', { monster: mob.input.value.trim() }, r => t('ply.clearedKind', { n: r.cleared, monster: Names.monster(r.monster) }));
       });
       const clearMap = button(t('ply.clearMap'), 'btn btn-danger');
       let clearArmed = false;
       clearMap.addEventListener('click', () => {
         if (!clearArmed) { clearArmed = true; clearMap.textContent = t('acc.confirm2'); setTimeout(() => { clearArmed = false; clearMap.textContent = t('ply.clearMap'); }, 4000); return; }
         clearArmed = false; clearMap.textContent = t('ply.clearMap');
-        act('api/world/clear-monsters', { map: p.mapIndex }, r => t('ply.clearedMap', { n: r.cleared, map: r.map }));
+        act('api/world/clear-monsters', { map: p.mapIndex }, r => t('ply.clearedMap', { n: r.cleared, map: Names.map(r.map) }));
       });
       wBox.append(mob.input, mob.list, mCount, mRange, spawnBtn, clearKind, clearMap);
       wBox.appendChild(el('p', 'muted small', t('ply.monstersHint')));

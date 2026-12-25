@@ -194,7 +194,7 @@
         link.href = '#/characters/' + c.index;
         nameCell.appendChild(link);
         tr.append(nameCell, el('td', null, t('class.' + c.class)), el('td', 'num', number(c.level)),
-          el('td', null, c.map || '–'), el('td', null, dateTime(c.lastLogin)));
+          c.map ? Ui.dataName('map', c.map, 'td') : el('td', null, '–'), el('td', 'muted', dateTime(c.lastLogin)));
         const st = el('td');
         if (c.online) st.appendChild(el('span', 'badge ok', t('acc.online')));
         if (c.deleted) st.appendChild(el('span', 'badge', t('acc.deleted')));

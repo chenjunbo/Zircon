@@ -37,7 +37,7 @@
             if (kind === 'world') box.appendChild(el('p', null, t('evt.value', { v: number(e.value), max: number(e.maxValue) }) + (e.resetWhenMax ? ' · ' + t('evt.resets') : '')));
             else box.appendChild(el('p', 'muted small', t('evt.max', { max: number(e.maxValue) }) + (e.resetWhenMax ? ' · ' + t('evt.resets') : '')));
             box.appendChild(lines(t('evt.triggers'), e.triggers.map(x => nm(kind === 'world' ? 'WorldEventTriggerType' : kind === 'player' ? 'PlayerEventTriggerType' : 'MonsterEventTriggerType', x.type)
-              + (x.monster ? ' ' + x.monster : '') + ' +' + x.value + (x.maxTriggers ? ' ≤' + x.maxTriggers : '') + (x.fired != null && kind === 'world' ? ' (' + t('evt.fired', { n: x.fired }) + ')' : ''))));
+              + (x.monster ? ' ' + Names.monster(x.monster) : '') + ' +' + x.value + (x.maxTriggers ? ' ≤' + x.maxTriggers : '') + (x.fired != null && kind === 'world' ? ' (' + t('evt.fired', { n: x.fired }) + ')' : ''))));
             box.appendChild(lines(t('evt.actions'), e.actions.map(a => nm('EventActionType', a.type) + ' @' + a.at)));
             if (kind !== 'world') {
               const keyText = k => { const [kind, ...rest] = String(k).split(':'); const n = t('evt.key.' + kind); return n === 'evt.key.' + kind ? k : n + ' ' + rest.join(' #'); };

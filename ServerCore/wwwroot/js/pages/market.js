@@ -56,12 +56,12 @@
             result.classList.remove('error');
             try {
               const x = await Api.post('api/market/' + l.index + '/cancel', { reason: reason.value.trim() || null });
-              result.textContent = t('mkt.cancelled', { item: x.item, count: number(x.count), who: x.returnedTo || '?' });
+              result.textContent = t('mkt.cancelled', { item: Names.item(x.item), count: number(x.count), who: x.returnedTo || '?' });
               load();
             } catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
           });
           act.appendChild(down);
-          tr.append(el('td', null, l.item), el('td', 'num', number(l.count)), el('td', 'num', number(l.price)), el('td', 'num', number(l.total)),
+          tr.append(Ui.dataName('item', l.item, 'td'), el('td', 'num', number(l.count)), el('td', 'num', number(l.price)), el('td', 'num', number(l.total)),
             seller, el('td', null, dateTime(l.date)), el('td', 'muted', l.message || ''), act);
           tbody.appendChild(tr);
         }

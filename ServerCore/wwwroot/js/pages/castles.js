@@ -46,7 +46,7 @@
         card.appendChild(title);
         const dl = el('dl', 'kv');
         const row = (k, v) => { dl.appendChild(el('dt', null, t(k))); dl.appendChild(el('dd', null, v == null || v === '' ? '–' : String(v))); };
-        row('cst.map', c.map);
+        row('cst.map', Names.map(c.map));
         row('cst.owner', c.owner ? c.owner.name : t('cst.noOwner'));
         row('cst.schedule', t('cst.scheduleText', { time: c.startTime, m: number(c.durationMinutes) }));
         if (c.atWar) { row('cst.warEnds', dateTime(c.warEnds)); row('cst.participants', (c.participants || []).join('、') || t('cst.everyone')); }

@@ -78,6 +78,7 @@
     return null;
   }
 
+  let shownPage = null;
   function route() {
     for (const t of pageTimers) clearInterval(t);
     pageTimers = [];
@@ -89,6 +90,7 @@
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     content.textContent = '';
+    if (page.id !== shownPage) { window.scrollTo(0, 0); shownPage = page.id; } // a new page starts at its top
     const impl = PAGES[page.id];
     const ctx = { every(fn, ms) { pageTimers.push(setInterval(fn, ms)); }, refreshHealth: () => loadHealth() };
     if (impl) impl.render(content, ctx);
@@ -290,5 +292,5 @@
   Api.get('api/auth/me').catch(() => {});
   loadHealth();
   setInterval(loadHealth, 15000);
-  route();
+  Names.load().then(route); // game data names (item, map, ...) in Chinese, see i18n-db.js
 })();

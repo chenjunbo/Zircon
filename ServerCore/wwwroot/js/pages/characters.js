@@ -49,10 +49,11 @@
     let page = 1;
     let selected = Number((location.hash.match(/^#\/characters\/(\d+)/) || [])[1]) || null;
 
+    // Online state as a dot and a word (the same in every list); deleted characters say so.
     function status(c) {
-      const span = el('span', 'badges');
-      if (c.online) span.appendChild(el('span', 'badge ok', t('acc.online')));
-      if (c.deleted) span.appendChild(el('span', 'badge', t('acc.deleted')));
+      const span = el('span', 'presence' + (c.online ? ' on' : ''));
+      span.appendChild(el('span', 'presence-dot'));
+      span.appendChild(document.createTextNode(c.deleted ? t('acc.deleted') : c.online ? t('acc.online') : t('cp.offline')));
       return span;
     }
 
@@ -67,7 +68,8 @@
           tr.classList.toggle('selected', selected === c.index);
           tr.classList.toggle('deleted', c.deleted);
           tr.append(el('td', 'strong', c.name), el('td', null, cls(c.class)), el('td', 'num', number(c.level)),
-            el('td', null, c.account || '–'), el('td', null, c.map || '–'), el('td', null, dateTime(c.lastLogin)));
+            el('td', null, c.account || '–'), c.map ? (() => { const td = el('td'); td.appendChild(Ui.dataName('map', c.map)); return td; })() : el('td', null, '–'),
+            el('td', 'muted', dateTime(c.lastLogin)));
           const st = el('td'); st.appendChild(status(c)); tr.appendChild(st);
           const open = () => { selected = c.index; itemPanel.hidden = true; for (const x of tbody.children) x.classList.remove('selected'); tr.classList.add('selected'); history.replaceState(null, '', '#/characters/' + c.index); loadDetail(); };
           tr.addEventListener('click', open);
@@ -86,12 +88,6 @@
       }
     }
 
-    function kvList(rows) {
-      const dl = el('dl', 'kv');
-      for (const [k, v] of rows) { dl.appendChild(el('dt', null, t(k))); dl.appendChild(el('dd', null, v == null || v === '' ? '–' : String(v))); }
-      return dl;
-    }
-
     // Item editor panel (P1-25): kept across detail reloads so an open editor stays open.
     const itemPanel = el('section', 'panel ie-panel');
     itemPanel.hidden = true;
@@ -108,7 +104,7 @@
         const tr = el('tr');
         const slot = slotLabel === 'chr.slotEquip' ? (t('slot.' + i.slot) === 'slot.' + i.slot ? i.slot : t('slot.' + i.slot)) : i.slot;
         const nameCell = el('td', 'strong');
-        const edit = el('a', null, i.name); edit.href = '#'; edit.title = t('ie.edit');
+        const edit = Ui.dataName('item', i.name, 'a'); edit.href = '#'; edit.title = (edit.title ? edit.title + ' · ' : '') + t('ie.edit');
         edit.addEventListener('click', e => { e.preventDefault(); itemPanel.scrollIntoView({ block: 'nearest' }); ItemEditor.open(itemPanel, i.index, () => loadDetail()); });
         nameCell.appendChild(edit);
         tr.append(el('td', 'muted', slot), nameCell, el('td', 'num', number(i.count)), el('td', 'num', number(i.level)),
@@ -119,11 +115,40 @@
         f.appendChild(b); tr.appendChild(f);
         body.appendChild(tr);
       }
-      if (!items.length) { const tr = el('tr'); const td = el('td', 'empty', t('chr.noItems')); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr); }
+      if (!items.length) return el('p', 'empty-line', t('chr.noItems'));
       tb.append(th, body);
       tw.appendChild(tb);
       return tw;
     }
+
+    // The equipment as the character wears it: one cell per slot, in a fixed order; fishing gear only when worn.
+    const SLOTS = ['Weapon', 'Armour', 'Helmet', 'Necklace', 'BraceletL', 'BraceletR', 'RingL', 'RingR', 'Shoes', 'Amulet', 'Poison', 'Torch',
+      'Shield', 'Costume', 'Emblem', 'Flower', 'HorseArmour', 'Hook', 'Float', 'Bait', 'Finder', 'Reel'];
+    const FISHING = new Set(['Hook', 'Float', 'Bait', 'Finder', 'Reel']);
+    function equipmentGrid(items) {
+      const bySlot = new Map(items.map(i => [i.slot, i]));
+      const grid = el('div', 'equip-grid');
+      const slots = SLOTS.filter(s => !FISHING.has(s) || bySlot.has(s)).concat(items.map(i => i.slot).filter(s => !SLOTS.includes(s)));
+      for (const s of slots) {
+        const i = bySlot.get(s);
+        const cell = el('div', 'equip-cell' + (i ? '' : ' empty'));
+        cell.appendChild(el('span', 'equip-slot', t('slot.' + s) === 'slot.' + s ? s : t('slot.' + s)));
+        if (i) {
+          const a = Ui.dataName('item', i.name, 'a', 'equip-name'); a.href = '#';
+          a.addEventListener('click', e => { e.preventDefault(); ItemEditor.open(itemPanel, i.index, () => loadDetail()); itemPanel.scrollIntoView({ block: 'nearest' }); });
+          cell.appendChild(a);
+          const meta = [t('chr.itemLevel') + ' ' + number(i.level)];
+          if (i.durability) meta.push(t('chr.durability') + ' ' + i.durability);
+          if (i.bound) meta.push(t('chr.bound'));
+          if (i.addedStats) meta.push(t('chr.addedStats', { n: i.addedStats }));
+          cell.appendChild(el('span', 'equip-meta', meta.join(' · ')));
+        } else cell.appendChild(el('span', 'equip-name', '–'));
+        grid.appendChild(cell);
+      }
+      return grid;
+    }
+
+    let tab = 'overview';
 
     async function loadDetail(message) {
       if (selected == null) { detail.hidden = true; return; }
@@ -137,47 +162,70 @@
       const c = d.character;
       detail.hidden = false;
       detail.textContent = '';
-      const title = el('h2');
-      title.appendChild(document.createTextNode(c.name + ' '));
-      title.appendChild(status(c));
-      detail.appendChild(title);
 
-      const accLink = el('a', null, c.account || '–');
-      accLink.href = '#/accounts';
-      const cols = el('div', 'detail-cols');
-      cols.appendChild(kvList([
-        ['acc.cClass', cls(c.class) + ' · ' + t('gender.' + c.gender)], ['acc.level', number(c.level) + ' / ' + number(d.maxLevel)],
-        ['chr.experience', number(d.experience)], ['acc.cMap', c.map], ['chr.location', d.location],
-        ['chr.hpmp', number(d.hp) + ' / ' + number(d.mp)],
-      ]));
-      cols.appendChild(kvList([
-        ['chr.account', c.account], ['chr.guild', d.guild], ['chr.partner', d.partner], ['chr.rebirth', number(d.rebirth)],
-        ['acc.created', dateTime(d.created)], ['acc.lastLogin', dateTime(c.lastLogin)],
-      ]));
-      detail.appendChild(cols);
+      // Character card: who, where, and the figures an admin checks first.
+      const head = el('header', 'char-head');
+      const id = el('div', 'char-id');
+      id.append(el('h2', null, c.name), status(c));
+      head.appendChild(id);
+      const where = el('p', 'char-sub');
+      where.append(document.createTextNode(cls(c.class) + ' · ' + t('gender.' + c.gender) + ' · ' + t('acc.level') + ' ' + number(c.level) + ' / ' + number(d.maxLevel) + ' · '));
+      where.appendChild(c.map ? Ui.dataName('map', c.map) : document.createTextNode('–'));
+      if (d.location) where.appendChild(el('span', 'muted', ' (' + d.location + ')'));
+      head.appendChild(where);
+      const facts = el('dl', 'facts');
+      const fact = (k, v) => { const w = el('div'); w.append(el('dt', null, t(k))); const dd = el('dd'); if (v instanceof Node) dd.appendChild(v); else dd.textContent = v == null || v === '' ? '–' : String(v); w.appendChild(dd); facts.appendChild(w); };
+      const accLink = el('a', null, c.account || '–'); accLink.href = '#/accounts';
+      fact('chr.experience', number(d.experience));
+      fact('chr.hpmp', number(d.hp) + ' / ' + number(d.mp));
+      fact('chr.rebirth', number(d.rebirth));
+      fact('chr.account', accLink);
+      fact('chr.guild', d.guild);
+      fact('chr.partner', d.partner);
+      fact('acc.created', dateTime(d.created));
+      fact('acc.lastLogin', dateTime(c.lastLogin));
+      head.appendChild(facts);
+      detail.appendChild(head);
 
-      detail.appendChild(el('h3', null, t('chr.equipment')));
-      detail.appendChild(itemTable(d.equipment, 'chr.slotEquip'));
-      detail.appendChild(el('h3', null, t('chr.inventory')));
-      detail.appendChild(itemTable(d.inventory, 'chr.slot'));
-      detail.appendChild(el('h3', null, t('chr.storage')));
-      detail.appendChild(itemTable(d.storage, 'chr.slot'));
+      // Tabs keep the page short; the open tab survives a reload of the character.
+      const TABS = [['overview', 'chr.tab.overview'], ['items', 'chr.tab.items'], ['skills', 'chr.tab.skills'], ['progress', 'chr.progress'], ['actions', 'acc.actions']];
+      const bar = el('div', 'tabs subtabs'); bar.setAttribute('role', 'tablist');
+      const panes = {};
+      for (const [key, label] of TABS) {
+        const b = el('button', 'tab', t(label)); b.type = 'button'; b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(key === tab));
+        b.addEventListener('click', () => { tab = key; for (const x of bar.children) x.setAttribute('aria-selected', String(x === b)); for (const k in panes) panes[k].hidden = k !== key; if (key === 'progress' && !panes.progress.dataset.loaded) { panes.progress.dataset.loaded = '1'; CharProgress.load(progressBox, c.index); } });
+        bar.appendChild(b);
+        panes[key] = el('div', 'tab-pane'); panes[key].hidden = key !== tab;
+      }
+      detail.appendChild(bar);
+      for (const [key] of TABS) detail.appendChild(panes[key]);
 
-      detail.appendChild(el('p', 'muted', t('ie.hint')));
-      detail.appendChild(itemPanel);
+      panes.overview.appendChild(el('h3', null, t('chr.equipment')));
+      panes.overview.appendChild(equipmentGrid(d.equipment));
+      panes.overview.appendChild(el('p', 'hint', t('ie.hint')));
 
-      detail.appendChild(el('h3', null, t('chr.magics')));
-      const mags = el('p', 'badges');
-      for (const m of d.magics) mags.appendChild(el('span', 'badge', DbNames.magic(m.magic, m.name) + ' Lv' + m.level));
-      if (!d.magics.length) mags.appendChild(el('span', 'muted', t('chr.noMagics')));
-      detail.appendChild(mags);
+      panes.items.appendChild(el('h3', null, t('chr.inventory') + ' · ' + number(d.inventory.length)));
+      panes.items.appendChild(itemTable(d.inventory, 'chr.slot'));
+      panes.items.appendChild(el('h3', null, t('chr.storage') + ' · ' + number(d.storage.length)));
+      panes.items.appendChild(itemTable(d.storage, 'chr.slot'));
+      panes.items.appendChild(el('p', 'hint', t('ie.hint')));
+      // the item editor opens under the tab that was clicked
+      (tab === 'items' ? panes.items : panes.overview).appendChild(itemPanel);
+      bar.addEventListener('click', () => { if (tab === 'items' || tab === 'overview') panes[tab].appendChild(itemPanel); });
 
-      detail.appendChild(el('h2', 'section-title', t('chr.progress')));
-      const progress = el('div', 'char-progress');
-      detail.appendChild(progress);
-      CharProgress.load(progress, c.index);
+      if (d.magics.length) {
+        const tw = el('div', 'table-wrap'); const tb = el('table', 'grid compact');
+        const hr = el('tr'); hr.append(el('th', null, t('chr.magics')), el('th', 'num', t('acc.level'))); const th = el('thead'); th.appendChild(hr);
+        const body = el('tbody');
+        for (const m of [...d.magics].sort((a, b) => b.level - a.level)) { const tr = el('tr'); tr.append(el('td', 'strong', DbNames.magic(m.magic, m.name)), el('td', 'num', number(m.level))); body.appendChild(tr); }
+        tb.append(th, body); tw.appendChild(tb); panes.skills.appendChild(tw);
+      } else panes.skills.appendChild(el('p', 'empty-line', t('chr.noMagics')));
 
-      detail.appendChild(el('h3', null, t('acc.actions')));
+      const progressBox = el('div', 'char-progress');
+      panes.progress.appendChild(progressBox);
+      if (tab === 'progress') { panes.progress.dataset.loaded = '1'; CharProgress.load(progressBox, c.index); }
+
       const result = el('p', 'action-result', message || '');
       const actions = el('div', 'actions');
 
@@ -274,7 +322,8 @@
         rBox.appendChild(doR);
         actions.appendChild(rBox);
       }
-      detail.append(actions, result);
+      panes.actions.append(actions, result);
+      if (message && tab !== 'actions') detail.insertBefore(el('p', 'action-result', message), bar);
     }
 
     bar.addEventListener('submit', e => { e.preventDefault(); page = 1; load(); });

@@ -77,8 +77,16 @@
     return btn;
   }
 
+  // A game data name (kind: item, map, monster, npc, magic, quest) in the interface language; hovering shows the data's own name.
+  function dataName(kind, en, tag, className) {
+    const node = el(tag || 'span', className, Names[kind] ? Names[kind](en) : en);
+    const original = Names.original(kind, en);
+    if (original) node.title = original;
+    return node;
+  }
+
   window.Ui = {
-    el, button, bytes, number, duration, time, dateTime, lookupInput, confirmClick,
+    el, button, bytes, number, duration, time, dateTime, lookupInput, confirmClick, dataName,
     page(id, render) { pages[id] = { render }; },
     pages,
   };

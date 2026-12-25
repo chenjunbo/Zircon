@@ -45,7 +45,7 @@
         try {
           const rows = await Api.get('api/db/MapInfo/lookup?q=' + encodeURIComponent(mapInput.value.replace(/#\d+\s*$/, '').trim()));
           list.textContent = '';
-          for (const r of rows) { const o = el('option'); o.value = r.label + ' #' + r.index; list.appendChild(o); }
+          for (const r of rows) { const o = el('option'); o.value = Names.map(r.label) + ' #' + r.index; list.appendChild(o); }
         } catch { /* lookup is a convenience */ }
       }, 250);
     });
@@ -225,9 +225,9 @@
           artNote.textContent = '';
         } catch (err) { artNote.textContent = Api.errorText(err); artSel.value = 'grid'; }
       });
-      mapInput.value = g.map.label + ' #' + g.map.index;
+      mapInput.value = Names.map(g.map.label) + ' #' + g.map.index;
       info.textContent = t('mv.info', { file: g.map.fileName, w: W, h: H, n: number(countBits(walk, W * H)) });
-      canvas.setAttribute('aria-label', g.map.label);
+      canvas.setAttribute('aria-label', Names.map(g.map.label));
       regionSelect.textContent = '';
       const none = el('option', null, g.regions.length ? t('mv.noRegion') : t('mv.noRegions')); none.value = ''; regionSelect.appendChild(none);
       for (const r of g.regions) { const o = el('option', null, r.label + ' (' + number(r.size) + ')'); o.value = r.index; regionSelect.appendChild(o); }

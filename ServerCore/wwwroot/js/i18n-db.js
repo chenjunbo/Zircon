@@ -31,6 +31,44 @@
     field: (type, n) => (zh() && (DB.tableFields[type + '.' + n] || DB.fields[n])) || n,
     value,
     // A skill's name for display: its Chinese name in Chinese, otherwise the game data's name.
-    magic: (type, name) => { const n = zh() && DB.enums.MagicType && DB.enums.MagicType[type]; return n || name; },
+    magic: (type, name) => {
+      if (!zh()) return name;
+      if (name && (NAMES.magic[name] || /[\u4e00-\u9fff]/.test(name))) return NAMES.magic[name] || name;
+      return (DB.enums.MagicType && DB.enums.MagicType[type]) || name;
+    },
+  };
+
+  // Game data names (items, maps, monsters, NPCs, skills, quests) are English in the official database. In Chinese they show
+  // the names from data/names-zh.json (Tools/BuildNameDictionary: the fork's Chinese data plus our own translations).
+  // Names that are not in it (added by the server owner, or already Chinese) show as they are.
+  let NAMES = { item: {}, map: {}, monster: {}, npc: {}, magic: {}, quest: {} };
+  let loading = null;
+  const KINDS = ['item', 'monster', 'map', 'npc', 'magic', 'quest'];
+  function name(kind, en) {
+    if (!zh() || en === null || en === undefined || en === '') return en;
+    const table = NAMES[kind];
+    return (table && table[en]) || en;
+  }
+  window.Names = {
+    load() {
+      if (!loading) loading = fetch('data/names-zh.json', { cache: 'no-cache' })
+        .then(r => r.ok ? r.json() : null).then(d => { if (d) KINDS.forEach(k => { NAMES[k] = d[k] || {}; }); })
+        .catch(() => {});
+      return loading;
+    },
+    item: en => name('item', en),
+    map: en => name('map', en),
+    monster: en => name('monster', en),
+    npc: en => name('npc', en),
+    magic: en => name('magic', en),
+    quest: en => name('quest', en),
+    // When the kind is not known (a log line names an item or a monster): the first kind that has the name.
+    any(en) {
+      if (!zh() || !en) return en;
+      for (const k of KINDS) if (NAMES[k][en]) return NAMES[k][en];
+      return en;
+    },
+    // The translated name, and the data's own name when they differ (for a tooltip).
+    original: (kind, en) => (zh() && en && NAMES[kind] && NAMES[kind][en]) ? en : '',
   };
 })();

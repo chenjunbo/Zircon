@@ -71,7 +71,7 @@
         who.textContent = '';
         if (!r.online.length) { const o = el('option', null, t('gm.noneOnline')); o.value = ''; who.appendChild(o); }
         for (const p of r.online) {
-          const o = el('option', null, `${p.name} (Lv ${p.level}${p.map ? ', ' + p.map : ''})`); o.value = String(p.index); who.appendChild(o);
+          const o = el('option', null, `${p.name} (Lv ${p.level}${p.map ? ', ' + Names.map(p.map) : ''})`); o.value = String(p.index); who.appendChild(o);
         }
         if (keep && [...who.options].some(o => o.value === keep)) who.value = keep;
         datalist.textContent = '';

@@ -21,5 +21,6 @@ Read [AGENTS](../AGENTS.md) first, then one router → one detailed section → 
 | Webhook notifications (P2-9) | [WEBHOOK_zh](WEBHOOK_zh.md) |
 | GM commands (P2-8) | [GM_COMMANDS_zh](GM_COMMANDS_zh.md) |
 | Fork (zircon-legend) assets: sources, patch, look table (P2-14) | [FORK_ASSETS_zh](FORK_ASSETS_zh.md) |
+| Chinese names of game data in the web admin (items, maps, monsters, skills…): how they are made | [NAMES_zh](NAMES_zh.md) |
 
 Current rendering ownership and historical-proposal status: [RENDERING_AND_ASSETS](RENDERING_AND_ASSETS.md#migration-context-and-checks).

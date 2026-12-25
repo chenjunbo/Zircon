@@ -35,7 +35,7 @@
             const box = el('div', 'action-box');
             box.appendChild(el('h3', null, t('ins.copy', { n: c.sequence + 1 })));
             const ul = el('ul', 'plain');
-            for (const m of c.maps) ul.appendChild(el('li', null, t('ins.map', { name: m.name || m.fileName, p: m.players, m: number(m.monsters) })));
+            for (const m of c.maps) ul.appendChild(el('li', null, t('ins.map', { name: Names.map(m.name) || m.fileName, p: m.players, m: number(m.monsters) })));
             box.appendChild(ul);
             box.appendChild(el('p', 'small', t('ins.players') + colon() + (c.players.join(sep()) || '–') + ' · ' + t('ins.recorded') + colon() + (c.recorded.join(sep()) || '–')));
             box.appendChild(el('p', 'muted small', (c.expires ? t('ins.expires', { at: dateTime(c.expires) }) : t('ins.noLimit')) + (c.lastPlayer ? ' · ' + t('ins.lastPlayer', { at: dateTime(c.lastPlayer) }) : '')));

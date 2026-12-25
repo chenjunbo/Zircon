@@ -42,9 +42,13 @@
     return '#/' + page + '/' + type + (index != null ? '/' + index : '') + (where ? '?where=' + encodeURIComponent(where) : '');
   }
 
+  // A row's display name in the interface language (the name fields themselves stay as stored).
+  const NAME_KIND = { ItemInfo: 'item', MonsterInfo: 'monster', MapInfo: 'map', NPCInfo: 'npc', MagicInfo: 'magic', QuestInfo: 'quest' };
+  const rowLabel = (type, label) => NAME_KIND[type] ? Names[NAME_KIND[type]](label) : Names.any(label);
+
   function display(f, v) {
     if (v === null || v === undefined || v === '') return '–';
-    if (f.kind === 'ref') return v.label + ' #' + v.index;
+    if (f.kind === 'ref') return rowLabel(f.refType, v.label) + ' #' + v.index;
     if (f.kind === 'bool') return v ? t('ud.yes') : t('ud.no');
     if (f.kind === 'int' || f.kind === 'decimal' || f.kind === 'float') return number(v);
     if (f.enumType) return DbNames.value(f.enumType, v);
@@ -174,7 +178,9 @@
           tr.tabIndex = 0;
           if (row.index === selected) tr.classList.add('selected');
           tr.appendChild(el('td', 'num', String(row.index)));
-          tr.appendChild(el('td', null, row.label));
+          const lab = el('td', null, rowLabel(type, row.label));
+          if (lab.textContent !== row.label) lab.title = row.label;
+          tr.appendChild(lab);
           for (const f of fields) {
             const num = f.kind === 'int' || f.kind === 'decimal' || f.kind === 'float';
             tr.appendChild(el('td', num ? 'num' : null, display(f, row[f.name])));

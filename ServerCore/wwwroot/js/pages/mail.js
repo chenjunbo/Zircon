@@ -31,7 +31,7 @@
     function addRow() {
       if (items.length >= 7) return;
       const row = el('div', 'toolbar');
-      const item = Ui.lookupInput('api/lookup/items', t('mail.item'), r => r.name, r => r.name);
+      const item = Ui.lookupInput('api/lookup/items', t('mail.item'), r => r.name, r => Names.item(r.name));
       const count = el('input', 'filter short'); count.type = 'number'; count.min = '1'; count.value = '1'; count.setAttribute('aria-label', t('chr.count'));
       const rm = button(t('mail.removeItem'), 'btn btn-small');
       const entry = { item, count, row };

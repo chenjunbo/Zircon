@@ -25,7 +25,7 @@
     function paint(it, message, isError) {
       item = it;
       container.textContent = '';
-      const title = el('h3', null, t('ie.title', { name: it.info ? it.info.name : '?', index: it.index }));
+      const title = el('h3', null, t('ie.title', { name: it.info ? Names.item(it.info.name) : '?', index: it.index }));
       container.appendChild(title);
       const result = el('p', 'action-result' + (isError ? ' error' : ''), message || '');
       if (it.online) container.appendChild(el('p', 'muted', t('ie.online')));
