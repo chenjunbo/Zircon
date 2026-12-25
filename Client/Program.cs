@@ -75,7 +75,15 @@ namespace Client
                 string libraryPath = PathUtil.Native(@".\" + pair.Value);
                 if (!File.Exists(libraryPath)) continue;
 
-                CEnvir.LibraryList[pair.Key] = new MirLibrary(libraryPath);
+                var library = new MirLibrary(libraryPath);
+
+                // The Chinese fork's copy of the same library (Data\ForkX.Zl next to Data\X.Zl, from the fork patch) supplies
+                // the images the official one lacks: fork item icons, minimaps, spell effects. Official images always win.
+                string forkPath = Path.Combine(Path.GetDirectoryName(libraryPath) ?? ".", "Fork" + Path.GetFileName(libraryPath));
+                if (File.Exists(forkPath))
+                    library.Fallback = new MirLibrary(forkPath);
+
+                CEnvir.LibraryList[pair.Key] = library;
             }
 
             CEnvir.Init(args);

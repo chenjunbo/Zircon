@@ -100,7 +100,30 @@ else
         }
     }
     Console.WriteLine("  info looks the fork client cannot draw either: " + (notDrawable.Count == 0 ? "none" : string.Join("; ", notDrawable)));
-    Check(notDrawable.Count == 1 && notDrawable[0].StartsWith("Yuehe06"), "only Yuehe06 lacks art (Mon-31 has no shape 6 in either client)");
+    Check(notDrawable.Count == 0, "every drawn fork look has art");
+    var yuehe = cases.Where(c => c.Image is MonsterImage.Yuehe05 or MonsterImage.Yuehe06).ToList();
+    Check(yuehe.Count == 2 && yuehe.All(c => c.Library == LibraryFile.Mon_31 && c.Shape == 5),
+          "月河穿山甲 (Yuehe06), whose Mon-31 shape 6 no client has, borrows 月河红爬虾 (shape 5), decision #28");
+
+    // #27: Data\ForkX.Zl next to Data\X.Zl is X's fallback: the images the official X lacks come from the fork's X,
+    // the ones both have stay official. The six libraries where the fork has images the official one lacks:
+    foreach (string name in new[] { "Equip", "Ground", "MiniMap", "GameInter", "CBIcons", "MonMagicEx26" })
+    {
+        string off = Path.Combine(official, "Data", name + ".Zl"), frk = Path.Combine(fork, "Data", name + ".Zl");
+        var plain = Load(off)!; var forkOnly = Load(frk)!;
+        var merged = new MirLibrary(off) { Fallback = new MirLibrary(frk) };
+        int n = Math.Max(plain.Images.Length, forkOnly.Images.Length), extra = 0, kept = 0, wrong = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var a = Img(plain, i); var b = Img(forkOnly, i);
+            if (a == null && b == null) { if (merged.HasImage(i) && merged.GetSize(i) != System.Drawing.Size.Empty) wrong++; continue; }
+            var want = a ?? b!;
+            if (merged.GetSize(i) != new System.Drawing.Size(want.Width, want.Height) || merged.GetOffSet(i) != new System.Drawing.Point(want.OffSetX, want.OffSetY)) wrong++;
+            else if (a == null) extra++; else if (b != null) kept++;
+        }
+        Check(extra > 0 && wrong == 0, $"{name}: with Data\\Fork{name}.Zl the {extra} images only the fork has are drawn, the {kept} both have stay official");
+        merged.Dispose();
+    }
 }
 
 Console.WriteLine($"T-FORKART: {passed} passed, {failed} failed");

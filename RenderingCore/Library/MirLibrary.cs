@@ -207,28 +207,44 @@ namespace Shared.Rendering
 
 
         /// <summary>True when the library holds an image at this index (waits for the library to load).</summary>
-        public bool HasImage(int index) => CheckImage(index);
+        public bool HasImage(int index) => CheckImage(index) || Alt(index) != null;
+
+        /// <summary>
+        /// A second library of the same kind (the Chinese fork's own copy, Data\ForkX.Zl next to Data\X.Zl) that supplies the
+        /// images this one does not have. This library's images always win; only an index it has no picture for (no entry, or
+        /// an empty 0x0 entry) is drawn from the fallback. Set by the client when it finds the file.
+        /// </summary>
+        public MirLibrary Fallback { get; set; }
+
+        private bool HasPicture(int index) => CheckImage(index) && (Images[index].Width > 0 || Images[index].Height > 0);
+
+        /// <summary>The fallback library, when it should draw this index instead of this one.</summary>
+        private MirLibrary Alt(int index) => Fallback != null && !HasPicture(index) && Fallback.HasPicture(index) ? Fallback : null;
 
         public Size GetSize(int index)
         {
+            if (Alt(index) is MirLibrary alt) return alt.GetSize(index);
             if (!CheckImage(index)) return Size.Empty;
 
             return new Size(Images[index].Width, Images[index].Height);
         }
         public Point GetOffSet(int index)
         {
+            if (Alt(index) is MirLibrary alt) return alt.GetOffSet(index);
             if (!CheckImage(index)) return Point.Empty;
 
             return new Point(Images[index].OffSetX, Images[index].OffSetY);
         }
         public MirImage GetImage(int index)
         {
+            if (Alt(index) is MirLibrary alt) return alt.GetImage(index);
             if (!CheckImage(index)) return null;
 
             return Images[index];
         }
         public MirImage CreateImage(int index, ImageType type)
         {
+            if (Alt(index) is MirLibrary alt) return alt.CreateImage(index, type);
             if (!CheckImage(index))
             {
                 return null;
@@ -257,6 +273,7 @@ namespace Shared.Rendering
         }
         public bool TryGetTexture(int index, ImageType type, out MirImage image, out RenderTexture texture, out Rectangle? sourceRectangle)
         {
+            if (Alt(index) is MirLibrary alt) return alt.TryGetTexture(index, type, out image, out texture, out sourceRectangle);
             image = null;
             texture = default;
             sourceRectangle = null;
@@ -443,6 +460,7 @@ namespace Shared.Rendering
 
         public bool VisiblePixel(int index, Point location, bool accurate = true, bool offSet = false)
         {
+            if (Alt(index) is MirLibrary alt) return alt.VisiblePixel(index, location, accurate, offSet);
             if (!CheckImage(index)) return false;
 
             MirImage image = Images[index];
@@ -458,6 +476,7 @@ namespace Shared.Rendering
 
         public void Draw(int index, float x, float y, Color colour, Rectangle area, float opacity, ImageType type, byte shadow = 0)
         {
+            if (Alt(index) is MirLibrary alt) { alt.Draw(index, x, y, colour, area, opacity, type, shadow); return; }
             if (!CheckImage(index)) return;
 
             MirImage image = Images[index];
@@ -594,6 +613,7 @@ namespace Shared.Rendering
 
         public void Draw(int index, float x, float y, Color colour, bool useOffSet, float opacity, ImageType type, float scale = 1F)
         {
+            if (Alt(index) is MirLibrary alt) { alt.Draw(index, x, y, colour, useOffSet, opacity, type, scale); return; }
             if (!CheckImage(index))
             {
                 return;
@@ -716,6 +736,7 @@ namespace Shared.Rendering
 
         public void DrawShadow(int index, float x, float y, Color colour, bool useOffSet, float opacity, float scale, float originX, float originY)
         {
+            if (Alt(index) is MirLibrary alt) { alt.DrawShadow(index, x, y, colour, useOffSet, opacity, scale, originX, originY); return; }
             if (!CheckImage(index)) return;
 
             MirImage image = Images[index];
@@ -750,6 +771,7 @@ namespace Shared.Rendering
 
         public void DrawBlendScaled(int index, float scaleX, float scaleY, Color colour, float x, float y, float angle, float opacity, ImageType type, bool useOffSet = false, byte shadow = 0)
         {
+            if (Alt(index) is MirLibrary alt) { alt.DrawBlendScaled(index, scaleX, scaleY, colour, x, y, angle, opacity, type, useOffSet, shadow); return; }
             if (!CheckImage(index)) return;
 
             MirImage image = Images[index];
@@ -796,6 +818,7 @@ namespace Shared.Rendering
 
         public void DrawScaled(int index, float scaleX, float scaleY, Color colour, float x, float y, float angle, float opacity, ImageType type, bool useOffSet = false, byte shadow = 0)
         {
+            if (Alt(index) is MirLibrary alt) { alt.DrawScaled(index, scaleX, scaleY, colour, x, y, angle, opacity, type, useOffSet, shadow); return; }
             if (!CheckImage(index)) return;
 
             MirImage image = Images[index];
@@ -839,6 +862,7 @@ namespace Shared.Rendering
 
         public void DrawBlend(int index, float size, Color colour, float x, float y, float angle, float opacity, ImageType type, bool useOffSet = false, byte shadow = 0)
         {
+            if (Alt(index) is MirLibrary alt) { alt.DrawBlend(index, size, colour, x, y, angle, opacity, type, useOffSet, shadow); return; }
             if (!CheckImage(index)) return;
 
             MirImage image = Images[index];
@@ -871,6 +895,7 @@ namespace Shared.Rendering
 
         public void DrawBlendCentered(int index, float size, Color colour, float x, float y, float angle, float opacity, ImageType type, bool useOffSet = false, byte shadow = 0)
         {
+            if (Alt(index) is MirLibrary alt) { alt.DrawBlendCentered(index, size, colour, x, y, angle, opacity, type, useOffSet, shadow); return; }
             if (!CheckImage(index)) return;
 
             MirImage image = Images[index];
@@ -908,6 +933,7 @@ namespace Shared.Rendering
 
         public void DrawBlend(int index, float x, float y, Color colour, bool useOffSet, float rate, ImageType type, byte shadow = 0)
         {
+            if (Alt(index) is MirLibrary alt) { alt.DrawBlend(index, x, y, colour, useOffSet, rate, type, shadow); return; }
             if (!CheckImage(index))
             {
                 return;
@@ -963,6 +989,8 @@ namespace Shared.Rendering
 
         public void DisposeTextures()
         {
+            Fallback?.DisposeTextures();
+
             if (Images != null)
             {
                 foreach (MirImage image in Images)
@@ -983,6 +1011,9 @@ namespace Shared.Rendering
                 IsDisposed = true;
 
                 DisposeTextures();
+
+                Fallback?.Dispose();
+                Fallback = null;
 
                 Images = null;
                 AtlasPages = null;

@@ -2515,9 +2515,11 @@ namespace Client.Models
                     CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
                     BodyShape = 5;
                     break;
+                // 月河穿山甲: the fork drew Mon-31 shape 6, which no client has (it was invisible in the fork). Until its art turns
+                // up it borrows the nearest look in the same library, 月河红爬虾 (shape 5) (decision #28, docs/FORK_ASSETS_zh.md).
                 case MonsterImage.Yuehe06:
                     CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_31, out BodyLibrary);
-                    BodyShape = 6;
+                    BodyShape = 5;
                     break;
                 case MonsterImage.Dashewan:
                     CEnvir.LibraryList.TryGetValue(LibraryFile.Mon_33, out BodyLibrary);
