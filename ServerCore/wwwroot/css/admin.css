@@ -368,3 +368,6 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 .action-box > .filter:not(.short) { width: 100%; }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .row-actions { white-space: nowrap; text-align: right; } .row-actions .btn + .btn { margin-left: 6px; }
+/* Rows inside an action box (button rows, facts, check lists, headings) always take a line of their own. */
+.action-box > :is(.button-row, .facts, .db-flags, .wallet, h4) { flex-basis: 100%; }
+.action-box > h4 { margin: 8px 0 0; font-size: 13px; }
