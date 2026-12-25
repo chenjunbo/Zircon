@@ -12,7 +12,7 @@
     const form = el('div', 'toolbar');
     const text = el('input', 'filter grow'); text.maxLength = 200; text.placeholder = t('ann.text'); text.setAttribute('aria-label', t('ann.text'));
     const every = el('input', 'filter short'); every.type = 'number'; every.min = '0'; every.value = '0'; every.title = t('ann.every'); every.setAttribute('aria-label', t('ann.every'));
-    const times = el('input', 'filter'); times.placeholder = t('ann.timesHint'); times.setAttribute('aria-label', t('ann.times'));
+    const times = el('input', 'filter'); times.placeholder = t('ann.timesShort'); times.title = t('ann.timesHint'); times.setAttribute('aria-label', t('ann.times'));
     const add = button(t('ann.addBtn'), 'btn btn-primary');
     form.append(text, el('span', 'muted', t('ann.every')), every, el('span', 'muted', t('ann.times')), times, add);
     const addResult = el('p', 'action-result');
@@ -51,7 +51,7 @@
         const r = await Api.get('api/announcements');
         summary.textContent = t('ann.summary', { n: r.items.length, now: r.now });
         tbody.textContent = '';
-        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'muted', t('ann.none')); td.colSpan = 6; tr.appendChild(td); tbody.appendChild(tr); }
+        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('ann.none')); td.colSpan = 6; tr.appendChild(td); tbody.appendChild(tr); }
         for (const a of r.items) {
           const tr = el('tr');
           const sched = [];

@@ -28,7 +28,7 @@
     table.append(thead, tbody);
     wrap.appendChild(table);
     const pager = el('div', 'toolbar pager');
-    const prev = button(t('acc.prev')), next = button(t('acc.next'));
+    const [prev, next] = Ui.pageButtons();
     const pageInfo = el('span', 'muted');
     pager.append(prev, pageInfo, next);
     panel.append(summary, result, wrap, pager);
@@ -43,7 +43,7 @@
         pageInfo.textContent = t('acc.page', { p: r.page, n: pages });
         prev.disabled = page <= 1; next.disabled = page >= pages;
         tbody.textContent = '';
-        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'muted', t('mkt.none')); td.colSpan = 8; tr.appendChild(td); tbody.appendChild(tr); }
+        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('mkt.none')); td.colSpan = 8; tr.appendChild(td); tbody.appendChild(tr); }
         for (const l of r.items) {
           const tr = el('tr');
           const seller = el('td');

@@ -112,8 +112,7 @@
     const table = el('table', 'grid compact');
     wrap.appendChild(table);
     const pager = el('div', 'toolbar pager');
-    const prev = button('‹'), next = button('›');
-    prev.setAttribute('aria-label', t('ud.prev')); next.setAttribute('aria-label', t('ud.next'));
+    const [prev, next] = Ui.pageButtons();
     const pageInfo = el('span', 'muted');
     pager.append(prev, pageInfo, next);
     panel.append(whereNote, summary, wrap, pager);

@@ -9,7 +9,7 @@
   Ui.page('userdata', function (root) {
     root.appendChild(el('h1', null, t('nav.userdata')));
 
-    const tabs = el('div', 'seg');
+    const tabs = el('div', 'tabs'); // the same tabs as the other pages
     tabs.setAttribute('role', 'tablist');
     const bar = el('div', 'toolbar');
     const q = el('input', 'filter');
@@ -21,8 +21,7 @@
     const table = el('table', 'grid');
     wrap.appendChild(table);
     const pager = el('div', 'toolbar pager');
-    const prev = button('‹'), next = button('›');
-    prev.setAttribute('aria-label', t('ud.prev')); next.setAttribute('aria-label', t('ud.next'));
+    const [prev, next] = Ui.pageButtons();
     const pageInfo = el('span', 'muted');
     pager.append(prev, pageInfo, next);
     panel.append(summary, wrap, pager);
@@ -34,7 +33,7 @@
     let kind = KINDS.includes(asked) ? asked : KINDS[0], page = 1, sort = null, desc = null, last = null;
 
     for (const k of KINDS) {
-      const b = button(t('ud.' + k), 'seg-btn');
+      const b = button(t('ud.' + k), 'tab');
       b.setAttribute('role', 'tab');
       b.dataset.kind = k;
       b.addEventListener('click', () => { kind = k; page = 1; sort = desc = null; detail.hidden = true; paintTabs(); load(); });

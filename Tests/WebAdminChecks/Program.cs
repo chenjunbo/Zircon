@@ -439,6 +439,16 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         int sectionCount = cfg.GetProperty("sections").GetArrayLength();
         int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
         Check(sectionCount == 14 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        {
+            // The settings page shows each section and field by its Chinese name (ClientData and Patch once showed in English).
+            string i18nJs = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "i18n.js"));
+            string zh = i18nJs[..i18nJs.IndexOf("\n    en: {", StringComparison.Ordinal)];
+            var untranslated = cfg.GetProperty("sections").EnumerateArray()
+                .SelectMany(sec => sec.GetProperty("fields").EnumerateArray().Select(f => "cfg." + f.GetProperty("name").GetString())
+                    .Prepend("cfgs." + sec.GetProperty("name").GetString()))
+                .Where(k => !zh.Contains("'" + k + "':")).ToList();
+            Check(untranslated.Count == 0, $"every settings section and field has a Chinese name{(untranslated.Count > 0 ? " — missing: " + string.Join(", ", untranslated.Take(10)) : "")}");
+        }
         Check(CfgField(cfg, "WebAdminPort").GetProperty("value").GetInt32() == server.WebPort && CfgField(cfg, "WebAdminPort").GetProperty("restart").GetString() == "process",
             "settings show current values and which need a process restart");
         var mpField = CfgField(cfg, "MasterPassword");

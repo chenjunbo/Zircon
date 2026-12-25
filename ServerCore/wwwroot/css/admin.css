@@ -61,10 +61,13 @@ button, input, select { font: inherit; }
 .login-card h1 { font-size: 20px; margin: 0 0 4px; }
 .login-card .subtitle { color: var(--muted); margin: 0 0 20px; }
 .tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+/* one tab style for every page: as wide as its text, 40px tall; the login card's two tabs share its width */
 .tab {
-  flex: 1; height: 38px; background: none; border: 0; border-bottom: 2px solid transparent;
-  color: var(--muted); cursor: pointer; margin-bottom: -1px;
+  flex: 0 0 auto; height: 40px; padding: 0 16px; background: none; border: 0; border-bottom: 2px solid transparent;
+  color: var(--muted); cursor: pointer; margin-bottom: -1px; font: inherit;
 }
+.tab:hover { color: var(--text); }
+.login-card .tab { flex: 1; }
 .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .login-card .btn-primary { width: 100%; }
 .login-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; color: var(--muted); font-size: 12px; }
@@ -288,6 +291,14 @@ td.error { color: #b42318; }
 .chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
 th.num { text-align: right; } /* a number column's header sits over its numbers */
+/* a text column right after a number column gets more room, so the right-aligned number does not run into it */
+.grid th.num + th:not(.num), .grid td.num + td:not(.num) { padding-left: 28px; }
+/* a filter bar and the card under it: 16px apart on every page (the search forms already were) */
+#content .toolbar:not(.pager):not(.search-bar) + :is(.panel, .config-layout, .charts), #content .charts + .panel { margin-top: 16px; }
+/* inside a card or a pop-up, a row of controls after other content keeps 12px from it */
+:is(.panel, .detail, .action-box, .ie-panel) > * + .toolbar { margin-top: 12px; }
+/* an empty message line takes no space */
+.action-result:empty, .log-info:empty { display: none; }
 /* a file picker is as tall as the inputs and buttons next to it */
 input[type=file] { height: 34px; padding: 3px 10px 3px 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; }
 input[type=file]::file-selector-button { height: 26px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; cursor: pointer; }
@@ -312,7 +323,6 @@ input[type=file]::file-selector-button:hover { border-color: var(--accent); }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 .subtabs { margin: 0 0 20px; }
-.content .subtabs .tab { flex: 0 0 auto; padding: 0 16px; height: 44px; }
 .tab-pane[hidden] { display: none; }
 
 .equip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }

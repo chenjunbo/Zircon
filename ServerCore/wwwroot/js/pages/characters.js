@@ -36,7 +36,7 @@
     table.append(thead, tbody);
     wrap.appendChild(table);
     const pager = el('div', 'toolbar pager');
-    const prev = button(t('acc.prev')), next = button(t('acc.next'));
+    const [prev, next] = Ui.pageButtons();
     const pageInfo = el('span', 'muted');
     pager.append(prev, pageInfo, next);
     listPanel.append(summary, wrap, pager);

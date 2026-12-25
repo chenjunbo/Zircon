@@ -17,6 +17,14 @@
     return b;
   }
 
+  /** The previous / next page buttons, the same on every page: ‹ and ›, named for screen readers and on hover. */
+  function pageButtons() {
+    const prev = button('‹'), next = button('›');
+    prev.title = I18n.t('ud.prev'); next.title = I18n.t('ud.next');
+    prev.setAttribute('aria-label', prev.title); next.setAttribute('aria-label', next.title);
+    return [prev, next];
+  }
+
   function bytes(n) {
     if (n == null) return '–';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -105,7 +113,7 @@
   }
 
   window.Ui = {
-    el, button, bytes, number, duration, time, dateTime, lookupInput, confirmClick, dataName, asDialog,
+    el, button, pageButtons, bytes, number, duration, time, dateTime, lookupInput, confirmClick, dataName, asDialog,
     page(id, render) { pages[id] = { render }; },
     pages,
   };

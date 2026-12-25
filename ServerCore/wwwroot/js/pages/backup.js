@@ -98,7 +98,7 @@
       const stopped = s.state === 'stopped';
 
       manualBody.textContent = '';
-      if (!s.manual.length) { const tr = el('tr'); const td = el('td', 'muted', t('bak.none')); td.colSpan = 6; tr.appendChild(td); manualBody.appendChild(tr); }
+      if (!s.manual.length) { const tr = el('tr'); const td = el('td', 'empty', t('bak.none')); td.colSpan = 6; tr.appendChild(td); manualBody.appendChild(tr); }
       for (const m of s.manual) {
         const tr = el('tr');
         const acts = el('td');
@@ -128,7 +128,7 @@
       autoInfo.textContent = t('bak.autoInfo', { s: sys.total, sb: Ui.bytes(sys.totalBytes), u: usr.total, ub: Ui.bytes(usr.totalBytes) });
       const rows = sys.items.map(f => ({ ...f, kind: 'system' })).concat(usr.items.map(f => ({ ...f, kind: 'users' })))
         .sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 200);
-      if (!rows.length) { const tr = el('tr'); const td = el('td', 'muted', t('bak.none')); td.colSpan = 5; tr.appendChild(td); autoBody.appendChild(tr); }
+      if (!rows.length) { const tr = el('tr'); const td = el('td', 'empty', t('bak.none')); td.colSpan = 5; tr.appendChild(td); autoBody.appendChild(tr); }
       for (const f of rows) {
         const tr = el('tr');
         const acts = el('td');

@@ -38,8 +38,7 @@
     table.append(head, body);
     tableWrap.appendChild(table);
     const pager = el('div', 'toolbar pager');
-    const prev = button(t('acc.prev'));
-    const next = button(t('acc.next'));
+    const [prev, next] = Ui.pageButtons();
     const pageInfo = el('span', 'muted');
     pager.append(prev, pageInfo, next);
     listPanel.append(summary, tableWrap, pager);
@@ -244,7 +243,7 @@
           const o = el('option', null, t(k)); o.value = String(m); dur.appendChild(o);
         }
         const reason = el('input', 'filter');
-        reason.placeholder = t('acc.reason');
+        reason.placeholder = t('acc.reasonShort'); reason.title = t('acc.reason'); // the full rule as a tooltip: it did not fit
         reason.setAttribute('aria-label', t('acc.reason'));
         reason.maxLength = 200;
         const doBan = button(t('acc.banBtn'), 'btn btn-danger');
@@ -298,7 +297,7 @@
       const pin = el('input', 'filter');
       pin.type = 'password';
       pin.autocomplete = 'new-password';
-      pin.placeholder = t('acc.newPassword');
+      pin.placeholder = t('acc.newPasswordShort'); pin.title = t('acc.newPassword');
       pin.setAttribute('aria-label', t('acc.newPassword'));
       const doPw = button(t('acc.resetPw'), 'btn btn-danger');
       let confirmPw = false, pwTimer = null;
@@ -352,7 +351,7 @@
           const giveRow = el('div', 'toolbar');
           const gType = el('select', 'select'); gType.setAttribute('aria-label', t('cmp.type'));
           for (const ty of types) { const o = el('option', null, ty.name + (ty.available ? '' : ' · ' + t('cmp.locked'))); o.value = String(ty.index); gType.appendChild(o); }
-          const gName = el('input', 'filter'); gName.placeholder = t('cmp.newName'); gName.setAttribute('aria-label', t('cmp.newName'));
+          const gName = el('input', 'filter'); gName.placeholder = t('cmp.newNameShort'); gName.title = t('cmp.newName'); gName.setAttribute('aria-label', t('cmp.newName'));
           const gBtn = button(t('cmp.give'));
           gBtn.addEventListener('click', async () => {
             result.classList.remove('error');
