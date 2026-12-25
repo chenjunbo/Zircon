@@ -215,13 +215,10 @@
       panes.items.appendChild(itemTable(d.storage, 'chr.slot'));
       panes.items.appendChild(el('p', 'hint', t('ie.hint')));
 
-      if (d.magics.length) {
-        const tw = el('div', 'table-wrap'); const tb = el('table', 'grid compact');
-        const hr = el('tr'); hr.append(el('th', null, t('chr.magics')), el('th', 'num', t('acc.level'))); const th = el('thead'); th.appendChild(hr);
-        const body = el('tbody');
-        for (const m of [...d.magics].sort((a, b) => b.level - a.level)) { const tr = el('tr'); tr.append(el('td', 'strong', DbNames.magic(m.magic, m.name)), el('td', 'num', number(m.level))); body.appendChild(tr); }
-        tb.append(th, body); tw.appendChild(tb); panes.skills.appendChild(tw);
-      } else panes.skills.appendChild(el('p', 'empty-line', t('chr.noMagics')));
+      // Skills: change the level, forget, learn (online or offline; forgetting needs the account offline).
+      const skillSay = (text, error) => { let r = panes.skills.querySelector('.skill-result'); if (!r) { r = el('p', 'action-result skill-result'); panes.skills.prepend(r); } r.classList.toggle('error', !!error); r.textContent = text; };
+      const skillPane = el('div'); panes.skills.appendChild(skillPane);
+      CharAdvanced.skills(skillPane, c.index, skillSay);
 
       const progressBox = el('div', 'char-progress');
       panes.progress.appendChild(progressBox);
@@ -312,6 +309,8 @@
         if (d.wallet && d.wallet.length && c.account) actions.appendChild(Ui.walletBox(d.wallet, 'api/characters/' + c.index + '/currency',
           async text => { await loadDetail(text); }, text => say(text, true)));
         actions.appendChild(Ui.giftBox(c.name, text => say(text), text => say(text, true)));
+        // Where it stands, rebirth / fame / crafting / HP-MP, marriage, hermit points, cooldowns.
+        CharAdvanced.actions(actions, c.index, say, async text => { await loadDetail(text); load(); });
 
         if (c.online) {
           const kBox = el('div', 'action-box');

@@ -795,10 +795,12 @@ namespace Server.Models
 
             if (region.PointList.Count == 0) return false;
 
+            // Report a failure when no try worked (a level / class limit refuses every cell): StartGame then falls back or
+            // answers UnableToSpawn instead of leaving the client waiting for a StartGame that never comes.
             for (int i = 0; i < 20; i++)
-                if (Spawn(map, region.PointList[SEnvir.Random.Next(region.PointList.Count)])) break;
+                if (Spawn(map, region.PointList[SEnvir.Random.Next(region.PointList.Count)])) return true;
 
-            return true;
+            return false;
         }
 
         public bool Spawn(MapInfo info, InstanceInfo instance, byte instanceSequence, Point location)

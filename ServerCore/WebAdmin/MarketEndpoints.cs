@@ -40,7 +40,7 @@ namespace Server.WebAdmin
             string term = q?.Trim();
             var query = SEnvir.AuctionInfoList.Binding.Where(a => a.Item != null);
             if (!string.IsNullOrEmpty(term))
-                query = query.Where(a => ItemName(a.Item).Contains(term, StringComparison.OrdinalIgnoreCase)
+                query = query.Where(a => ItemName(a.Item).Contains(term, StringComparison.OrdinalIgnoreCase) || WebNames.Matches("item", a.Item?.Info?.ItemName, term)
                                          || (a.Character?.CharacterName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                                          || (a.Account?.EMailAddress?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
             var matched = query.OrderByDescending(a => a.ConsignDate).ToList();

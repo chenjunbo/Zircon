@@ -111,6 +111,10 @@ namespace Server.WebAdmin
 
             if (context.Request.Path.StartsWithSegments("/api"))
                 headers["Cache-Control"] = "no-store";
+            // The admin pages and scripts: ask the server every time (a 304 when unchanged), so after an update the browser
+            // never mixes an old app.html with new scripts. Without it browsers guess a freshness from Last-Modified.
+            else if (!context.Request.Path.StartsWithSegments("/patch"))
+                headers["Cache-Control"] = "no-cache";
 
             return next();
         }
@@ -132,6 +136,7 @@ namespace Server.WebAdmin
             MarketEndpoints.Map(app);
             PlayerOpsEndpoints.Map(app);
             ProfileEndpoints.Map(app);
+            CharacterAdvancedEndpoints.Map(app);
             RankingEndpoints.Map(app);
             ScheduledAnnouncements.Map(app);
             CompanionEndpoints.Map(app);

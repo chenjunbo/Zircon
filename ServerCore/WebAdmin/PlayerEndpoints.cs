@@ -88,7 +88,7 @@ namespace Server.WebAdmin
             return Results.Ok(new { count = rows.Count, connections = SEnvir.Connections.Count, stages, items = rows });
         }
 
-        private static IResult Teleport(int index, TeleportRequest body, HttpContext context)
+        internal static IResult Teleport(int index, TeleportRequest body, HttpContext context)
         {
             PlayerObject player = Find(index);
             if (player == null) return NotOnline();
@@ -141,7 +141,7 @@ namespace Server.WebAdmin
             return Results.Ok(Row(player));
         }
 
-        private static MapInfo FindMap(string key)
+        internal static MapInfo FindMap(string key)
         {
             if (string.IsNullOrWhiteSpace(key)) return null;
             key = key.Trim();
@@ -252,14 +252,14 @@ namespace Server.WebAdmin
             var maps = SEnvir.MapInfoList.Binding
                 .Where(m => term.Length == 0 ||
                             (m.FileName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                            (m.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false))
+                            WebNames.Matches("map", m.Description, term))
                 .OrderBy(m => m.Description).Take(30)
                 .Select(m => new { index = m.Index, fileName = m.FileName, description = m.Description })
                 .ToList();
             return Results.Ok(maps);
         }
 
-        private static MagicInfo FindMagic(string key) => int.TryParse(key, out int index)
+        internal static MagicInfo FindMagic(string key) => int.TryParse(key, out int index)
             ? SEnvir.MagicInfoList.Binding.FirstOrDefault(m => m.Index == index)
             : SEnvir.MagicInfoList.Binding.FirstOrDefault(m => string.Equals(m.Name?.Trim(), key?.Trim(), StringComparison.OrdinalIgnoreCase));
 
@@ -268,7 +268,7 @@ namespace Server.WebAdmin
             : SEnvir.GetMonsterInfo(key?.Trim());
 
         /// <summary>Gives the player a skill at a level, or sets the level of one they have (fork: 授予技能).</summary>
-        private static IResult Skill(int index, SkillRequest body, HttpContext context)
+        internal static IResult Skill(int index, SkillRequest body, HttpContext context)
         {
             PlayerObject player = Find(index);
             if (player == null) return NotOnline();
@@ -372,7 +372,7 @@ namespace Server.WebAdmin
             string term = q?.Trim() ?? "";
             if (term.Length < 1) return Results.Ok(Array.Empty<object>());
             return Results.Ok(SEnvir.MonsterInfoList.Binding
-                .Where(m => m.MonsterName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                .Where(m => WebNames.Matches("monster", m.MonsterName, term))
                 .OrderBy(m => m.MonsterName.Length).ThenBy(m => m.MonsterName).Take(30)
                 .Select(m => new { index = m.Index, name = m.MonsterName, level = m.Level, boss = m.IsBoss }).ToList());
         }
@@ -382,7 +382,7 @@ namespace Server.WebAdmin
             string term = q?.Trim() ?? "";
             if (term.Length < 1) return Results.Ok(Array.Empty<object>());
             return Results.Ok(SEnvir.MagicInfoList.Binding
-                .Where(m => m.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                .Where(m => WebNames.Matches("magic", m.Name, term))
                 .OrderBy(m => m.Name.Length).ThenBy(m => m.Name).Take(30)
                 .Select(m => new { index = m.Index, name = m.Name, magic = m.Magic.ToString(), @class = m.RequiredClass.ToString(), school = m.School.ToString() }).ToList());
         }
@@ -392,7 +392,7 @@ namespace Server.WebAdmin
             string term = q?.Trim() ?? "";
             if (term.Length < 1) return Results.Ok(Array.Empty<object>());
             var items = SEnvir.ItemInfoList.Binding
-                .Where(i => i.ItemName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                .Where(i => WebNames.Matches("item", i.ItemName, term))
                 .OrderBy(i => i.ItemName.Length).ThenBy(i => i.ItemName).Take(30)
                 .Select(i => new { index = i.Index, name = i.ItemName, type = i.ItemType.ToString(), stack = i.StackSize, currency = SEnvir.IsCurrencyItem(i) })
                 .ToList();

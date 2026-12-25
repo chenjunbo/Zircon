@@ -178,6 +178,9 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(csp.Contains("script-src 'self'") && csp.Contains("frame-ancestors 'none'") && !csp.Contains("unsafe-inline"), "strict Content-Security-Policy on pages");
         Check(index.Headers.TryGetValues("X-Frame-Options", out var xfo) && xfo.Contains("DENY") && index.Headers.TryGetValues("X-Content-Type-Options", out var xcto) && xcto.Contains("nosniff"), "X-Frame-Options DENY and nosniff on pages");
         Check(health.Headers.CacheControl?.NoStore == true, "API responses are marked no-store");
+        using (var script = await http.GetAsync("js/pages/characters.js"))
+            Check(index.Headers.CacheControl?.NoCache == true && script.Headers.CacheControl?.NoCache == true && appHtml.Contains("js/pages/charadvanced.js"),
+                "pages and scripts are marked no-cache (checked with the server each time), so after an update the browser does not keep an old app.html that misses new scripts");
 
         foreach (string secret in new[] { "Server.ini", "Database/System.db", "Database/Users.db", "ServerCore.dll", "%2e%2e/Server.ini", "wwwroot/../Server.ini" })
         {
@@ -3371,6 +3374,34 @@ async Task RunGameChecks(TestServer server)
         }
     }
 
+    // P5-16: skills from the character page while online (learnt at once; forgetting waits for the account to be offline).
+    string p516Class = (await ReadJson(await Get(http, $"api/characters/{idx}", token))).GetProperty("character").GetProperty("class").GetString()!;
+    var known = (await ItemCall(HttpMethod.Get, $"api/characters/{idx}/advanced")).Body.GetProperty("skills").EnumerateArray().Select(s => s.GetProperty("index").GetInt32()).ToHashSet();
+    var learnable = new List<(int Index, string Name)>();
+    foreach (string q in new[] { "a", "e", "i", "o" })
+        foreach (var m in (await ItemCall(HttpMethod.Get, "api/lookup/magics?q=" + q)).Body.EnumerateArray())
+            if (m.GetProperty("class").GetString() == p516Class && !known.Contains(m.GetProperty("index").GetInt32()) && !learnable.Any(l => l.Index == m.GetProperty("index").GetInt32()))
+                learnable.Add((m.GetProperty("index").GetInt32(), m.GetProperty("name").GetString()!));
+    Check(learnable.Count >= 2, $"{learnable.Count} skills of the bot's class ({p516Class}) it does not know yet");
+    // The search boxes find Chinese names too (the names the pages show, from wwwroot/data/names-zh.json).
+    var zhMagic = (await ItemCall(HttpMethod.Get, "api/lookup/magics?q=" + Uri.EscapeDataString("火球"))).Body;
+    var zhItem = (await ItemCall(HttpMethod.Get, "api/lookup/items?q=" + Uri.EscapeDataString("金币"))).Body;
+    var zhMap = (await ItemCall(HttpMethod.Get, "api/lookup/maps?q=" + Uri.EscapeDataString("比奇"))).Body;
+    Check(zhMagic.EnumerateArray().Any(m => m.GetProperty("name").GetString() == "Fire Ball") && zhItem.EnumerateArray().Any(i => i.GetProperty("name").GetString() == "Gold")
+          && zhMap.GetArrayLength() > 0,
+        $"searching 火球 finds Fire Ball, 金币 finds Gold, 比奇 finds {zhMap.GetArrayLength()} maps");
+    bot.Drain<S.NewMagic>();
+    var learnOn = await Post($"api/characters/{idx}/skills", new { magic = learnable[0].Name, level = 2 });
+    var caNewMagic = await bot.WaitAsync<S.NewMagic>(m => m.Magic.InfoIndex == learnable[0].Index, TimeSpan.FromSeconds(5));
+    Check(learnOn.Status == HttpStatusCode.OK && caNewMagic != null && caNewMagic.Magic.Level == 2
+          && learnOn.Body.GetProperty("skills").EnumerateArray().Any(s => s.GetProperty("index").GetInt32() == learnable[0].Index && s.GetProperty("level").GetInt32() == 2),
+        $"online: learn {learnable[0].Name} at level 2 from the character page; the client gets the skill at once");
+    var forgetOn = await Post($"api/characters/{idx}/skills/{learnable[0].Index}/remove", new { });
+    Check(forgetOn.Status == HttpStatusCode.Conflict && forgetOn.Body.GetProperty("error").GetString() == "online", "online: forgetting a skill is refused (kick first)");
+    var advOn = (await ItemCall(HttpMethod.Get, $"api/characters/{idx}/advanced")).Body;
+    Check(advOn.GetProperty("online").GetBoolean() && (await ItemCall(HttpMethod.Put, $"api/characters/{idx}/advanced", new { fame = 5 })).Status == HttpStatusCode.Conflict,
+        "online: rebirth / fame / crafting wait for the account to be offline");
+
     // Chat ban while online, then kick.
     Check((await Post($"api/accounts/{accountIdx}/chat-ban", new { minutes = 5 })).Status == HttpStatusCode.OK, "chat ban an online account");
     Check((await Post($"api/characters/{idx}/kick", new { })).Status == HttpStatusCode.NoContent, "kick returns 204");
@@ -3385,11 +3416,52 @@ async Task RunGameChecks(TestServer server)
     Check(offDel.Status == HttpStatusCode.OK && !offDel.Body.GetProperty("online").GetBoolean() && (await ItemCall(HttpMethod.Get, $"api/items/{itemIdx}")).Status == HttpStatusCode.NotFound,
         "P5-6 offline: delete an item; it is gone");
 
+    // P5-16 offline: skills, rebirth / fame / crafting, bind point and town, hermit points, cooldowns, divorce.
+    var forgetOff = await ItemCall(HttpMethod.Post, $"api/characters/{idx}/skills/{learnable[0].Index}/remove", new { });
+    var learnOff = await ItemCall(HttpMethod.Post, $"api/characters/{idx}/skills", new { magic = learnable[1].Index.ToString(), level = 3 });
+    Check(forgetOff.Status == HttpStatusCode.OK && !forgetOff.Body.GetProperty("skills").EnumerateArray().Any(s => s.GetProperty("index").GetInt32() == learnable[0].Index)
+          && learnOff.Status == HttpStatusCode.OK && learnOff.Body.GetProperty("skills").EnumerateArray().Any(s => s.GetProperty("index").GetInt32() == learnable[1].Index && s.GetProperty("level").GetInt32() == 3),
+        $"offline: forget {learnable[0].Name}, learn {learnable[1].Name} at level 3");
+    string caOther = p516Class == "Warrior" ? "Wizard" : "Warrior";
+    var wrongClass = (await ItemCall(HttpMethod.Get, "api/lookup/magics?q=e")).Body.EnumerateArray().FirstOrDefault(m => m.GetProperty("class").GetString() == caOther);
+    Check(wrongClass.ValueKind == JsonValueKind.Object && (await ItemCall(HttpMethod.Post, $"api/characters/{idx}/skills", new { magic = wrongClass.GetProperty("index").GetInt32().ToString(), level = 1 })).Body.GetProperty("error").GetString() == "wrong_class",
+        "a skill of another class is refused");
+    var advOff = await ItemCall(HttpMethod.Put, $"api/characters/{idx}/advanced", new { rebirth = 1, fame = 77, craftingLevel = 2, craftingExperience = 50 });
+    Check(advOff.Status == HttpStatusCode.OK && advOff.Body.GetProperty("rebirth").GetInt32() == 1 && advOff.Body.GetProperty("fame").GetInt32() == 77 && advOff.Body.GetProperty("craftingLevel").GetInt32() == 2
+          && (await ItemCall(HttpMethod.Put, $"api/characters/{idx}/advanced", new { rebirth = -1 })).Status == HttpStatusCode.BadRequest,
+        "offline: rebirth 1, fame 77, crafting level 2 saved; a negative rebirth is refused");
+    var zones = (await ItemCall(HttpMethod.Get, "api/lookup/safezones")).Body;
+    // A safe zone whose map the bot may enter (no level / class limit it fails), and one it may not, if the data has one.
+    int caLevel = (await ReadJson(await Get(http, $"api/characters/{idx}", token))).GetProperty("character").GetProperty("level").GetInt32();
+    bool Enterable(JsonElement z) => z.GetProperty("minLevel").GetInt32() <= caLevel && (z.GetProperty("maxLevel").GetInt32() == 0 || z.GetProperty("maxLevel").GetInt32() >= caLevel)
+                                     && (z.GetProperty("requiredClass").GetString() is "None" or "All" || z.GetProperty("requiredClass").GetString()!.Contains(p516Class));
+    var zone = zones.EnumerateArray().Last(Enterable);
+    var shut = zones.EnumerateArray().FirstOrDefault(z => !Enterable(z));
+    if (shut.ValueKind == JsonValueKind.Object)
+        Check((await ItemCall(HttpMethod.Post, $"api/characters/{idx}/bind", new { safeZone = shut.GetProperty("index").GetInt32() })).Body.GetProperty("error").GetString() == "map_refused",
+            $"a bind point in a map the character may not enter ({shut.GetProperty("map").GetString()}, level {shut.GetProperty("minLevel").GetInt32()}+) is refused: the game could not spawn it there at login");
+    var bound = await ItemCall(HttpMethod.Post, $"api/characters/{idx}/bind", new { safeZone = zone.GetProperty("index").GetInt32() });
+    var toTown = await ItemCall(HttpMethod.Post, $"api/characters/{idx}/move", new { town = true });
+    int townMap = toTown.Body.GetProperty("mapIndex").GetInt32();
+    Check(zones.GetArrayLength() > 0 && bound.Status == HttpStatusCode.OK && bound.Body.GetProperty("bindPoint").GetProperty("index").GetInt32() == zone.GetProperty("index").GetInt32()
+          && toTown.Status == HttpStatusCode.OK && toTown.Body.GetProperty("map").GetString() == zone.GetProperty("map").GetString(),
+        $"offline: bind point set to {zone.GetProperty("map").GetString()} ({zones.GetArrayLength()} safe zones), then sent to town there");
+    Check((await ItemCall(HttpMethod.Post, $"api/characters/{idx}/move", new { map = "no such map" })).Status == HttpStatusCode.NotFound
+          && (await ItemCall(HttpMethod.Post, $"api/characters/{idx}/move", new { map = "#" + townMap, x = -1, y = 0 })).Status == HttpStatusCode.BadRequest,
+        "moving to an unknown map or outside the map is refused");
+    Check((await ItemCall(HttpMethod.Post, $"api/characters/{idx}/reset-points", new { })).Status == HttpStatusCode.OK
+          && (await ItemCall(HttpMethod.Post, $"api/characters/{idx}/cooldowns/clear", new { })).Body.GetProperty("cooldowns").EnumerateObject().All(c => c.Value.ValueKind == JsonValueKind.Null)
+          && (await ItemCall(HttpMethod.Post, $"api/characters/{idx}/divorce", new { })).Body.GetProperty("error").GetString() == "not_married",
+        "offline: hermit points reset, cooldowns cleared; divorcing an unmarried character is refused");
+
     // Ban while online: disconnected as Banned, and the next login is refused.
     await using (var bot2 = await GameBot.ConnectAsync(server.GamePort))
     {
         Check((await bot2.LoginAsync(GameEmail, GamePassword)).Result == LoginResult.Success, "bot logs in again after the kick");
-        Check((await bot2.StartGameAsync(idx)).Result == StartGameResult.Success, "bot re-enters the game");
+        var again = await bot2.StartGameAsync(idx);
+        Check(again.Result == StartGameResult.Success, "bot re-enters the game");
+        Check(again.StartInformation.MapIndex == townMap && again.StartInformation.Magics.Any(m => m.InfoIndex == learnable[1].Index && m.Level == 3) && !again.StartInformation.Magics.Any(m => m.InfoIndex == learnable[0].Index),
+            "after the offline changes the bot starts in the town it was sent to, with the skill learnt offline and without the one forgotten");
         var ban = await Post($"api/accounts/{accountIdx}/ban", new { minutes = 30, reason = "bot test" });
         Check(ban.Status == HttpStatusCode.OK, "ban the online account");
         Check(await bot2.WaitClosedAsync(TimeSpan.FromSeconds(10)) && bot2.DisconnectReason == DisconnectReason.Banned, $"client is disconnected with reason Banned (got {bot2.DisconnectReason})");
