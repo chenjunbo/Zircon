@@ -886,7 +886,7 @@ namespace Server.Models
 
                 HorseShape = Equipment[(int)EquipmentSlot.HorseArmour]?.Info.Shape ?? 0,
 
-                Quests = Quests.Select(x => x.ToClientInfo()).ToList(),
+                Quests = Quests.Where(x => ClientDataVisibility.Knows(this, x.QuestInfo)).Select(x => x.ToClientInfo()).ToList(),
 
                 CompanionUnlocks = Character.Account.CompanionUnlocks.Select(x => x.CompanionInfo.Index).ToList(),
 
@@ -3492,6 +3492,11 @@ namespace Server.Models
                 if (quest.Index != index) continue;
 
                 if (!QuestCanAccept(quest)) return;
+                if (!ClientDataVisibility.Knows(this, quest)) // decision 12: a quest added after the client's data
+                {
+                    Connection.ReceiveChat("这个任务是新加的，重新登录（更新游戏数据）后才能接。", MessageType.System);
+                    return;
+                }
 
                 UserQuest userQuest = SEnvir.UserQuestList.CreateNewObject();
 

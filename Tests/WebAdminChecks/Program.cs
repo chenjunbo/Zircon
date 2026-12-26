@@ -2532,6 +2532,83 @@ async Task RunGameChecks(TestServer server)
             "progress: quests, discipline, milestones, friends, blocks, refines, drops and purchases");
         Check((await ItemCall(HttpMethod.Get, "api/characters/99999999/progress")).Status == HttpStatusCode.NotFound, "progress of an unknown character is 404");
 
+        // P5-17 ② quest page: a new quest (made the way the page makes it) is in the running game at once: the bot takes it
+        // from its NPC without a restart; a reward changed or removed applies at once too.
+        {
+            static int? RefQ(JsonElement row, string name) => row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v.GetProperty("index").GetInt32() : null;
+            S.ObjectNPC? giver = null; int giverIdx = -1;
+            foreach (var n in (await ItemCall(HttpMethod.Get, "api/db/NPCInfo?pageSize=200")).Body.GetProperty("items").EnumerateArray().Take(60))
+            {
+                if (RefQ(n, "Region") is not int nRegion || RefQ(n, "EntryPage") == null) continue;
+                var nFull = (await ItemCall(HttpMethod.Get, $"api/db/NPCInfo/{n.GetProperty("index").GetInt32()}")).Body;
+                if (nFull.GetProperty("children").EnumerateArray().Any(c => c.GetProperty("name").GetString() == "Requirements" && c.GetProperty("count").GetInt32() > 0)) continue;
+                if (RefQ((await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{nRegion}")).Body.GetProperty("row"), "Map") is not int nMap) continue;
+                await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + nMap });
+                var nLive = (await ItemCall(HttpMethod.Get, $"api/mapview/{nMap}/live")).Body;
+                var nSpot = nLive.TryGetProperty("npcs", out var nList) ? nList.EnumerateArray().FirstOrDefault(x => x.GetProperty("name").GetString() == n.GetProperty("NPCName").GetString()) : default;
+                if (nSpot.ValueKind != JsonValueKind.Object) continue;
+                bot.Drain<S.ObjectNPC>();
+                int qx = nSpot.GetProperty("x").GetInt32(), qy = nSpot.GetProperty("y").GetInt32();
+                foreach (var (dx, dy) in new[] { (0, 2), (2, 0), (0, -2), (-2, 0), (1, 1), (2, 2), (-2, -2) })
+                    if ((await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + nMap, x = qx + dx, y = qy + dy })).Status == HttpStatusCode.OK) break;
+                int want = n.GetProperty("index").GetInt32();
+                S.ObjectNPC? seen = null;
+                try { seen = await bot.WaitAsync<S.ObjectNPC>(o => o.NPCIndex == want, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { continue; }
+                // Only an NPC whose dialog opens (some entry pages have no text or a check that closes it).
+                bot.Drain<S.NPCResponse>();
+                bot.Send(new C.NPCCall { ObjectID = seen.ObjectID });
+                try { await bot.WaitAsync<S.NPCResponse>(r => r.ObjectID == seen.ObjectID, TimeSpan.FromSeconds(3)); giver = seen; giverIdx = want; break; } catch (TimeoutException) { }
+            }
+            Check(giver != null, "found an NPC the bot can stand next to, to give the new quest");
+            if (giver != null)
+            {
+                var qMob = (await ItemCall(HttpMethod.Get, "api/db/MonsterInfo/lookup?q=鸡")).Body.EnumerateArray().FirstOrDefault();
+                var qItem = (await ItemCall(HttpMethod.Get, "api/db/ItemInfo/lookup?q=Potion")).Body.EnumerateArray().First();
+                var newQuest = await ItemCall(HttpMethod.Post, "api/db/QuestInfo", new { values = new Dictionary<string, object?> { ["QuestName"] = "Web Quest", ["QuestType"] = "Daily", ["StartNPC"] = giverIdx, ["FinishNPC"] = giverIdx, ["AcceptText"] = "去打鸡" } });
+                int nq = newQuest.Body.GetProperty("row").GetProperty("index").GetInt32();
+                await ItemCall(HttpMethod.Post, "api/db/QuestRequirement", new { values = new Dictionary<string, object?> { ["Quest"] = nq, ["Requirement"] = "MinLevel", ["IntParameter1"] = 1 } });
+                var nTask = await ItemCall(HttpMethod.Post, "api/db/QuestTask", new { values = new Dictionary<string, object?> { ["Quest"] = nq, ["Task"] = "KillMonster", ["Amount"] = 3, ["MobDescription"] = "鸡" } });
+                if (qMob.ValueKind == JsonValueKind.Object)
+                    await ItemCall(HttpMethod.Post, "api/db/QuestTaskMonsterDetails", new { values = new Dictionary<string, object?> { ["Task"] = nTask.Body.GetProperty("row").GetProperty("index").GetInt32(), ["Monster"] = qMob.GetProperty("index").GetInt32(), ["Chance"] = 1, ["Amount"] = 1 } });
+                var rew1 = await ItemCall(HttpMethod.Post, "api/db/QuestReward", new { values = new Dictionary<string, object?> { ["Quest"] = nq, ["Item"] = qItem.GetProperty("index").GetInt32(), ["Amount"] = 5, ["Class"] = "All" } });
+                var rew2 = await ItemCall(HttpMethod.Post, "api/db/QuestReward", new { values = new Dictionary<string, object?> { ["Quest"] = nq, ["Item"] = qItem.GetProperty("index").GetInt32(), ["Amount"] = 1, ["Choice"] = true, ["Class"] = "All" } });
+                var qSave = await ItemCall(HttpMethod.Post, "api/db/save", new { });
+                var qHot = qSave.Body.GetProperty("hot");
+                Check(qSave.Status == HttpStatusCode.OK && qHot.GetProperty("inserted").GetInt32() >= 5 && qHot.GetProperty("restart").GetArrayLength() == 0,
+                    $"a new quest with a requirement, a task, its monster and two rewards is added to the running game ({qHot.GetProperty("inserted")} new rows, nothing waits for a restart)");
+                // Decision 12: a client without the new quest in its game data is told to update instead of getting it
+                // (reading the quest would fail and drop the connection).
+                bot.Drain<S.Chat>();
+                bot.Send(new C.NPCCall { ObjectID = giver.ObjectID });
+                await Task.Delay(300);
+                bot.Send(new C.QuestAccept { Index = nq });
+                S.Chat? toldNew = null;
+                try { toldNew = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("任务是新加的"), TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+                Check(toldNew != null, "a client whose game data lacks the new quest is told to update instead of getting it");
+                // The client updates (as the real one does at the next login): its data now has the quest.
+                bot.Send(new C.ZZClientDataVersion { DataVersion = qSave.Body.GetProperty("version").GetString() });
+                while (Globals.QuestInfoList.Index < nq) Globals.QuestInfoList.CreateNewObject();
+                await Task.Delay(300);
+                bot.Drain<S.QuestChanged>();
+                bot.Send(new C.NPCCall { ObjectID = giver.ObjectID });
+                await Task.Delay(300);
+                bot.Send(new C.QuestAccept { Index = nq });
+                S.QuestChanged? tookNew = null;
+                try { tookNew = await bot.WaitAsync<S.QuestChanged>(x => x.Quest.QuestIndex == nq, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+                Check(tookNew != null, "the bot takes the new quest from its NPC without a world restart");
+                await ItemCall(HttpMethod.Put, $"api/db/QuestReward/{rew1.Body.GetProperty("row").GetProperty("index").GetInt32()}", new { values = new { Amount = 7 } });
+                await ItemCall(HttpMethod.Delete, $"api/db/QuestReward/{rew2.Body.GetProperty("row").GetProperty("index").GetInt32()}");
+                var qSave2 = (await ItemCall(HttpMethod.Post, "api/db/save", new { })).Body.GetProperty("hot");
+                Check(qSave2.GetProperty("removed").GetInt32() == 1 && qSave2.GetProperty("fields").GetInt32() >= 1 && qSave2.GetProperty("restart").GetArrayLength() == 0,
+                    "a reward changed and a reward removed apply to the running game at once");
+                bot.Send(new C.ZZClientDataVersion { DataVersion = "" }); // back to the start data for the checks below
+                Check((await ItemCall(HttpMethod.Get, "api/db/NPCInfo/lookup?q=" + Uri.EscapeDataString("管理员"))).Body.GetArrayLength() > 0
+                      || (await ItemCall(HttpMethod.Get, "api/db/ItemInfo/lookup?q=" + Uri.EscapeDataString("药"))).Body.GetArrayLength() > 0,
+                    "the data lookups find rows by their Chinese names");
+                await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
+            }
+        }
+
         // A quest the bot takes in the game: find a quest without requirements, stand next to its NPC, talk, accept.
         static int? Ref(JsonElement row, string name) => row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v.GetProperty("index").GetInt32() : null;
         int questTaken = -1, questInfo = -1;

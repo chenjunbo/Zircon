@@ -1,4 +1,5 @@
 using System;
+using Library.SystemModels;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -114,11 +115,23 @@ namespace Server.WebAdmin
                 var used = DbEditor.Objects(s, owner).Select(o => field.Property.GetValue(o)).OfType<DBObject>().ToHashSet();
                 objects = objects.Where(o => !used.Contains(o));
             }
-            var rows = objects.Select(o => new { index = o.Index, label = DbEditor.Label(o) });
             if (!string.IsNullOrEmpty(needle))
-                rows = rows.Where(r => r.label.Contains(needle, StringComparison.OrdinalIgnoreCase) || r.index.ToString() == needle);
-            return Results.Ok(rows.Take(50).ToList());
+                objects = objects.Where(o => DbEditor.Label(o).Contains(needle, StringComparison.OrdinalIgnoreCase) || o.Index.ToString() == needle || ChineseMatch(o, needle));
+            return Results.Ok(objects.Select(o => new { index = o.Index, label = DbEditor.Label(o) }).Take(50).ToList());
         }
+
+        /// <summary>The Chinese name the pages show contains the term (P5-17: 物品、怪物、NPC、地图、区域、任务 found by their Chinese names).</summary>
+        private static bool ChineseMatch(DBObject o, string term) => o switch
+        {
+            ItemInfo i => WebNames.Matches("item", i.ItemName, term),
+            MonsterInfo m => WebNames.Matches("monster", m.MonsterName, term),
+            NPCInfo n => WebNames.Matches("npc", n.NPCName, term),
+            MapInfo m => WebNames.Matches("map", m.Description, term),
+            MagicInfo m => WebNames.Matches("magic", m.Name, term),
+            QuestInfo q => WebNames.Matches("quest", q.QuestName, term),
+            MapRegion r => WebNames.Matches("region", r.Description, term) || WebNames.Matches("map", r.Map?.Description, term),
+            _ => false,
+        };
 
         private static IComparable SortKey(object v) => v switch
         {
@@ -279,7 +292,8 @@ namespace Server.WebAdmin
 
         private static IResult Delete(Session s, Type t, int index, bool cascade, HttpContext c)
         {
-            if (ServerControl.State != EnvironmentState.Stopped)
+            // Rows no player data points at (a quest's requirements, rewards, monster details) can go while the world runs.
+            if (ServerControl.State != EnvironmentState.Stopped && !HotReload.LiveRemoveTypes.Contains(t))
                 return GameThread.Error(StatusCodes.Status409Conflict, "not_stopped", "Stop the game world first: deleting is checked against player data.");
             DBObject ob = DbEditor.Find(s, t, index);
             if (ob == null) return GameThread.NotFound($"{t.Name} #{index}");
@@ -384,7 +398,7 @@ namespace Server.WebAdmin
             return Results.Ok(new
             {
                 status = Status(), version = s.SystemDatabaseVersion,
-                hot = new { worldRunning = hot.WorldRunning, rows = hot.Rows, fields = hot.Fields, inserted = hot.Inserted, playersRefreshed = hot.PlayersRefreshed, regions = hot.Regions, spawnsAdded = hot.SpawnsAdded, mapsRemarked = hot.MapsRemarked, npcsRespawned = hot.NPCsRespawned, heldBack = hot.HeldBack, safeZoneMaps = hot.SafeZoneMaps, playersSafeZoneChanged = hot.PlayersSafeZoneChanged, applied = hot.Applied, restart = hot.Restart, errors = hot.Errors },
+                hot = new { worldRunning = hot.WorldRunning, rows = hot.Rows, fields = hot.Fields, inserted = hot.Inserted, removed = hot.Removed, playersRefreshed = hot.PlayersRefreshed, regions = hot.Regions, spawnsAdded = hot.SpawnsAdded, mapsRemarked = hot.MapsRemarked, npcsRespawned = hot.NPCsRespawned, heldBack = hot.HeldBack, safeZoneMaps = hot.SafeZoneMaps, playersSafeZoneChanged = hot.PlayersSafeZoneChanged, applied = hot.Applied, restart = hot.Restart, errors = hot.Errors },
             });
         }
     }

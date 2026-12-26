@@ -384,3 +384,7 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 .act-cell .filter, .act-cell .select { width: 100%; min-width: 0; height: 32px; }
 .act-lookup { display: block; min-width: 180px; }
 .act-lookup .filter { width: 100%; }
+
+/* Quests (quests.js): a task row with its monsters under it. */
+.q-task { flex-direction: row; }
+.q-details { flex-basis: 100%; padding: 8px 12px; border-left: 2px solid var(--border); margin-left: 4px; }

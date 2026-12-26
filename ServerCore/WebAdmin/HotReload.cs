@@ -47,6 +47,19 @@ namespace Server.WebAdmin
             typeof(ItemInfo), typeof(MonsterInfo), typeof(NPCInfo), typeof(NPCPage), typeof(NPCGood), typeof(NPCButton),
             typeof(NPCCheck), typeof(NPCAction), typeof(NPCRequirement), typeof(NPCValue),
             typeof(MapInfo), typeof(MapRegion), typeof(MovementInfo),
+            // P5-17 ②: quests and their parts (players take a quest from what their own game data shows, so a client sees a
+            // new quest once its data has it; the server accepts it at once).
+            typeof(QuestInfo), typeof(QuestRequirement), typeof(QuestReward), typeof(QuestTask), typeof(QuestTaskMonsterDetails),
+        };
+
+        /// <summary>
+        /// Tables whose removed rows are removed from the running game too: no player data points at them (a quest's
+        /// requirements, rewards and monster details). Removing a quest or a task still needs a restart: players' quest
+        /// progress points at them.
+        /// </summary>
+        internal static readonly HashSet<Type> LiveRemoveTypes = new()
+        {
+            typeof(QuestRequirement), typeof(QuestReward), typeof(QuestTaskMonsterDetails),
         };
 
         public sealed record Pending(string Type, string Reason, int Count, List<string> Examples);
@@ -58,6 +71,7 @@ namespace Server.WebAdmin
             public int Rows { get; set; }
             public int Fields { get; set; }
             public int Inserted { get; set; }
+            public int Removed { get; set; }
             public int PlayersRefreshed { get; set; }
             public int Regions { get; set; }
             public int SpawnsAdded { get; set; }
@@ -71,7 +85,7 @@ namespace Server.WebAdmin
             public List<Pending> Restart { get; } = new();
             public List<string> Errors { get; } = new();
             public string Summary => !WorldRunning ? "world not running: everything takes effect when it starts"
-                : $"applied {Fields} field(s) on {Rows} row(s), {Inserted} new row(s){(HeldBack > 0 ? $" ({HeldBack} shown to clients once they have the new data)" : "")}{(Restart.Count > 0 ? $"; needs a world restart: {string.Join(", ", Restart.Select(r => $"{r.Type} ({r.Reason}, {r.Count})"))}" : "")}{(Errors.Count > 0 ? $"; {Errors.Count} error(s)" : "")}";
+                : $"applied {Fields} field(s) on {Rows} row(s), {Inserted} new row(s), {Removed} removed{(HeldBack > 0 ? $" ({HeldBack} shown to clients once they have the new data)" : "")}{(Restart.Count > 0 ? $"; needs a world restart: {string.Join(", ", Restart.Select(r => $"{r.Type} ({r.Reason}, {r.Count})"))}" : "")}{(Errors.Count > 0 ? $"; {Errors.Count} error(s)" : "")}";
         }
 
         /// <summary>Must run on the game thread, with the editor session locked by the caller.</summary>
@@ -121,7 +135,13 @@ namespace Server.WebAdmin
                 }
 
                 foreach (var (index, ob) in edited) if (!running.ContainsKey(index)) NeedsRestart("new_rows", ob);
-                foreach (var (index, ob) in running) if (!edited.ContainsKey(index)) NeedsRestart("removed_rows", ob);
+                foreach (var (index, ob) in running.ToList())
+                {
+                    if (edited.ContainsKey(index)) continue;
+                    if (!LiveRemoveTypes.Contains(type)) { NeedsRestart("removed_rows", ob); continue; }
+                    try { ob.Delete(); running.Remove(index); report.Removed++; }
+                    catch (Exception ex) { report.Errors.Add($"{type.Name} #{index}: {ex.Message}"); }
+                }
 
                 int rows = 0, count = 0;
                 foreach (var (index, source) in edited)

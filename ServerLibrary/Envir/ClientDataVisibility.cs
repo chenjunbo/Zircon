@@ -22,6 +22,8 @@ namespace Server.Envir
         public static readonly HashSet<Type> GatedTypes = new()
         {
             typeof(ItemInfo), typeof(MonsterInfo), typeof(NPCInfo), typeof(NPCPage), typeof(MapInfo),
+            // P5-17 ②: a client reading a quest it does not have fails on the packet and drops the connection.
+            typeof(QuestInfo),
         };
 
         private static readonly object Lock = new();

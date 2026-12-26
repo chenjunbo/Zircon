@@ -37,6 +37,7 @@
       { id: 'npcs', label: 'nav.npcs' },
       { id: 'store', label: 'nav.store' },
       { id: 'magics', label: 'nav.magics' },
+      { id: 'quests', label: 'nav.quests' },
       { id: 'economy', label: 'nav.economy' },
     ] },
     { group: 'nav.system', pages: [
