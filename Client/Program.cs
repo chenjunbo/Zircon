@@ -55,7 +55,10 @@ namespace Client
                 Init(args);
             }
 
-            ConfigReader.Save(typeof(Config).Assembly);
+            // A read-only install folder (Linux /opt, a locked Mac app) must not make quitting fail; Config.Save("closing")
+            // already saved the settings where it could.
+            try { ConfigReader.Save(typeof(Config).Assembly); }
+            catch (Exception ex) { ClientLog.Write("Saving settings on exit failed: " + ex.Message); }
         }
 
         static void Init(string[] args)
@@ -72,14 +75,14 @@ namespace Client
 
             foreach (KeyValuePair<LibraryFile, string> pair in Libraries.LibraryList)
             {
-                string libraryPath = PathUtil.Native(@".\" + pair.Value);
+                string libraryPath = PathUtil.Existing(@".\" + pair.Value);
                 if (!File.Exists(libraryPath)) continue;
 
                 var library = new MirLibrary(libraryPath);
 
                 // The Chinese fork's copy of the same library (Data\ForkX.Zl next to Data\X.Zl, from the fork patch) supplies
                 // the images the official one lacks: fork item icons, minimaps, spell effects. Official images always win.
-                string forkPath = Path.Combine(Path.GetDirectoryName(libraryPath) ?? ".", "Fork" + Path.GetFileName(libraryPath));
+                string forkPath = PathUtil.Existing(Path.Combine(Path.GetDirectoryName(libraryPath) ?? ".", "Fork" + Path.GetFileName(libraryPath)));
                 if (File.Exists(forkPath))
                     library.Fallback = new MirLibrary(forkPath);
 

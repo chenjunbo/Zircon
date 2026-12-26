@@ -65,6 +65,7 @@ namespace Client.Envir
                 }
             }
 
+            BufferList.RemoveAll(b => b.IsDisposed); // idle voices freed by the audio backend come back as new ones
             if (BufferList.Count == 0)
             {
                 CreateBuffer();
@@ -258,12 +259,13 @@ namespace Client.Envir
 
         private string GetResolvedFileName()
         {
-            if (File.Exists(FileName))
+            string fileName = Library.PathUtil.Existing(FileName);
+            if (File.Exists(fileName))
             {
-                return FileName;
+                return fileName;
             }
 
-            string oggFileName = Path.ChangeExtension(FileName, ".ogg");
+            string oggFileName = Library.PathUtil.Existing(Path.ChangeExtension(FileName, ".ogg"));
 
             if (File.Exists(oggFileName))
             {

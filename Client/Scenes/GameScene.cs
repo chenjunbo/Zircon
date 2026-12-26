@@ -4331,7 +4331,7 @@ namespace Client.Scenes
         public void ReceiveChat(string message, MessageType type, List<ClientUserItem> linkedItems = null)
         {
             if (Config.LogChat)
-                CEnvir.ChatLog.Enqueue($"[{Time.Now:F}]: {message}");
+                CEnvir.ChatLog.Enqueue($"[{Time.Now.ToLocalTime():F}]: {message}"); // Time.Now is UTC
 
             foreach (ChatTab tab in ChatTab.Tabs)
                 tab.ReceiveChat(message, type, linkedItems);

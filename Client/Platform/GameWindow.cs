@@ -73,6 +73,8 @@ namespace Client.Platform
     {
         string Title { get; set; }
         Size ClientSize { get; }
+        /// <summary>Minimized or hidden, where the size does not say so (SDL): drawing is skipped, the game goes on.</summary>
+        bool Minimized => false;
         void Close();
         /// <summary>Window size as a multiple of the game's size (1 in full screen / borderless).</summary>
         float WindowScale { get; }

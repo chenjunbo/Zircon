@@ -341,9 +341,11 @@ namespace Client.Scenes
             int port = Config.UseNetworkConfig ? Config.Port : Config.DefaultPort;
             // An IPv4 address gets an IPv4 socket: macOS's local network check can refuse a dual-mode (IPv6) socket
             // that connects to an IPv4 address on the LAN.
+            // A name on a Mac too (a .local or home dynamic name for a LAN server): an IPv4 socket, which connects to the
+            // name's IPv4 addresses without the dual-mode refusal.
             ConnectingClient = System.Net.IPAddress.TryParse(host, out System.Net.IPAddress address)
                 ? new TcpClient(address.AddressFamily)
-                : new TcpClient();
+                : OperatingSystem.IsMacOS() ? new TcpClient(System.Net.Sockets.AddressFamily.InterNetwork) : new TcpClient();
             ClientLog.Write($"Connecting to {host}:{port} ({(address != null ? address.AddressFamily.ToString() : "name")})");
             try
             {

@@ -420,7 +420,7 @@ namespace Client.Controls
             }
 
             if (!Editable) return;
-            if (_own.KeyDown(e.KeyCode, e.Shift, e.Control))
+            if (_own.KeyDown(e.KeyCode, e.Shift, e.Control || Client.Platform.GameInput.Command))
                 e.Handled = true;
         }
 

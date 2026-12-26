@@ -91,6 +91,9 @@ namespace Shared.Rendering.SilkVulkan
         private FrameResources _activeFrame;
         private CommandBuffer _activeCommandBuffer;
         private bool _frameActive;
+        /// <summary>The swapchain could not be made (a 0×0 surface, or an error): <see cref="RenderFrame"/> retries.</summary>
+        private bool _swapchainPending;
+        private DateTime _nextSwapchainRetry;
         private bool _renderPassActive;
         private SilkVulkanRenderTarget _currentTarget;
         private SilkVulkanRenderTarget _recordingTarget;
@@ -193,10 +196,19 @@ namespace Shared.Rendering.SilkVulkan
             if (drawScene == null)
                 throw new ArgumentNullException(nameof(drawScene));
 
-            if (_backBufferTargets.Length == 0)
-                return false;
+            if (_backBufferTargets.Length == 0 || _swapchainPending)
+            {
+                // No swapchain (minimized to 0×0, or the last rebuild failed): try again, never stay black for good.
+                if (DateTime.UtcNow < _nextSwapchainRetry) { Thread.Sleep(1); return false; }
+                _nextSwapchainRetry = DateTime.UtcNow.AddMilliseconds(250);
+                try { RecreateSwapchain(); }
+                catch (Exception ex) { RenderingPipelineManager.HostSettings.ReportException(ex); }
+                if (_backBufferTargets.Length == 0 || _swapchainPending) { Thread.Sleep(1); return false; }
+            }
 
             FrameResources frame = _frames[_frameIndex];
+            bool acquired = false, submitted = false;
+            Exception drawError = null;
 
             try
             {
@@ -214,6 +226,7 @@ namespace Shared.Rendering.SilkVulkan
                     return false;
                 }
                 Check(acquire, "acquire Vulkan swapchain image", Result.SuboptimalKhr);
+                acquired = true;
 
                 _activeFrame = frame;
                 _activeCommandBuffer = frame.CommandBuffer;
@@ -240,8 +253,12 @@ namespace Shared.Rendering.SilkVulkan
                 BeginRenderPass(_currentTarget);
                 Clear(RenderClearFlags.Target, Color.Black, 0, 0);
                 RenderDiagnostics.BeginScene();
+                // An error while drawing still ends, submits and presents the frame: the image goes back to the
+                // swapchain, its semaphore is waited on, and this frame's texture uploads and layouts are kept.
                 try { drawScene(); }
+                catch (Exception ex) { drawError = ex; }
                 finally { RenderDiagnostics.EndScene(); }
+                try { FlushSpriteBatch(); } catch (Exception ex) { drawError ??= ex; }
                 EndRenderPass();
 
                 TransitionTarget(_currentBackBufferTarget, VkImageLayout.PresentSrcKhr, AccessFlags.ColorAttachmentWriteBit, 0, PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.BottomOfPipeBit);
@@ -264,6 +281,7 @@ namespace Shared.Rendering.SilkVulkan
                 };
                 Check(_vk.ResetFences(_device, 1, in inFlightFence), "reset frame fence");
                 Check(_vk.QueueSubmit(_graphicsQueue, 1, in submitInfo, inFlightFence), "submit Vulkan frame");
+                submitted = true;
 
                 SwapchainKHR swapchain = _swapchain;
                 PresentInfoKHR presentInfo = new PresentInfoKHR
@@ -283,11 +301,22 @@ namespace Shared.Rendering.SilkVulkan
                     Check(present, "present Vulkan frame");
 
                 _frameIndex = (_frameIndex + 1) % _frames.Length;
+                if (drawError != null) RenderingPipelineManager.HostSettings.ReportException(drawError);
                 return true;
             }
             catch (Exception ex)
             {
+                if (drawError != null) RenderingPipelineManager.HostSettings.ReportException(drawError);
                 RenderingPipelineManager.HostSettings.ReportException(ex);
+                if (acquired && !submitted)
+                {
+                    // The frame was abandoned after taking an image: its semaphore stays signalled and its fence may be
+                    // reset. Start this frame slot and the swapchain afresh, so the next frame neither hangs nor misuses them.
+                    try { RecoverAbandonedFrame(frame); }
+                    catch (Exception recover) { RenderingPipelineManager.HostSettings.ReportException(recover); _swapchainPending = true; }
+                }
+                else if (submitted)
+                    _frameIndex = (_frameIndex + 1) % _frames.Length;
                 Thread.Sleep(1);
                 return false;
             }
@@ -485,6 +514,7 @@ namespace Shared.Rendering.SilkVulkan
 
         public void ColorFill(RenderSurface surface, Rectangle rectangle, Color color)
         {
+            if (!_frameActive) return; // outside a frame there is no command buffer to record into
             if (!surface.IsValid)
                 throw new ArgumentException("A valid surface handle is required.", nameof(surface));
 
@@ -548,7 +578,7 @@ namespace Shared.Rendering.SilkVulkan
 
         public void DrawLine(IReadOnlyList<LinePoint> points, Color colour)
         {
-            if (points == null || points.Count < 2)
+            if (points == null || points.Count < 2 || !_frameActive)
                 return;
 
             FlushSpriteBatch();
@@ -696,7 +726,7 @@ namespace Shared.Rendering.SilkVulkan
 
         public void Clear(RenderClearFlags flags, Color colour, float z, int stencil, params Rectangle[] regions)
         {
-            if ((flags & RenderClearFlags.Target) == 0 || _currentTarget == null)
+            if ((flags & RenderClearFlags.Target) == 0 || _currentTarget == null || !_frameActive)
                 return;
 
             RenderDiagnostics.Count(RenderDiagnostics.Counter.TargetClears);
@@ -2026,14 +2056,16 @@ namespace Shared.Rendering.SilkVulkan
                     PAttachments = &blendAttachment
                 };
 
-                DynamicState* dynamicStates = stackalloc DynamicState[3];
+                // Blend constants are dynamic: HIGHLIGHT (a monster or NPC under the mouse) blends by the rate set per draw.
+                DynamicState* dynamicStates = stackalloc DynamicState[4];
                 dynamicStates[0] = DynamicState.Viewport;
                 dynamicStates[1] = DynamicState.Scissor;
                 dynamicStates[2] = DynamicState.LineWidth;
+                dynamicStates[3] = DynamicState.BlendConstants;
                 PipelineDynamicStateCreateInfo dynamicState = new PipelineDynamicStateCreateInfo
                 {
                     SType = StructureType.PipelineDynamicStateCreateInfo,
-                    DynamicStateCount = 3,
+                    DynamicStateCount = 4,
                     PDynamicStates = dynamicStates
                 };
 
@@ -2449,7 +2481,9 @@ namespace Shared.Rendering.SilkVulkan
 
         private void RecordTextureUpload(CommandBuffer commandBuffer, SilkVulkanTextureResource resource, Buffer stagingBuffer)
         {
-            TransitionTexture(commandBuffer, resource, VkImageLayout.TransferDstOptimal, 0, AccessFlags.TransferWriteBit, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit);
+            // A texture rewritten in place (a text label) may still be read by the last frame's fragment shader.
+            TransitionTexture(commandBuffer, resource, VkImageLayout.TransferDstOptimal, 0, AccessFlags.TransferWriteBit,
+                resource.Layout == VkImageLayout.ShaderReadOnlyOptimal ? PipelineStageFlags.FragmentShaderBit : PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit);
 
             BufferImageCopy region = new BufferImageCopy
             {
@@ -2551,7 +2585,7 @@ namespace Shared.Rendering.SilkVulkan
             bool wasAttachment = target.Layout == VkImageLayout.ColorAttachmentOptimal;
             PipelineStageFlags sourceStage = target.Layout == VkImageLayout.ShaderReadOnlyOptimal
                 ? PipelineStageFlags.FragmentShaderBit
-                : wasAttachment ? PipelineStageFlags.ColorAttachmentOutputBit : PipelineStageFlags.TopOfPipeBit;
+                : PipelineStageFlags.ColorAttachmentOutputBit; // also chains a back buffer's transition to the acquire wait
             TransitionTarget(target, VkImageLayout.ColorAttachmentOptimal,
                 wasAttachment ? AccessFlags.ColorAttachmentWriteBit : 0,
                 AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit,
@@ -2673,6 +2707,7 @@ namespace Shared.Rendering.SilkVulkan
 
         private void QueueSprite(SilkVulkanTextureResource resource, ClientBlendMode blendMode, float blendRate, Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, float u0, float u1, float v0, float v1, Vector4 colour, SpriteEffectMode effectMode = SpriteEffectMode.None, float effectAmount = 0F, bool forcePointSampling = false)
         {
+            if (!_frameActive) return;
             if (_spriteBatchInstanceCount > 0 &&
                 (_spriteBatchTexture != resource ||
                  _spriteBatchTarget != _currentTarget ||
@@ -3025,13 +3060,39 @@ namespace Shared.Rendering.SilkVulkan
             }
         }
 
+        private void RecoverAbandonedFrame(FrameResources frame)
+        {
+            _vk.DeviceWaitIdle(_device);
+            SemaphoreCreateInfo semaphoreInfo = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
+            Check(_vk.CreateSemaphore(_device, in semaphoreInfo, null, out VkSemaphore imageAvailable), "create Vulkan image semaphore");
+            FenceCreateInfo fenceInfo = new FenceCreateInfo { SType = StructureType.FenceCreateInfo, Flags = FenceCreateFlags.SignaledBit };
+            Check(_vk.CreateFence(_device, in fenceInfo, null, out Fence fence), "create Vulkan frame fence");
+            frame.Replace(_vk, _device, imageAvailable, fence);
+            // Uploads recorded in the abandoned command buffer never ran: drop every cached texture so each is made again.
+            for (int i = _controlCache.Count - 1; i >= 0; i--)
+                if (_controlCache[i].TryGetTarget(out ITextureCacheItem control)) control.DisposeTexture();
+            for (int i = _textureCache.Count - 1; i >= 0; i--)
+                _textureCache[i]?.DisposeTexture();
+            RecreateSwapchain();
+        }
+
         private void ResizeBackBufferIfNeeded(bool force = false)
         {
             Size size = GetTargetSize();
             if (!force && size.Width == _swapchainExtent.Width && size.Height == _swapchainExtent.Height)
                 return;
 
+            // The surface decides the swapchain's size where it reports one: if that already matches, a drawable size
+            // that differs (some Mac full-screen states) must not rebuild the swapchain every frame.
+            if (!force)
+            {
+                _surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, out SurfaceCapabilitiesKHR caps);
+                if (caps.CurrentExtent.Width != uint.MaxValue && caps.CurrentExtent.Width == _swapchainExtent.Width && caps.CurrentExtent.Height == _swapchainExtent.Height)
+                    return;
+            }
+
             RecreateSwapchain();
+            if (_swapchainPending) return; // 0×0: nothing was waited on, so the scratch target may still be in use
             _scratchTarget?.Dispose();
             _scratchTarget = CreateRenderTargetCore(size);
         }
@@ -3042,10 +3103,20 @@ namespace Shared.Rendering.SilkVulkan
             if (_device.Handle == IntPtr.Zero)
                 return;
 
+            // A minimized window's surface can be 0×0: no swapchain then; RenderFrame tries again later.
+            _surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, out SurfaceCapabilitiesKHR caps);
+            if (caps.CurrentExtent.Width == 0 || caps.CurrentExtent.Height == 0)
+            {
+                _swapchainPending = true;
+                return;
+            }
+
             _vk.DeviceWaitIdle(_device);
             DestroySwapchainResources();
+            _swapchainPending = true;
             CreateSwapchain();
             CreateSwapchainFramebuffers();
+            _swapchainPending = false;
             _currentTarget = _backBufferTargets.Length > 0 ? _backBufferTargets[0] : null;
         }
 
@@ -3609,6 +3680,15 @@ namespace Shared.Rendering.SilkVulkan
             public VkSemaphore RenderFinishedSemaphore { get; private set; }
             public Fence InFlightFence { get; private set; }
             public ulong VertexOffset { get; set; }
+
+            /// <summary>After an abandoned frame: a fresh image semaphore and a signalled fence (the device is idle).</summary>
+            public void Replace(Vk vk, Device device, VkSemaphore imageAvailable, Fence fence)
+            {
+                if (ImageAvailableSemaphore.Handle != 0) vk.DestroySemaphore(device, ImageAvailableSemaphore, null);
+                if (InFlightFence.Handle != 0) vk.DestroyFence(device, InFlightFence, null);
+                ImageAvailableSemaphore = imageAvailable;
+                InFlightFence = fence;
+            }
 
             public void Dispose(Vk vk, Device device)
             {

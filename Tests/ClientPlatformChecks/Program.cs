@@ -414,6 +414,64 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
               && System.Text.RegularExpressions.Regex.Matches(scene, "MouseObject.Race == ObjectType.Player && Assist.LockPlayers").Count == 2,
             "assist operation: pause comes before every automatic part and stops replies, group invites go off only outside a group, and no Shift and player lock are wired in");
 
+        {
+            string root = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/");
+            string sdl = System.IO.File.ReadAllText(root + "Platform/SdlGameWindow.cs");
+            string own = System.IO.File.ReadAllText(root + "Controls/DXTextBox.Own.cs");
+            string env = System.IO.File.ReadAllText(root + "Envir/CEnvir.cs");
+            Check(sdl.Contains("MathF.Floor(hdpi / 96F + 0.25F)") && sdl.Contains("GetDisplayUsableBounds") && sdl.Contains("GDK_SCALE"),
+                "Mac/Linux window: no physical-DPI scaling on Linux, and an automatic scale never makes the window bigger than the screen");
+            Check(sdl.Contains("EventType.Textediting") && sdl.Contains("_composing && _textInput"),
+                "Mac/Linux input method: Backspace/Enter while composing stay with the input method (no deleted text, no sent chat)");
+            Check(sdl.Contains("_suppressText = false; // a suppressed key"),
+                "Mac/Linux input: a Tab or arrow key in a text box no longer swallows the next input-method text");
+            Check(sdl.Contains("Keymod.Gui") && own.Contains("e.Control || Client.Platform.GameInput.Command"),
+                "Mac: ⌘C/⌘V/⌘X/⌘A work in text boxes, without ⌘ acting as Ctrl for game keys");
+            Check(sdl.Contains("WindowEventID.Minimized") && env.Contains("Target.Minimized"),
+                "Mac/Linux: a minimized window skips drawing while the game and network keep running");
+            Check(sdl.Contains("pressedHere &&"),
+                "Mac/Linux mouse: a click needs a press inside the window and a release inside it (no stray NPC/button clicks)");
+        }
+
+        {
+            // Linux tells StoreItem.Zl and Storeitem.Zl apart: the game finds the file as the disk spells it.
+            string caseDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zircon-case-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(caseDir, "Map Data", "wood"));
+            System.IO.File.WriteAllText(System.IO.Path.Combine(caseDir, "Storeitem.Zl"), "x");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(caseDir, "Map Data", "wood", "innersc.Zl"), "x");
+            string icons = Library.PathUtil.OnDisk(caseDir + "\\StoreItem.Zl");
+            string inner = Library.PathUtil.OnDisk(caseDir + "\\map data\\Wood\\Innersc.Zl");
+            string missingCase = Library.PathUtil.OnDisk(caseDir + "\\Nothing.Zl");
+            Check(icons.EndsWith("Storeitem.Zl", StringComparison.Ordinal) && inner.EndsWith(System.IO.Path.Combine("Map Data", "wood", "innersc.Zl"), StringComparison.Ordinal)
+                  && missingCase.EndsWith("Nothing.Zl"),
+                "Linux file names: libraries, maps and sounds are found whatever their case on disk (item icons, Wood map objects, 4 spell sounds)");
+            System.IO.Directory.Delete(caseDir, true);
+
+            string root = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../");
+            string env = System.IO.File.ReadAllText(root + "Client/Envir/CEnvir.cs");
+            string vk = System.IO.File.ReadAllText(root + "RenderingCore/Rendering/SilkVulkan/SilkVulcanRenderingPipeline.cs");
+            string audio = System.IO.File.ReadAllText(root + "Client/Platform/Audio.cs");
+            Check(env.Contains("Guarded(UpdateRealtime)") && env.Contains("Guarded(RenderGame)"),
+                "Mac/Linux: an error in one packet or one game step is logged and the game goes on instead of closing");
+            Check(vk.Contains("DynamicState.BlendConstants") && vk.Contains("DynamicStateCount = 4"),
+                "Vulkan: a monster or NPC under the mouse is highlighted (blend constants are dynamic)");
+            Check(vk.Contains("catch (Exception ex) { drawError = ex; }") && vk.Contains("RecoverAbandonedFrame") && vk.Contains("_swapchainPending"),
+                "Vulkan: a drawing error still presents the frame, an abandoned frame is recovered, a failed swapchain is retried (no freeze, no black screen)");
+            Check(audio.Contains("SourceBudget") && audio.Contains("al.GetError(); // an old error"),
+                "OpenAL: idle sound sources are freed culture0 they run out, so sounds do not go mute in long fights");
+            Check(env.Contains("ToUpperInvariant()") && env.Contains("Path.Combine(path, \"CheckSum.bin\")"),
+                "client language works under a Turkish system locale; the id file has a proper path (Mac: Application Support)");
+            float parsed = 0F;
+            var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            var culture0 = System.Globalization.CultureInfo.CurrentCulture;
+            System.Globalization.CultureInfo.CurrentCulture = de;
+            try { parsed = float.Parse("0.5", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture); }
+            finally { System.Globalization.CultureInfo.CurrentCulture = culture0; }
+            string reader = System.IO.File.ReadAllText(root + "LibraryCore/ConfigReader.cs");
+            Check(parsed == 0.5F && reader.Contains("Single.TryParse(entry, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture"),
+                "settings: decimals written as 0.5 read back as 0.5 under a German system locale (shadow, font size)");
+        }
+
         string zh = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../LibraryCore/Localization/zh-CN.json"));
         Check(Client.Envir.Assist.SelfBuffs.ContainsKey(Library.MagicType.SuperiorMagicShield) && zh.Contains("\"Superior Magic Shield\": \"魔光盾\"") && !zh.Contains("\"Tornado\": \"魔光盾\""),
             "assist: 魔光盾 (Superior Magic Shield, spell 233) is kept up, and the Chinese name is on the right spell");

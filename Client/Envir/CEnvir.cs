@@ -195,13 +195,16 @@ namespace Client.Envir
 
         public static void LoadLanguage()
         {
-            switch (Config.Language.ToUpper())
+            switch ((Config.Language ?? "").ToUpperInvariant()) // invariant: in Turkish "chinese".ToUpper() is "CHİNESE"
             {
                 case "ENGLISH":
                     Language = (StringMessages)ConfigReader.ConfigObjects[typeof(EnglishMessages)];
                     break;
                 case "CHINESE":
                     Language = (StringMessages)ConfigReader.ConfigObjects[typeof(ChineseMessages)];
+                    break;
+                default:
+                    Language = (StringMessages)ConfigReader.ConfigObjects[typeof(EnglishMessages)];
                     break;
             }
             if (Language != null) Globals.MissingItemName = Language.ClientDataMissingItem; // decision 12
@@ -211,19 +214,23 @@ namespace Client.Envir
 
         private static void A()
         {
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "Zircon");
+            // Mac: Application Support (Documents asks the player for access on first start); elsewhere as before.
+            string path = OperatingSystem.IsMacOS()
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Zircon")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "Zircon");
 
             if (!Directory.Exists(path))
                 Directory.CreateDirectory(path);
 
-            if (File.Exists(path + "\\CheckSum.bin"))
+            string file = Path.Combine(path, "CheckSum.bin");
+            if (File.Exists(file))
             {
-                using (BinaryReader E = new BinaryReader(File.OpenRead(path + "\\CheckSum.bin")))
+                using (BinaryReader E = new BinaryReader(File.OpenRead(file)))
                     C = E.ReadString();
             }
             else
             {
-                using (BinaryWriter E = new BinaryWriter(File.Create(path + "\\CheckSum.bin")))
+                using (BinaryWriter E = new BinaryWriter(File.Create(file)))
                     E.Write(C = Functions.RandomString(Random, 20));
             }
 
@@ -262,16 +269,35 @@ namespace Client.Envir
             if (RenderingPipelineManager.ApplyPendingPipelineSwitch())
                 return;
 
-            UpdateRealtime();
-            Client.Platform.UiTimer.Process(DateTime.UtcNow);
-            ProcessClientData();
-            UpdateSimulation();
-            RenderGame();
+            // An error in one packet or one scene step is logged and the game goes on (the SDL window of Mac/Linux had
+            // nothing above this to catch it, so the game closed; WinForms showed its error box).
+            Guarded(UpdateRealtime);
+            Guarded(() => Client.Platform.UiTimer.Process(DateTime.UtcNow));
+            Guarded(ProcessClientData);
+            Guarded(UpdateSimulation);
+            Guarded(RenderGame);
 
             if (Config.LimitFPS)
                 LimitFrameRate();
             else
                 _nextLimitedFrameTicks = 0;
+        }
+
+        private static DateTime _nextLoopErrorLog;
+        private static int _loopErrorsSkipped;
+
+        private static void Guarded(Action step)
+        {
+            try { step(); }
+            catch (Exception ex)
+            {
+                // At most one log a second: a fault that repeats every frame must not fill the disk.
+                if (DateTime.UtcNow < _nextLoopErrorLog) { _loopErrorsSkipped++; return; }
+                _nextLoopErrorLog = DateTime.UtcNow.AddSeconds(1);
+                if (_loopErrorsSkipped > 0) SaveError($"({_loopErrorsSkipped} more errors in the last second not logged)");
+                _loopErrorsSkipped = 0;
+                SaveException(ex);
+            }
         }
 
         private static void LimitFrameRate()
@@ -445,12 +471,12 @@ namespace Client.Envir
 
             if (now < _nextSimulationTicks) return;
 
-            DXControl.ActiveScene?.Process();
-            _nextSimulationTicks += SimulationStepTicks;
+            try { DXControl.ActiveScene?.Process(); }
+            finally { _nextSimulationTicks += SimulationStepTicks; } // an error must not make the scene run every loop
         }
         private static void RenderGame()
         {
-            if (Target.ClientSize.Width == 0 || Target.ClientSize.Height == 0)
+            if (Target.ClientSize.Width == 0 || Target.ClientSize.Height == 0 || Target.Minimized)
             {
                 Thread.Sleep(1);
                 return;

@@ -17,6 +17,8 @@ namespace Client.Platform
     /// </summary>
     public static class GameInput
     {
+        /// <summary>Mac: ⌘ is held. Text boxes take it as Ctrl (⌘C/⌘V/⌘X/⌘A/⌘Z); game keys never see it.</summary>
+        public static bool Command;
         public static void KeyDown(KeyEventArgs e)
         {
             CEnvir.Shift = e.Shift;
@@ -190,6 +192,7 @@ namespace Client.Platform
             CEnvir.Shift = false;
             CEnvir.Alt = false;
             CEnvir.Ctrl = false;
+            Command = false;
 
             DXSoundManager.Audio?.SetWindowFocused(false);
         }

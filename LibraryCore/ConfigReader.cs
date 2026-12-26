@@ -383,7 +383,7 @@ namespace Library
             {
                 Single result;
 
-                if (Single.TryParse(entry, out result))
+                if (Single.TryParse(entry, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out result) || Single.TryParse(entry, out result))
                     return result;
             }
 
@@ -399,7 +399,7 @@ namespace Library
             {
                 Double result;
 
-                if (Double.TryParse(entry, out result))
+                if (Double.TryParse(entry, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out result) || Double.TryParse(entry, out result))
                     return result;
             }
 
@@ -415,7 +415,7 @@ namespace Library
             {
                 Decimal result;
 
-                if (Decimal.TryParse(entry, out result))
+                if (Decimal.TryParse(entry, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out result) || Decimal.TryParse(entry, out result))
                     return result;
             }
 

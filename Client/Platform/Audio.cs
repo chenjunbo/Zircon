@@ -81,6 +81,9 @@ namespace Client.Platform
         private Device* _device;
         private Context* _context;
         private readonly List<Clip> _clips = new();
+        /// <summary>Sources alive now. OpenAL Soft gives about 256; idle ones are freed before that runs out.</summary>
+        private int _sources;
+        private const int SourceBudget = 200;
         private bool _focused = true;
         private bool _playInBackground = true;
 
@@ -173,7 +176,21 @@ namespace Client.Platform
             {
                 if (_disposed) throw new ObjectDisposedException(nameof(Clip));
                 AL al = _owner._al;
+                // Long fights with many kinds of monsters kept up to 5 sources per sound for 30 minutes: once OpenAL ran
+                // out, GenSource failed silently and that sound stayed mute. Free sources that are not playing first.
+                if (_owner._sources >= SourceBudget)
+                    foreach (Clip clip in _owner._clips.ToArray())
+                        foreach (Voice idle in clip._voices.ToArray())
+                            if (!idle.IsPlaying) idle.Dispose();
+                al.GetError(); // an old error must not be taken for this one's
                 uint source = al.GenSource();
+                if (al.GetError() != AudioError.NoError || source == 0)
+                {
+                    Voice dead = new Voice(this, 0);
+                    dead.MarkDead(); // no source: the sound is skipped this time and the dead voice is dropped
+                    return dead;
+                }
+                _owner._sources++;
                 al.SetSourceProperty(source, SourceInteger.Buffer, _buffer);
                 // The game's sounds are not positioned: play them as they are, centred on the listener.
                 al.SetSourceProperty(source, SourceBoolean.SourceRelative, true);
@@ -200,6 +217,8 @@ namespace Client.Platform
                 private AL Al => _clip._owner._al;
 
                 public Voice(Clip clip, uint source) { _clip = clip; _source = source; }
+
+                public void MarkDead() => IsDisposed = true;
 
                 public bool IsDisposed { get; private set; }
 
@@ -258,6 +277,7 @@ namespace Client.Platform
                     {
                         Al.SourceStop(_source);
                         Al.DeleteSource(_source);
+                        _clip._owner._sources--;
                     }
                     _clip._voices.Remove(this);
                     IsDisposed = true;

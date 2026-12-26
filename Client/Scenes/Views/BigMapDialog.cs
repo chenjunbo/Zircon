@@ -166,7 +166,7 @@ namespace Client.Scenes.Views
 
         private Size GetMapSize(string fileName)
         {
-            var path = Library.PathUtil.Native(Path.Combine(Config.MapPath, fileName + ".map"));
+            var path = Library.PathUtil.Existing(Path.Combine(Config.MapPath, fileName + ".map"));
 
             if (!File.Exists(path)) return Size.Empty;
 

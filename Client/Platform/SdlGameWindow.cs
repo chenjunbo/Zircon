@@ -26,6 +26,11 @@ namespace Client.Platform
         private readonly Dictionary<MirCursor, IntPtr> _cursors = new();
         private bool _textInput;
         private bool _suppressText;
+        /// <summary>The input method is composing (SDL_TEXTEDITING with text): its keys are not the game's.</summary>
+        private bool _composing;
+        private bool _minimized;
+        /// <summary>Buttons pressed inside the window: only those give a click when released (as WinForms).</summary>
+        private MirMouseButtons _pressed;
         private Point _mouse;
         private bool _focused = true;
 
@@ -44,6 +49,8 @@ namespace Client.Platform
 
         public string Title { get => _window.Title; set => _window.Title = value; }
         public Size ClientSize => _window.ClientSize;
+        /// <summary>Minimized or hidden: nothing to draw (SDL still reports the old size).</summary>
+        public bool Minimized => _minimized;
         public void Close() => _window.Close();
         public IntPtr NativeHandle => _window.Handle;
 
@@ -57,7 +64,16 @@ namespace Client.Platform
                 if (Config.WindowScalePercent is >= 100 and <= 300)
                     return Config.WindowScalePercent / 100F;
 
-                return Math.Max(1F, WindowDpi() / 96F);
+                // Automatic: the screen's scale, but never a window bigger than the screen's free area.
+                float scale = Math.Max(1F, WindowDpi() / 96F);
+                if (scale > 1F)
+                {
+                    Size usable = UsableArea();
+                    Size game = DXControl.ActiveScene?.Size ?? Config.GameSize;
+                    if (usable.Width > 0 && game.Width > 0 && game.Height > 0)
+                        scale = Math.Max(1F, Math.Min(scale, Math.Min((usable.Width - 16) / (float)game.Width, (usable.Height - 48) / (float)game.Height)));
+                }
+                return scale;
             }
         }
 
@@ -78,6 +94,21 @@ namespace Client.Platform
             }
         }
 
+        private Size _usable;
+        private DateTime _usableAt;
+
+        /// <summary>The screen's free area, read at most once a second (WindowScale is read many times a frame; on X11 the
+        /// query is a round trip to the X server).</summary>
+        private Size UsableArea()
+        {
+            if (DateTime.UtcNow < _usableAt) return _usable;
+            _usableAt = DateTime.UtcNow.AddSeconds(1);
+            Silk.NET.Maths.Rectangle<int> rect;
+            int display = Sdl.GetWindowDisplayIndex(_window.Native);
+            _usable = display >= 0 && Sdl.GetDisplayUsableBounds(display, &rect) == 0 ? new Size(rect.Size.X, rect.Size.Y) : Size.Empty;
+            return _usable;
+        }
+
         private float WindowDpi()
         {
             // P4-7: on macOS SDL sizes windows in points (a Retina screen reports 144 DPI but a 1024-point window
@@ -94,9 +125,19 @@ namespace Client.Platform
                 catch (EntryPointNotFoundException) { }
             }
 
+            // Linux: SDL's display DPI is the panel's physical density (a 15" 1080p laptop says ~150), not the desktop's
+            // scale, so it made windows taller than the screen. Use the desktop's own scale setting, whole steps only.
+            foreach (string name in new[] { "GDK_SCALE", "QT_SCALE_FACTOR" })
+                if (float.TryParse(Environment.GetEnvironmentVariable(name), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out float factor) && factor >= 1F)
+                    return 96F * MathF.Round(Math.Min(factor, 3F));
+            // No setting (GNOME does not export one): the panel's density in whole steps, so a 1080p laptop (~150 DPI)
+            // stays at 1× and a 4K laptop gets 2× or 3×; the screen-size limit above keeps the window on screen.
             float ddpi, hdpi, vdpi;
             int display = Sdl.GetWindowDisplayIndex(_window.Native);
-            return display >= 0 && Sdl.GetDisplayDPI(display, &ddpi, &hdpi, &vdpi) == 0 && hdpi > 0 ? hdpi : 96F;
+            if (display >= 0 && Sdl.GetDisplayDPI(display, &ddpi, &hdpi, &vdpi) == 0 && hdpi > 0)
+                return 96F * Math.Max(1F, MathF.Floor(hdpi / 96F + 0.25F));
+            return 96F;
         }
 
         public void SetLogicalClientSize(Size size)
@@ -128,6 +169,7 @@ namespace Client.Platform
 
         public void StartTextInput()
         {
+            _composing = false;
             if (_textInput) return;
             Sdl.StartTextInput();
             _textInput = true;
@@ -135,6 +177,7 @@ namespace Client.Platform
 
         public void StopTextInput()
         {
+            _composing = false;
             if (!_textInput) return;
             Sdl.StopTextInput();
             _textInput = false;
@@ -242,7 +285,11 @@ namespace Client.Platform
                     OnKeyUp(e.Key);
                     break;
                 case EventType.Textinput:
+                    _composing = false;
                     OnText(e.Text);
+                    break;
+                case EventType.Textediting:
+                    _composing = e.Edit.Text[0] != 0;
                     break;
                 case EventType.Mousemotion:
                     _mouse = new Point(e.Motion.X, e.Motion.Y);
@@ -258,6 +305,7 @@ namespace Client.Platform
                 {
                     _mouse = new Point(e.Button.X, e.Button.Y);
                     MirMouseButtons button = ToMir(e.Button.Button);
+                    _pressed |= button;
                     GameInput.MouseDown(new MouseEventArgs(button, Math.Max(1, (int)e.Button.Clicks), e.Button.X, e.Button.Y, 0), ClientSize, WindowScale);
                     break;
                 }
@@ -266,8 +314,13 @@ namespace Client.Platform
                     _mouse = new Point(e.Button.X, e.Button.Y);
                     MirMouseButtons button = ToMir(e.Button.Button);
                     // As WinForms: the click (or double click) comes before the button-up.
+                    // Only for a button pressed in the window and released inside it.
                     int clicks = Math.Max(1, (int)e.Button.Clicks);
-                    GameInput.MouseClick(new MouseEventArgs(button, clicks >= 2 ? 2 : 1, e.Button.X, e.Button.Y, 0), ClientSize, WindowScale);
+                    Size client = ClientSize;
+                    bool pressedHere = (_pressed & button) != 0;
+                    _pressed &= ~button;
+                    if (pressedHere && e.Button.X >= 0 && e.Button.Y >= 0 && e.Button.X < client.Width && e.Button.Y < client.Height)
+                        GameInput.MouseClick(new MouseEventArgs(button, clicks >= 2 ? 2 : 1, e.Button.X, e.Button.Y, 0), ClientSize, WindowScale);
                     GameInput.MouseUp(new MouseEventArgs(button, 1, e.Button.X, e.Button.Y, 0), ClientSize, WindowScale);
                     break;
                 }
@@ -286,8 +339,19 @@ namespace Client.Platform
                             _focused = true;
                             GameInput.Activated();
                             break;
+                        case WindowEventID.Minimized:
+                        case WindowEventID.Hidden:
+                            _minimized = true;
+                            break;
+                        case WindowEventID.Restored:
+                        case WindowEventID.Shown:
+                        case WindowEventID.Maximized:
+                            _minimized = false;
+                            break;
                         case WindowEventID.FocusLost:
                             _focused = false;
+                            _pressed = MirMouseButtons.None;
+                            _composing = false;
                             Sdl.SetWindowGrab(_window.Native, SdlBool.False);
                             GameInput.Deactivated();
                             break;
@@ -298,8 +362,16 @@ namespace Client.Platform
 
         private void OnKeyDown(KeyboardEvent key)
         {
+            _suppressText = false;
+            GameInput.Command = OperatingSystem.IsMacOS() && (key.Keysym.Mod & (ushort)Keymod.Gui) != 0;
             MirKeys code = ToMir(key.Keysym.Scancode);
             if (code == MirKeys.None) return;
+
+            // While the input method composes (Mac: SDL sends the key before the input method takes it), editing keys
+            // belong to the composition: Backspace must not delete typed text, Enter must not send the chat line.
+            if (_composing && _textInput && code is MirKeys.Back or MirKeys.Enter or MirKeys.Escape or MirKeys.Tab
+                    or MirKeys.Left or MirKeys.Right or MirKeys.Up or MirKeys.Down or MirKeys.Space or MirKeys.Delete)
+                return;
 
             var e = new KeyEventArgs(code | Modifiers(key.Keysym.Mod));
             GameInput.KeyDown(e);
@@ -315,6 +387,8 @@ namespace Client.Platform
 
         private void OnKeyUp(KeyboardEvent key)
         {
+            _suppressText = false; // a suppressed key gives at most its own text, never a later input method's
+            GameInput.Command = OperatingSystem.IsMacOS() && (key.Keysym.Mod & (ushort)Keymod.Gui) != 0;
             MirKeys code = ToMir(key.Keysym.Scancode);
             if (code == MirKeys.None) return;
             GameInput.KeyUp(new KeyEventArgs(code | Modifiers(key.Keysym.Mod)));
