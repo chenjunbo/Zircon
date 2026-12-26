@@ -290,7 +290,7 @@ try
     sound.DisposeSoundBuffer();
     DXSoundManager.Audio = null;
 }
-catch (SharpDX.SharpDXException ex)
+catch (SharpGen.Runtime.SharpGenException ex)
 {
     Console.WriteLine("  skip DirectSound: no sound device here (" + ex.ResultCode + ")");
 }

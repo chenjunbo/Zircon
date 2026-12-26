@@ -145,6 +145,9 @@ namespace Client
             CEnvir.Session?.Save(true);
             CEnvir.Unload();
             ClientLog.Write("Closing: renderer");
+#if WINDOWS
+            DirectWriteLabel.Shutdown();
+#endif
             RenderingPipelineManager.Shutdown();
             ClientLog.Write("Closing: sound");
             DXSoundManager.Unload();
@@ -182,6 +185,7 @@ namespace Client
                 },
                 GetActiveSceneSize = () => DXControl.ActiveScene?.Size ?? Config.GameSize,
                 GetWindowScale = () => CEnvir.Target?.WindowScale ?? 1F,
+                GetUIUpscaling = () => (TextureUpscaleMode)Config.UITextureUpscaling,
                 GetUIScale = () => CEnvir.Target?.UIScale ?? 1F,
                 GetTextRasterScale = () => CEnvir.Target?.TextRasterScale ?? 1F,
                 GetDefaultMonitor = () => Config.DefaultMonitor,
@@ -238,6 +242,8 @@ namespace Client
             if (skipWorld && control is MapControl)
                 return;
 
+            if (control is DXLabel label) label.RefreshFontFamily();
+            if (control is DXTextBox textBox) textBox.RefreshFontFamily();
             control.DisposeTexture();
 
             foreach (DXControl child in control.Controls.ToArray())

@@ -22,7 +22,8 @@ namespace Client.Controls
 
         //Graphics
         public DXCheckBox FullScreenCheckBox, BorderlessCheckbox, VSyncCheckBox, LimitFPSCheckBox, ClipMouseCheckBox, DebugLabelCheckBox, SmoothMoveCheckBox;
-        private DXComboBox GameSizeComboBox, DefaultMonitorComboBox, LanguageComboBox, RenderingPipelineComboBox, WindowScaleComboBox;
+        private DXComboBox GameSizeComboBox, DefaultMonitorComboBox, LanguageComboBox, RenderingPipelineComboBox, WindowScaleComboBox, UpscalingComboBox;
+        private DXComboBox UIUpscalingComboBox, FontRenderingComboBox, FontFamilyComboBox, TextOutlineComboBox;
 
         //Sound
         public DXCheckBox BackgroundSoundBox;
@@ -109,6 +110,7 @@ namespace Client.Controls
             DebugLabelCheckBox.Checked = Config.DebugLabel;
             LanguageComboBox.ListBox.SelectItem(Config.Language);
             RenderingPipelineComboBox.ListBox.SelectItem(Config.RenderingPipeline);
+            UpscalingComboBox.ListBox.SelectItem(Config.TextureUpscaling);
             WindowScaleComboBox.ListBox.SelectItem(Config.WindowScalePercent);
             UIScaleComboBox.ListBox.SelectItem(Config.UIScalePercent);
             FontSizeBar.Value = Config.FontSizeMod;
@@ -336,8 +338,6 @@ namespace Client.Controls
                 TabButton = { Label = { Text = CEnvir.Language.CommonControlConfigWindowUITabLabel } },
             };
 
-            const int checkboxPadding = 0;
-
             #region Graphics
 
             #region Display
@@ -353,7 +353,6 @@ namespace Client.Controls
             FullScreenCheckBox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabFullScreenLabel },
-                LabelBoxPadding = checkboxPadding,
                 Enabled = false
             };
             FullScreenCheckBox.CheckedChanged += (o, e) =>
@@ -377,7 +376,6 @@ namespace Client.Controls
             BorderlessCheckbox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabBorderlessLabel },
-                LabelBoxPadding = checkboxPadding,
                 Enabled = false
             };
             BorderlessCheckbox.CheckedChanged += (o, e) =>
@@ -479,6 +477,67 @@ namespace Client.Controls
             };
             displayGraphicsSection.AddControl(CEnvir.Language.CommonControlConfigWindowScaleLabel, WindowScaleComboBox);
 
+            DXComboBox AddGraphicsChoice(string label, string[] choices, int selected, Action<int> change)
+            {
+                DXComboBox box = new()
+                {
+                    Size = new Size(122, DXComboBox.DefaultNormalHeight),
+                    Border = false,
+                    Background = { Visible = true }
+                };
+                for (int i = 0; i < choices.Length; i++)
+                    new DXListBoxItem { Parent = box.ListBox, Label = { Text = choices[i] }, Item = i };
+                box.ListBox.SelectItem(selected);
+                box.SelectedItemChanged += (_, _) =>
+                {
+                    if (box.SelectedItem is int index && index >= 0 && index < choices.Length)
+                        change(index);
+                };
+                displayGraphicsSection.AddControl(label, box);
+                return box;
+            }
+
+            string[] modes =
+            {
+                CEnvir.Language.CommonControlConfigWindowGraphicsTabUpscaleOriginal,
+                CEnvir.Language.CommonControlConfigWindowGraphicsTabUpscaleSmooth,
+                CEnvir.Language.CommonControlConfigWindowGraphicsTabUpscaleSharp,
+                CEnvir.Language.CommonControlConfigWindowGraphicsTabUpscaleEnhanced
+            };
+            UpscalingComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabTextureUpscalingLabel,
+                modes, Config.TextureUpscaling, index => Config.TextureUpscaling = index);
+            UIUpscalingComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabUIUpscaling,
+                modes, Config.UITextureUpscaling, index =>
+                {
+                    if (Config.UITextureUpscaling == index) return;
+                    Config.UITextureUpscaling = index;
+                    Program.InvalidateUiRenderCaches();
+                });
+            FontRenderingComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabFontRendering,
+                [modes[0], CEnvir.Language.CommonControlConfigWindowGraphicsTabHighQuality], Config.HighQualityFonts ? 1 : 0, index =>
+                {
+                    if (Config.HighQualityFonts == (index == 1)) return;
+                    Config.HighQualityFonts = index == 1;
+                    Program.InvalidateUiRenderCaches();
+                });
+            string[] families = new[] { "Segoe UI", "Tahoma", "Microsoft Sans Serif", Config.FontName }
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            FontFamilyComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabFontFamily,
+                families, Array.FindIndex(families, f => f.Equals(Config.FontName, StringComparison.OrdinalIgnoreCase)), index =>
+                {
+                    if (Config.FontName == families[index]) return;
+                    Config.FontName = families[index];
+                    Program.InvalidateUiRenderCaches();
+                    foreach (var section in GraphicsTab.Sections) section.UpdateControlLocations();
+                });
+            TextOutlineComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabTextOutline,
+                [CEnvir.Language.CommonControlConfigWindowGraphicsTabStandard, CEnvir.Language.CommonControlConfigWindowGraphicsTabThin], Config.ThinTextOutline ? 1 : 0, index =>
+                {
+                    if (Config.ThinTextOutline == (index == 1)) return;
+                    Config.ThinTextOutline = index == 1;
+                    Program.InvalidateUiRenderCaches();
+                });
+
             UpdateScaleControlState();
 
             DefaultMonitorComboBox = new DXComboBox
@@ -511,7 +570,6 @@ namespace Client.Controls
             VSyncCheckBox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabVSyncLabel },
-                LabelBoxPadding = checkboxPadding
             };
             VSyncCheckBox.CheckedChanged += (o, e) =>
             {
@@ -526,7 +584,6 @@ namespace Client.Controls
             LimitFPSCheckBox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabLimitFPSLabel },
-                LabelBoxPadding = checkboxPadding
             };
             LimitFPSCheckBox.CheckedChanged += (o, e) => Config.LimitFPS = LimitFPSCheckBox.Checked;
 
@@ -547,7 +604,6 @@ namespace Client.Controls
             SmoothMoveCheckBox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabSmoothMoveLabel },
-                LabelBoxPadding = checkboxPadding
             };
             SmoothMoveCheckBox.CheckedChanged += (o, e) => Config.SmoothMove = SmoothMoveCheckBox.Checked;
             displayUsabilitySection.AddControl("", SmoothMoveCheckBox);
@@ -555,7 +611,6 @@ namespace Client.Controls
             ClipMouseCheckBox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabClipMouseLabel },
-                LabelBoxPadding = checkboxPadding
             };
             ClipMouseCheckBox.CheckedChanged += (o, e) => Config.ClipMouse = ClipMouseCheckBox.Checked;
             displayUsabilitySection.AddControl("", ClipMouseCheckBox);
@@ -563,7 +618,6 @@ namespace Client.Controls
             DebugLabelCheckBox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabDebugLabelLabel },
-                LabelBoxPadding = checkboxPadding
             };
             DebugLabelCheckBox.CheckedChanged += (o, e) => Config.DebugLabel = DebugLabelCheckBox.Checked;
             displayUsabilitySection.AddControl("", DebugLabelCheckBox);
@@ -672,7 +726,6 @@ namespace Client.Controls
             BackgroundSoundBox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowSoundTabBackgroundSoundLabel },
-                LabelBoxPadding = checkboxPadding,
                 Checked = Config.SoundInBackground,
             };
             BackgroundSoundBox.CheckedChanged += (o, e) =>
@@ -1302,6 +1355,14 @@ namespace Client.Controls
 
                     GameSizeComboBox = null;
                 }
+
+                UIUpscalingComboBox?.Dispose();
+                FontRenderingComboBox?.Dispose();
+                FontFamilyComboBox?.Dispose();
+                TextOutlineComboBox?.Dispose();
+                UIUpscalingComboBox = FontRenderingComboBox = FontFamilyComboBox = TextOutlineComboBox = null;
+                UpscalingComboBox?.Dispose();
+                UpscalingComboBox = null;
 
                 if (WindowScaleComboBox != null)
                 {
@@ -2015,8 +2076,6 @@ namespace Client.Controls
             {
                 cb.Label.ForeColour = Color.FromArgb(169, 124, 67);
                 cb.Label.Outline = true;
-                cb.Label.AlignRight = true;
-                cb.LabelBoxPadding = 2;
             }
 
             ConfigControls.Add(new ConfigControl
@@ -2161,6 +2220,14 @@ namespace Client.Controls
             label.DrawTextureTo(new RectangleF(label.Location.X, label.Location.Y, label.Size.Width, label.Size.Height));
         }
 
+        private static void PositionControl(DXControl control, int right, int y)
+        {
+            if (control is DXCheckBox checkBox)
+                checkBox.SetRightAlignedLocation(right, y);
+            else
+                control.Location = new Point(right - control.Size.Width, y);
+        }
+
         private void LayoutSingleColumnControls(ref int y, int controlHeight)
         {
             foreach (var control in ConfigControls)
@@ -2169,7 +2236,7 @@ namespace Client.Controls
 
                 control.Label.Location = new Point(Size.Width - labelAlignX - control.Label.Size.Width, y);
 
-                control.Control.Location = new Point(Size.Width - controlAlignX - control.Control.Size.Width, y);
+                PositionControl(control.Control, Size.Width - controlAlignX, y);
 
                 y += controlHeight;
             }
@@ -2195,7 +2262,7 @@ namespace Client.Controls
 
                 control.Label.Location = new Point(Size.Width - labelAlignX - columnOffset - control.Label.Size.Width, y);
 
-                control.Control.Location = new Point(Size.Width - controlAlignX - columnOffset - control.Control.Size.Width, y);
+                PositionControl(control.Control, Size.Width - controlAlignX - columnOffset, y);
 
                 rowItems++;
 

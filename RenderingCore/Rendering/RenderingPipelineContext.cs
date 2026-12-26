@@ -47,6 +47,7 @@ namespace Shared.Rendering
         public Func<string, Font, Size?, System.Windows.Forms.TextFormatFlags, Size> MeasureText { get; set; }
         public Func<Size> GetActiveSceneSize { get; set; }
         public Func<float> GetWindowScale { get; set; }
+        public Func<TextureUpscaleMode> GetUIUpscaling { get; set; }
         public Func<float> GetUIScale { get; set; }
         public Func<float> GetTextRasterScale { get; set; }
         public Func<DisplayScreen, float> GetMonitorScale { get; set; }

@@ -1,18 +1,18 @@
 using System;
-using SharpDX.DirectSound;
-using SharpDXMultimedia = SharpDX.Multimedia;
+using Vortice.DirectSound;
+using Multimedia = Vortice.Multimedia;
 
 namespace Client.Platform
 {
-    /// <summary>P4-4: the original DirectSound output (Windows only), behind the audio interfaces.</summary>
+    /// <summary>P4-4: the original DirectSound output (Windows only), behind the audio interfaces. Vortice, as upstream (SharpDX retired).</summary>
     public sealed class DirectSoundAudio : IAudioDevice
     {
-        private DirectSound _device;
+        private IDirectSound _device;
 
         public DirectSoundAudio(IntPtr windowHandle)
         {
-            _device = new DirectSound();
-            _device.SetCooperativeLevel(windowHandle, CooperativeLevel.Normal);
+            _device = DSound.DirectSoundCreate();
+            _device.SetCooperativeLevel(windowHandle, CooperativeLevel.Normal).CheckError();
         }
 
         public AudioEngine Engine => AudioEngine.DirectSound;
@@ -25,23 +25,23 @@ namespace Client.Platform
 
         public void Dispose()
         {
-            if (_device != null && !_device.IsDisposed) _device.Dispose();
+            if (_device != null && _device.NativePointer != IntPtr.Zero) _device.Dispose();
             _device = null;
         }
 
         private sealed class Clip : IAudioClip
         {
             private readonly DirectSoundAudio _owner;
-            private readonly SharpDXMultimedia.WaveFormat _format;
+            private readonly Multimedia.WaveFormat _format;
             private byte[] _data;
 
             public Clip(DirectSoundAudio owner, PcmFormat format, byte[] data)
             {
                 _owner = owner;
                 _data = data;
-                if (!Enum.IsDefined(typeof(SharpDXMultimedia.WaveFormatEncoding), (SharpDXMultimedia.WaveFormatEncoding)format.Encoding))
+                if (!Enum.IsDefined(typeof(Multimedia.WaveFormatEncoding), (Multimedia.WaveFormatEncoding)format.Encoding))
                     format = format with { Encoding = PcmFormat.Pcm };
-                _format = SharpDXMultimedia.WaveFormat.CreateCustomFormat((SharpDXMultimedia.WaveFormatEncoding)format.Encoding,
+                _format = Multimedia.WaveFormat.CreateCustomFormat((Multimedia.WaveFormatEncoding)format.Encoding,
                     format.SampleRate, format.Channels, format.AverageBytesPerSecond, format.BlockAlign, format.BitsPerSample);
             }
 
@@ -50,13 +50,14 @@ namespace Client.Platform
                 BufferFlags flags = BufferFlags.ControlVolume;
                 if (_owner.PlayInBackground) flags |= BufferFlags.GlobalFocus;
 
-                var buffer = new SecondarySoundBuffer(_owner._device, new SoundBufferDescription
+                IDirectSoundBuffer buffer = _owner._device.CreateSoundBuffer(new SoundBufferDescription
                 {
                     Format = _format,
                     BufferBytes = _data.Length,
                     Flags = flags,
-                });
-                buffer.Write(_data, 0, LockFlags.EntireBuffer);
+                }, null);
+                try { buffer.Write(_data, 0, LockFlags.EntireBuffer); }
+                catch { buffer.Dispose(); throw; }
                 return new Voice(buffer);
             }
 
@@ -65,10 +66,11 @@ namespace Client.Platform
 
         private sealed class Voice : IAudioVoice
         {
-            private readonly SecondarySoundBuffer _buffer;
-            public Voice(SecondarySoundBuffer buffer) { _buffer = buffer; }
+            private readonly IDirectSoundBuffer _buffer;
+            private int _volume;
+            public Voice(IDirectSoundBuffer buffer) { _buffer = buffer; }
 
-            public bool IsDisposed => _buffer.IsDisposed;
+            public bool IsDisposed => _buffer.NativePointer == IntPtr.Zero;
             public bool IsPlaying => ((BufferStatus)_buffer.Status).HasFlag(BufferStatus.Playing);
             public void Play(bool loop) => _buffer.Play(0, loop ? PlayFlags.Looping : PlayFlags.None);
 
@@ -76,20 +78,24 @@ namespace Client.Platform
             {
                 // Stop first: set before stopping, the position moves on a little until the buffer stops.
                 _buffer.Stop();
-                _buffer.CurrentPosition = 0;
+                _buffer.SetCurrentPosition(0);
             }
 
             public int Position
             {
                 get { _buffer.GetCurrentPosition(out int play, out _); return play; }
-                set => _buffer.CurrentPosition = value;
+                set => _buffer.SetCurrentPosition(value);
             }
 
-            public int Volume { get => _buffer.Volume; set => _buffer.Volume = value; }
+            public int Volume
+            {
+                get => _volume;
+                set { _volume = value; _buffer.SetVolume(value); }
+            }
 
             public void Dispose()
             {
-                if (!_buffer.IsDisposed) _buffer.Dispose();
+                if (_buffer.NativePointer != IntPtr.Zero) _buffer.Dispose();
             }
         }
     }

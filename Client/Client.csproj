@@ -53,7 +53,7 @@
   <!-- Windows only: the WinForms window and its resources, the WinForms input glue, DirectSound. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <EmbeddedResource Remove="**\*.resx" />
-    <Compile Remove="TargetForm*.cs;Properties\Resources.Designer.cs;Properties\Settings.Designer.cs;Platform\WinFormsInput.cs;Platform\DirectSoundAudio.cs" />
+    <Compile Remove="TargetForm*.cs;Properties\Resources.Designer.cs;Properties\Settings.Designer.cs;Platform\WinFormsInput.cs;Platform\DirectSoundAudio.cs;Controls\DirectWriteLabel.cs" />
   </ItemGroup>
   <PropertyGroup>
     <AssemblyOriginatorKeyFile>
@@ -68,8 +68,8 @@
     <Content Include="Zircon.ico" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="SharpDX" Version="4.2.0" />
-    <PackageReference Include="SharpDX.DirectSound" Version="4.2.0" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
+    <PackageReference Include="Vortice.DirectSound" Version="3.9.0" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <PackageReference Include="NAudio.Vorbis" Version="1.5.0" />

@@ -64,6 +64,7 @@ namespace System.Drawing
         public Font(FontFamily family, float emSize, GraphicsUnit unit) : this(family, emSize, FontStyle.Regular, unit) { }
         public Font(FontFamily family, float emSize, FontStyle style, GraphicsUnit unit, byte gdiCharSet, bool gdiVerticalFont) : this(family, emSize, style, unit) { }
         public Font(string familyName, float emSize, FontStyle style, GraphicsUnit unit, byte gdiCharSet) : this(new FontFamily(familyName), emSize, style, unit) { }
+        public Font(string familyName, float emSize, FontStyle style, GraphicsUnit unit, byte gdiCharSet, bool gdiVerticalFont) : this(new FontFamily(familyName), emSize, style, unit) { }
         public Font(Font prototype, FontStyle newStyle) : this(prototype?.FontFamily, prototype?.Size ?? 8F, newStyle, prototype?.Unit ?? GraphicsUnit.Point) { }
 
         public Font(FontFamily family, float emSize, FontStyle style, GraphicsUnit unit)

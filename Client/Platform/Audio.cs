@@ -7,7 +7,7 @@ namespace Client.Platform
     /// <summary>P4-4: which library plays the game's sounds.</summary>
     public enum AudioEngine
     {
-        /// <summary>DirectSound (SharpDX): the original, Windows only.</summary>
+        /// <summary>DirectSound (Vortice): the original, Windows only.</summary>
         DirectSound,
         /// <summary>OpenAL Soft (Silk.NET): Windows, macOS and Linux.</summary>
         OpenAL,
