@@ -3993,8 +3993,8 @@ async Task RunGameChecks(TestServer server)
                 return seen;
             }
             // Qitiandasheng first: it casts every 8 s and strikes each target 1 time in 2 (always below half health), so it
-            // is watched until a strike comes (6 casts: 1 in 64 to see none).
-            var qitian = await Fight(164, TimeSpan.FromSeconds(50), seen => seen.OfType<S.ObjectSpell>().Any(s => s.Effect == SpellEffect.QierBian));
+            // is watched until a strike comes (10 casts: about 1 in 1000 to see none; 6 casts missed once in tweb54).
+            var qitian = await Fight(164, TimeSpan.FromSeconds(80), seen => seen.OfType<S.ObjectSpell>().Any(s => s.Effect == SpellEffect.QierBian));
             Check(qitian.OfType<S.ObjectMagic>().Any(m => m.Type == MagicType.None && m.Cast) && qitian.OfType<S.ObjectSpell>().Any(s => s.Effect == SpellEffect.QierBian),
                   $"Qitiandasheng (AI 164) casts and drops a Qierbian strike on the bot ({string.Join(", ", qitian.Select(p => p is S.ObjectSpell s ? "spell " + s.Effect : p is S.ObjectMagic m ? "magic " + m.Type : p.GetType().Name))})");
             await ItemCall(HttpMethod.Post, "api/gm/run", new { character = GameCharacter, command = "@clearmap" });
