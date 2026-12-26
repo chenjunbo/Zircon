@@ -414,6 +414,10 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
               && System.Text.RegularExpressions.Regex.Matches(scene, "MouseObject.Race == ObjectType.Player && Assist.LockPlayers").Count == 2,
             "assist operation: pause comes before every automatic part and stops replies, group invites go off only outside a group, and no Shift and player lock are wired in");
 
+        string zh = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../LibraryCore/Localization/zh-CN.json"));
+        Check(Client.Envir.Assist.SelfBuffs.ContainsKey(Library.MagicType.SuperiorMagicShield) && zh.Contains("\"Superior Magic Shield\": \"魔光盾\"") && !zh.Contains("\"Tornado\": \"魔光盾\""),
+            "assist: 魔光盾 (Superior Magic Shield, spell 233) is kept up, and the Chinese name is on the right spell");
+
         // ⑨ 命令和便签
         Client.Envir.Assist.SetQuietly(s => s.Notes = "沃玛三层 10 点刷\n记得买符");
         Client.Envir.Assist.Load("Tester");

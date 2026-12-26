@@ -462,6 +462,7 @@ namespace Client.Scenes.Views
                 (Assist.Text("组队召唤", "Recall group"), "@组队召唤", Assist.Text("队长把队员召唤到身边（要有召唤道具）", "The leader recalls the group (needs the item)")),
                 (Assist.Text("屏蔽私聊", "Block whispers"), "@屏蔽私聊", Assist.Text("开关所有人的私聊", "Blocks or allows whispers")),
                 (Assist.Text("掷骰子", "Roll a die"), "@掷骰子", Assist.Text("掷一次骰子，队友都能看到点数（要在队伍里）", "Rolls a die for the group to see (in a group only)")),
+                (Assist.Text("属性提取", "Extraction lock"), "@属性提取", Assist.Text("打开或锁上武器属性提取（锁着时用提取道具不会把武器属性提走，防止误用）", "Unlocks or locks weapon stat extraction (locked, extractor items do nothing)")),
             };
             for (int i = 0; i < commands.Length; i++)
             {
@@ -473,7 +474,7 @@ namespace Client.Scenes.Views
                 };
                 button.MouseClick += (o, e) => Send(command);
             }
-            y += 2 * 26 + 6;
+            y += 3 * 26 + 6;
 
             LeaveGuildButton = new DXButton
             {

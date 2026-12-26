@@ -6964,7 +6964,7 @@ namespace Server.Models
 
                             if (!ExtractorLock)
                             {
-                                Connection.ReceiveChat("Extraction functions are locked, please type @ExtractorLock and try again", MessageType.System);
+                                Connection.ReceiveChatWithObservers(con => con.Language.ExtractionLockedHint, MessageType.System);
                                 return;
                             }
 
@@ -7033,7 +7033,7 @@ namespace Server.Models
                             }
                             if (!ExtractorLock)
                             {
-                                Connection.ReceiveChat("Extraction functions are locked, please type @ExtractorLock and try again", MessageType.System);
+                                Connection.ReceiveChatWithObservers(con => con.Language.ExtractionLockedHint, MessageType.System);
                                 return;
                             }
 
@@ -7080,7 +7080,7 @@ namespace Server.Models
                             }
                             if (!ExtractorLock)
                             {
-                                Connection.ReceiveChat("Extraction functions are locked, please type @ExtractorLock and try again", MessageType.System);
+                                Connection.ReceiveChatWithObservers(con => con.Language.ExtractionLockedHint, MessageType.System);
                                 return;
                             }
 
@@ -7155,7 +7155,7 @@ namespace Server.Models
                             }
                             if (!ExtractorLock)
                             {
-                                Connection.ReceiveChat("Extraction functions are locked, please type @ExtractorLock and try again", MessageType.System);
+                                Connection.ReceiveChatWithObservers(con => con.Language.ExtractionLockedHint, MessageType.System);
                                 return;
                             }
 

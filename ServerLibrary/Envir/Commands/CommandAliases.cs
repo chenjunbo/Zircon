@@ -81,6 +81,7 @@ namespace Server.Envir.Commands
             ["掷骰子"] = "ROLL",
             ["屏蔽私聊"] = "BLOCKWHISPER",
             ["清空快捷栏"] = "CLEARBELT",
+            ["属性提取"] = "EXTRACTORLOCK", // the fork's name
         };
 
         /// <summary>The command name to run for what the player typed.</summary>

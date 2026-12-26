@@ -331,6 +331,8 @@ namespace Client.Envir
             [MagicType.CelestialLight] = BuffType.CelestialLight, [MagicType.LifeSteal] = BuffType.LifeSteal,
             [MagicType.MagicResistance] = BuffType.MagicResistance, [MagicType.Resilience] = BuffType.Resilience,
             [MagicType.ElementalSuperiority] = BuffType.ElementalSuperiority,
+            // 魔光盾 (spell 233, the fork's ShieldOfPreservation): absorbs damage up to a share of maximum mana until it breaks.
+            [MagicType.SuperiorMagicShield] = BuffType.SuperiorMagicShield,
         };
         /// <summary>⑦ Buffs that land on a place or a target: cast on oneself (and on one's pets with <see cref="AssistSettings.PetBuffs"/>).</summary>
         public static readonly MagicType[] CastOnSelf = { MagicType.MagicResistance, MagicType.Resilience, MagicType.ElementalSuperiority, MagicType.LifeSteal };

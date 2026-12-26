@@ -33,6 +33,9 @@ namespace Server.Envir.Translations
         public override string ShoutDelay { get; set; } = "你需要在{0}秒之后才能下一次喊话";
         public override string ShoutLevel { get; set; } = "你需要达到2级才能喊话";
         public override string DiceRoll { get; set; } = "[ROLL] - {0}掷骰子在{2}点里掷出{1}点";
+        public override string ExtractionEnabled { get; set; } = "属性提取：已打开（可以用提取道具了）";
+        public override string ExtractionLocked { get; set; } = "属性提取：已锁定";
+        public override string ExtractionLockedHint { get; set; } = "属性提取已锁定，请输入 @属性提取 打开后再试";
         public override string TradingEnabled { get; set; } = "允许交易";
         public override string TradingDisabled { get; set; } = "拒绝交易";
         public override string WhisperEnabled { get; set; } = "允许私聊";

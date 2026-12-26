@@ -3370,6 +3370,15 @@ async Task RunGameChecks(TestServer server)
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AssistProtect"] = false, ["AssistDisplay"] = true } });
             var back = await bot.WaitAsync<S.ZZZZAssistRules>(r => r.Display && !r.Protect, TimeSpan.FromSeconds(5));
             Check(back != null, "and putting them back too");
+
+            // The assist's 属性提取 button: the fork's Chinese name for @ExtractorLock, answered in the player's language.
+            bot.Drain<S.Chat>();
+            bot.Send(new C.Chat { Text = "@属性提取", LinkedItemIndexes = new List<int>() });
+            S.Chat? unlocked = null, locked = null;
+            try { unlocked = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("属性提取：已打开") || c.Text == "Extraction Enabled", TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+            bot.Send(new C.Chat { Text = "@属性提取", LinkedItemIndexes = new List<int>() });
+            try { locked = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("属性提取：已锁定") || c.Text == "Extraction Locked", TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+            Check(unlocked != null && locked != null, "@属性提取 switches the weapon extraction lock on and off again");
         }
     }
 

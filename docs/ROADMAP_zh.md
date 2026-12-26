@@ -20,12 +20,12 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6741） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 874，其中 471 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 875，其中 472 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 48）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
-| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 92）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
+| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 93）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
 | T-FORK | `dotnet run --project Tests/ForkContentChecks` | 输出 `Passed N fork content checks`（当前 45）。分支怪物 AI 和技能的编号、两个分支玩家技能的属性、P2-17 的开关默认值、二手货耐久、封号移出排行榜；有分支库（`D:\code\ZirconTestData\fork-db-2022` 或 `ZIRCON_TEST_DATA`）时再跑转换工具，核对行数、货币、外形改号、原库不动；有分支作者的 2025 库（`fork-server\datas\Database`）时也转换它，核对没有文件的地图音乐变成无音乐、它的每张地图在服务器包里都有 |
 | T-FORKART | `dotnet run --project Tests/ForkArtChecks [官方客户端目录] [分支客户端目录] [补充包目录]` | 输出 `T-FORKART: N passed, 0 failed`（当前 144）。读客户端 `MonsterObject.cs` 里分支怪物那一段：2000+ 的分支外形每个都有绘制代码（没有任何图的火龙除外）、帧表和图库名都存在、分支自己的图库叫 `ForkMon-57/59/60/63`（和官方文件不重名）；新写的龙虾帧表和改用时装的齐天大圣逐帧检查 8 个方向；自己画的月河穿山甲（补充包里的 `ForkMon-31.Zl`）8 个方向每个动画每一帧都有、只含这些帧、不影响其它月河怪物；6 个备用图库（`ForkEquip` 等）里分支独有的图能取到、两边都有的仍用官方的；有两个客户端素材时（默认 `client-latest` 和 `fork-client`）逐个核对每个外形站立帧的图在图库里、而且和分支客户端里的图一致 |
 | T-WIN | `dotnet run --project Tests/WindowChecks` | 输出 `Passed N window checks`（当前 42）。SDL 游戏窗口：窗口句柄、客户区大小、位置、边框、置顶、标题；SDL 报的显示器和 Windows 一致；Silk D3D11 和 Vulkan 两条管线画进 SDL 窗口（D3D11 读回后备缓冲区核对颜色，两条都核对缓冲区尺寸）；事件循环：排队的调用、事件送到客户端、关窗先确认；客户端 `SdlGameWindow` 把 SDL 事件转成游戏输入（按键顺序和字符同 WinForms、键码映射、鼠标按下/点击/双击/抬起、滚轮、失焦松开修饰键、输入法文字进输入框、SDL 剪贴板中文）；可选分辨率一直到显示器原生尺寸（4K 屏上有 3840x2160）；P4-6：Vulkan 从 SDL 窗口拿表面（SDL 报的实例扩展、管线确实走 SDL 表面、5 帧都画出并显示、交换链尺寸、改分辨率后重建），不带 Vulkan 支持的窗口走 Win32 句柄 |
@@ -581,7 +581,8 @@
   - 战斗中、选中的怪在身边时：快刀斩马、天雷锤朝它放；四花连招（花开 → 白莲 → 红莲 → 月季，缺哪招就从花开重来）；智能半月 / 十方斩（身边 3 只以上开十方斩，2 只开半月，1 只都关；取消勾选后停在最后的状态）。
   - 红绿毒交替：目标身上有槽里这种毒、没有另一种时，从背包换上另一种。
   - 血少于一半：先隐身（一次低血只放一次，走路会解除隐身），再给自己治疗到八成。
-  - 所有要护身符的技能先看符够不够（服务器符不够照样扣蓝）。魔光盾没做：游戏里这个技能没有实现（分支也注释掉了）。
+  - 所有要护身符的技能先看符够不够（服务器符不够照样扣蓝）。
+  - 魔光盾（2026-12-27 补）：分支里的「魔光盾」是 233 号技能，只有名字没有代码。网上查到的效果（法师的盾，挡一部分伤害，挡够上限就破，蓝越多撑越久）和上游的 Superior Magic Shield（221 号）一样：吸收的伤害上限 = 最大蓝 ×(25% + 技能等级×5%)，挡满就碎，和魔法盾互斥。所以直接用这个技能：中文名原来翻成「魔盾」/「至尊魔法盾」，统一改成「魔光盾」；客户端名字表里原来把「魔光盾」错安在旋风术（Tornado）上，改回「龙卷风」。大补帖「保持 buff」里加上它，碎了自动重开。
   - 顺手修了游戏原来的 bug：阴阳法环身上一个 buff 都没有时按键放不出来。
   - 放技能的函数加了「指定目标」：区域 buff 落在自己或宠物身上，不用鼠标指。
 - [x] **P6-8 ⑧ 操作**（2026-12-27）：「常用」页的操作一栏。
@@ -591,7 +592,7 @@
   - 自动躲避（`AssistClassSkills` 管，「职业」页）：法师、道士战斗中被怪贴身、停手时，往离最近的怪最远的空格退一步，一秒最多一步，退了也不远离的不退。
   - 暂停所有自动辅助：保护、技能、物品、自动回复和喊话都停，设置不变，显示类不受影响。
 - [x] **P6-9 ⑨ 快捷命令和便签**（2026-12-27）：新「命令便签」页（窗口加宽到 480 放下 7 页）。
-  - 一键命令（都是服务器本来就有的玩家命令，结果看聊天框）：允许交易、允许入会、允许召唤、屏蔽私聊（点一下切换），组队召唤、掷骰子（要在队伍里）；退出行会要 3 秒内连点两下；允许重置伙伴 3/5/7/10/11/13/15 级技能（只这次登录有效）。「允许组队」在组队窗口里本来就有。分支的「@属性提取」这边服务器没有，不做。
+  - 一键命令（都是服务器本来就有的玩家命令，结果看聊天框）：允许交易、允许入会、允许召唤、屏蔽私聊（点一下切换），组队召唤、掷骰子（要在队伍里）；退出行会要 3 秒内连点两下；允许重置伙伴 3/5/7/10/11/13/15 级技能（只这次登录有效）。「允许组队」在组队窗口里本来就有。「属性提取」（2026-12-27 补）：分支的 @属性提取 就是上游已有的 @ExtractorLock——提取道具的保险，锁着时用提取道具不会把武器属性提走；加了中文命令名，回话和四处「已锁定」提示改成按玩家语言显示，命令页加了按钮。
   - 便签：多行，每个角色一份，只存在这台电脑上。
   - 文件：`Client/Envir/Assist.cs`、`Client/Scenes/Views/AssistDialog.cs`；钩子在 `MapControl.cs`（尸体、天气、免 Shift、退一步）、`GameScene.cs`（`CastMagic` 指定目标、锁人、阴阳法环）、`CConnection.cs`（经验提示）、`DXConfigWindow.cs`（天气）；服务器 `Config.cs`、`SEnvir.cs`、`ServerPackets.cs`、`i18n.js`。
   - **等你实测**：⑤–⑨ 都要进游戏看。
@@ -706,6 +707,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-27 | 魔光盾、属性提取补上 | 魔光盾 = 上游 Superior Magic Shield（按最大蓝吸收伤害、挡满就碎），中文名统一成「魔光盾」，旋风术名字改回「龙卷风」，大补帖保持 buff 加上它；@属性提取 = 上游 @ExtractorLock，加中文命令名、回话按语言、命令页加按钮 | T-PLAT 93（+1：魔光盾在保持列表里、中文名在对的技能上）；T-WEB **875 全过**（+1：@属性提取 开一次关一次都有回话）；T-BUILD 0 错误。**等你实测** |
 | 2026-12-27 | P6-5～P6-9 大补帖第二轮 ⑤⑥⑦⑧⑨ | 见 P6-5～P6-9。显示页、物品页（新服务器开关 `AssistItems`）、更多职业技能、操作、命令便签 | T-PLAT 92（+16：各组设置能存能读、服务器开关管得住、尸体两处绘制和天气都接上、每个技能都是放技能代码处理的、要符的技能都先查符、阴阳法环修好、暂停先于所有自动功能也停回复、每个命令按钮都是服务器认识的命令）；T-ITEM 6741；T-WEB **874 全过**（大补帖设置项 4→5）；T-BUILD 0 错误。**等你实测**。独立审查 4 次：⑤ 隐藏的尸体还能被鼠标点到、换天气会清掉技能弹道；⑥ 特修开关修理窗口不跟着变、说明压住按钮、读书会挤掉延后的药；⑦ 要符的技能没符也放（白扣蓝）、低血隐身走路被解除后反复重放、阴阳法环放不出（游戏原 bug）、英文名压列；⑧ 免 Shift 变成「选中就自动打」连队友也打、自动关组会把自己踢出队、躲避不看墙、锁人会锁队友、暂停没停自动回复；⑨ 便签打字会推后喊话、掷骰子要在队里——都已改 |
 | 2026-12-27 | 大补帖四块做完后的全量测试 | tweb54：873/874，没过的是齐天大圣（AI 164）的七十二变一击——每 8 秒放一次、一半机会打中，6 次都没中（1/64 的运气）。观察时间 50 秒 → 80 秒（10 次，约 1/1000）。tweb55 重跑 | T-WEB **874 全过（471 项用官方数据）**；测试服务器换成新版本 |
 | 2026-12-27 | P6-4 大补帖 ④ 聊天与统计 | 见 P6-4。私聊提示音、自动回复、自动喊话、经验金币统计 | T-PLAT 76（+6：服务器开关关着时回复和喊话不生效、开了才生效，打的字重新读设置后还在，空回复不发，经验和金币增加计数、花钱不算，清零）；T-BUILD 0 错误。**等你实测**。独立审查：喊话内容以 `@ ! ~` 开头会变成全服/组队/行会聊天（去掉这些前缀）、勾上后边打字边把第一个字喊出去（打字时不喊、改设置后等满间隔）、秒数框最小值 60 导致几乎没法手动输入（框里最小 1，逻辑里按 60 算）、两人都开自动回复会互回一次（不回自动回复）、打字后 1 秒内退出会丢字（关窗和退出时写入）、2 级以下每分钟刷一条喊话被拒（不喊）、统计文字会压到清零按钮（按钮挪到标题行）——都已改 |

@@ -29,6 +29,9 @@ namespace Server.Envir.Translations
         public override string ShoutDelay { get; set; } = "You cannot shout for another {0} seconds.";
         public override string ShoutLevel { get; set; } = "You need to be level 2 before you can shout.";
         public override string DiceRoll { get; set; } = "[ROLL] - {0} has rolled {1} on a {2} sided dice.";
+        public override string ExtractionEnabled { get; set; } = "Extraction Enabled";
+        public override string ExtractionLocked { get; set; } = "Extraction Locked";
+        public override string ExtractionLockedHint { get; set; } = "Extraction functions are locked, please type @ExtractorLock and try again";
         public override string TradingEnabled { get; set; } = "Trading Enabled.";
         public override string TradingDisabled { get; set; } = "Trading Disabled.";
         public override string WhisperEnabled { get; set; } = "Whisper Enabled.";

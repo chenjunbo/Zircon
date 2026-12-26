@@ -37,6 +37,9 @@ namespace Server.Envir
         public abstract string ShoutDelay { get; set; }
         public abstract string ShoutLevel { get; set; }
         public abstract string DiceRoll { get; set; }
+        public abstract string ExtractionEnabled { get; set; }
+        public abstract string ExtractionLocked { get; set; }
+        public abstract string ExtractionLockedHint { get; set; }
         public abstract string TradingEnabled { get; set; }
         public abstract string TradingDisabled { get; set; }
         public abstract string WhisperEnabled { get; set; }
