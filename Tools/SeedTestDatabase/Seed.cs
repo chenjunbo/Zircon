@@ -148,6 +148,17 @@ namespace ZirconTestSupport
                     sale.Price = 250;
                     sale.Date = DateTime.UtcNow;
 
+                    // Market sale prices of the test potion (P5-18), once.
+                    if (session.GetCollection<AuctionHistoryInfo>().Binding.Count == 0)
+                    {
+                        var history = session.GetCollection<AuctionHistoryInfo>().CreateNewObject();
+                        history.Info = potion.Index;
+                        history.SaleCount = 4;
+                        history.LastPrice = 300;
+                        history.Average[0] = 300;
+                        history.Average[1] = 200;
+                    }
+
                     var payment = session.GetCollection<GameGoldPayment>().CreateNewObject();
                     payment.Account = account;
                     payment.CharacterName = first;

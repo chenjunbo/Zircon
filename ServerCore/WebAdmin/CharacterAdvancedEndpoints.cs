@@ -39,6 +39,8 @@ namespace Server.WebAdmin
             c.MapPost("/reset-points", (int index, HttpContext ctx) => GameThread.Run(() => ResetPoints(index, ctx)));
             c.MapPost("/cooldowns/clear", (int index, HttpContext ctx) => GameThread.Run(() => ClearCooldowns(index, ctx)));
             c.MapPost("/skills", (int index, SkillRequest body, HttpContext ctx) => GameThread.Run(() => SetSkill(index, body, ctx)));
+            c.MapPost("/buffs", (int index, PlayerOpsEndpoints.BuffRequest body, HttpContext ctx) => GameThread.Run(() => AddBuff(index, body, ctx)));
+            c.MapPost("/buffs/{buff:int}/remove", (int index, int buff, HttpContext ctx) => GameThread.Run(() => RemoveBuff(index, buff, ctx)));
             c.MapPost("/skills/{magic:int}/remove", (int index, int magic, HttpContext ctx) => GameThread.Run(() => RemoveSkill(index, magic, ctx)));
 
             app.MapGet("/api/lookup/safezones", () => GameThread.Run(() => Results.Ok(
@@ -101,9 +103,71 @@ namespace Server.WebAdmin
                 skills = ch.Magics.Where(m => m?.Info != null).OrderBy(m => m.Info.Name)
                     .Select(m => new { index = m.Info.Index, name = m.Info.Name, magic = m.Info.Magic.ToString(), school = m.Info.School.ToString(), level = m.Level, experience = m.Experience }).ToList(),
                 maxSkillLevel = Globals.MagicMaxLevel,
+                buffs = Buffs(ch).Where(b => !b.Hidden).Select(b => new
+                {
+                    index = b.Index,
+                    type = b.Type.ToString(),
+                    remaining = b.RemainingTime == TimeSpan.MaxValue ? (double?)null : b.RemainingTime.TotalSeconds,
+                    account = b.Account != null,
+                    paused = b.Pause,
+                    removable = PlayerOpsEndpoints.CanRemoveBuff(b.Type),
+                    stats = b.Stats?.Values.Where(kv => kv.Value != 0).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value) ?? new Dictionary<string, int>(),
+                }).ToList(),
                 online = p != null,
                 accountOnline = AccountOnline(ch),
             };
+        }
+
+        /// <summary>The character's buffs: the live ones when it is in the game, otherwise the saved ones (its own and its account's).</summary>
+        private static IEnumerable<BuffInfo> Buffs(CharacterInfo ch) =>
+            ch.Player != null ? ch.Player.Buffs : ch.Buffs.Concat(ch.Account?.Buffs ?? Enumerable.Empty<BuffInfo>());
+
+        // P5-18: add a buff to a character in or out of the game (out: saved, it starts when the character logs in).
+        private static IResult AddBuff(int index, PlayerOpsEndpoints.BuffRequest body, HttpContext context)
+        {
+            CharacterInfo ch = Find(index);
+            if (ch == null) return GameThread.NotFound("Character");
+            if (body == null || !Enum.TryParse(body.Type, true, out BuffType type) || !Enum.IsDefined(type)) return GameThread.Invalid("Unknown buff type.");
+            if (!PlayerOpsEndpoints.AddableBuffs.Contains(type)) return GameThread.Invalid("That buff type is managed by the game (rates, GM, items, fame, guild, castle or map); it cannot be added here.");
+            if (body.Minutes <= 0 || body.Minutes > PlayerOpsEndpoints.MaxBuffMinutes) return GameThread.Invalid($"Minutes must be above 0 and at most {PlayerOpsEndpoints.MaxBuffMinutes}.");
+            var stats = new Stats();
+            foreach (var kv in body.Stats ?? new Dictionary<string, int>())
+            {
+                if (!Enum.TryParse(kv.Key, true, out Stat stat) || !Enum.IsDefined(stat)) return GameThread.Invalid($"Unknown stat '{kv.Key}'.");
+                if (stat == Stat.PKPoint) return GameThread.Invalid("Set PK points with the PK action.");
+                stats[stat] = kv.Value;
+            }
+            TimeSpan time = TimeSpan.FromMinutes(body.Minutes);
+            if (ch.Player != null) ch.Player.BuffAdd(type, time, stats, true, false, TimeSpan.Zero);
+            else
+            {
+                foreach (BuffInfo old in ch.Buffs.Where(b => b.Type == type).ToList()) old.Delete();
+                BuffInfo info = SEnvir.BuffInfoList.CreateNewObject();
+                info.Type = type;
+                info.Visible = true;
+                info.RemainingTime = time;
+                info.TickFrequency = TimeSpan.Zero;
+                info.Stats = stats;
+                info.Character = ch;
+            }
+            SEnvir.Log($"[Web Admin] Buff {type} ({body.Minutes} min{(stats.Values.Count > 0 ? ", " + string.Join(", ", stats.Values.Select(v => v.Key + " " + v.Value)) : "")}) on {ch.CharacterName}{(ch.Player == null ? " (offline)" : "")}; by {GameThread.Who(context)}");
+            return Results.Ok(Advanced(ch));
+        }
+
+        private static IResult RemoveBuff(int index, int buffIndex, HttpContext context)
+        {
+            CharacterInfo ch = Find(index);
+            if (ch == null) return GameThread.NotFound("Character");
+            BuffInfo info = Buffs(ch).FirstOrDefault(b => b.Index == buffIndex && !b.Hidden);
+            if (info == null) return GameThread.NotFound("Buff");
+            if (!PlayerOpsEndpoints.CanRemoveBuff(info.Type)) return GameThread.Invalid("That buff type is managed by the game (rates, PK, fame, guild, castle or map); it cannot be removed here.");
+            if (ch.Player == null && info.Account != null && ch.Account?.Connection?.Player != null)
+                return GameThread.Error(StatusCodes.Status409Conflict, "account_online", "That buff belongs to the account, which is in the game with another character: remove it there.");
+            BuffType type = info.Type;
+            if (ch.Player != null) ch.Player.BuffRemove(info);
+            else info.Delete();
+            SEnvir.Log($"[Web Admin] Removed buff {type} from {ch.CharacterName}{(ch.Player == null ? " (offline)" : "")}; by {GameThread.Who(context)}");
+            return Results.Ok(Advanced(ch));
         }
 
         private static IResult Edit(int index, AdvancedRequest body, HttpContext context)

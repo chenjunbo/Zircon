@@ -32,6 +32,18 @@ namespace Server.WebAdmin
             BuffType.BloodLust, BuffType.StrengthOfFaith, BuffType.LifeSteal, BuffType.Evasion, BuffType.RagingWind,
         };
 
+        /// <summary>
+        /// Buffs the game keeps itself (rates, account, PK, guild, castle, map, fame ...): worked out again or managed on
+        /// their own pages, so they are not removed here. Any other buff can be removed, e.g. one an event gave.
+        /// </summary>
+        public static readonly BuffType[] GameManagedBuffs =
+        {
+            BuffType.None, BuffType.Server, BuffType.HuntGold, BuffType.Observable, BuffType.Brown, BuffType.PKPoint, BuffType.PvPCurse,
+            BuffType.Redemption, BuffType.Companion, BuffType.Castle, BuffType.Ranking, BuffType.Developer, BuffType.MapEffect,
+            BuffType.InstanceEffect, BuffType.Guild, BuffType.Fame,
+        };
+        public static bool CanRemoveBuff(BuffType type) => !GameManagedBuffs.Contains(type);
+
         public record BuffRequest(string Type, double Minutes, Dictionary<string, int> Stats);
         public record BuffRemoveRequest(string Type);
         public record RenameRequest(string Name);
@@ -146,7 +158,7 @@ namespace Server.WebAdmin
             PlayerObject player = Find(index);
             if (player == null) return GameThread.NotFound("Online player");
             if (body == null || !Enum.TryParse(body.Type, true, out BuffType type)) return GameThread.Invalid("Unknown buff type.");
-            if (!AddableBuffs.Contains(type)) return GameThread.Invalid("That buff type is managed by the game (rates, GM, items, fame, guild, castle or map); it cannot be removed here.");
+            if (!CanRemoveBuff(type)) return GameThread.Invalid("That buff type is managed by the game (rates, PK, fame, guild, castle or map); it cannot be removed here.");
             if (!player.Buffs.Any(b => b.Type == type)) return GameThread.NotFound("Buff");
             player.BuffRemove(type);
             SEnvir.Log($"[Web Admin] Removed buff {type} from {player.Name}; by {GameThread.Who(context)}");

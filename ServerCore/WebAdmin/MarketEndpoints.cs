@@ -22,6 +22,9 @@ namespace Server.WebAdmin
         {
             var g = app.MapGroup("/api/market").RequireAuthorization();
             g.MapGet("", (string q, int? page, int? pageSize) => GameThread.Run(() => List(q, page, pageSize)));
+            // P5-18: the sale prices the market shows buyers (AuctionHistoryInfo): one row per item (and item part).
+            g.MapGet("/history", (string q, int? page, int? pageSize) => GameThread.Run(() => History(q, page, pageSize)));
+            g.MapPost("/history/{index:int}/reset", (int index, HttpContext c) => GameThread.Run(() => ResetHistory(index, c)));
             g.MapPost("/{index:int}/cancel", (int index, CancelRequest body, HttpContext c) => GameThread.Run(() => Cancel(index, body, c)));
         }
 
@@ -65,6 +68,54 @@ namespace Server.WebAdmin
                 value = matched.Sum(a => (long)a.Price * a.Item.Count),
                 page = pageNo, pageSize = size, items,
             });
+        }
+
+        private static string HistoryName(AuctionHistoryInfo h)
+        {
+            string name = SEnvir.ItemInfoList.Binding.FirstOrDefault(x => x.Index == h.Info)?.ItemName ?? "#" + h.Info;
+            return h.PartIndex > 0 ? (SEnvir.ItemInfoList.Binding.FirstOrDefault(x => x.Index == h.PartIndex)?.ItemName ?? "#" + h.PartIndex) + " - [Part]" : name;
+        }
+
+        /// <summary>The average the market shows: of the last sale prices kept (0 = no sale yet).</summary>
+        private static long HistoryAverage(AuctionHistoryInfo h)
+        {
+            var prices = (h.Average ?? Array.Empty<int>()).TakeWhile(v => v != 0).ToList();
+            return prices.Count == 0 ? 0 : prices.Sum(v => (long)v) / prices.Count;
+        }
+
+        private static IResult History(string q, int? page, int? pageSize)
+        {
+            int size = Math.Clamp(pageSize ?? 50, 1, 200);
+            int pageNo = Math.Max(page ?? 1, 1);
+            string term = q?.Trim();
+            var rows = SEnvir.AuctionHistoryInfoList.Binding.Where(h => h.SaleCount > 0 || h.LastPrice > 0).Select(h => (h, name: HistoryName(h))).ToList();
+            if (!string.IsNullOrEmpty(term))
+                rows = rows.Where(r => r.name.Contains(term, StringComparison.OrdinalIgnoreCase) || WebNames.Matches("item", r.name.Replace(" - [Part]", ""), term)).ToList();
+            var items = rows.OrderByDescending(r => r.h.SaleCount).Skip((pageNo - 1) * size).Take(size).Select(r => new
+            {
+                index = r.h.Index,
+                item = r.name.Replace(" - [Part]", ""),
+                part = r.h.PartIndex > 0,
+                sales = r.h.SaleCount,
+                lastPrice = r.h.LastPrice,
+                average = HistoryAverage(r.h),
+                recent = (r.h.Average ?? Array.Empty<int>()).TakeWhile(v => v != 0).ToList(),
+            }).ToList();
+            return Results.Ok(new { total = SEnvir.AuctionHistoryInfoList.Binding.Count, matched = rows.Count, page = pageNo, pageSize = size, items });
+        }
+
+        /// <summary>Clears an item's sale prices (e.g. after a price was pushed up by trading with oneself).</summary>
+        private static IResult ResetHistory(int index, HttpContext context)
+        {
+            AuctionHistoryInfo h = SEnvir.AuctionHistoryInfoList.Binding.FirstOrDefault(x => x.Index == index);
+            if (h == null) return GameThread.NotFound("Price history");
+            string name = HistoryName(h);
+            long sales = h.SaleCount; int last = h.LastPrice;
+            h.SaleCount = 0;
+            h.LastPrice = 0;
+            if (h.Average != null) for (int i = 0; i < h.Average.Length; i++) h.Average[i] = 0;
+            SEnvir.Log($"[Web Admin] Market price history of {name} cleared (was {sales} sale(s), last price {last}); by {GameThread.Who(context)}");
+            return Results.Ok(new { index, cleared = true });
         }
 
         private static IResult Cancel(int index, CancelRequest body, HttpContext context)

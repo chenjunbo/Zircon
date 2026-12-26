@@ -149,6 +149,37 @@
     const mr2 = el('div', 'button-row'); mr2.append(divorce, reset, clear);
     misc.append(mr2, el('p', 'muted small', t('ca.otherHint')));
     container.appendChild(misc);
+
+    // P5-18: buffs (in the game: the live ones; out of it: the saved ones, which start when it logs in).
+    const bx = el('div', 'action-box');
+    bx.appendChild(el('h3', null, t('ca.buffs')));
+    const left = s => s == null ? t('ca.buffForever') : s >= 3600 ? t('ca.buffHours', { n: (s / 3600).toFixed(1) }) : t('ca.buffMinutes', { n: Math.max(1, Math.round(s / 60)) });
+    if (a.buffs.length) {
+      const list = el('div', 'act-rows');
+      for (const b of a.buffs) {
+        const line = el('div', 'act-row');
+        const stats = Object.entries(b.stats).map(([k, v]) => DbNames.value('Stat', k) + ' ' + (v > 0 ? '+' : '') + v).join('、');
+        const label = el('span', null, DbNames.value('BuffType', b.type) + ' · ' + left(b.remaining) + (b.paused ? ' · ' + t('ca.buffPaused') : '') + (stats ? ' · ' + stats : ''));
+        line.appendChild(label);
+        if (b.account) line.append(' ', el('span', 'badge', t('ca.buffAccount')));
+        if (b.removable) line.appendChild(confirmClick(button(t('ca.buffRemove'), 'btn btn-small btn-danger'),
+          () => post('/buffs/' + b.index + '/remove', {}, t('ca.buffRemoved', { b: DbNames.value('BuffType', b.type) }))));
+        list.appendChild(line);
+      }
+      bx.appendChild(list);
+    } else bx.appendChild(el('p', 'empty-line', t('ca.noBuffs')));
+    const buffForm = el('div', 'db-form');
+    const bType = el('select', 'select');
+    const bMin = numInput(60, 1, 43200);
+    try {
+      for (const ty of (await Api.get('api/lookup/buffs')).types) { const o = el('option', null, DbNames.value('BuffType', ty)); o.value = ty; bType.appendChild(o); }
+    } catch { /* the add row stays empty */ }
+    field(buffForm, 'ca.buffType', bType); field(buffForm, 'ca.buffMinutesLabel', bMin);
+    const addBuff = button(t('ca.buffAdd'), 'btn btn-primary');
+    addBuff.addEventListener('click', () => post('/buffs', { type: bType.value, minutes: Number(bMin.value) }, t('ca.buffAdded', { b: DbNames.value('BuffType', bType.value) })));
+    const buffRow = el('div', 'button-row'); buffRow.append(addBuff);
+    bx.append(buffForm, buffRow, el('p', 'muted small', t(a.online ? 'ca.buffsOnline' : 'ca.buffsOffline')));
+    container.appendChild(bx);
   }
 
   window.CharAdvanced = { skills, actions };

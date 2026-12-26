@@ -67,9 +67,57 @@
         }
       } catch (err) { summary.textContent = Api.errorText(err); }
     }
-    bar.addEventListener('submit', e => { e.preventDefault(); page = 1; load(); });
+    bar.addEventListener('submit', e => { e.preventDefault(); page = 1; load(); hPage = 1; loadHistory(); });
     prev.addEventListener('click', () => { if (page > 1) { page--; load(); } });
     next.addEventListener('click', () => { if (page < pages) { page++; load(); } });
     load();
+
+    // P5-18: the sale prices buyers see in the market (sales, last price, average of the recent ones); clear one item's.
+    const hPanel = el('section', 'panel');
+    hPanel.append(el('h2', null, t('mkt.history')), el('p', 'muted small', t('mkt.historyHint')));
+    const hSummary = el('p', 'log-info'), hResult = el('p', 'action-result');
+    const hWrap = el('div', 'table-wrap'), hTable = el('table', 'grid');
+    const hHead = el('tr');
+    for (const [h, num] of [['mkt.item'], ['mkt.sales', 1], ['mkt.lastPrice', 1], ['mkt.average', 1], ['mkt.recent'], ['acc.actions']])
+      hHead.appendChild(el('th', num ? 'num' : null, t(h)));
+    const hThead = el('thead'); hThead.appendChild(hHead);
+    const hBody = el('tbody');
+    hTable.append(hThead, hBody); hWrap.appendChild(hTable);
+    const hPager = el('div', 'toolbar pager');
+    const [hPrev, hNext] = Ui.pageButtons();
+    const hInfo = el('span', 'muted');
+    hPager.append(hPrev, hInfo, hNext);
+    hPanel.append(hSummary, hResult, hWrap, hPager);
+    root.appendChild(hPanel);
+    let hPage = 1, hPages = 1;
+    async function loadHistory() {
+      try {
+        const r = await Api.get('api/market/history?pageSize=50&page=' + hPage + '&q=' + encodeURIComponent(q.value.trim()));
+        hPages = Math.max(1, Math.ceil(r.matched / r.pageSize));
+        hSummary.textContent = t('mkt.historySummary', { matched: number(r.matched) });
+        hInfo.textContent = t('acc.page', { p: r.page, n: hPages });
+        hPrev.disabled = hPage <= 1; hNext.disabled = hPage >= hPages;
+        hBody.textContent = '';
+        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('mkt.noHistory')); td.colSpan = 6; tr.appendChild(td); hBody.appendChild(tr); }
+        for (const h of r.items) {
+          const tr = el('tr');
+          const name = Ui.dataName('item', h.item, 'td');
+          if (h.part) name.append(' ', el('span', 'badge', t('mkt.part')));
+          const act = el('td', 'actions-cell');
+          const clear = Ui.confirmClick(button(t('mkt.clearHistory'), 'btn btn-small btn-danger'), async () => {
+            hResult.classList.remove('error');
+            try { await Api.post('api/market/history/' + h.index + '/reset', {}); hResult.textContent = t('mkt.historyCleared', { item: Names.item(h.item) }); loadHistory(); }
+            catch (err) { hResult.classList.add('error'); hResult.textContent = Api.errorText(err); }
+          });
+          act.appendChild(clear);
+          tr.append(name, el('td', 'num', number(h.sales)), el('td', 'num', number(h.lastPrice)), el('td', 'num', number(h.average)),
+            el('td', 'muted small', h.recent.map(number).join(' · ')), act);
+          hBody.appendChild(tr);
+        }
+      } catch (err) { hSummary.textContent = Api.errorText(err); }
+    }
+    hPrev.addEventListener('click', () => { if (hPage > 1) { hPage--; loadHistory(); } });
+    hNext.addEventListener('click', () => { if (hPage < hPages) { hPage++; loadHistory(); } });
+    loadHistory();
   });
 })();

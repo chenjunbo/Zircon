@@ -60,7 +60,10 @@
     function show() {
       const q = search.value.trim().toLowerCase(), ty = typeFilter.value;
       tbody.textContent = '';
-      const rows = quests.filter(x => (!ty || x.QuestType === ty) && (!q || String(x.index) === q || (x.QuestName || '').toLowerCase().includes(q) || Names.quest(x.QuestName || '').toLowerCase().includes(q)));
+      // A quest's name, or the NPC that gives or takes it (English or Chinese).
+      const has = s => !!s && (s.toLowerCase().includes(q) || Names.quest(s).toLowerCase().includes(q) || Names.npc(s).toLowerCase().includes(q));
+      const rows = quests.filter(x => (!ty || x.QuestType === ty) && (!q || String(x.index) === q || has(x.QuestName)
+        || has(x.StartNPC && x.StartNPC.label) || has(x.FinishNPC && x.FinishNPC.label)));
       if (!rows.length) { const tr = el('tr'); const td = el('td', 'empty', t('q.none')); td.colSpan = 7; tr.appendChild(td); tbody.appendChild(tr); }
       for (const x of rows) {
         const c = counts[x.index] || { req: 0, task: 0, reward: 0 };

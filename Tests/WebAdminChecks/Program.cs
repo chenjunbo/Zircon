@@ -710,6 +710,26 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
                 $"{kind}: lists both seeded records with column metadata");
         }
         Check((await Get(http, "api/userdata/nothing", token)).StatusCode == HttpStatusCode.NotFound, "unknown record kind returns 404");
+
+        // P5-18 market sale prices: the seeded potion's record (4 sales, last 300, recent 300 and 200), search, clear.
+        {
+            var hist = await ReadJson(await Get(http, "api/market/history", token));
+            var potionRow = hist.GetProperty("items").EnumerateArray().FirstOrDefault(h => h.GetProperty("item").GetString() == "Test Potion");
+            Check(potionRow.ValueKind == JsonValueKind.Object && potionRow.GetProperty("sales").GetInt64() == 4 && potionRow.GetProperty("lastPrice").GetInt32() == 300
+                  && potionRow.GetProperty("average").GetInt64() == 250 && potionRow.GetProperty("recent").GetArrayLength() == 2,
+                "market sale prices: the potion's sales, last price, average of the recent prices (as buyers see it)");
+            Check((await ReadJson(await Get(http, "api/market/history?q=Sword", token))).GetProperty("matched").GetInt32() == 0
+                  && (await ReadJson(await Get(http, "api/market/history?q=potion", token))).GetProperty("matched").GetInt32() == 1, "sale prices can be searched by item name");
+            if (potionRow.ValueKind == JsonValueKind.Object)
+            {
+                int hi = potionRow.GetProperty("index").GetInt32();
+                var cleared = await http.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"api/market/history/{hi}/reset") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) } });
+                var after = await ReadJson(await Get(http, "api/market/history", token));
+                var gone = await http.SendAsync(new HttpRequestMessage(HttpMethod.Post, "api/market/history/999999/reset") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) } });
+                Check(cleared.StatusCode == HttpStatusCode.OK && after.GetProperty("matched").GetInt32() == 0 && gone.StatusCode == HttpStatusCode.NotFound,
+                    "clearing an item's sale prices empties its record; an unknown record is 404");
+            }
+        }
         var heroMail = await ReadJson(await Get(http, "api/userdata/mail?q=" + Uri.EscapeDataString(player.Email), token));
         Check(heroMail.GetProperty("matched").GetInt32() == 1 && heroMail.GetProperty("items")[0].GetProperty("account").GetProperty("name").GetString() == player.Email,
             "search matches the account e-mail");
@@ -2282,6 +2302,32 @@ async Task RunGameChecks(TestServer server)
               && (await Post($"api/players/{pi}/buffs", new { type = "Nope", minutes = 5 })).Status == HttpStatusCode.BadRequest
               && (await Post($"api/players/{pi}/buffs", new { type = "Defiance", minutes = 5, stats = new Dictionary<string, int> { ["Nope"] = 1 } })).Status == HttpStatusCode.BadRequest,
             "remove the buff; removing again is 404; unknown buff types and stats, and buffs the game manages (item, fame), are refused");
+        // P5-18 buffs on the character page: offline (saved; starts at login) and in the game (at once).
+        {
+            int mateIdx = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+            var offAdd = await Post($"api/characters/{mateIdx}/buffs", new { type = "Defiance", minutes = 30, stats = new Dictionary<string, int> { ["MaxDC"] = 4 } });
+            var offBuff = offAdd.Status == HttpStatusCode.OK ? offAdd.Body.GetProperty("buffs").EnumerateArray().FirstOrDefault(b => b.GetProperty("type").GetString() == "Defiance") : default;
+            Check(offBuff.ValueKind == JsonValueKind.Object && offBuff.GetProperty("stats").GetProperty("MaxDC").GetInt32() == 4 && offBuff.GetProperty("remaining").GetDouble() > 1700
+                  && offBuff.GetProperty("removable").GetBoolean(), "a buff added to an offline character is saved with its stats and time");
+            Check((await Post($"api/characters/{mateIdx}/buffs", new { type = "Server", minutes = 5 })).Status == HttpStatusCode.BadRequest
+                  && (await Post($"api/characters/{mateIdx}/buffs", new { type = "Defiance", minutes = 0 })).Status == HttpStatusCode.BadRequest
+                  && (await Post($"api/characters/{mateIdx}/buffs/999999/remove", new { })).Status == HttpStatusCode.NotFound,
+                "buffs the game manages, a zero time and an unknown buff are refused");
+            var offRemove = offBuff.ValueKind == JsonValueKind.Object ? await Post($"api/characters/{mateIdx}/buffs/{offBuff.GetProperty("index").GetInt32()}/remove", new { }) : default;
+            Check(offRemove.Status == HttpStatusCode.OK && !offRemove.Body.GetProperty("buffs").EnumerateArray().Any(b => b.GetProperty("type").GetString() == "Defiance"),
+                "the offline character's buff is removed");
+            bot.Drain<S.BuffAdd>();
+            var onAdd = await Post($"api/characters/{pi}/buffs", new { type = "Might", minutes = 5 });
+            S.BuffAdd? might = null;
+            try { might = await bot.WaitAsync<S.BuffAdd>(b => b.Buff.Type == BuffType.Might, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+            Check(onAdd.Status == HttpStatusCode.OK && might != null, "a buff added on the character page to a character in the game reaches it at once");
+            var onBuff = onAdd.Status == HttpStatusCode.OK ? onAdd.Body.GetProperty("buffs").EnumerateArray().FirstOrDefault(b => b.GetProperty("type").GetString() == "Might") : default;
+            bot.Drain<S.BuffRemove>();
+            var onDel = onBuff.ValueKind == JsonValueKind.Object ? await Post($"api/characters/{pi}/buffs/{onBuff.GetProperty("index").GetInt32()}/remove", new { }) : default;
+            S.BuffRemove? buffGone = null;
+            try { buffGone = await bot.WaitAsync<S.BuffRemove>(null, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+            Check(onDel.Status == HttpStatusCode.OK && buffGone != null, "and removing it there takes it off in the game");
+        }
         var heal = await Post($"api/players/{pi}/revive", new { });
         Check(heal.Status == HttpStatusCode.OK && heal.Body.GetProperty("state").GetProperty("hp").GetInt32() == heal.Body.GetProperty("state").GetProperty("maxHp").GetInt32(), "revive / heal: HP is full");
         var mate = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
@@ -2572,7 +2618,9 @@ async Task RunGameChecks(TestServer server)
             Check(delEvent.Status == HttpStatusCode.Conflict, "a whole event is only deleted with the world stopped (progress points at it)");
             var buffs = (await ItemCall(HttpMethod.Get, "api/lookup/buffs")).Body;
             Check(buffs.GetProperty("all").EnumerateArray().Any(b => b.GetString() == "Veteran"), "the buff list for event actions has every buff type");
-            if (gotBuff != null) await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/buffs/remove", new { type = "Veteran" });
+            if (gotBuff != null)
+                Check((await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/buffs/remove", new { type = "Veteran" })).Status == HttpStatusCode.OK,
+                    "a buff an event gave (any type the game does not manage) can be removed from the player");
         }
 
         // P5-17 ② quest page: a new quest (made the way the page makes it) is in the running game at once: the bot takes it
