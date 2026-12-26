@@ -230,7 +230,7 @@
       canvas.setAttribute('aria-label', Names.map(g.map.label));
       regionSelect.textContent = '';
       const none = el('option', null, g.regions.length ? t('mv.noRegion') : t('mv.noRegions')); none.value = ''; regionSelect.appendChild(none);
-      for (const r of g.regions) { const o = el('option', null, r.label + ' (' + number(r.size) + ')'); o.value = r.index; regionSelect.appendChild(o); }
+      for (const r of g.regions) { const o = el('option', null, (r.description ? Names.region(r.description) : r.label) + ' (' + number(r.size) + ')'); o.value = r.index; regionSelect.appendChild(o); }
       regionSelect.value = regionIndex ?? '';
 
       if (regionIndex != null) {

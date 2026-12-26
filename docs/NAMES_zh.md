@@ -68,8 +68,23 @@ dotnet run --project Tools/BuildNameDictionary -- <官方库 Database 目录> Se
 | 任务 | 34 | 0 |
 | 城堡 | 1 | 0 |
 | 副本 | 1 | 1（Test → 测试副本） |
+| 地图区域 | 672（官方库 1666 个区域） | 672（按词翻译，见下） |
 
 官方库里所有名字都有中文名。
+
+### 地图区域（2026-12-26）
+
+地图区域（`MapRegion` 的描述，如 `Player Spawns`、`Floor 3 Door W`）用在回城点下拉框（角色页"位置"）、数据表里的「地图 - 区域」、地图查看的区域列表。
+
+分支库的区域中文名**不能用**：按地图文件和第一个点对上的 110 个里大部分张冠李戴（例如 `Respawn Area 1` 对成「传送门」、`Cave 1 Door` 对成「一仙真人」），分支把同一个中文名重复用在不相干的区域上。所以区域名按词翻译（`Tools/BuildNameDictionary/translations.json`）：
+
+- `_region_words`：地名（和地图的中文名一致，如 `Bichon Town` 比奇县、`The Lair` 赤龙城）、店铺和 NPC、其它词。前面带 `*` 的是区域本身是什么：`Door`/`Entrance` 入口、`Landing` 到达点（从门传送过来落脚的地方）、`Area` 区域、`Spawn` 刷怪点、`Player Spawns` 玩家出生点、`Safe Zone` 安全区等。
+- `_region_directions`：N/E/S/W、NE…、Left/Right/Top/Bottom → 北东南西、东北…、左右上下。英文方向在后（`Door W`），中文放到它修饰的词前面（西入口）；隔着层数也一样（`Left Floor 4 Door` → 4层左入口）。
+- `Floor N` / `Lv N` / `4th` → N层；`Row N` → 第N排。
+- `_region_typos`：数据里的错字（Landiing、Landning、Entance、Aea、door）。
+- `region`：整句翻译，优先于按词拼（如 `The Lair Entrance - Door` → 前往赤龙城入口，避免「入口入口」）。
+
+例子：`Floor 3 Door W` → 3层西入口；`Banya South Landing` → 潘夜南到达点；`Bottom Landing Top Area` → 上区域下到达点；`Dragon Abyss Lv 5 NE - Door` → 龙渊5层东北入口。有一个词不在表里，整个名字就保持英文并在生成时列出（现在没有）。服务器管理员自己起的区域名同样照原样显示。
 
 ### 自己翻译的名字（请审阅）
 

@@ -52,8 +52,14 @@
     if (label && label.includes(' · ')) return label.split(' · ').map((p, i) => i === 0 ? rowLabel(null, p) : DbNames.anyValue(p)).join(' · ');
     const any = Names.any(label);
     if (any !== label || !label) return any;
-    const r = /^(.+?) - (.+)$/.exec(label); // a map region: "<map> - <region>"
-    if (r && Names.map(r[1]) !== r[1]) return Names.map(r[1]) + ' - ' + r[2];
+    // A map region: "<map> - <region>"; either name may have " - " in it ("Dragon Abyss Lv 3 - OLD", "Lost Pass - Door").
+    // A split where both names are known wins, then one where either is.
+    if (label) for (const both of [true, false])
+      for (let i = label.indexOf(' - '); i > 0; i = label.indexOf(' - ', i + 1)) {
+        const map = label.slice(0, i), region = label.slice(i + 3);
+        const m = Names.map(map) !== map, r = Names.region(region) !== region;
+        if (both ? m && r : m || r) return Names.map(map) + ' - ' + Names.region(region);
+      }
     return DbNames.anyValue(label); // a row named after its class or attribute (BaseStat "Warrior", WeaponCraftStatInfo "Health")
   };
 

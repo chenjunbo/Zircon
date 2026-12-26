@@ -94,7 +94,7 @@
     const bind = el('select', 'select'); bind.setAttribute('aria-label', t('ca.bind'));
     try {
       for (const z of await Api.get('api/lookup/safezones')) {
-        const o = el('option', null, Names.map(z.map) + (z.region ? ' · ' + z.region : '')); o.value = String(z.index);
+        const o = el('option', null, Names.map(z.map) + (z.region ? ' · ' + Names.region(z.region) : '')); o.value = String(z.index);
         if (a.bindPoint && a.bindPoint.index === z.index) o.selected = true;
         bind.appendChild(o);
       }

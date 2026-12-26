@@ -1717,6 +1717,27 @@ async Task RunMapViewChecks(TestServer server, string maps)
     static int Bits(byte[] a, int n) { int c = 0; for (int i = 0; i < n; i++) c += a[i >> 3] >> (i & 7) & 1; return c; }
 
     var regions = await ReadJson(await Get(http, "api/db/MapRegion?sort=Size&desc=true&pageSize=200", token));
+    // Every region of the official data has a Chinese name (built from words by Tools/BuildNameDictionary).
+    using (var regionNameFile = JsonDocument.Parse(await (await http.GetAsync("data/names-zh.json")).Content.ReadAsStringAsync()))
+    {
+        var regionNames = regionNameFile.RootElement.GetProperty("region");
+        var untranslated = new List<string>();
+        int regionRows = 0;
+        for (int pg = 1; ; pg++)
+        {
+            var pageRows = await ReadJson(await Get(http, $"api/db/MapRegion?pageSize=500&page={pg}", token));
+            foreach (var r in pageRows.GetProperty("items").EnumerateArray())
+            {
+                regionRows++;
+                string d = r.TryGetProperty("Description", out var dv) ? dv.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(d) && !regionNames.TryGetProperty(d, out _)) untranslated.Add(d);
+            }
+            if (pg * 500 >= pageRows.GetProperty("matched").GetInt32()) break;
+        }
+        Check(regionRows > 1000 && untranslated.Count == 0 && regionNames.GetProperty("Player Spawns").GetString() == "玩家出生点"
+              && regionNames.GetProperty("Floor 3 Door W").GetString() == "3层西入口",
+            $"every region of the official data ({regionRows}) has a Chinese name (Floor 3 Door W = 3层西入口){(untranslated.Count > 0 ? " — missing: " + string.Join("; ", untranslated.Take(10)) : "")}");
+    }
     int regionIdx = -1, mapIdx = -1, regionSize = 0; string fileName = "";
     foreach (var r in regions.GetProperty("items").EnumerateArray())
     {

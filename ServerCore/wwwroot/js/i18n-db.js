@@ -50,7 +50,7 @@
   // Game data names (items, maps, monsters, NPCs, skills, quests) are English in the official database. In Chinese they show
   // the names from data/names-zh.json (Tools/BuildNameDictionary: the fork's Chinese data plus our own translations).
   // Names that are not in it (added by the server owner, or already Chinese) show as they are.
-  let NAMES = { item: {}, map: {}, monster: {}, npc: {}, magic: {}, quest: {}, castle: {}, instance: {} };
+  let NAMES = { item: {}, map: {}, monster: {}, npc: {}, magic: {}, quest: {}, castle: {}, instance: {}, region: {} };
   let loading = null;
   const KINDS = ['item', 'monster', 'map', 'npc', 'magic', 'quest', 'castle', 'instance'];
   function name(kind, en) {
@@ -61,7 +61,7 @@
   window.Names = {
     load() {
       if (!loading) loading = fetch('data/names-zh.json', { cache: 'no-cache' })
-        .then(r => r.ok ? r.json() : null).then(d => { if (d) KINDS.forEach(k => { NAMES[k] = d[k] || {}; }); })
+        .then(r => r.ok ? r.json() : null).then(d => { if (d) [...KINDS, 'region'].forEach(k => { NAMES[k] = d[k] || {}; }); })
         .catch(() => {});
       return loading;
     },
@@ -73,6 +73,8 @@
     quest: en => name('quest', en),
     castle: en => name('castle', en),
     instance: en => name('instance', en),
+    // A map region ("Floor 3 Door W" -> 3层西入口). Not in any(): region words like "Door" are too common.
+    region: en => name('region', en),
     // When the kind is not known (a log line names an item or a monster): the first kind that has the name.
     any(en) {
       if (!zh() || !en) return en;

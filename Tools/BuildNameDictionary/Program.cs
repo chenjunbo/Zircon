@@ -58,6 +58,9 @@ var dictionary = new SortedDictionary<string, Dictionary<string, string>>
     ["quest"] = Match(s => s.GetCollection<QuestInfo>().Binding, q => q.QuestName, q => q.Index, q => q.Index),
     ["castle"] = Match(s => s.GetCollection<CastleInfo>().Binding, c => c.Name, c => c.Index, c => c.Index),
     ["instance"] = Match(s => s.GetCollection<InstanceInfo>().Binding, x => x.Name, x => x.Index, x => x.Index),
+    // Map regions ("Player Spawns", "Floor 3 Door W") are not matched: the fork reuses its Chinese region names for unrelated
+    // regions. They are built from words instead (RegionName below).
+    ["region"] = new Dictionary<string, string>(StringComparer.Ordinal),
     ["item"] = Match(s => s.GetCollection<ItemInfo>().Binding, i => i.ItemName, i => (i.ItemType, i.Image, i.Shape, i.RequiredType, i.RequiredAmount), i => i.Index),
 };
 var translated = dictionary.Keys.ToDictionary(k => k, _ => new SortedSet<string>(StringComparer.Ordinal));
@@ -68,6 +71,7 @@ string Resolve(string kind, string english, int depth = 0)
     // our own translations come first, so they can also correct a name taken from the fork
     if (curated[kind]?[english] is JsonNode own) { translated[kind].Add(english); return dictionary[kind][english] = (string)own!; }
     if (dictionary[kind].TryGetValue(english, out string zh)) return zh;
+    if (kind == "region" && RegionName(english) is string built) { translated[kind].Add(english); return dictionary[kind][english] = built; }
     if (depth == 0)
         foreach (var (prefix, zhPrefix) in prefixes)
             if (english.StartsWith(prefix) && Resolve(kind, english[prefix.Length..], 1) is string rest)
@@ -76,6 +80,56 @@ string Resolve(string kind, string english, int depth = 0)
                 return dictionary[kind][english] = zhPrefix + rest;
             }
     return null;
+}
+
+// A region name from its words (translations.json: _region_words, _region_directions, _region_typos):
+// "Floor 3 Door W" -> 3层西入口, "Banya South Landing" -> 潘夜南到达点, "Bottom Landing Top Area" -> 上区域下到达点.
+// Words marked * are what the region is (入口, 到达点, 区域 ...): a direction goes before them, as Chinese says it.
+// A name with a word not in the tables stays English (and is listed at the end).
+var regionWords = curated["_region_words"]!.AsObject().ToDictionary(p => p.Key, p => (string)p.Value!, StringComparer.Ordinal);
+var regionDirections = curated["_region_directions"]!.AsObject().ToDictionary(p => p.Key, p => (string)p.Value!, StringComparer.Ordinal);
+var regionTypos = curated["_region_typos"]!.AsObject().ToDictionary(p => p.Key, p => (string)p.Value!, StringComparer.Ordinal);
+string RegionName(string english)
+{
+    var words = Regex.Matches(english, @"[A-Za-z']+|\d+(?:th)?").Select(m => regionTypos.GetValueOrDefault(m.Value, m.Value)).ToList();
+    if (words.Count == 0) return null;
+    var parts = new List<(string Text, bool Noun, bool Direction, bool Floor)>();
+    for (int i = 0; i < words.Count;)
+    {
+        if (Regex.Match(words[i], @"^(\d+)th$") is { Success: true } nth) { parts.Add((nth.Groups[1].Value + "层", false, false, true)); i++; continue; } // "Dragon Abyss 4th"
+        if (words[i] == "Row" && i + 1 < words.Count && char.IsDigit(words[i + 1][0])) { parts.Add(("第" + words[i + 1] + "排", false, false, false)); i += 2; continue; }
+        if (char.IsDigit(words[i][0])) { parts.Add((words[i], false, false, false)); i++; continue; }
+        if (words[i] is "Floor" or "Lv" or "Level" && i + 1 < words.Count && char.IsDigit(words[i + 1][0])) { parts.Add((words[i + 1] + "层", false, false, true)); i += 2; continue; }
+        bool found = false;
+        for (int n = Math.Min(4, words.Count - i); n > 0 && !found; n--)
+        {
+            string phrase = string.Join(" ", words.Skip(i).Take(n));
+            if (regionDirections.TryGetValue(phrase, out string dir)) { parts.Add((dir, false, true, false)); i += n; found = true; }
+            else if (regionWords.TryGetValue(phrase, out string word)) { parts.Add((word.TrimStart('*'), word.StartsWith('*'), false, false)); i += n; found = true; }
+        }
+        if (!found) return null;
+    }
+    // Directions wait for the next noun ("Floor 3 Door W" -> 3层 西入口), past a floor ("Left Floor 4 Door" -> 4层左入口).
+    var segments = new List<(string Text, bool Noun, bool HasDirection)>();
+    string pending = "";
+    foreach (var part in parts)
+    {
+        if (part.Direction) { pending += part.Text; continue; }
+        if (part.Noun) { segments.Add((pending + part.Text, true, pending != "")); pending = ""; continue; }
+        if (pending != "" && !part.Floor) { segments.Add((pending, false, true)); pending = ""; }
+        segments.Add((part.Text, false, false));
+    }
+    if (pending != "")
+    {
+        int last = segments.Count - 1;
+        if (last >= 0 && segments[last].Noun && !segments[last].HasDirection) segments[last] = (pending + segments[last].Text, true, true); // "Spawn Area Left" -> 左刷怪区域
+        else segments.Add((pending, false, true)); // "Dragon Abyss NE" -> 龙渊东北
+    }
+    // "Bottom Landing Top Area": the area with its direction is where the rest is -> 上区域下到达点.
+    int nouns = segments.Count(s => s.Noun);
+    if (nouns >= 2 && segments[^1].Noun && segments[^1].HasDirection && segments[^1].Text.EndsWith("区域"))
+        segments = segments.Skip(segments.Count - 1).Concat(segments.Take(segments.Count - 1)).ToList();
+    return string.Concat(segments.Select(s => s.Text));
 }
 
 var left = new List<string>();
@@ -91,6 +145,7 @@ foreach (var i in official.GetCollection<ItemInfo>().Binding)
 foreach (var m in official.GetCollection<MonsterInfo>().Binding) if (!string.IsNullOrWhiteSpace(m.MonsterName) && Resolve("monster", m.MonsterName) == null) left.Add("monster: " + m.MonsterName);
 foreach (var n in official.GetCollection<NPCInfo>().Binding) if (!string.IsNullOrWhiteSpace(n.NPCName) && Resolve("npc", n.NPCName) == null) left.Add("npc: " + n.NPCName);
 foreach (var m in official.GetCollection<MapInfo>().Binding) if (!string.IsNullOrWhiteSpace(m.Description) && Resolve("map", m.Description) == null) left.Add("map: " + m.Description);
+foreach (var r in official.GetCollection<MapRegion>().Binding) if (!string.IsNullOrWhiteSpace(r.Description) && Resolve("region", r.Description) == null) left.Add("region: " + r.Description);
 foreach (var q in official.GetCollection<QuestInfo>().Binding) if (!string.IsNullOrWhiteSpace(q.QuestName) && Resolve("quest", q.QuestName) == null) left.Add("quest: " + q.QuestName);
 foreach (var c in official.GetCollection<CastleInfo>().Binding) if (!string.IsNullOrWhiteSpace(c.Name) && Resolve("castle", c.Name) == null) left.Add("castle: " + c.Name);
 foreach (var x in official.GetCollection<InstanceInfo>().Binding) if (!string.IsNullOrWhiteSpace(x.Name) && Resolve("instance", x.Name) == null) left.Add("instance: " + x.Name);
