@@ -318,7 +318,7 @@ namespace Library.Network
 
         private void ProcessPacket(Packet p)
         {
-            if (p == null) return;
+            if (p == null || p is UnknownPacket) return;
 
             DateTime start = Time.Now;
 

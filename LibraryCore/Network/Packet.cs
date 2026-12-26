@@ -7,6 +7,13 @@ using System.Reflection;
 
 namespace Library.Network
 {
+    /// <summary>A packet number this program does not know (sent by a newer program): its bytes are skipped and the connection
+    /// goes on. It takes no packet number itself.</summary>
+    public sealed class UnknownPacket : Packet
+    {
+        public short Id;
+    }
+
     public abstract class Packet
     {
         private static readonly List<Type> Packets;
@@ -31,7 +38,7 @@ namespace Library.Network
 
             foreach (Type type in list)
             {
-                if (type.BaseType != typeof(Packet)) continue;
+                if (type.BaseType != typeof(Packet) || type == typeof(UnknownPacket)) continue;
                 Packets.Add(type);
             }
 
@@ -152,6 +159,8 @@ namespace Library.Network
                     p.PacketType = Packets[id];
                     ReadObject(reader, p);
                 }
+                else
+                    p = new UnknownPacket { PacketType = typeof(UnknownPacket), Id = id }; // P6-1: from a newer program; skipped, not a disconnect
             }
 
             p.Length = length;

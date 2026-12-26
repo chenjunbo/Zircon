@@ -210,6 +210,9 @@ namespace Client.Models
 
         public DateTime ChatTime;
         public DXLabel NameLabel, ChatLabel, TitleNameLabel, CaptionLabel;
+        /// <summary>P6-1 大补帖: this object's health numbers and what they show.</summary>
+        internal DXLabel AssistHealthLabel;
+        internal long AssistHealthShown = -1;
         public List<DamageInfo> DamageList = new List<DamageInfo>();
         public List<MirEffect> Effects = new List<MirEffect>();
 
@@ -6169,6 +6172,9 @@ namespace Client.Models
         public virtual void Remove()
         {
             GameScene.Game.MapControl.RemoveObject(this);
+
+            AssistHealthLabel?.Dispose();
+            AssistHealthLabel = null;
 
             var keys = new List<MagicEffect>(MagicEffects.Keys);
 

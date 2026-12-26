@@ -1577,6 +1577,19 @@ namespace Library.Network.ServerPackets
         public Point Center { get; set; }
         public string Message { get; set; }
     }
+    /// <summary>P6-1 大补帖: which assist groups the server allows (on entering the game and when the [Assist] settings change).
+    /// Named to sort after every older packet.</summary>
+    public sealed class ZZZZAssistRules : Packet
+    {
+        /// <summary>① 常用: display and small conveniences.</summary>
+        public bool Display { get; set; }
+        /// <summary>② 保护: scrolls or logging out when health is low.</summary>
+        public bool Protect { get; set; }
+        /// <summary>③ 职业辅助: skills and buffs cast by the assist.</summary>
+        public bool ClassSkills { get; set; }
+        /// <summary>④ 聊天: automatic replies and shouts.</summary>
+        public bool AutoReply { get; set; }
+    }
     /// <summary>Server → online clients: the game data was saved with a new version.</summary>
     public sealed class ZClientDataAvailable : Packet
     {

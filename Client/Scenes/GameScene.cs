@@ -245,6 +245,7 @@ namespace Client.Scenes
         public FilterDropDialog FilterDropBox;
         public PickupFilterDialog PickupFilterBox;
         public AutoHuntDialog AutoHuntBox;
+        public AssistDialog AssistBox;
         /// <summary>Decision 18: the server is hunting for this character; its moves, attacks and spells are shown as they come.</summary>
         public bool AutoHuntActive;
         public ExitDialog ExitBox;
@@ -630,6 +631,12 @@ namespace Client.Scenes
             };
 
             AutoHuntBox = new AutoHuntDialog
+            {
+                Parent = this,
+                Visible = false,
+            };
+
+            AssistBox = new AssistDialog
             {
                 Parent = this,
                 Visible = false,
@@ -1442,6 +1449,9 @@ namespace Client.Scenes
                         break;
                     case KeyBindAction.FilterDropWindow:
                         FilterDropBox.Visible = !FilterDropBox.Visible;
+                        break;
+                    case KeyBindAction.AssistWindow:
+                        AssistBox.Visible = !AssistBox.Visible;
                         break;
                     case KeyBindAction.GroupWindow:
                         GroupBox.Visible = !GroupBox.Visible;

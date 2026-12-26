@@ -480,7 +480,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             .SelectMany(sec => sec.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("name").GetString() == name);
         int sectionCount = cfg.GetProperty("sections").GetArrayLength();
         int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
-        Check(sectionCount == 14 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        Check(sectionCount == 15 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
         {
             // The settings page shows each section and field by its Chinese name (ClientData and Patch once showed in English).
             string i18nJs = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "i18n.js"));
@@ -3352,6 +3352,24 @@ async Task RunGameChecks(TestServer server)
             bot.Send(new C.ZPickupFilterSet { AutoPickup = false, SkipTypes = new(), SkipRarities = new(), SkipItems = new() });
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoPickup"] = false } });
             await bot.WaitAsync<S.ZPickupFilter>(f => !f.AutoPickupAllowed && !f.AutoPickup, TimeSpan.FromSeconds(5));
+        }
+
+        // P6-1 大补帖: the rules come with entering the game (common options on, automatic ones off) and follow the settings page.
+        {
+            var assistStart = await bot.WaitAsync<S.ZZZZAssistRules>(null, TimeSpan.FromSeconds(3));
+            Check(assistStart != null && assistStart.Display && !assistStart.Protect && !assistStart.ClassSkills && !assistStart.AutoReply,
+                "entering the game sends the assist rules: common options on, protection, class skills and auto replies off");
+            var cfg = await ItemCall(HttpMethod.Get, "api/config");
+            var assistSection = cfg.Body.GetProperty("sections").EnumerateArray().FirstOrDefault(s => s.GetProperty("name").GetString() == "Assist");
+            Check(assistSection.ValueKind == JsonValueKind.Object && assistSection.GetProperty("fields").GetArrayLength() == 4,
+                "the settings page has the Assist section with its four switches");
+            var on = await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AssistProtect"] = true, ["AssistDisplay"] = false } });
+            var changed = await bot.WaitAsync<S.ZZZZAssistRules>(r => r.Protect, TimeSpan.FromSeconds(5));
+            Check(on.Status == HttpStatusCode.OK && changed != null && !changed.Display && changed.Protect && !changed.ClassSkills,
+                "changing the assist switches tells the players in the game at once");
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AssistProtect"] = false, ["AssistDisplay"] = true } });
+            var back = await bot.WaitAsync<S.ZZZZAssistRules>(r => r.Display && !r.Protect, TimeSpan.FromSeconds(5));
+            Check(back != null, "and putting them back too");
         }
     }
 

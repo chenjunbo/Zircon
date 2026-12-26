@@ -17,15 +17,15 @@
 | 编号 | 命令（在仓库根目录执行） | 通过标准 |
 |---|---|---|
 | T-BUILD | `dotnet build "Zircon Server.sln" -c Debug` | 0 个错误；警告数不超过基线（55 个） |
-| T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6739） |
+| T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6741） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 870，其中 467 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 874，其中 471 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 48）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
-| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 53）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
+| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 63）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
 | T-FORK | `dotnet run --project Tests/ForkContentChecks` | 输出 `Passed N fork content checks`（当前 45）。分支怪物 AI 和技能的编号、两个分支玩家技能的属性、P2-17 的开关默认值、二手货耐久、封号移出排行榜；有分支库（`D:\code\ZirconTestData\fork-db-2022` 或 `ZIRCON_TEST_DATA`）时再跑转换工具，核对行数、货币、外形改号、原库不动；有分支作者的 2025 库（`fork-server\datas\Database`）时也转换它，核对没有文件的地图音乐变成无音乐、它的每张地图在服务器包里都有 |
 | T-FORKART | `dotnet run --project Tests/ForkArtChecks [官方客户端目录] [分支客户端目录] [补充包目录]` | 输出 `T-FORKART: N passed, 0 failed`（当前 144）。读客户端 `MonsterObject.cs` 里分支怪物那一段：2000+ 的分支外形每个都有绘制代码（没有任何图的火龙除外）、帧表和图库名都存在、分支自己的图库叫 `ForkMon-57/59/60/63`（和官方文件不重名）；新写的龙虾帧表和改用时装的齐天大圣逐帧检查 8 个方向；自己画的月河穿山甲（补充包里的 `ForkMon-31.Zl`）8 个方向每个动画每一帧都有、只含这些帧、不影响其它月河怪物；6 个备用图库（`ForkEquip` 等）里分支独有的图能取到、两边都有的仍用官方的；有两个客户端素材时（默认 `client-latest` 和 `fork-client`）逐个核对每个外形站立帧的图在图库里、而且和分支客户端里的图一致 |
 | T-WIN | `dotnet run --project Tests/WindowChecks` | 输出 `Passed N window checks`（当前 42）。SDL 游戏窗口：窗口句柄、客户区大小、位置、边框、置顶、标题；SDL 报的显示器和 Windows 一致；Silk D3D11 和 Vulkan 两条管线画进 SDL 窗口（D3D11 读回后备缓冲区核对颜色，两条都核对缓冲区尺寸）；事件循环：排队的调用、事件送到客户端、关窗先确认；客户端 `SdlGameWindow` 把 SDL 事件转成游戏输入（按键顺序和字符同 WinForms、键码映射、鼠标按下/点击/双击/抬起、滚轮、失焦松开修饰键、输入法文字进输入框、SDL 剪贴板中文）；可选分辨率一直到显示器原生尺寸（4K 屏上有 3840x2160）；P4-6：Vulkan 从 SDL 窗口拿表面（SDL 报的实例扩展、管线确实走 SDL 表面、5 帧都画出并显示、交换链尺寸、改分辨率后重建），不带 Vulkan 支持的窗口走 Win32 句柄 |
@@ -518,6 +518,28 @@
   - 测试：T-WEB +7（722）：Windows/Mac 补丁内容各自正确、共用文件只压缩一次、补丁端口只给补丁、未知系统 404、补丁里的客户端可连接、换新 Mac 版本并生成补丁后立即可连接。T-PLAT +1（46）：找得到旁边的启动器。T-PATCH 32 通过。
   - 待你实测：在 Mac 上用启动器更新一次（需要服务端开补丁端口，并在防火墙放行）。
 
+## 阶段 6：内置大补帖（用户 2026-12-27 要求：参考 goodgod-git/mir3-remake 的内置大补帖）
+
+参考项目的客户端是闭源的，只有功能说明（docs/05-builtin-assist-design.md，CC BY-NC-ND 许可），所以只参考功能，不抄文字和界面。分支客户端的 `BigPatchDialog.cs`（4685 行，很多功能已注释掉）也只当功能清单用，在上游客户端里重新写。
+
+**你定的（2026-12-27）**：四块都做，按 ①②③④ 顺序；服务器能控制哪些功能可用（后台「服务器设置 → 大补帖」，在线玩家马上收到），显示类默认开，自动类默认关。
+
+- 窗口：游戏里按 **Home**（按键设置里叫 "Assist Window (大补帖)"，老玩家的按键设置会自动补上），或者游戏菜单（N）里的「大补帖」按钮（Mac 笔记本键盘大多没有 Home 键）。
+- 设置按 **服务器 + 角色** 分别保存在客户端的 `Assist\<地址>_<端口>_<角色>.json`，每次改动马上写（先写临时文件再替换，不会写一半）；坏文件当作默认设置；观战时的改动不保存。
+- 服务器开关（`Server.ini` 的 `[Assist]`）：`AssistDisplay`（① 常用，默认开）、`AssistProtect`（② 保护，默认关）、`AssistClassSkills`（③ 职业辅助，默认关）、`AssistAutoReply`（④ 聊天，默认关）。进游戏时（在发地图上的东西之前）和后台改开关时发给客户端（`S.ZZZZAssistRules`，排在所有包最后，老包编号不变）。客户端连上服务器前、换服务器时都当作全关。
+- 注意：这些开关只管正常客户端；比如「免助跑」，服务器本来就允许不先走一步直接跑（上游如此），改过的客户端不受开关限制。
+
+- [x] **P6-1 ① 常用**（2026-12-27）：
+  - 显示：数字显血（怪物、自己、队友的血条上显示 当前/最大）、怪物血条常显（原来只在打到或选中后显示一会儿）、Buff 剩余时间（图标下面显示 1h / 12m / 45s）、免蜡烛（夜晚和暗地图像白天一样亮，黑暗中毒照样变黑）、屏蔽伙伴说话（这个游戏里只有伙伴会自己说话，NPC 和怪物不会，所以没做「屏蔽 NPC/怪物白字」）。
+  - 提醒：Boss 进入视野时在聊天框提示名字和坐标；附近地上出现高级/稀世物品（碎片按它所属的物品算）时提示。每个只提示一次，换地图后重新算。
+  - 操作：免助跑（按住右键直接跑）；「小退（回到选人）」按钮（和退出窗口一样，战斗后 10 秒内不行）；「画面与按键设置」按钮打开游戏设置（分辨率、全屏、缩放、帧率、按键都在那里）。
+  - 顺带修的老问题：程序收到不认识的包编号（比如老客户端连新服务器）以前会直接断线，现在跳过这个包继续。
+  - 文件：`Client/Envir/Assist.cs`（设置、规则、提醒、显血数字）、`Client/Scenes/Views/AssistDialog.cs`（窗口）；改动 `BuffDialog`、`MapControl`（光照、跑步）、`MonsterObject`/`PlayerObject`（显血）、`MapObject`、`ItemObject`、`CConnection`、`MenuDialog`、`KeyBindInfo`、`CEnvir`；服务端 `Config.cs`（`[Assist]`）、`SEnvir.cs`、`PlayerObject.cs`（观战）、`ConfigEndpoints.cs`；`LibraryCore/Network/Packet.cs`、`BaseConnection.cs`、`ServerPackets.cs`。
+  - **等你实测**：进游戏按 Home 或菜单里的「大补帖」，看窗口和各项效果（这台机器上没开游戏画面看，原因见进度日志）。
+- [ ] **P6-2 ② 保护**：血量低于设定的百分比时自动用回城卷 / 随机卷或小退；把现有的自动喝药放进来。
+- [ ] **P6-3 ③ 职业辅助**：自动魔法盾、自动烈火/翔空/莲月、道士自动换符换毒、自动 buff、定时技能。
+- [ ] **P6-4 ④ 聊天与统计**：自动回复私聊、来消息提示音、挂机统计（每分钟经验/金币/杀怪）。
+
 ## 风险与待决事项
 
 1. **测试数据**：自动化测试用 SeedTestDatabase 生成的测试库；联调需要的真实数据需要你从分支的网盘或 QQ 群获取（上游数据格式和分支是否兼容，见 P2 前的评估）。
@@ -628,6 +650,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-27 | P6-1 大补帖 ① 常用（你定：四块按顺序做，服务器能控制，显示类默认开、自动类默认关） | 见阶段 6。Home 键或游戏菜单打开；设置按服务器+角色保存；服务器 `[Assist]` 四个开关，后台改了在线玩家马上收到；数字显血、怪物血条常显、Buff 剩余时间、免蜡烛、屏蔽伙伴说话、Boss 和好东西提醒、免助跑、小退按钮、游戏设置按钮；顺带：收到不认识的包编号不再断线 | T-WEB 874（+4：进游戏收到开关——常用开、其它关；设置页有大补帖四个开关；改开关在线玩家马上收到；改回来也收到；设置组数 14→15）；T-PLAT 63（+10：默认设置、改了马上存且每个角色一个文件、覆盖旧文件不留临时文件、别的角色互不影响、重新进游戏读回、服务器没允许前都不生效、允许后只有勾了的生效、服务器关掉马上停、观战时不存、坏文件用默认）；T-ITEM 6741（+2：新包排最后、不认识的包编号被跳过且后面的包照常读）；T-BUILD 0 错误（含客户端）；T-DISP 23、T-FORK 45、T-PORT 20、T-WIN 42、T-EDIT 65。挂机"走到怪旁边再打"第一次跑偶发失败（以前 50 次里有 4 次，怪刚好在旁边），重跑通过。**没开游戏画面看**：客户端连上服务器会更新自己的数据文件，在这台机器上开会改到你的真实客户端，所以等你实测。独立审查：屏蔽 NPC/怪物白字没效果（这个游戏只有伙伴会说话，改成屏蔽伙伴说话）、进游戏时视野里已有的 Boss/好东西不提醒（开关包改到发地图上的东西之前）、换服务器开关会残留（每次连接先清空）、Buff 时间文字太矮会被切（加高）、菜单第 8 个按钮可能超出背景图（重排，最后一个按钮的底边和原来一样）、老客户端收到新包编号会断线（改成跳过）、碎片物品提醒用错名字（按地上显示的物品）、观战时改设置会写进上一个角色的文件（观战不存）、显血数字每帧拼字符串和建标签（改成每个对象一个标签，变了才更新）——都已改；"开关管不住改过的客户端"写进了说明 |
 | 2026-12-27 | P5-20 玩家自己的设置 | 见 P5-20。角色页可看/改快捷栏、自动喝药（离线才能改）、伙伴拾取过滤和自动拾取过滤（在线立即生效）；账号页可看/取消商城收藏；客户端收到伙伴过滤会刷新设置窗口 | T-WEB 870（+13：物品搜索按类型/只列可自动喝的、机器人设的快捷栏和自动喝药显示出来、在线时改这两项被拒、离线设自动喝药、不能自动喝的物品/格子越界/负数/超过 50000/空格子拒绝、清空、伙伴过滤在线改且客户端收到、未知职业和玩家窗口里没有的类型拒绝、拾取过滤在线改且客户端收到、未知物品拒绝、商城收藏列出、取消后客户端收到且再取消 404）；T-BUILD 0 错误（含客户端）、T-ITEM 6739、T-DISP 23、T-FORK 45、T-PORT 20。截图（1440×900、1024×720）：自动喝药表格不挤、无横向滚动；第一版药水搜索框显示成文字、每行太高，已改成表格。独立审查：自动喝药按物品类型判断（应按数据的"可自动喝药"，和客户端一致，已改）、伙伴/拾取过滤能存玩家窗口里看不到的类型（已限制成和客户端一样）、HP/MP 没有客户端的 50000 上限（已加）、药水框打字没选建议会被当成清空（改为提示）、快捷栏"这一件"包括了仓库里的（改为只看背包）、伙伴职业过滤说明不准（已改）、测试依赖账号原来没有收藏（已改）——都已改 |
 | 2026-12-27 | P5-19 ② 每日万事通；弹窗布局 | 见 P5-19 ②。每日万事通新功能默认关：任务页一键安装（比奇放 NPC + 20 件分星级的每日任务），设置面板管开关/次数/星级权重/任务池，玩家在 NPC 那领取、一次一件、每天上限、等级任务做完会重复给。用户反馈"新建活动、新建事件等弹窗左边贴边、有没有被遮挡"：原因是活动/事件/任务编辑器是普通 div，弹窗只给 .panel 加了内边距，字段离边 1px；事件编辑器里应隐藏的字段被 `.act-cell{display:flex}` 盖过 `[hidden]` 还显示；保存按钮被圆角裁掉。改成弹窗里所有内容统一内边距、全局 `[hidden]` 生效、保存栏钉在弹窗底部；任务页两个任务包之间加分隔 | T-WEB 857（+15：每日设置默认关、安装放 NPC 和 20 件、任务池锁住且交给本 NPC、设置检查 4 种、空任务行拒绝、机器人看到 NPC、关闭时不给、领到 20 级任务带星级、一次一件、不能照常接、交任务、一天 5 件里 4 件各一次第 5 件重复、第 6 次拒绝、两个任务包中文齐全）；T-BUILD 0 错误、T-ITEM 6739、T-DISP 23、T-FORK 45、T-PORT 20。弹窗截图（无头 Chrome，1440×900 和 1024×720）：改前活动/事件/任务编辑器贴边 1px，改后活动、事件、数据表、物品、账号、行会都不贴边、无横向溢出、保存栏完整。独立审查：任务池太少时每天凑不满 5 件且提示"过几天再来"（改为做完后重复给，提示改正）、领取不查任务自身的职业等条件（已查）、设置文件写失败后无法恢复（提示并可重装接回）、跨零点交任务不算次数（按完成日计）、空任务行 500、手改坏的设置文件、装别的包会丢面板未保存的修改——都已改 |
 | 2026-12-26 | P5-19 ① 城镇万事通 | 见 P5-19。任务页"万事通城镇任务"一键安装：10 个城镇各放一个万事通，31 个按等级段的收集/杀怪任务，报酬多选一；只用游戏已有的物品怪物地图，装后是普通任务、可在任务页改；热加载不重启；中文名进 zh-CN.json 和管理端名称表（生成工具也会保留自定义名称） | T-WEB 842（+12：任务包列表、未知包 404、安装 10 城 31 任务热加载、再装不重复、全部显示已装、中文齐全、比奇万事通在地图上、4 个任务含 1 个可重复、更新数据的客户端看得到、对话打开、接可重复任务、交任务选金币完成并得金币）；T-BUILD 0 错误、T-ITEM 6739、T-DISP 23、T-FORK 45、T-PORT 20。中途：测试机器人缺新任务的目标数据，读进度断线（测试模拟更新数据时补上任务目标）；新区域缺管理端中文名（名称表检查发现，已补）；webhook "关掉后不再发送"有时序竞争，测试改为先等 1.5 秒。独立审查：界面不显示热加载结果、拒绝原因被吞、可重复点、出错时编辑器没标未保存、安装中途停服 500、普通任务多一条重复条件、同名怪物取错——都已改 |

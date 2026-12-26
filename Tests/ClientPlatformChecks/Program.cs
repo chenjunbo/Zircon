@@ -260,5 +260,54 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     }
 }
 
+// P6-1 大补帖: settings per server and character, written whole (temporary file, then moved), a broken file gives defaults,
+// and nothing works until the server's rules allow it.
+{
+    string before = System.IO.Directory.GetCurrentDirectory();
+    string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ZirconAssistCheck-" + Guid.NewGuid().ToString("N"));
+    System.IO.Directory.CreateDirectory(dir);
+    try
+    {
+        System.IO.Directory.SetCurrentDirectory(dir);
+        Client.Envir.Assist.Load("Tester");
+        Check(!Client.Envir.Assist.Settings.HealthNumbers && Client.Envir.Assist.Settings.BuffTimes && Client.Envir.Assist.Settings.BossAlert,
+            "assist: a new character starts with the default settings");
+        Client.Envir.Assist.Set(s => { s.HealthNumbers = true; s.Bright = true; s.BossAlert = false; });
+        string[] files = System.IO.Directory.GetFiles(System.IO.Path.Combine(dir, "Assist"));
+        Check(files.Length == 1 && files[0].EndsWith("_Tester.json", StringComparison.Ordinal) && !files[0].EndsWith(".tmp"),
+            "assist: a change is saved at once, one file per server and character, no temporary file left" + (files.Length == 1 ? "" : " — " + string.Join(", ", files)));
+        Client.Envir.Assist.Set(s => s.GoodDropAlert = false);
+        string again = System.IO.File.ReadAllText(files[0]);
+        Check(again.Contains("\"GoodDropAlert\": false") && again.Contains("\"HealthNumbers\": true")
+              && System.IO.Directory.GetFiles(System.IO.Path.Combine(dir, "Assist")).Length == 1,
+            "assist: a second change replaces the file whole (both changes in it, no temporary file left)");
+        Client.Envir.Assist.Load("Other");
+        Check(!Client.Envir.Assist.Settings.HealthNumbers, "assist: another character has its own settings");
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.HealthNumbers && Client.Envir.Assist.Settings.Bright && !Client.Envir.Assist.Settings.BossAlert,
+            "assist: the character's settings are read back when it enters the game again");
+        Check(!Client.Envir.Assist.HealthNumbers && !Client.Envir.Assist.Bright,
+            "assist: nothing works before the server says the common options are allowed");
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
+        Check(Client.Envir.Assist.HealthNumbers && Client.Envir.Assist.Bright && !Client.Envir.Assist.BossAlert && !Client.Envir.Assist.NoRunUp,
+            "assist: with the server's yes, exactly the options the player ticked work");
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
+        Check(!Client.Envir.Assist.HealthNumbers, "assist: the server turning the common options off stops them at once");
+        Client.Envir.Assist.Load(null); // watching another player
+        Client.Envir.Assist.Set(s => s.HealthNumbers = false);
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.HealthNumbers, "assist: changes while watching someone are not saved into the last character's file");
+        System.IO.File.WriteAllText(files[0], "{ not json");
+        Client.Envir.Assist.Load("Tester");
+        Check(!Client.Envir.Assist.Settings.HealthNumbers && Client.Envir.Assist.Settings.BuffTimes, "assist: a broken settings file gives the defaults instead of an error");
+    }
+    finally
+    {
+        Client.Envir.Assist.SetRules(null);
+        System.IO.Directory.SetCurrentDirectory(before);
+        try { System.IO.Directory.Delete(dir, true); } catch { }
+    }
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

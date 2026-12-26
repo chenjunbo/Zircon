@@ -161,6 +161,7 @@ namespace Client.UserModels
         ConsignmentBox,
         CraftingBox,
         PickupFilterBox,
-        AutoHuntBox
+        AutoHuntBox,
+        AssistBox
     }
 }

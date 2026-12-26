@@ -31,6 +31,7 @@ namespace Client.Envir
             : base(client)
         {
             OnException += (o, e) => CEnvir.SaveException(e);
+            Assist.SetRules(null); // P6-1: a new connection, maybe another server: nothing until it says so
 
             UpdateTimeOut();
 
@@ -187,6 +188,7 @@ namespace Client.Envir
             GameScene.Game?.PickupFilterBox?.Update(p);
         }
         public void Process(S.ZZZCastSettings p) => CEnvir.FastFireMagic = p.FastFireMagic; // P2-18
+        public void Process(S.ZZZZAssistRules p) => Assist.SetRules(p); // P6-1
 
         public void Process(S.ZWeaponRefineLimit p)
         {
@@ -789,6 +791,7 @@ namespace Client.Envir
                         GameScene.Game.Companion = GameScene.Game.NPCCompanionStorageBox.Companions.FirstOrDefault(x => x.Index == p.StartInformation.Companion);
 
                         scene.User = new UserObject(p.StartInformation);
+                        Assist.Load(p.StartInformation.Name);
 
                         GameScene.Game.BuffBox.BuffsChanged();
                         GameScene.Game.ConfigBox.Observable = p.StartInformation.Observable;
@@ -818,6 +821,7 @@ namespace Client.Envir
             GameScene.Game.MapControl.InstanceInfo = Globals.InstanceInfoList.Binding.FirstOrDefault(x => x.Index == p.InstanceIndex);
 
             MapObject.User.NameChanged();
+            Assist.MapChanged();
         }
         public void Process(S.AutoPathChanged p)
         {
@@ -871,11 +875,11 @@ namespace Client.Envir
         }
         public void Process(S.ObjectItem p)
         {
-            new ItemObject(p);
+            Assist.ItemAppeared(new ItemObject(p));
         }
         public void Process(S.ObjectMonster p)
         {
-            new MonsterObject(p);
+            Assist.MonsterAppeared(new MonsterObject(p));
 
         }
         public void Process(S.ObjectNPC p)
@@ -2803,6 +2807,8 @@ namespace Client.Envir
         {
             if (GameScene.Game == null) return;
 
+            if (p.Type == MessageType.Normal && p.ObjectID > 0 && Assist.HideChatFrom(p.ObjectID)) return; // P6-1 大补帖
+
             if (!p.OverheadOnly)
             {
                 GameScene.Game.ReceiveChat(p.Text, p.Type, p.LinkedItems);
@@ -3641,6 +3647,7 @@ namespace Client.Envir
         public void Process(S.StartObserver p)
         {
             CEnvir.FillStorage(p.Items, true);
+            Assist.Load(null); // P6-1: watching someone: settings for this session only, not saved to the last character's file
 
             int index = 0;
             RankInfo selectedRank = null;

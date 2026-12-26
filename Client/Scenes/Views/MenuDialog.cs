@@ -12,7 +12,7 @@ namespace Client.Scenes.Views
         public DXLabel TitleLabel;
 
         public DXButton CloseButton;
-        public DXButton SettingsButton, HelpButton, GuildButton, StorageButton, RankingButton, CompanionButton, LeaveButton;
+        public DXButton SettingsButton, HelpButton, GuildButton, StorageButton, RankingButton, CompanionButton, AssistButton, LeaveButton;
 
         public WindowSetting Settings;
         public WindowType Type => WindowType.MenuBox;
@@ -179,6 +179,22 @@ namespace Client.Scenes.Views
                 Hint = string.Format(CEnvir.Language.MenuDialogLeaveButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.ExitGameWindow)),
             };
             LeaveButton.MouseClick += (o, e) => GameScene.Game.ExitBox.Visible = true;
+
+            // P6-1 大补帖: also here, for keyboards without a Home key (most Mac laptops). Eight buttons 26 apart from 38:
+            // the last one ends where the seventh used to (220), so it stays inside the background picture.
+            AssistButton = new DXButton
+            {
+                Size = new Size(100, DefaultHeight),
+                LabelStyle = ButtonLabelStyle.Gold,
+                Parent = this,
+                Label = { Text = Assist.Text("大补帖", "Assist") },
+                Hint = Assist.Text("大补帖 [{0}]", "Assist [{0}]").Replace("{0}", CEnvir.GetKeyBindLabel(KeyBindAction.AssistWindow)),
+            };
+            AssistButton.MouseClick += (o, e) => GameScene.Game.AssistBox.Visible = !GameScene.Game.AssistBox.Visible;
+
+            DXButton[] column = { SettingsButton, HelpButton, GuildButton, StorageButton, RankingButton, CompanionButton, AssistButton, LeaveButton };
+            for (int i = 0; i < column.Length; i++)
+                column[i].Location = new Point(26, 38 + i * 26);
         }
 
         #region IDisposable

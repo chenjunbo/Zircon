@@ -1331,7 +1331,7 @@ namespace Client.Scenes.Views
         {
             int steps = 1;
 
-            if (GameScene.Game.CanRun && CEnvir.Now >= User.NextRunTime && User.BagWeight <= User.Stats[Stat.BagWeight] && User.WearWeight <= User.Stats[Stat.WearWeight])
+            if ((GameScene.Game.CanRun || Assist.NoRunUp) && CEnvir.Now >= User.NextRunTime && User.BagWeight <= User.Stats[Stat.BagWeight] && User.WearWeight <= User.Stats[Stat.WearWeight])
             {
                 steps++;
                 if (User.Horse != HorseType.None)
@@ -1996,6 +1996,9 @@ namespace Client.Scenes.Views
                         Visible = true;
                         break;
                 }
+
+                if (Assist.Bright) // P6-1 大补帖 免蜡烛: always as light as day
+                    BackColour = Color.FromArgb(255, 255, 255);
 
                 if (MapObject.User != null && (MapObject.User.Poison & PoisonType.Abyss) == PoisonType.Abyss)
                 {

@@ -19,6 +19,8 @@ namespace Client.Models
         public override bool Blocking => false;
 
         public ClientUserItem Item;
+        /// <summary>The item the ground shows: for a part, the item it is part of (its name and colour).</summary>
+        public ItemInfo ShownInfo;
         public MirLibrary BodyLibrary;
         public Color LabelBackColour = Color.FromArgb(30, 0, 24, 48);
         private ItemInfo appearanceInfo;
@@ -42,6 +44,7 @@ namespace Client.Models
             Item = info.Item;
 
             ItemInfo itemInfo = ResolveAppearanceInfo(Item.AddedStats[Stat.ItemIndex]);
+            ShownInfo = itemInfo;
 
             if (info.Item.Info.ItemEffect == ItemEffect.ItemPart)
             {

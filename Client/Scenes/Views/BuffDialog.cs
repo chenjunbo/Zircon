@@ -1,4 +1,5 @@
 ﻿using Client.Controls;
+using Client.Envir;
 using Client.Models;
 using Client.UserModels;
 using Library;
@@ -15,6 +16,9 @@ namespace Client.Scenes.Views
     {
         #region Properties
         private Dictionary<ClientBuffInfo, DXImageControl> Icons = new Dictionary<ClientBuffInfo, DXImageControl>();
+        /// <summary>P6-1 大补帖: time left under each icon.</summary>
+        private Dictionary<ClientBuffInfo, DXLabel> TimeLabels = new Dictionary<ClientBuffInfo, DXLabel>();
+        private int RowHeight => Assist.BuffTimes ? 40 : 27;
 
         public override WindowType Type => WindowType.BuffBox;
         public override bool CustomSize => false;
@@ -40,6 +44,11 @@ namespace Client.Scenes.Views
                 control.Dispose();
 
             Icons.Clear();
+
+            foreach (DXLabel label in TimeLabels.Values)
+                label.Dispose();
+
+            TimeLabels.Clear();
 
             List<ClientBuffInfo> buffs = MapObject.User.Buffs.ToList();
 
@@ -70,7 +79,7 @@ namespace Client.Scenes.Views
 
             buffs.Sort((x1, x2) => x2.RemainingTime.CompareTo(x1.RemainingTime));
 
-            Size = new Size(3 + Math.Min(6, Math.Max(1, buffs.Count)) * 27, 3 + Math.Max(1, 1 + (buffs.Count - 1) / 6) * 27);
+            Size = new Size(3 + Math.Min(6, Math.Max(1, buffs.Count)) * 27, 3 + Math.Max(1, 1 + (buffs.Count - 1) / 6) * RowHeight);
 
             foreach (ClientBuffInfo buff in buffs)
             {
@@ -266,8 +275,33 @@ namespace Client.Scenes.Views
             }
 
             for (int i = 0; i < buffs.Count; i++)
-                Icons[buffs[i]].Location = new Point(3 + (i % 6) * 27, 3 + (i / 6) * 27);
+                Icons[buffs[i]].Location = new Point(3 + (i % 6) * 27, 3 + (i / 6) * RowHeight);
+
+            if (!Assist.BuffTimes) return;
+
+            for (int i = 0; i < buffs.Count; i++)
+            {
+                if (buffs[i].RemainingTime == TimeSpan.MaxValue) continue;
+
+                TimeLabels[buffs[i]] = new DXLabel
+                {
+                    Parent = this,
+                    AutoSize = false,
+                    Size = new Size(27, 14),
+                    Location = new Point(1 + (i % 6) * 27, 3 + (i / 6) * RowHeight + 24),
+                    DrawFormat = TextFormatFlags.HorizontalCenter,
+                    ForeColour = Color.White,
+                    Outline = true,
+                    OutlineColour = Color.Black,
+                    IsControl = false,
+                    Font = new Font(Config.FontName, CEnvir.FontSize(7F)),
+                };
+            }
         }
+
+        /// <summary>Short time left: 1h, 12m, 45s.</summary>
+        private static string Short(TimeSpan time) =>
+            time.TotalHours >= 1 ? $"{(int)time.TotalHours}h" : time.TotalMinutes >= 1 ? $"{(int)time.TotalMinutes}m" : $"{Math.Max(0, (int)time.TotalSeconds)}s";
 
         private string GetBuffHint(ClientBuffInfo buff)
         {
@@ -497,6 +531,12 @@ namespace Client.Scenes.Views
         public override void Process()
         {
             base.Process();
+
+            foreach (KeyValuePair<ClientBuffInfo, DXLabel> pair in TimeLabels)
+            {
+                string text = Short(pair.Key.RemainingTime);
+                if (pair.Value.Text != text) pair.Value.Text = text;
+            }
 
             foreach (KeyValuePair<ClientBuffInfo, DXImageControl> pair in Icons)
             {

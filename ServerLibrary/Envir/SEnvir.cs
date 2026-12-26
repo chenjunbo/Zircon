@@ -4157,6 +4157,7 @@ namespace Server.Envir
                 }
 
                 PlayerObject player = new PlayerObject(character, con);
+                con.Enqueue(AssistRulesPacket()); // P6-1: before the game starts, so the objects already in view are checked with the rules
                 player.StartGame();
                 con.Enqueue(WeaponRefineLimitPacket()); // decision 15
                 con.Enqueue(CastSettingsPacket()); // P2-18
@@ -4411,6 +4412,20 @@ namespace Server.Envir
         public static S.ZWeaponRefineLimit WeaponRefineLimitPacket() => new() { Cap = Config.WeaponRefineCap, RarityStep = Config.WeaponRefineCapRarityStep };
 
         public static S.ZZZCastSettings CastSettingsPacket() => new() { FastFireMagic = Config.FastFireMagic };
+
+        /// <summary>P6-1 大补帖: which assist groups players may use.</summary>
+        public static S.ZZZZAssistRules AssistRulesPacket() => new()
+        {
+            Display = Config.AssistDisplay, Protect = Config.AssistProtect,
+            ClassSkills = Config.AssistClassSkills, AutoReply = Config.AssistAutoReply,
+        };
+
+        public static void BroadcastAssistRules()
+        {
+            foreach (SConnection con in Connections)
+                if (con.Stage == GameStage.Game || con.Stage == GameStage.Observer)
+                    con.Enqueue(AssistRulesPacket());
+        }
 
         /// <summary>P2-18: tells every player in the game the changed cast settings.</summary>
         public static void BroadcastCastSettings()

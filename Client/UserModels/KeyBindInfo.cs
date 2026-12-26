@@ -335,6 +335,9 @@ namespace Client.UserModels
         MenuWindow,
 
         [Description("Help Window")]
-        HelpWindow
+        HelpWindow,
+
+        [Description("Assist Window (大补帖)")]
+        AssistWindow
     }
 }

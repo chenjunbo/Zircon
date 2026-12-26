@@ -315,6 +315,16 @@ Check(reloadedMove.Character?.Index == characterIndex && reloadedMove.Account ==
     Check(keepsOthers, "packet order: one packet more or less never reorders the others");
     int cLogin = all.IndexOf(typeof(C.Login)), sLogin = all.IndexOf(typeof(Library.Network.ServerPackets.Login));
     Check(cLogin >= 0 && sLogin == cLogin + 1, $"packet order: C.Login ({cLogin}) comes right before S.Login ({sLogin})");
+    // P6-1: the newest packet comes last, so every older one keeps its number; a number this program does not know
+    // (from a newer program) is skipped and the packets after it are still read.
+    Check(all.Last() == typeof(Library.Network.ServerPackets.ZZZZAssistRules) && !all.Contains(typeof(UnknownPacket)),
+        $"packet order: the assist rules packet is the last one ({all.Last().Name}) and the skip marker has no number");
+    byte[] unknown = { 6, 0, 0, 0, (byte)(all.Count & 0xFF), (byte)(all.Count >> 8) };
+    byte[] known = new Library.Network.ServerPackets.ZZZZAssistRules { Display = true, Protect = true }.GetPacketBytes();
+    Packet first = Packet.ReceivePacket(unknown.Concat(known).ToArray(), out byte[] afterUnknown);
+    Packet second = Packet.ReceivePacket(afterUnknown, out byte[] left);
+    Check(first is UnknownPacket && second is Library.Network.ServerPackets.ZZZZAssistRules r && r.Display && r.Protect && left.Length == 0,
+        "packet reading: an unknown packet number is skipped (not a disconnect) and the next packet is read whole");
 }
 
 Console.WriteLine($"Passed {checks} item packet regression checks. Disposable database: {root}");

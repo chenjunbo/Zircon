@@ -1166,6 +1166,10 @@ namespace Client.Envir
                     bind.Key1 = Keys.F;
                     bind.Control1 = true;
                     break;
+                case KeyBindAction.AssistWindow: // P6-1 大补帖
+                    bind.Category = "Windows";
+                    bind.Key1 = Keys.Home;
+                    break;
             }
         }
 

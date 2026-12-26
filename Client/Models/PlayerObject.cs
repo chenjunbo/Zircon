@@ -1419,6 +1419,10 @@ namespace Client.Models
 
                 library.Draw(80, DrawX, DrawY - 55, Color.White, false, 1F, ImageType.Image);
                 library.Draw(79, DrawX + 1, DrawY - 55 + 1, color, new Rectangle(0, 0, (int)(size.Width * percent), size.Height), 1F, ImageType.Image);
+
+                if (Assist.HealthNumbers) // P6-1 大补帖
+                    Assist.DrawHealthText(this, DrawX + library.GetSize(80).Width / 2, DrawY - 59 - (this == User && User.Buffs.Any(x => x.Type == BuffType.SuperiorMagicShield) ? 4 : 0),
+                        data.Health, data.MaxHealth);
             }
 
             if (data.MaxMana > 0)

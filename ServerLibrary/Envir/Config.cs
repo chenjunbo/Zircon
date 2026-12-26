@@ -258,6 +258,17 @@ namespace Server.Envir
         public static int FishPointFailureRewardMin { get; set; } = 0;
         public static int FishPointFailureRewardMax { get; set; } = 5;
 
+        [ConfigSection("Assist")]
+        /// <summary>P6-1 大补帖 ① 常用: players may use the assist's display options (health numbers, buff times, always light,
+        /// hiding companion chatter, boss and drop alerts, running without the first walking step). Sent to clients at once.</summary>
+        public static bool AssistDisplay { get; set; } = true;
+        /// <summary>② 保护: the assist may use town/random teleport scrolls or log out when health is low. Off by default.</summary>
+        public static bool AssistProtect { get; set; } = false;
+        /// <summary>③ 职业辅助: the assist may cast buffs and skills for the player (magic shield, flaming sword, amulets...). Off by default.</summary>
+        public static bool AssistClassSkills { get; set; } = false;
+        /// <summary>④ 聊天: the assist may answer whispers and shout by itself. Off by default.</summary>
+        public static bool AssistAutoReply { get; set; } = false;
+
         [ConfigSection("ClientData")]
         /// <summary>Decision 12 ③: after a save, clients in the game load the new rows at once (new items, monsters,
         /// NPCs, maps become visible to them without logging in again). Changed values still apply from the next login.

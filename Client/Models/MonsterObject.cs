@@ -3149,7 +3149,7 @@ namespace Client.Models
         }
         public override void DrawHealth()
         {
-            if (!Config.ShowMonsterHealth || ((CEnvir.Now > DrawHealthTime || !Visible) && PetOwner != User.Name)) return;
+            if (!Config.ShowMonsterHealth || ((CEnvir.Now > DrawHealthTime || !Visible) && PetOwner != User.Name && !(Visible && !Dead && Assist.MonsterBarsAlways))) return;
 
             if (MonsterInfo.AI < 0) return;
 
@@ -3172,6 +3172,9 @@ namespace Client.Models
 
             library.Draw(80, DrawX, DrawY - 55, Color.White, false, 1F, ImageType.Image);
             library.Draw(79, DrawX + 1, DrawY - 55 + 1, color, new Rectangle(0, 0, (int)(size.Width * percent), size.Height), 1F, ImageType.Image);
+
+            if (Assist.HealthNumbers) // P6-1 大补帖
+                Assist.DrawHealthText(this, DrawX + library.GetSize(80).Width / 2, DrawY - 55, data.Health, data.MaxHealth);
         }
 
         public override void DrawBlend()

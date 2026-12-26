@@ -1189,6 +1189,7 @@ namespace Server.Models
             con.Observed = Connection;
             Connection.Observers.Add(con);
 
+            con.Enqueue(SEnvir.AssistRulesPacket()); // P6-1
             con.Enqueue(new S.StartObserver
             {
                 StartInformation = GetStartInformation(true),
