@@ -5141,7 +5141,12 @@ namespace Client.Envir
 
         public void Process(S.SendCompanionFilters p)
         {
-
+            // The saved filters (after the player's own save, or changed by the web admin, P5-20).
+            if (GameScene.Game?.User == null) return;
+            GameScene.Game.User.FiltersClass = string.Join(",", p.FilterClass ?? new List<MirClass>());
+            GameScene.Game.User.FiltersRarity = string.Join(",", p.FilterRarity ?? new List<Rarity>());
+            GameScene.Game.User.FiltersItemType = string.Join(",", p.FilterItemType ?? new List<ItemType>());
+            GameScene.Game.CompanionBox?.RefreshFilter();
         }
 
         public void Process(S.BundleOpen p)

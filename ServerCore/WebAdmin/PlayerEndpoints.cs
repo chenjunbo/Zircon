@@ -50,7 +50,7 @@ namespace Server.WebAdmin
 
             var lookup = app.MapGroup("/api/lookup").RequireAuthorization();
             lookup.MapGet("/maps", (string q) => GameThread.Run(() => LookupMaps(q)));
-            lookup.MapGet("/items", (string q) => GameThread.Run(() => LookupItems(q)));
+            lookup.MapGet("/items", (string q, string type, bool? autopot) => GameThread.Run(() => LookupItems(q, type, autopot == true)));
             lookup.MapGet("/monsters", (string q) => GameThread.Run(() => LookupMonsters(q)));
             lookup.MapGet("/magics", (string q) => GameThread.Run(() => LookupMagics(q)));
         }
@@ -387,12 +387,14 @@ namespace Server.WebAdmin
                 .Select(m => new { index = m.Index, name = m.Name, magic = m.Magic.ToString(), @class = m.RequiredClass.ToString(), school = m.School.ToString() }).ToList());
         }
 
-        private static IResult LookupItems(string q)
+        private static IResult LookupItems(string q, string type = null, bool autopot = false)
         {
             string term = q?.Trim() ?? "";
             if (term.Length < 1) return Results.Ok(Array.Empty<object>());
+            // type: only items of this ItemType (e.g. Consumable for potions).
+            ItemType? only = Enum.TryParse(type, out ItemType t) ? t : null;
             var items = SEnvir.ItemInfoList.Binding
-                .Where(i => WebNames.Matches("item", i.ItemName, term))
+                .Where(i => (only == null || i.ItemType == only) && (!autopot || i.CanAutoPot) && WebNames.Matches("item", i.ItemName, term))
                 .OrderBy(i => i.ItemName.Length).ThenBy(i => i.ItemName).Take(30)
                 .Select(i => new { index = i.Index, name = i.ItemName, type = i.ItemType.ToString(), stack = i.StackSize, currency = SEnvir.IsCurrencyItem(i) })
                 .ToList();

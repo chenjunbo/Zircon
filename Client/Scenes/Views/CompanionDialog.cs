@@ -1016,44 +1016,17 @@ namespace Client.Scenes.Views
 
         public void RefreshFilter()
         {
-            if (GameScene.Game.User.FiltersClass != String.Empty)
+            // Ticks exactly what is saved (the web admin can change the filters while the player is online, P5-20).
+            static void Tick<T>(string saved, Dictionary<T, DXCheckBox> boxes)
             {
-                List<string> list = GameScene.Game.User.FiltersClass.Split(',').ToList();
-                foreach (KeyValuePair<MirClass, DXCheckBox> pair in FilterClass)
-                {
-                    string result = list.Find(x => x == pair.Key.ToString());
-                    if (result != null)
-                    {
-                        pair.Value.Checked = true;
-                    }
-                }
+                var list = (saved ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries);
+                foreach (KeyValuePair<T, DXCheckBox> pair in boxes)
+                    pair.Value.Checked = list.Contains(pair.Key.ToString());
             }
 
-            if (GameScene.Game.User.FiltersRarity != String.Empty)
-            {
-                List<string> list = GameScene.Game.User.FiltersRarity.Split(',').ToList();
-                foreach (KeyValuePair<Rarity, DXCheckBox> pair in FilterRarity)
-                {
-                    string result = list.Find(x => x == pair.Key.ToString());
-                    if (result != null)
-                    {
-                        pair.Value.Checked = true;
-                    }
-                }
-            }
-
-            if (GameScene.Game.User.FiltersItemType != String.Empty)
-            {
-                List<string> list = GameScene.Game.User.FiltersItemType.Split(',').ToList();
-                foreach (KeyValuePair<ItemType, DXCheckBox> pair in FilterType)
-                {
-                    string result = list.Find(x => x == pair.Key.ToString());
-                    if (result != null)
-                    {
-                        pair.Value.Checked = true;
-                    }
-                }
-            }
+            Tick(GameScene.Game.User.FiltersClass, FilterClass);
+            Tick(GameScene.Game.User.FiltersRarity, FilterRarity);
+            Tick(GameScene.Game.User.FiltersItemType, FilterType);
         }
 
         #endregion

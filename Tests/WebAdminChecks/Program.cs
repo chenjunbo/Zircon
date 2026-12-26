@@ -1993,6 +1993,13 @@ async Task RunGameChecks(TestServer server)
         var r = await PostJson(http, path, token, body);
         return (r.StatusCode, r.StatusCode == HttpStatusCode.NoContent ? default : await ReadJson(r));
     }
+    async Task<(HttpStatusCode Status, JsonElement Body)> Put(string path, object body)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body) };
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        var r = await http.SendAsync(req);
+        return (r.StatusCode, await ReadJson(r));
+    }
     async Task<JsonElement> Me() => (await ReadJson(await Get(http, "api/players", token))).GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GameCharacter);
 
     var players = await ReadJson(await Get(http, "api/players", token));
@@ -2328,6 +2335,80 @@ async Task RunGameChecks(TestServer server)
             S.BuffRemove? buffGone = null;
             try { buffGone = await bot.WaitAsync<S.BuffRemove>(null, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
             Check(onDel.Status == HttpStatusCode.OK && buffGone != null, "and removing it there takes it off in the game");
+        }
+        // P5-20: the player's own settings: belt, auto-potions (out of the game only), companion and pickup filters (live), store favourites.
+        {
+            int mateIdx = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+            var potions = await ReadJson(await Get(http, "api/lookup/items?q=Potion&type=Consumable", token));
+            var autoPots = await ReadJson(await Get(http, "api/lookup/items?q=Potion&autopot=true", token));
+            int potion = autoPots.EnumerateArray().First().GetProperty("index").GetInt32();
+            Check(autoPots.GetArrayLength() > 0 && (await Get(http, "api/lookup/items?q=Potion", token)).StatusCode == HttpStatusCode.OK,
+                "the item lookup can list only auto-potion items, and still works without the filters");
+            var anyItems = await ReadJson(await Get(http, "api/lookup/items?q=Sword", token));
+            int notPotion = anyItems.EnumerateArray().First(i => i.GetProperty("type").GetString() != "Consumable").GetProperty("index").GetInt32();
+            Check(potions.EnumerateArray().All(i => i.GetProperty("type").GetString() == "Consumable"), "the item lookup can be narrowed to one item type (potions)");
+            bot.Send(new C.BeltLinkChanged { Slot = 0, LinkIndex = potion });
+            bot.Send(new C.AutoPotionLinkChanged { Slot = 0, LinkIndex = potion, Health = 120, Mana = 0, Enabled = true });
+            await Task.Delay(500);
+            var mine = await ReadJson(await Get(http, $"api/characters/{pi}/settings", token));
+            Check(mine.GetProperty("online").GetBoolean() && mine.GetProperty("belt").EnumerateArray().Any(b => b.GetProperty("slot").GetInt32() == 0 && b.GetProperty("item").GetProperty("index").GetInt32() == potion)
+                  && mine.GetProperty("autoPotions").EnumerateArray().Any(a => a.GetProperty("slot").GetInt32() == 0 && a.GetProperty("health").GetInt32() == 120 && a.GetProperty("enabled").GetBoolean()),
+                "the settings show the belt slot and auto-potion the player set in the game");
+            Check((await Post($"api/characters/{pi}/belt/0/clear", new { })).Status == HttpStatusCode.Conflict
+                  && (await Put($"api/characters/{pi}/auto-potions/0", new { item = potion, health = 50, mana = 0, enabled = false })).Status == HttpStatusCode.Conflict,
+                "while the character is in the game its belt and auto-potions are refused (the client keeps them)");
+            var offAuto = await Put($"api/characters/{mateIdx}/auto-potions/2", new { item = potion, health = 300, mana = 40, enabled = true });
+            Check(offAuto.Status == HttpStatusCode.OK && offAuto.Body.GetProperty("autoPotions").EnumerateArray().Any(a => a.GetProperty("slot").GetInt32() == 2 && a.GetProperty("health").GetInt32() == 300 && a.GetProperty("mana").GetInt32() == 40),
+                "an offline character's auto-potion slot is set");
+            Check((await Put($"api/characters/{mateIdx}/auto-potions/2", new { item = notPotion, health = 1, mana = 1, enabled = true })).Status == HttpStatusCode.BadRequest
+                  && (await Put($"api/characters/{mateIdx}/auto-potions/99", new { item = potion, health = 1, mana = 1, enabled = true })).Status == HttpStatusCode.BadRequest
+                  && (await Put($"api/characters/{mateIdx}/auto-potions/1", new { item = potion, health = -1, mana = 0, enabled = true })).Status == HttpStatusCode.BadRequest
+                  && (await Put($"api/characters/{mateIdx}/auto-potions/1", new { item = potion, health = 60000, mana = 0, enabled = true })).Status == HttpStatusCode.BadRequest
+                  && (await Post($"api/characters/{mateIdx}/belt/5/clear", new { })).Status == HttpStatusCode.NotFound,
+                "auto-potions refuse what is not an auto-potion item, a slot out of range, a negative HP and one above 50000 (the client's limit); clearing an empty belt slot is 404");
+            var offClear = await Put($"api/characters/{mateIdx}/auto-potions/2", new { item = 0, health = 0, mana = 0, enabled = false });
+            Check(offClear.Status == HttpStatusCode.OK && !offClear.Body.GetProperty("autoPotions").EnumerateArray().Any(a => a.GetProperty("slot").GetInt32() == 2 && a.GetProperty("item").ValueKind != JsonValueKind.Null),
+                "and the slot is emptied again");
+
+            bot.Drain<S.SendCompanionFilters>();
+            var cf = await Put($"api/characters/{pi}/companion-filter", new { classes = new[] { "Warrior" }, rarities = new[] { "Common", "Superior" }, itemTypes = new[] { "Weapon" } });
+            S.SendCompanionFilters? cfPkt = null;
+            try { cfPkt = await bot.WaitAsync<S.SendCompanionFilters>(null, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+            Check(cf.Status == HttpStatusCode.OK && cf.Body.GetProperty("companionFilter").GetProperty("rarities").GetArrayLength() == 2
+                  && cfPkt != null && cfPkt.FilterClass.SequenceEqual(new[] { MirClass.Warrior }) && cfPkt.FilterItemType.SequenceEqual(new[] { ItemType.Weapon }),
+                "the companion filter changes while online and the client is told");
+            Check((await Put($"api/characters/{pi}/companion-filter", new { classes = new[] { "Nope" }, rarities = new string[0], itemTypes = new string[0] })).Status == HttpStatusCode.BadRequest
+                  && (await Put($"api/characters/{pi}/companion-filter", new { classes = new string[0], rarities = new string[0], itemTypes = new[] { "Consumable" } })).Status == HttpStatusCode.BadRequest
+                  && !cf.Body.GetProperty("choices").GetProperty("companionTypes").EnumerateArray().Any(x => x.GetString() == "Consumable"),
+                "the companion filter refuses an unknown class and a type the player's window does not show (consumables)");
+            await Put($"api/characters/{pi}/companion-filter", new { classes = new string[0], rarities = new string[0], itemTypes = new string[0] });
+
+            bot.Drain<S.ZPickupFilter>();
+            var pf = await Put($"api/characters/{pi}/pickup-filter", new { autoPickup = false, types = new[] { "Consumable" }, rarities = new string[0], items = new[] { notPotion } });
+            S.ZPickupFilter? pfPkt = null;
+            try { pfPkt = await bot.WaitAsync<S.ZPickupFilter>(null, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+            Check(pf.Status == HttpStatusCode.OK && pfPkt != null && pfPkt.SkipTypes.SequenceEqual(new[] { ItemType.Consumable }) && pfPkt.SkipItems.SequenceEqual(new[] { notPotion })
+                  && pf.Body.GetProperty("pickupFilter").GetProperty("items")[0].GetProperty("name").GetString() != null,
+                "the pickup filter changes while online and the client is told");
+            Check((await Put($"api/characters/{pi}/pickup-filter", new { autoPickup = false, types = new string[0], rarities = new string[0], items = new[] { 99999999 } })).Status == HttpStatusCode.BadRequest,
+                "an unknown item in the pickup filter is refused");
+            await Put($"api/characters/{pi}/pickup-filter", new { autoPickup = false, types = new string[0], rarities = new string[0], items = new int[0] });
+
+            int account = (await ReadJson(await Get(http, "api/players", token))).GetProperty("items").EnumerateArray().First(p => p.GetProperty("index").GetInt32() == pi).GetProperty("accountIndex").GetInt32();
+            int store = (await ReadJson(await Get(http, "api/db/StoreInfo?pageSize=50", token))).GetProperty("items").EnumerateArray()
+                .First(r => r.GetProperty("Item").ValueKind == JsonValueKind.Object).GetProperty("index").GetInt32();
+            int favsBefore = (await ReadJson(await Get(http, $"api/accounts/{account}/favourites", token))).GetProperty("favourites").GetArrayLength();
+            bot.Send(new C.GameStoreFavouriteToggle { Index = store });
+            await Task.Delay(500);
+            var favs = await ReadJson(await Get(http, $"api/accounts/{account}/favourites", token));
+            Check(favs.GetProperty("favourites").EnumerateArray().Any(f => f.GetProperty("store").GetInt32() == store), "the store favourite the player ticked is listed on the account");
+            bot.Drain<S.GameStoreFavouriteChanged>();
+            var unfav = await Post($"api/accounts/{account}/favourites/{store}/remove", new { });
+            S.GameStoreFavouriteChanged? favPkt = null;
+            try { favPkt = await bot.WaitAsync<S.GameStoreFavouriteChanged>(f => f.Index == store, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+            Check(unfav.Status == HttpStatusCode.OK && unfav.Body.GetProperty("favourites").GetArrayLength() == favsBefore && favPkt != null && !favPkt.Favourited
+                  && (await Post($"api/accounts/{account}/favourites/{store}/remove", new { })).Status == HttpStatusCode.NotFound,
+                "removing it tells the client; removing again is 404");
         }
         var heal = await Post($"api/players/{pi}/revive", new { });
         Check(heal.Status == HttpStatusCode.OK && heal.Body.GetProperty("state").GetProperty("hp").GetInt32() == heal.Body.GetProperty("state").GetProperty("maxHp").GetInt32(), "revive / heal: HP is full");

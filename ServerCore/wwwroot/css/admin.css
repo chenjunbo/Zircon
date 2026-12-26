@@ -411,3 +411,18 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 .star-weights .act-cell { min-width: 96px; flex: 0 0 96px; }
 .act-cell .db-check { height: 32px; display: flex; align-items: center; gap: 6px; }
 .pack-towns li.missing { border-style: dashed; color: var(--muted); }
+
+/* P5-20: the player's own settings (character page) */
+.settings-box { display: block; }
+.settings-box h4 { margin: 20px 0 8px; font-size: 13px; }
+.settings-box h3 + h4 { margin-top: 8px; }
+.settings-box > small { display: block; margin-top: 12px; }
+.settings-box .slot-no { align-self: center; min-width: 48px; }
+.settings-box .act-lookup .filter { width: 260px; }
+.settings-box > .act-lookup { display: inline-block; margin-top: 8px; }
+.tick-list { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; }
+.tick-list .db-check { white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 8px; padding: 2px 4px 2px 8px; }
+.auto-potions td { vertical-align: middle; }
+.auto-potions td:nth-child(2) .filter { width: 200px; }
+.auto-potions td:nth-child(3) .filter, .auto-potions td:nth-child(4) .filter { width: 80px; }

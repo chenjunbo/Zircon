@@ -8672,7 +8672,7 @@ namespace Server.Models
         private HashSet<int> PickupSkipItems = new();
         private DateTime NextAutoPickup;
 
-        private void LoadPickupFilter()
+        public void LoadPickupFilter()
         {
             PickupSkipTypes = PickupFilter.ParseTypes(Character.PickupSkipTypes).ToHashSet();
             PickupSkipRarities = PickupFilter.ParseRarities(Character.PickupSkipRarities).ToHashSet();

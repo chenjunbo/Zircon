@@ -180,6 +180,125 @@
     const buffRow = el('div', 'button-row'); buffRow.append(addBuff);
     bx.append(buffForm, buffRow, el('p', 'muted small', t(a.online ? 'ca.buffsOnline' : 'ca.buffsOffline')));
     container.appendChild(bx);
+
+    await settings(container, index, say, reload);
+  }
+
+  // P5-20: what the player set up: belt links, auto-potions, companion and auto-pickup filters.
+  async function settings(container, index, say, reload) {
+    let s;
+    try { s = await Api.get(base(index) + '/settings'); } catch (err) { container.appendChild(el('p', 'action-result error', Api.errorText(err))); return; }
+    const send = async (method, path, body, ok) => {
+      try { await Api[method](base(index) + path, body); await reload(ok); }
+      catch (err) { say(Api.errorText(err), true); }
+    };
+    const box = el('div', 'action-box wide settings-box');
+    box.appendChild(el('h3', null, t('cs.title')));
+
+    // Belt (F1-F10 style slots): what each slot uses; can be cleared while out of the game.
+    box.appendChild(el('h4', null, t('cs.belt')));
+    if (s.belt.length) {
+      const list = el('div', 'act-rows');
+      for (const b of s.belt) {
+        const line = el('div', 'act-row');
+        line.appendChild(el('span', null, t('cs.slot', { n: b.slot + 1 }) + ' · ' + (b.own ? Names.item(b.own.name) + ' ' + t('cs.thisOne') : b.item ? Names.item(b.item.name) : t('cs.gone'))));
+        const clear = button(t('cs.clear'), 'btn btn-small'); clear.disabled = s.online;
+        clear.addEventListener('click', () => send('post', '/belt/' + b.slot + '/clear', {}, t('cs.cleared')));
+        line.appendChild(clear);
+        list.appendChild(line);
+      }
+      box.appendChild(list);
+    } else box.appendChild(el('p', 'empty-line', t('cs.noBelt')));
+
+    // Auto-potions: each slot's potion, at what HP / MP, on or off.
+    box.appendChild(el('h4', null, t('cs.auto')));
+    const tw = el('div', 'table-wrap'); const tb = el('table', 'grid compact auto-potions');
+    const head = el('tr'); for (const k of ['cs.slotCol', 'cs.potion', 'cs.hp', 'cs.mp', 'cs.on', '']) head.appendChild(el('th', null, k ? t(k) : ''));
+    const thead = el('thead'); thead.appendChild(head); tb.appendChild(thead);
+    const tbody = el('tbody');
+    for (let slot = 0; slot < s.autoSlots; slot++) {
+      const a = s.autoPotions.find(x => x.slot === slot) || { slot, item: null, health: 0, mana: 0, enabled: false };
+      const pick = lookupInput('api/lookup/items?autopot=true', t('cs.potion'), r => '#' + r.index + ' ' + Names.item(r.name), r => r.name);
+      pick.input.value = a.item ? '#' + a.item.index + ' ' + Names.item(a.item.name) : '';
+      const hp = numInput(a.health, 0, s.maxPotion), mp = numInput(a.mana, 0, s.maxPotion);
+      hp.setAttribute('aria-label', t('cs.hp')); mp.setAttribute('aria-label', t('cs.mp'));
+      const on = el('input'); on.type = 'checkbox'; on.checked = a.enabled; on.setAttribute('aria-label', t('cs.on'));
+      const save = button(t('ud.save'), 'btn btn-small'); save.disabled = s.online;
+      save.addEventListener('click', () => {
+        const text = pick.input.value.trim(), m = /^#(\d+)/.exec(text);
+        if (text && !m) { say(t('cs.pickFromList'), true); return; } // typed but not chosen: not a clear
+        send('put', '/auto-potions/' + slot, { item: m ? Number(m[1]) : 0, health: Number(hp.value), mana: Number(mp.value), enabled: on.checked }, t('ie.saved'));
+      });
+      const tr = el('tr');
+      const td = (...nodes) => { const c = el('td'); c.append(...nodes); tr.appendChild(c); return c; };
+      td(String(slot + 1)); td(pick.input, pick.list); td(hp); td(mp); td(on); td(save);
+      tbody.appendChild(tr);
+    }
+    tb.appendChild(tbody); tw.appendChild(tb);
+    box.appendChild(tw);
+    if (s.online) box.appendChild(el('p', 'muted small', t('cs.linksOnline')));
+
+    // Ticks for an enum list.
+    function ticks(values, chosen, label) {
+      const wrap = el('div', 'tick-list');
+      const boxes = values.map(v => {
+        const l = el('label', 'db-check'); const c = el('input'); c.type = 'checkbox'; c.checked = chosen.includes(v); c.value = v;
+        l.append(c, document.createTextNode(label(v))); wrap.appendChild(l); return c;
+      });
+      return { node: wrap, values: () => boxes.filter(c => c.checked).map(c => c.value) };
+    }
+    const clsName = c => { const k = 'class.' + c; const v = t(k); return v === k ? c : v; };
+
+    // Companion pickup filter: nothing ticked in a group = everything of it.
+    box.appendChild(el('h4', null, t('cs.companion')));
+    box.appendChild(el('p', 'muted small', t('cs.companionHint')));
+    const cf = s.companionFilter;
+    const cClass = ticks(s.choices.classes, cf.classes, clsName);
+    const cRare = ticks(s.choices.rarities, cf.rarities, v => DbNames.value('Rarity', v));
+    const cType = ticks(s.choices.companionTypes, cf.itemTypes, v => DbNames.value('ItemType', v));
+    box.append(el('small', 'muted', t('cs.classes')), cClass.node, el('small', 'muted', t('cs.rarities')), cRare.node, el('small', 'muted', t('cs.types')), cType.node);
+    const cSave = button(t('ud.save'), 'btn btn-primary');
+    cSave.addEventListener('click', () => send('put', '/companion-filter', { classes: cClass.values(), rarities: cRare.values(), itemTypes: cType.values() }, t('ie.saved')));
+    const cRow = el('div', 'button-row'); cRow.append(cSave); box.appendChild(cRow);
+
+    // Auto-pickup filter (decision 18 ①): what the character does not pick up.
+    box.appendChild(el('h4', null, t('cs.pickup')));
+    const pf = s.pickupFilter;
+    const auto = el('input'); auto.type = 'checkbox'; auto.checked = pf.autoPickup;
+    const autoLabel = el('label', 'db-check'); autoLabel.append(auto, document.createTextNode(t('cs.autoPickup')));
+    box.append(autoLabel, el('p', 'muted small', t(pf.allowed ? 'cs.pickupHint' : 'cs.pickupOff')));
+    const pRare = ticks(s.choices.rarities, pf.rarities, v => DbNames.value('Rarity', v));
+    const pType = ticks(s.choices.pickupTypes, pf.types, v => DbNames.value('ItemType', v));
+    box.append(el('small', 'muted', t('cs.skipRarities')), pRare.node, el('small', 'muted', t('cs.skipTypes')), pType.node);
+    const skipItems = pf.items.map(i => i.index);
+    const itemList = el('div', 'tick-list');
+    function drawItems() {
+      itemList.textContent = '';
+      for (const i of skipItems) {
+        const known = pf.items.find(x => x.index === i);
+        const chip = el('span', 'chip', (known && known.name ? Names.item(known.name) : known && known.shown ? known.shown : '#' + i) + ' ');
+        const x = button('×', 'btn btn-small'); x.setAttribute('aria-label', t('cs.removeItem'));
+        x.addEventListener('click', () => { skipItems.splice(skipItems.indexOf(i), 1); drawItems(); });
+        chip.appendChild(x); itemList.appendChild(chip);
+      }
+      if (!skipItems.length) itemList.appendChild(el('span', 'muted small', t('cs.noSkipItems')));
+    }
+    drawItems();
+    const addItem = lookupInput('api/lookup/items', t('cs.addItem'), r => '#' + r.index + ' ' + Names.item(r.name), r => r.name);
+    addItem.input.addEventListener('change', () => {
+      const m = /^#(\d+)\s*(.*)$/.exec(addItem.input.value.trim());
+      if (!m) { if (addItem.input.value.trim()) say(t('cs.pickFromList'), true); }
+      else if (skipItems.length >= pf.maxItems) say(t('cs.tooMany', { max: pf.maxItems }), true);
+      else if (!skipItems.includes(Number(m[1]))) { skipItems.push(Number(m[1])); pf.items.push({ index: Number(m[1]), shown: m[2] }); drawItems(); }
+      addItem.input.value = '';
+    });
+    const addWrap = el('span', 'act-lookup'); addWrap.append(addItem.input, addItem.list);
+    box.append(el('small', 'muted', t('cs.skipItems', { max: pf.maxItems })), itemList, addWrap);
+    const pSave = button(t('ud.save'), 'btn btn-primary');
+    pSave.addEventListener('click', () => send('put', '/pickup-filter', { autoPickup: auto.checked, types: pType.values(), rarities: pRare.values(), items: skipItems }, t('ie.saved')));
+    const pRow = el('div', 'button-row'); pRow.append(pSave); box.appendChild(pRow);
+    box.appendChild(el('p', 'muted small', t('cs.filtersLive')));
+    container.appendChild(box);
   }
 
   window.CharAdvanced = { skills, actions };

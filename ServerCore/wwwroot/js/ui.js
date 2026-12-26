@@ -60,7 +60,7 @@
       clearTimeout(timer);
       timer = setTimeout(async () => {
         try {
-          const rows = await Api.get(path + '?q=' + encodeURIComponent(input.value.trim()));
+          const rows = await Api.get(path + (path.includes('?') ? '&' : '?') + 'q=' + encodeURIComponent(input.value.trim()));
           list.textContent = '';
           for (const r of rows) { const o = el('option'); o.value = label(r); o.label = format(r); list.appendChild(o); }
         } catch { /* lookups are best effort */ }

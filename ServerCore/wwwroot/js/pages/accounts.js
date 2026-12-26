@@ -433,6 +433,31 @@
         async text => { await loadDetail(); const r = detail.querySelector('.action-result'); if (r) { r.classList.remove('error'); r.textContent = text; } load(); },
         text => { result.classList.add('error'); result.textContent = text; }));
 
+      // P5-20: game store favourites (the client is told at once when one is taken away).
+      const fav = actionBlock('cs.favourites');
+      actions.appendChild(fav);
+      (async function drawFavourites(note) {
+        let f;
+        try { f = await Api.get('api/accounts/' + a.index + '/favourites'); } catch (err) { fav.appendChild(el('p', 'action-result error', Api.errorText(err))); return; }
+        fav.querySelectorAll(':scope > :not(h3)').forEach(n => n.remove());
+        if (!f.favourites.length) fav.appendChild(el('p', 'empty-line', t('cs.noFavourites')));
+        else {
+          const list = el('div', 'act-rows');
+          for (const x of f.favourites) {
+            const line = el('div', 'act-row');
+            line.appendChild(el('span', null, (x.item ? Names.item(x.item.name) : '#' + x.store) + ' · ' + number(x.price)));
+            const rm = button(t('cs.unfavourite'), 'btn btn-small');
+            rm.addEventListener('click', async () => {
+              try { await Api.post('api/accounts/' + a.index + '/favourites/' + x.store + '/remove', {}); drawFavourites(t('cs.unfavourited')); }
+              catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
+            });
+            line.appendChild(rm); list.appendChild(line);
+          }
+          fav.appendChild(list);
+        }
+        if (note) fav.appendChild(el('p', 'action-result', note));
+      })();
+
       // kick
       if (a.online) {
         const kick = actionBlock('acc.kick');
