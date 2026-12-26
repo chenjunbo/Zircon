@@ -42,6 +42,14 @@ namespace Client.Envir
         /// <summary>A spell cast every <see cref="TimedSeconds"/> as its key would (None = off).</summary>
         public MagicType TimedSkill { get; set; } = MagicType.None;
         public int TimedSeconds { get; set; } = 10;
+
+        // ④ 聊天与统计
+        public bool WhisperSound { get; set; } = true;
+        public bool AutoReply { get; set; }
+        public string ReplyText { get; set; } = "我现在不在，稍后回复";
+        public bool AutoShout { get; set; }
+        public string ShoutText { get; set; } = "";
+        public int ShoutSeconds { get; set; } = 120;
     }
 
     public static class Assist
@@ -63,6 +71,12 @@ namespace Client.Envir
         public static bool GoodDropAlert => Rules.Display && Settings.GoodDropAlert;
         public static bool NoRunUp => Rules.Display && Settings.NoRunUp;
 
+        // ④ 聊天与统计: the sound and the counters are display; replies and shouts need the server's auto reply switch
+        public static bool WhisperSound => Rules.Display && Settings.WhisperSound;
+        public static bool AutoReply => Rules.AutoReply && Settings.AutoReply && !string.IsNullOrWhiteSpace(Settings.ReplyText);
+        public static bool AutoShout => Rules.AutoReply && Settings.AutoShout && !string.IsNullOrWhiteSpace(Settings.ShoutText);
+        public const int MinShoutSeconds = 60;
+
         // ② 保护, only while the server allows protection
         public static int TownHpPercent => Rules.Protect ? Math.Clamp(Settings.TownHpPercent, 0, 90) : 0;
         public static int RandomHpPercent => Rules.Protect ? Math.Clamp(Settings.RandomHpPercent, 0, 90) : 0;
@@ -78,8 +92,91 @@ namespace Client.Envir
         {
             if (CEnvir.Now < NextCheck) return;
             NextCheck = CEnvir.Now.AddMilliseconds(250);
+            if (Dirty && CEnvir.Now >= SaveAt) { Dirty = false; Save(); }
             Protect();
             ClassSkills();
+            Shout();
+        }
+
+        private static bool Dirty;
+        private static DateTime SaveAt, NextShout;
+        private static readonly Dictionary<string, DateTime> Replied = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Text typed in the window: kept at once, written a second after the typing stops (no refresh, no write per key).</summary>
+        public static void SetQuietly(Action<AssistSettings> change)
+        {
+            change(Settings);
+            Dirty = true;
+            SaveAt = CEnvir.Now.AddSeconds(1);
+            PushShout();
+        }
+
+        /// <summary>Typing still waiting to be written goes to the file now (the window closes, the game ends).</summary>
+        public static void Flush()
+        {
+            if (!Dirty) return;
+            Dirty = false;
+            Save();
+        }
+
+        /// <summary>A shout setting changed: the next shout waits a full interval, never the first typed letter at once.</summary>
+        private static void PushShout() => NextShout = CEnvir.Now.AddSeconds(Math.Max(MinShoutSeconds, Settings.ShoutSeconds));
+
+        private static bool IsAutoReply(string text) => text.Contains("[自动回复]") || text.Contains("[Auto reply]");
+
+        /// <summary>④ A whisper came in ("name=> text"): a sound, and one automatic answer per sender every 5 minutes (two players
+        /// both answering automatically do not answer each other forever).</summary>
+        public static void Whispered(string text, MessageType type)
+        {
+            if (GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null || string.IsNullOrEmpty(text)) return;
+            if (WhisperSound) DXSoundManager.Play(SoundIndex.QuestTake);
+            if (!AutoReply || type == MessageType.GMWhisperIn || IsAutoReply(text)) return; // never answer an answer
+            int arrow = text.IndexOf("=>", StringComparison.Ordinal);
+            if (arrow <= 0) return;
+            string name = text.Substring(0, arrow).Trim();
+            if (name.Length == 0 || name.Contains(' ') || string.Equals(name, MapObject.User.Name, StringComparison.OrdinalIgnoreCase)) return;
+            if (Replied.TryGetValue(name, out DateTime until) && CEnvir.Now < until) return;
+            Replied[name] = CEnvir.Now.AddMinutes(5);
+            CEnvir.Enqueue(new Library.Network.ClientPackets.Chat { Text = $"/{name} {Text("[自动回复]", "[Auto reply]")} {Settings.ReplyText.Trim()}", LinkedItemIndexes = new List<int>() });
+        }
+
+        /// <summary>④ Shouts the player's text every so often (at least a minute; the server's own shout wait still applies).</summary>
+        private static void Shout()
+        {
+            if (!AutoShout || Dirty || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null || MapObject.User.Dead) return;
+            if (MapObject.User.Level < 2 || CEnvir.Now < NextShout) return; // the server refuses shouts below level 2
+            PushShout();
+            // "!!", "!~" and "!@" are group, guild and server-wide chat: the text never picks the channel.
+            string text = Settings.ShoutText.Trim().TrimStart('!', '@', '~').Trim();
+            if (text.Length == 0) return;
+            CEnvir.Enqueue(new Library.Network.ClientPackets.Chat { Text = "!" + text, LinkedItemIndexes = new List<int>() });
+        }
+
+        // ④ Hunting counters since the start or the last reset (this session only)
+        public static DateTime StatsSince { get; private set; } = DateTime.MinValue;
+        public static long StatsExperience { get; private set; }
+        public static long StatsGold { get; private set; }
+
+        private static bool StatsStarted;
+
+        public static void ResetStats()
+        {
+            StatsStarted = true;
+            StatsSince = CEnvir.Now;
+            StatsExperience = 0;
+            StatsGold = 0;
+        }
+
+        public static void GainedExperience(decimal amount)
+        {
+            if (!StatsStarted) ResetStats();
+            if (amount > 0) StatsExperience += amount >= long.MaxValue ? long.MaxValue : (long)amount;
+        }
+
+        public static void GoldChanged(long before, long after)
+        {
+            if (!StatsStarted) ResetStats();
+            if (after > before) StatsGold += after - before;
         }
 
         /// <summary>③ Buffs cast on oneself while they are missing (spell → its buff).</summary>
@@ -314,8 +411,12 @@ namespace Client.Envir
         /// No name (watching another player): defaults, kept for this session only.</summary>
         public static void Load(string characterName)
         {
+            if (Dirty) { Dirty = false; Save(); } // the last character's typing first
             Alerted.Clear();
             ResetWaits();
+            Replied.Clear();
+            NextShout = CEnvir.Now.AddSeconds(MinShoutSeconds);
+            ResetStats();
             if (string.IsNullOrEmpty(characterName))
             {
                 FilePath = null;
@@ -363,6 +464,8 @@ namespace Client.Envir
         {
             change(Settings);
             NextTimed = DateTime.MinValue; // a shorter interval takes effect at once
+            PushShout();
+            Dirty = false;
             Save();
             Changed?.Invoke();
         }

@@ -2047,6 +2047,7 @@ namespace Client.Envir
         public void Process(S.GainedExperience p)
         {
             MapObject.User.Experience += p.Amount;
+            Assist.GainedExperience(p.Amount); // P6-4
 
             if (p.Amount < 0)
             {
@@ -2288,6 +2289,7 @@ namespace Client.Envir
         {
             var currency = GameScene.Game.User.Currencies.First(x => x.Info.Index == p.CurrencyIndex);
 
+            if (currency.Info.Type == CurrencyType.Gold) Assist.GoldChanged(currency.Amount, p.Amount); // P6-4
             currency.Amount = p.Amount;
 
             GameScene.Game.CurrencyChanged();
@@ -2813,6 +2815,8 @@ namespace Client.Envir
             {
                 GameScene.Game.ReceiveChat(p.Text, p.Type, p.LinkedItems);
             }
+
+            if (p.Type == MessageType.WhisperIn || p.Type == MessageType.GMWhisperIn) Assist.Whispered(p.Text, p.Type); // P6-4
 
             if (p.Type != MessageType.Normal || p.ObjectID <= 0) return;
 

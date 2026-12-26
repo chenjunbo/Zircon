@@ -330,6 +330,25 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         Check(!unsafeTimed.Any(t => Client.Envir.Assist.TimedChoices.Contains(t)),
             "assist class help: the timed skill cannot be a target, area, teleport or on/off spell");
 
+        // ④ 聊天与统计
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true, AutoReply = false });
+        Client.Envir.Assist.Set(s => { s.AutoReply = true; s.AutoShout = true; s.ShoutSeconds = 90; });
+        Client.Envir.Assist.SetQuietly(s => { s.ReplyText = "稍等"; s.ShoutText = "收材料"; });
+        Check(!Client.Envir.Assist.AutoReply && !Client.Envir.Assist.AutoShout && Client.Envir.Assist.WhisperSound,
+            "assist chat: replies and shouts stay off while the server's auto reply switch is off; the whisper sound is a display option");
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true, AutoReply = true });
+        Check(Client.Envir.Assist.AutoReply && Client.Envir.Assist.AutoShout, "assist chat: on with the server switch");
+        Client.Envir.Assist.Load("Tester"); // flushes the typed text first
+        Check(Client.Envir.Assist.Settings.ReplyText == "稍等" && Client.Envir.Assist.Settings.ShoutText == "收材料" && Client.Envir.Assist.Settings.ShoutSeconds == 90,
+            "assist chat: typed texts are kept when the character's settings are read again");
+        Client.Envir.Assist.SetQuietly(s => s.ReplyText = "   ");
+        Check(!Client.Envir.Assist.AutoReply, "assist chat: an empty reply text sends nothing");
+        Client.Envir.Assist.GainedExperience(1500); Client.Envir.Assist.GoldChanged(100, 350); Client.Envir.Assist.GoldChanged(350, 200);
+        Check(Client.Envir.Assist.StatsExperience == 1500 && Client.Envir.Assist.StatsGold == 250, "assist stats: experience and gold gained are counted, gold spent is not");
+        Client.Envir.Assist.ResetStats();
+        Check(Client.Envir.Assist.StatsExperience == 0 && Client.Envir.Assist.StatsGold == 0, "assist stats: reset");
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
+
         Client.Envir.Assist.Load(null); // watching another player
         Client.Envir.Assist.Set(s => s.HealthNumbers = false);
         Client.Envir.Assist.Load("Tester");

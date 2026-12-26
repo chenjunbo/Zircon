@@ -24,7 +24,12 @@ namespace Client.Scenes.Views
         private const int Width = 420, Height = 400;
 
         private readonly DXTabControl Tabs;
-        private readonly DXTab CommonTab, ProtectTab, ClassTab;
+        private readonly DXTab CommonTab, ProtectTab, ClassTab, ChatTab;
+        private DXCheckBox SoundBox, ReplyBox, ShoutBox;
+        private DXTextBox ReplyTextBox, ShoutTextBox;
+        private DXNumberBox ShoutSecondsBox;
+        private DXLabel ChatOffLabel, StatsLabel;
+        private DateTime NextStats;
         private DXControl SkillList;
         private readonly Dictionary<MagicType, DXCheckBox> SkillBoxes = new();
         private string SkillListKey, TimedListKey;
@@ -58,7 +63,9 @@ namespace Client.Scenes.Views
             BuildProtect();
             ClassTab = NewTab(Assist.Text("职业", "Class"));
             BuildClass();
-            VisibleChanged += (o, e) => { if (Visible) Refresh(); };
+            ChatTab = NewTab(Assist.Text("聊天统计", "Chat & stats"));
+            BuildChat();
+            VisibleChanged += (o, e) => { if (Visible) Refresh(); else Assist.Flush(); };
 
             Assist.Changed += Refresh;
             Refresh();
@@ -269,6 +276,74 @@ namespace Client.Scenes.Views
             ClassOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的职业辅助。", "This server has turned the assist's class help off."), left, y, Color.Orange);
         }
 
+        private DXTextBox Line(DXControl parent, int x, int y, int width, Action<AssistSettings, string> set)
+        {
+            DXTextBox box = new DXTextBox { Parent = parent, Border = true, BorderColour = Constants.PrimaryColour, Location = new Point(x, y), Size = new Size(width, 18) };
+            box.TextBox.MaxLength = 80;
+            box.InputTextChanged += (o, e) => { if (!Updating) Assist.SetQuietly(s => set(s, box.TextBox.Text)); };
+            return box;
+        }
+
+        private void BuildChat()
+        {
+            DXTab tab = ChatTab;
+            const int left = 16;
+            int y = 8;
+            Heading(tab, Assist.Text("私聊", "Whispers"), y);
+            y += 20;
+            SoundBox = SimpleOption(tab, left, y, Assist.Text("来私聊时响一声", "A sound when a whisper comes in"), (s, v) => s.WhisperSound = v);
+            y += 22;
+            ReplyBox = SimpleOption(tab, left, y, Assist.Text("自动回复（同一个人 5 分钟一次）：", "Answer automatically (once per person per 5 min):"), (s, v) => s.AutoReply = v);
+            y += 20;
+            ReplyTextBox = Line(tab, left + 17, y, 360, (s, v) => s.ReplyText = v);
+            y += 30;
+
+            Heading(tab, Assist.Text("喊话", "Shout"), y);
+            y += 20;
+            ShoutBox = SimpleOption(tab, left, y, Assist.Text("自动喊话，每隔（秒，至少 60）", "Shout every (seconds, at least 60)"), (s, v) => s.AutoShout = v);
+            ShoutSecondsBox = new DXNumberBox
+            {
+                Parent = tab, Location = new Point(left + 290, y - 1), Size = new Size(80, 20),
+                ValueTextBox = { Size = new Size(40, 18) }, MaxValue = 3600, MinValue = 1, UpButton = { Location = new Point(63, 1) },
+            };
+            ShoutSecondsBox.ValueTextBox.ValueChanged += (o, e) =>
+            {
+                if (Updating || Assist.Settings.ShoutSeconds == (int)ShoutSecondsBox.Value) return;
+                Assist.Set(s => s.ShoutSeconds = (int)ShoutSecondsBox.Value);
+            };
+            y += 22;
+            ShoutTextBox = Line(tab, left + 17, y, 360, (s, v) => s.ShoutText = v);
+            y += 24;
+            ChatOffLabel = Text(tab, Assist.Text("这台服务器没有开放自动回复和自动喊话。", "This server has turned automatic replies and shouts off."), left, y, Color.Orange);
+            y += 26;
+
+            Heading(tab, Assist.Text("统计（这次登录）", "Counters (this login)"), y);
+            int buttonY = y;
+            y += 20;
+            StatsLabel = Text(tab, "", left, y);
+            DXButton reset = new DXButton
+            {
+                Parent = tab,
+                Label = { Text = Assist.Text("清零", "Reset") },
+                ButtonType = ButtonType.SmallButton,
+                Size = new Size(60, SmallButtonHeight),
+                Location = new Point(tab.Size.Width - 60 - left, buttonY),
+            };
+            reset.MouseClick += (o, e) => { Assist.ResetStats(); NextStats = DateTime.MinValue; };
+        }
+
+        public override void Process()
+        {
+            base.Process();
+            if (!IsVisible || StatsLabel == null || CEnvir.Now < NextStats) return;
+            NextStats = CEnvir.Now.AddSeconds(1);
+            TimeSpan time = Assist.StatsSince == DateTime.MinValue ? TimeSpan.Zero : CEnvir.Now - Assist.StatsSince;
+            double minutes = Math.Max(1, time.TotalMinutes);
+            StatsLabel.Text = Assist.Text(
+                $"{(int)time.TotalHours} 小时 {time.Minutes} 分 | 经验（含道具、任务） {Assist.StatsExperience:#,##0}（每分钟 {Assist.StatsExperience / minutes:#,##0}）\n金币增加 {Assist.StatsGold:#,##0}（每分钟 {Assist.StatsGold / minutes:#,##0}，含交易、邮件、卖出）",
+                $"{(int)time.TotalHours} h {time.Minutes} min | XP {Assist.StatsExperience:#,##0} ({Assist.StatsExperience / minutes:#,##0}/min)\nGold gained {Assist.StatsGold:#,##0} ({Assist.StatsGold / minutes:#,##0}/min, trades, mail and sales included)");
+        }
+
         private DXCheckBox SimpleOption(DXControl parent, int x, int y, string name, Action<AssistSettings, bool> set)
         {
             DXCheckBox box = new DXCheckBox { Parent = parent, Location = new Point(x, y) };
@@ -379,6 +454,18 @@ namespace Client.Scenes.Views
                 ProtectOffLabel.Visible = !protect;
 
                 RefreshClass();
+
+                bool reply = Assist.Rules.AutoReply;
+                SoundBox.Checked = Assist.Settings.WhisperSound;
+                SoundBox.ReadOnly = !Assist.Rules.Display;
+                ReplyBox.Checked = Assist.Settings.AutoReply;
+                ShoutBox.Checked = Assist.Settings.AutoShout;
+                ReplyBox.ReadOnly = ShoutBox.ReadOnly = !reply;
+                ReplyTextBox.Enabled = ShoutTextBox.Enabled = ShoutSecondsBox.Enabled = reply;
+                if (ReplyTextBox.TextBox.Text != (Assist.Settings.ReplyText ?? "")) ReplyTextBox.TextBox.Text = Assist.Settings.ReplyText ?? "";
+                if (ShoutTextBox.TextBox.Text != (Assist.Settings.ShoutText ?? "")) ShoutTextBox.TextBox.Text = Assist.Settings.ShoutText ?? "";
+                ShoutSecondsBox.Value = Math.Clamp(Assist.Settings.ShoutSeconds, 1, 3600); // under 60 counts as 60
+                ChatOffLabel.Visible = !reply;
             }
             finally
             {
@@ -397,7 +484,7 @@ namespace Client.Scenes.Views
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) Assist.Changed -= Refresh;
+            if (disposing) { Assist.Changed -= Refresh; Assist.Flush(); } // typing not yet written: the game is ending
             base.Dispose(disposing);
         }
     }
