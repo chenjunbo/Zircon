@@ -13,19 +13,20 @@ namespace Shared.Rendering.SilkVulkan
         private readonly bool _mapped;
         private bool _disposed;
 
-        public SilkVulkanBufferResource(Vk vk, Device device, Silk.NET.Vulkan.Buffer buffer, DeviceMemory memory, ulong size, IntPtr mappedPointer)
+        private SilkVulkanAllocation _allocation;
+
+        public SilkVulkanBufferResource(Vk vk, Device device, Silk.NET.Vulkan.Buffer buffer, SilkVulkanAllocation allocation, ulong size, IntPtr mappedPointer)
         {
             _vk = vk ?? throw new ArgumentNullException(nameof(vk));
             _device = device;
             Buffer = buffer;
-            Memory = memory;
+            _allocation = allocation;
             Size = size;
             MappedPointer = mappedPointer;
             _mapped = mappedPointer != IntPtr.Zero;
         }
 
         public Silk.NET.Vulkan.Buffer Buffer { get; private set; }
-        public DeviceMemory Memory { get; private set; }
         public ulong Size { get; }
         public IntPtr MappedPointer { get; }
 
@@ -36,20 +37,15 @@ namespace Shared.Rendering.SilkVulkan
 
             _disposed = true;
 
-            if (_mapped && Memory.Handle != 0)
-                _vk.UnmapMemory(_device, Memory);
-
+            // The block stays mapped for its whole life (SilkVulkanMemory); only the piece goes back.
             if (Buffer.Handle != 0)
             {
                 _vk.DestroyBuffer(_device, Buffer, null);
                 Buffer = default;
             }
 
-            if (Memory.Handle != 0)
-            {
-                _vk.FreeMemory(_device, Memory, null);
-                Memory = default;
-            }
+            _allocation?.Free();
+            _allocation = null;
         }
     }
 
@@ -68,7 +64,7 @@ namespace Shared.Rendering.SilkVulkan
             Size size,
             RenderTextureFormat format,
             VkImage image,
-            DeviceMemory memory,
+            SilkVulkanAllocation memory,
             ImageView imageView,
             byte[] data,
             VkImageLayout layout,
@@ -93,7 +89,7 @@ namespace Shared.Rendering.SilkVulkan
         public Size Size { get; }
         public RenderTextureFormat Format { get; }
         public VkImage Image { get; private set; }
-        public DeviceMemory Memory { get; private set; }
+        public SilkVulkanAllocation Memory { get; private set; }
         public ImageView ImageView { get; private set; }
         public DescriptorSet DescriptorSet { get; set; }
         public DescriptorPool DescriptorPool { get; set; }
@@ -144,10 +140,10 @@ namespace Shared.Rendering.SilkVulkan
                 Image = default;
             }
 
-            if (_ownsImage && Memory.Handle != 0)
+            if (_ownsImage && Memory != null)
             {
-                _vk.FreeMemory(_device, Memory, null);
-                Memory = default;
+                Memory.Free();
+                Memory = null;
             }
         }
     }

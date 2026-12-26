@@ -126,6 +126,7 @@ namespace Client.Envir.Translations
         public abstract string SpectatorModeWarningInCombat { get; set; }
         public abstract string SpectatorModeWarningInSafezone { get; set; }
         public abstract string ScreenshotSaved { get; set; }
+        public abstract string ScreenshotFailed { get; set; }
 
         [ConfigSection("Common")]
         public abstract string CommonControlApply { get; set; }

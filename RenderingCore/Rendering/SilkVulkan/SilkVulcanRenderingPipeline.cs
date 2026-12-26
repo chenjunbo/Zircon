@@ -86,11 +86,26 @@ namespace Shared.Rendering.SilkVulkan
         private PipelineLayout _texturePipelineLayout;
         private PipelineLayout _linePipelineLayout;
         private Pipeline _linePipeline;
+        /// <summary>The line shaders drawing triangles: wide lines where the device has none (MoltenVK).</summary>
+        private Pipeline _lineQuadPipeline;
         private FrameResources[] _frames;
         private int _frameIndex;
         private FrameResources _activeFrame;
         private CommandBuffer _activeCommandBuffer;
         private bool _frameActive;
+        private bool _swapchainCanCapture;
+        /// <summary>Textures whose layout changed in the frame being recorded (reset if that frame is abandoned).</summary>
+        private readonly HashSet<SilkVulkanTextureResource> _frameTransitions = new();
+        private Action<byte[], Size> _captureRequest;
+
+        public void CaptureNextFrame(Action<byte[], Size> done)
+        {
+            if (!_swapchainCanCapture) { done(null, Size.Empty); return; }
+            Action<byte[], Size> previous = _captureRequest;
+            _captureRequest = previous == null ? done : previous + done;
+        }
+        /// <summary>Device memory, handed out from large blocks (see <see cref="SilkVulkanMemory"/>).</summary>
+        private SilkVulkanMemory _memory;
         /// <summary>The swapchain could not be made (a 0×0 surface, or an error): <see cref="RenderFrame"/> retries.</summary>
         private bool _swapchainPending;
         private DateTime _nextSwapchainRetry;
@@ -209,6 +224,9 @@ namespace Shared.Rendering.SilkVulkan
             FrameResources frame = _frames[_frameIndex];
             bool acquired = false, submitted = false;
             Exception drawError = null;
+            Action<byte[], Size> capture = null;
+            SilkVulkanBufferResource captureBuffer = null;
+            Size captureSize = Size.Empty;
 
             try
             {
@@ -240,6 +258,7 @@ namespace Shared.Rendering.SilkVulkan
                 _boundTextureBlendRate = float.NaN;
                 _boundDescriptorSet = default;
                 ResetSpriteBatch();
+                _frameTransitions.Clear();
                 _frameActive = true;
 
                 Check(_vk.ResetCommandBuffer(_activeCommandBuffer, 0), "reset Vulkan command buffer");
@@ -261,7 +280,17 @@ namespace Shared.Rendering.SilkVulkan
                 try { FlushSpriteBatch(); } catch (Exception ex) { drawError ??= ex; }
                 EndRenderPass();
 
-                TransitionTarget(_currentBackBufferTarget, VkImageLayout.PresentSrcKhr, AccessFlags.ColorAttachmentWriteBit, 0, PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.BottomOfPipeBit);
+                if (_captureRequest != null && _swapchainCanCapture && drawError == null)
+                {
+                    capture = _captureRequest;
+                    _captureRequest = null;
+                    captureSize = new Size((int)_swapchainExtent.Width, (int)_swapchainExtent.Height);
+                    captureBuffer = CreateBuffer((ulong)captureSize.Width * (ulong)captureSize.Height * 4, BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, true);
+                    RecordFrameCopy(_currentBackBufferTarget, captureBuffer, captureSize);
+                    TransitionTarget(_currentBackBufferTarget, VkImageLayout.PresentSrcKhr, 0, 0, PipelineStageFlags.TransferBit, PipelineStageFlags.BottomOfPipeBit);
+                }
+                else
+                    TransitionTarget(_currentBackBufferTarget, VkImageLayout.PresentSrcKhr, AccessFlags.ColorAttachmentWriteBit, 0, PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.BottomOfPipeBit);
                 Check(_vk.EndCommandBuffer(_activeCommandBuffer), "end Vulkan command buffer");
 
                 PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
@@ -282,6 +311,22 @@ namespace Shared.Rendering.SilkVulkan
                 Check(_vk.ResetFences(_device, 1, in inFlightFence), "reset frame fence");
                 Check(_vk.QueueSubmit(_graphicsQueue, 1, in submitInfo, inFlightFence), "submit Vulkan frame");
                 submitted = true;
+
+                if (capture != null)
+                {
+                    // A screenshot waits for this one frame, then reads the copy.
+                    Check(_vk.WaitForFences(_device, 1, in inFlightFence, true, ulong.MaxValue), "wait for the screenshot frame");
+                    byte[] pixels = new byte[captureSize.Width * captureSize.Height * 4];
+                    Marshal.Copy(captureBuffer.MappedPointer, pixels, 0, pixels.Length);
+                    captureBuffer.Dispose();
+                    captureBuffer = null;
+                    if (_swapchainFormat == Format.R8G8B8A8Unorm || _swapchainFormat == Format.R8G8B8A8Srgb)
+                        for (int i = 0; i < pixels.Length; i += 4) (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]);
+                    Action<byte[], Size> done = capture;
+                    capture = null;
+                    try { done(pixels, captureSize); }
+                    catch (Exception ex) { RenderingPipelineManager.HostSettings.ReportException(ex); }
+                }
 
                 SwapchainKHR swapchain = _swapchain;
                 PresentInfoKHR presentInfo = new PresentInfoKHR
@@ -306,6 +351,8 @@ namespace Shared.Rendering.SilkVulkan
             }
             catch (Exception ex)
             {
+                if (captureBuffer != null) { if (submitted) _vk.DeviceWaitIdle(_device); captureBuffer.Dispose(); }
+                if (capture != null) try { capture(null, Size.Empty); } catch { }
                 if (drawError != null) RenderingPipelineManager.HostSettings.ReportException(drawError);
                 RenderingPipelineManager.HostSettings.ReportException(ex);
                 if (acquired && !submitted)
@@ -512,6 +559,42 @@ namespace Shared.Rendering.SilkVulkan
             return _opacity;
         }
 
+        private void DrawLineAsQuads(IReadOnlyList<LinePoint> points, Color colour, Size drawingSize, float scaleX, float scaleY)
+        {
+            int segments = points.Count - 1;
+            TextureVertex* vertices = AllocateVertices(segments * 6, out ulong offset);
+            float half = _lineWidth / 2F;
+            int n = 0;
+            for (int i = 0; i < segments; i++)
+            {
+                // Centres on pixel centres, as the line path snaps them: the same pixels as a hardware wide line.
+                Vector2 a = new Vector2(SnapLineCoordinate(points[i].X, scaleX), SnapLineCoordinate(points[i].Y, scaleY));
+                Vector2 b = new Vector2(SnapLineCoordinate(points[i + 1].X, scaleX), SnapLineCoordinate(points[i + 1].Y, scaleY));
+                Vector2 d = b - a;
+                float length = d.Length();
+                d = length > 0.0001F ? d / length : new Vector2(1F, 0F);
+                Vector2 side = new Vector2(-d.Y, d.X) * half;
+                a -= d * half; // square ends, so the corners of a border meet
+                b += d * half;
+                Vector2 q0 = a + side, q1 = b + side, q2 = b - side, q3 = a - side;
+                foreach (Vector2 v in new[] { q0, q1, q2, q0, q2, q3 })
+                    vertices[n++] = new TextureVertex { X = v.X, Y = v.Y };
+            }
+
+            BindPipeline(_lineQuadPipeline);
+            PushConstants push = new PushConstants
+            {
+                Viewport = new Vector2(drawingSize.Width, drawingSize.Height),
+                Colour = ToColourVector(colour, colour.A / 255F * _opacity)
+            };
+            _vk.CmdPushConstants(_activeCommandBuffer, _linePipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(PushConstants), &push);
+            Buffer buffer = _activeFrame.VertexBuffer.Buffer;
+            _vk.CmdBindVertexBuffers(_activeCommandBuffer, 0, 1, in buffer, in offset);
+            RenderDiagnostics.Count(RenderDiagnostics.Counter.LineBatches);
+            RenderDiagnostics.Count(RenderDiagnostics.Counter.LineVertices, segments * 6);
+            _vk.CmdDraw(_activeCommandBuffer, (uint)(segments * 6), 1, 0, 0);
+        }
+
         public void ColorFill(RenderSurface surface, Rectangle rectangle, Color color)
         {
             if (!_frameActive) return; // outside a frame there is no command buffer to record into
@@ -588,6 +671,16 @@ namespace Shared.Rendering.SilkVulkan
             float scaleX = _currentTarget.Size.Width / (float)drawingSize.Width;
             float scaleY = _currentTarget.Size.Height / (float)drawingSize.Height;
 
+            // The width is in game pixels, as D3D11 draws it. On a Retina Mac a game pixel is 2 framebuffer pixels, and
+            // MoltenVK has no wide lines: a 1 px border came out half as thick and a 2 px one stayed 1. Lines wider than
+            // one framebuffer pixel that the device cannot draw are made of quads instead.
+            float pixels = _lineWidth * Math.Max(scaleX, scaleY);
+            if (pixels > 1.01F && !_supportsWideLines)
+            {
+                DrawLineAsQuads(points, colour, drawingSize, scaleX, scaleY);
+                return;
+            }
+
             // Vulkan line widths are framebuffer pixels; snap their centres in that same space.
             TextureVertex* vertices = AllocateVertices(points.Count, out ulong offset);
             for (int i = 0; i < points.Count; i++)
@@ -600,7 +693,7 @@ namespace Shared.Rendering.SilkVulkan
             }
 
             BindPipeline(_linePipeline);
-            _vk.CmdSetLineWidth(_activeCommandBuffer, _supportsWideLines ? _lineWidth : 1F);
+            _vk.CmdSetLineWidth(_activeCommandBuffer, _supportsWideLines ? Math.Max(1F, pixels) : 1F);
 
             PushConstants push = new PushConstants
             {
@@ -1024,6 +1117,8 @@ namespace Shared.Rendering.SilkVulkan
 
             if (_linePipeline.Handle != 0)
                 _vk.DestroyPipeline(_device, _linePipeline, null);
+            if (_lineQuadPipeline.Handle != 0)
+                _vk.DestroyPipeline(_device, _lineQuadPipeline, null);
             if (_texturePipelineLayout.Handle != 0)
                 _vk.DestroyPipelineLayout(_device, _texturePipelineLayout, null);
             if (_linePipelineLayout.Handle != 0)
@@ -1047,6 +1142,9 @@ namespace Shared.Rendering.SilkVulkan
                 _vk.DestroyCommandPool(_device, _frameCommandPool, null);
             if (_uploadCommandPool.Handle != 0)
                 _vk.DestroyCommandPool(_device, _uploadCommandPool, null);
+
+            _memory?.Dispose(); // every image and buffer above is gone; resources disposed later only drop their piece
+            _memory = null;
 
             if (_device.Handle != IntPtr.Zero)
                 _vk.DestroyDevice(_device, null);
@@ -1223,6 +1321,9 @@ namespace Shared.Rendering.SilkVulkan
 
         /// <summary>P4-6: where the surface came from: "SDL" (the window makes it, any OS) or "Win32" (the window's handle).</summary>
         public static string SurfaceSource { get; private set; }
+        /// <summary>vkAllocateMemory blocks the newest Vulkan pipeline holds (tests: thousands of textures, a few blocks).</summary>
+        public static int MemoryBlocks => s_memory?.BlockCount ?? 0;
+        private static SilkVulkanMemory s_memory;
 
         private const string PortabilityEnumerationExtension = "VK_KHR_portability_enumeration";
         private const string PortabilitySubsetExtension = "VK_KHR_portability_subset";
@@ -1372,7 +1473,7 @@ namespace Shared.Rendering.SilkVulkan
 
             PhysicalDeviceFeatures features;
             _vk.GetPhysicalDeviceFeatures(_physicalDevice, out features);
-            _supportsWideLines = features.WideLines;
+            _supportsWideLines = features.WideLines && Environment.GetEnvironmentVariable("ZIRCON_VK_NO_WIDE_LINES") != "1"; // tests: the MoltenVK case
             _supportsBcTextures = features.TextureCompressionBC && SupportsSampledOptimalFormat(_physicalDevice, Format.BC7UnormBlock);
         }
 
@@ -1595,6 +1696,7 @@ namespace Shared.Rendering.SilkVulkan
                     };
 
                     Check(_vk.CreateDevice(_physicalDevice, in createInfo, null, out _device), "create Vulkan device");
+                    s_memory = _memory = new SilkVulkanMemory(_vk, _device);
                 }
             }
             finally
@@ -1746,7 +1848,8 @@ namespace Shared.Rendering.SilkVulkan
                 ImageColorSpace = surfaceFormat.ColorSpace,
                 ImageExtent = extent,
                 ImageArrayLayers = 1,
-                ImageUsage = ImageUsageFlags.ColorAttachmentBit,
+                // Transfer source too where the surface allows it: screenshots copy the presented image back.
+                ImageUsage = ImageUsageFlags.ColorAttachmentBit | (capabilities.SupportedUsageFlags & ImageUsageFlags.TransferSrcBit),
                 ImageSharingMode = SharingMode.Exclusive,
                 PreTransform = capabilities.CurrentTransform,
                 CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
@@ -1760,6 +1863,7 @@ namespace Shared.Rendering.SilkVulkan
                 _swapchainApi.DestroySwapchain(_device, _swapchain, null);
 
             _swapchain = newSwapchain;
+            _swapchainCanCapture = (capabilities.SupportedUsageFlags & ImageUsageFlags.TransferSrcBit) != 0;
             _swapchainFormat = surfaceFormat.Format;
             _swapchainExtent = extent;
 
@@ -1781,6 +1885,12 @@ namespace Shared.Rendering.SilkVulkan
             foreach (SurfaceFormatKHR format in formats)
             {
                 if (format.Format == Format.B8G8R8A8Unorm && format.ColorSpace == ColorSpaceKHR.SpaceSrgbNonlinearKhr)
+                    return format;
+            }
+            // Same format in another colour space (some Linux compositors list only those): colours stay the same bytes.
+            foreach (SurfaceFormatKHR format in formats)
+            {
+                if (format.Format == Format.B8G8R8A8Unorm)
                     return format;
             }
 
@@ -1936,6 +2046,8 @@ namespace Shared.Rendering.SilkVulkan
                 _texturePipelines[ClientBlendMode.ADD_COLOUR] = CreateTexturePipeline(textureVertexModule, textureFragmentModule, ClientBlendMode.ADD_COLOUR);
                 _texturePipelines[ClientBlendMode.ERASE_COLOUR] = CreateTexturePipeline(textureVertexModule, textureFragmentModule, ClientBlendMode.ERASE_COLOUR);
                 _linePipeline = CreateLinePipeline(lineVertexModule, lineFragmentModule);
+                _lineQuadPipeline = CreatePipeline(lineVertexModule, lineFragmentModule, _linePipelineLayout, PrimitiveTopology.TriangleList,
+                    CreateBlendAttachment(ClientBlendMode.NONE), VertexInputKind.Position);
             }
             finally
             {
@@ -2268,7 +2380,7 @@ namespace Shared.Rendering.SilkVulkan
                 usage |= ImageUsageFlags.ColorAttachmentBit;
 
             VkImage image = CreateImage(safeSize, vulkanFormat, usage);
-            DeviceMemory memory = AllocateAndBindImageMemory(image, MemoryPropertyFlags.DeviceLocalBit);
+            SilkVulkanAllocation memory = AllocateAndBindImageMemory(image, MemoryPropertyFlags.DeviceLocalBit);
             ImageView view = CreateImageView(image, vulkanFormat);
             SilkVulkanTextureResource resource = new SilkVulkanTextureResource(_vk, _device, safeSize, format, image, memory, view, null, VkImageLayout.Undefined, true, keepCpuData, flipVerticallyWhenSampling);
             AllocateTextureDescriptor(resource);
@@ -2333,11 +2445,12 @@ namespace Shared.Rendering.SilkVulkan
             return image;
         }
 
-        private DeviceMemory AllocateAndBindImageMemory(VkImage image, MemoryPropertyFlags properties)
+        private SilkVulkanAllocation AllocateAndBindImageMemory(VkImage image, MemoryPropertyFlags properties)
         {
             _vk.GetImageMemoryRequirements(_device, image, out MemoryRequirements requirements);
-            DeviceMemory memory = AllocateMemory(requirements, properties);
-            Check(_vk.BindImageMemory(_device, image, memory, 0), "bind Vulkan image memory");
+            SilkVulkanAllocation memory = _memory.Allocate(requirements, FindMemoryType(requirements.MemoryTypeBits, properties), linear: false, map: false);
+            try { Check(_vk.BindImageMemory(_device, image, memory.Memory, memory.Offset), "bind Vulkan image memory"); }
+            catch { memory.Free(); throw; }
             return memory;
         }
 
@@ -2466,6 +2579,7 @@ namespace Shared.Rendering.SilkVulkan
                 FlushSpriteBatch();
                 EndRenderPass();
                 RecordTextureUpload(_activeCommandBuffer, resource, staging.Buffer);
+                _frameTransitions.Add(resource);
                 DeferDispose(staging);
             }
             else
@@ -2646,6 +2760,17 @@ namespace Shared.Rendering.SilkVulkan
 
         private void TransitionTextureImmediate(SilkVulkanTextureResource texture, VkImageLayout newLayout, AccessFlags srcAccess, AccessFlags dstAccess, PipelineStageFlags srcStage, PipelineStageFlags dstStage)
         {
+            // Inside a frame (a window opened, a label or control texture made while drawing): record into this frame
+            // instead of submitting on its own and waiting for the whole GPU to go idle (a hitch each time).
+            if (_frameActive && _activeFrame != null && _activeCommandBuffer.Handle != 0)
+            {
+                FlushSpriteBatch();
+                EndRenderPass();
+                TransitionTexture(_activeCommandBuffer, texture, newLayout, srcAccess, dstAccess, srcStage, dstStage);
+                _frameTransitions.Add(texture);
+                return;
+            }
+
             ExecuteImmediate(commandBuffer => TransitionTexture(commandBuffer, texture, newLayout, srcAccess, dstAccess, srcStage, dstStage));
         }
 
@@ -2983,30 +3108,13 @@ namespace Shared.Rendering.SilkVulkan
             };
             Check(_vk.CreateBuffer(_device, in createInfo, null, out Buffer buffer), "create Vulkan buffer");
             _vk.GetBufferMemoryRequirements(_device, buffer, out MemoryRequirements requirements);
-            DeviceMemory memory = AllocateMemory(requirements, properties);
-            Check(_vk.BindBufferMemory(_device, buffer, memory, 0), "bind Vulkan buffer memory");
+            SilkVulkanAllocation memory;
+            try { memory = _memory.Allocate(requirements, FindMemoryType(requirements.MemoryTypeBits, properties), linear: true, map: map); }
+            catch { _vk.DestroyBuffer(_device, buffer, null); throw; }
+            try { Check(_vk.BindBufferMemory(_device, buffer, memory.Memory, memory.Offset), "bind Vulkan buffer memory"); }
+            catch { _vk.DestroyBuffer(_device, buffer, null); memory.Free(); throw; }
 
-            IntPtr mappedPointer = IntPtr.Zero;
-            if (map)
-            {
-                void* mapped = null;
-                Check(_vk.MapMemory(_device, memory, 0, size, 0, ref mapped), "map Vulkan buffer memory");
-                mappedPointer = (IntPtr)mapped;
-            }
-
-            return new SilkVulkanBufferResource(_vk, _device, buffer, memory, size, mappedPointer);
-        }
-
-        private DeviceMemory AllocateMemory(MemoryRequirements requirements, MemoryPropertyFlags properties)
-        {
-            MemoryAllocateInfo allocateInfo = new MemoryAllocateInfo
-            {
-                SType = StructureType.MemoryAllocateInfo,
-                AllocationSize = requirements.Size,
-                MemoryTypeIndex = FindMemoryType(requirements.MemoryTypeBits, properties)
-            };
-            Check(_vk.AllocateMemory(_device, in allocateInfo, null, out DeviceMemory memory), "allocate Vulkan memory");
-            return memory;
+            return new SilkVulkanBufferResource(_vk, _device, buffer, memory, size, map ? memory.Mapped : IntPtr.Zero);
         }
 
         private uint FindMemoryType(uint typeFilter, MemoryPropertyFlags properties)
@@ -3060,8 +3168,49 @@ namespace Shared.Rendering.SilkVulkan
             }
         }
 
+        private void RecordFrameCopy(SilkVulkanRenderTarget target, SilkVulkanBufferResource buffer, Size size)
+        {
+            TransitionTarget(target, VkImageLayout.TransferSrcOptimal, AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit,
+                PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit);
+            BufferImageCopy region = new BufferImageCopy
+            {
+                BufferOffset = 0,
+                BufferRowLength = 0,
+                BufferImageHeight = 0,
+                ImageSubresource = new ImageSubresourceLayers { AspectMask = ImageAspectFlags.ColorBit, MipLevel = 0, BaseArrayLayer = 0, LayerCount = 1 },
+                ImageOffset = new Offset3D(0, 0, 0),
+                ImageExtent = new Extent3D((uint)size.Width, (uint)size.Height, 1)
+            };
+            _vk.CmdCopyImageToBuffer(_activeCommandBuffer, target.Image, VkImageLayout.TransferSrcOptimal, buffer.Buffer, 1, in region);
+            // Make the copy visible to the CPU once the frame's fence signals.
+            BufferMemoryBarrier barrier = new BufferMemoryBarrier
+            {
+                SType = StructureType.BufferMemoryBarrier,
+                SrcAccessMask = AccessFlags.TransferWriteBit,
+                DstAccessMask = AccessFlags.HostReadBit,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Buffer = buffer.Buffer,
+                Offset = 0,
+                Size = Vk.WholeSize
+            };
+            _vk.CmdPipelineBarrier(_activeCommandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.HostBit, 0, 0, (MemoryBarrier*)null, 1, in barrier, 0, (ImageMemoryBarrier*)null);
+        }
+
         private void RecoverAbandonedFrame(FrameResources frame)
         {
+            // Out of the frame first: what is made below must not be recorded into the abandoned command buffer.
+            _frameActive = false;
+            _renderPassActive = false;
+            _recordingTarget = null;
+            _activeCommandBuffer = default;
+            _activeFrame = null;
+            // Layout changes recorded in that buffer never ran: those images are still Undefined on the GPU.
+            foreach (SilkVulkanTextureResource texture in _frameTransitions) texture.Layout = VkImageLayout.Undefined;
+            foreach (SilkVulkanRenderTarget target in _renderTargets)
+                if (target?.Texture != null && _frameTransitions.Contains(target.Texture)) target.Layout = VkImageLayout.Undefined;
+            _frameTransitions.Clear();
+
             _vk.DeviceWaitIdle(_device);
             SemaphoreCreateInfo semaphoreInfo = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
             Check(_vk.CreateSemaphore(_device, in semaphoreInfo, null, out VkSemaphore imageAvailable), "create Vulkan image semaphore");
@@ -3074,6 +3223,9 @@ namespace Shared.Rendering.SilkVulkan
             for (int i = _textureCache.Count - 1; i >= 0; i--)
                 _textureCache[i]?.DisposeTexture();
             RecreateSwapchain();
+            // The scratch target may have been made or moved to a new layout inside the abandoned frame too.
+            _scratchTarget?.Dispose();
+            _scratchTarget = _swapchainPending ? null : CreateRenderTargetCore(GetTargetSize());
         }
 
         private void ResizeBackBufferIfNeeded(bool force = false)

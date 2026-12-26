@@ -218,11 +218,63 @@ namespace Client.Platform
             return true;
         }
 
+        private static string ScreenshotText()
+        {
+            string text = $"Date: {CEnvir.Now.ToShortDateString()}{Environment.NewLine}";
+            text += $"Time: {CEnvir.Now.TimeOfDay:hh\\:mm\\:ss}{Environment.NewLine}";
+            if (GameScene.Game != null && MapObject.User != null)
+                text += $"Player: {MapObject.User.Name}{Environment.NewLine}";
+            return text;
+        }
+
+        /// <summary>BGRA pixels → Screenshots/Image N.png, with the date, time and player in the corner as on Windows.</summary>
+        public static string SaveScreenshot(byte[] pixels, System.Drawing.Size size, string stamp, string fontName, float fontPixels)
+        {
+            var info = new SkiaSharp.SKImageInfo(size.Width, size.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
+            using var bitmap = new SkiaSharp.SKBitmap(info);
+            System.Runtime.InteropServices.Marshal.Copy(pixels, 0, bitmap.GetPixels(), Math.Min(pixels.Length, info.BytesSize));
+            using (var canvas = new SkiaSharp.SKCanvas(bitmap))
+            {
+                var spec = new MirFontSpec(fontName, Math.Max(8F, fontPixels), false, false, false);
+                var bounds = new System.Drawing.Rectangle(0, 0, size.Width, size.Height);
+                using var black = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.Black, IsAntialias = true };
+                using var white = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White, IsAntialias = true };
+                foreach ((int dx, int dy) in new[] { (3, 33), (4, 32), (5, 33), (4, 34) })
+                    SkiaText.DrawText(canvas, stamp, spec, new System.Drawing.Rectangle(dx, dy, size.Width, size.Height), black, MirTextFormat.Default);
+                SkiaText.DrawText(canvas, stamp, spec, new System.Drawing.Rectangle(4, 33, size.Width, size.Height), white, MirTextFormat.Default);
+            }
+
+            string path = Path.Combine(Library.ConfigReader.ConfigBaseDirectory(AppContext.BaseDirectory), "Screenshots"); // next to the .app on a Mac
+            if (!Directory.Exists(path))
+                Directory.CreateDirectory(path);
+            int count = Directory.GetFiles(path, "*.png").Length;
+            string fileName = $"Image {count}.png";
+            using (var image = SkiaSharp.SKImage.FromBitmap(bitmap))
+            using (var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100))
+            using (var file = File.Create(Path.Combine(path, fileName)))
+                data.SaveTo(file);
+            return fileName;
+        }
+
         public static void CreateScreenShot()
         {
 #if !WINDOWS
-            // P4-7: screenshots capture the Win32 window; on macOS / Linux they come later (read back the frame).
+            // macOS / Linux: no window capture; the renderer copies the next frame back and it is saved here.
+            string stamp = ScreenshotText();
+            Shared.Rendering.RenderingPipelineManager.CaptureNextFrame((pixels, size) =>
+            {
+                if (pixels == null)
+                {
+                    GameScene.Game?.ReceiveChat(CEnvir.Language.ScreenshotFailed, MessageType.System);
+                    return;
+                }
+                string fileName = SaveScreenshot(pixels, size, stamp, Config.FontName,
+                    CEnvir.FontSize(8F) * 96F / 72F * (CEnvir.Target?.TextRasterScale ?? 1F)); // the scale already counts Retina
+                if (GameScene.Game != null)
+                    GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.ScreenshotSaved, fileName), MessageType.System);
+            });
         }
+
 #else
             Bitmap image = CEnvir.Target?.CaptureImage();
             if (image == null) return;

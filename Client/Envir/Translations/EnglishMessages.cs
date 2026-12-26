@@ -126,6 +126,7 @@ namespace Client.Envir.Translations
         public override string SpectatorModeWarningInCombat { get; set; } = "Unable to observe whilst in combat.";
         public override string SpectatorModeWarningInSafezone { get; set; } = "You can only change spectator mode whilst in safezone.";
         public override string ScreenshotSaved { get; set; } = "Screenshot Saved {0}";
+        public override string ScreenshotFailed { get; set; } = "Screenshot failed: this graphics driver cannot read the frame back";
 
         [ConfigSection("Common")]
         public override string CommonControlApply { get; set; } = "Apply";

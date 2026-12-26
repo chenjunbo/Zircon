@@ -472,6 +472,43 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
                 "settings: decimals written as 0.5 read back as 0.5 under a German system locale (shadow, font size)");
         }
 
+        {
+            // Vulkan memory blocks: thousands of sprites share a few allocations; pieces never overlap, keep their
+            // alignment, and freed pieces merge back so the block is whole again.
+            var block = new Shared.Rendering.SilkVulkan.SilkVulkanMemory.Block(default, 64UL * 1024 * 1024, 0, IntPtr.Zero, false, false);
+            var random = new Random(7);
+            var taken = new System.Collections.Generic.List<(ulong Offset, ulong Size)>();
+            bool aligned = true, fits = true;
+            for (int i = 0; i < 5000; i++)
+            {
+                ulong size = (ulong)random.Next(64, 16 * 1024); // about 40 MB in all
+                ulong alignment = 1UL << random.Next(0, 13);
+                if (!block.TryTake(size, alignment, out ulong offset)) { fits = false; break; }
+                if (offset % alignment != 0) aligned = false;
+                taken.Add((offset, size));
+                if (taken.Count > 50 && random.Next(3) == 0)
+                {
+                    int k = random.Next(taken.Count);
+                    block.Give(taken[k].Offset, taken[k].Size);
+                    taken.RemoveAt(k);
+                }
+            }
+            var sorted = taken.OrderBy(t => t.Offset).ToList();
+            bool overlap = false;
+            for (int i = 1; i < sorted.Count; i++)
+                if (sorted[i - 1].Offset + sorted[i - 1].Size > sorted[i].Offset) overlap = true;
+            ulong used = block.Used;
+            ulong expected = 0;
+            foreach (var t in taken) expected += t.Size;
+            foreach (var t in taken.OrderBy(_ => random.Next())) block.Give(t.Offset, t.Size);
+            if (!(fits && aligned && !overlap && used == expected && block.Used == 0 && block.FreeRanges == 1)) Console.WriteLine($"  memory: fits={fits} aligned={aligned} overlap={overlap} used={used}/{expected} left={block.Used} ranges={block.FreeRanges}");
+            Check(fits && aligned && !overlap && used == expected && block.Used == 0 && block.FreeRanges == 1,
+                "Vulkan memory: 5000 sprite-sized pieces share one 64 MB block, aligned and never overlapping, and merge back whole when freed");
+            string vkSource = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../RenderingCore/Rendering/SilkVulkan/SilkVulcanRenderingPipeline.cs"));
+            Check(!vkSource.Contains("_vk.AllocateMemory(") && vkSource.Contains("_memory.Allocate(") && vkSource.Contains("record into this frame"),
+                "Vulkan: every image and buffer takes a piece of a shared block (no allocation each), and new textures in a frame do not wait for the GPU");
+        }
+
         string zh = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../LibraryCore/Localization/zh-CN.json"));
         Check(Client.Envir.Assist.SelfBuffs.ContainsKey(Library.MagicType.SuperiorMagicShield) && zh.Contains("\"Superior Magic Shield\": \"魔光盾\"") && !zh.Contains("\"Tornado\": \"魔光盾\""),
             "assist: 魔光盾 (Superior Magic Shield, spell 233) is kept up, and the Chinese name is on the right spell");

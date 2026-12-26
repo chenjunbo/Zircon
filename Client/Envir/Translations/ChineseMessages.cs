@@ -127,6 +127,7 @@ namespace Client.Envir.Translations
         public override string SpectatorModeWarningInCombat { get; set; } = "战斗中无法进入观察模式。";
         public override string SpectatorModeWarningInSafezone { get; set; } = "只能在安全区切换观察模式。";
         public override string ScreenshotSaved { get; set; } = "截屏已保存 {0}";
+        public override string ScreenshotFailed { get; set; } = "截屏失败：这台电脑的显卡不支持读回画面";
 
         [ConfigSection("Common")]
         public override string CommonControlApply { get; set; } = "应用";

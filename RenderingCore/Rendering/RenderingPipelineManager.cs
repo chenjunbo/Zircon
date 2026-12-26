@@ -581,6 +581,13 @@ namespace Shared.Rendering
             _activePipeline.RunMessageLoop(_context.Window, loop);
         }
 
+        /// <summary>See <see cref="IRenderingPipeline.CaptureNextFrame"/>.</summary>
+        public static void CaptureNextFrame(Action<byte[], Size> done)
+        {
+            if (_activePipeline != null) _activePipeline.CaptureNextFrame(done);
+            else done(null, Size.Empty);
+        }
+
         public static bool RenderFrame(Action drawScene)
         {
             if (_activePipeline == null)

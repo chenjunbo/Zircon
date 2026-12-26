@@ -12,6 +12,12 @@ namespace Shared.Rendering
 
         void Initialize(RenderingPipelineContext context);
 
+        /// <summary>
+        /// Reads back the next presented frame: <paramref name="done"/> gets its pixels (BGRA, top row first) and pixel size,
+        /// or null where the pipeline cannot. Screenshots on macOS / Linux, which have no window capture.
+        /// </summary>
+        void CaptureNextFrame(Action<byte[], System.Drawing.Size> done) => done(null, System.Drawing.Size.Empty);
+
         /// <summary>Shows the game window and runs <paramref name="loop"/> once per frame until it closes.</summary>
         void RunMessageLoop(IRenderWindow window, Action loop);
 

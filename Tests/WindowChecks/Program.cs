@@ -175,7 +175,78 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
             R.SetResolution(new Size(1280, 800));
             for (int frame = 0; frame < 3; frame++) R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
             Check(R.GetBackBufferSize() == new Size(1280, 800), $"changing the resolution rebuilds the swap chain on the SDL surface ({R.GetBackBufferSize()})");
+
+            // Screenshots on macOS / Linux: the renderer copies the presented frame back (BGRA, top row first).
+            byte[] shot = null; Size shotSize = Size.Empty;
+            R.CaptureNextFrame((pixels, size) => { shot = pixels; shotSize = size; });
+            R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.FromArgb(255, 200, 40, 90), 0, 0));
+            int middle = shot == null ? 0 : ((shotSize.Height / 2) * shotSize.Width + shotSize.Width / 2) * 4;
+            Check(shot != null && shotSize == new Size(1280, 800) && shot.Length == 1280 * 800 * 4
+                  && shot[middle] == 90 && shot[middle + 1] == 40 && shot[middle + 2] == 200,
+                $"Vulkan screenshot: the next frame is read back at {shotSize} with its colours ({(shot == null ? "none" : $"{shot[middle + 2]},{shot[middle + 1]},{shot[middle]}")})");
+            if (shot != null)
+            {
+                string saved = Client.Platform.GameInput.SaveScreenshot(shot, shotSize, "Date: 1/1/2027\nTime: 12:00:00\n", "Arial", 11F);
+                string savedPath = System.IO.Path.Combine(Library.ConfigReader.ConfigBaseDirectory(AppContext.BaseDirectory), "Screenshots", saved);
+                using (var decoded = SkiaSharp.SKBitmap.Decode(savedPath))
+                    Check(decoded != null && decoded.Width == 1280 && decoded.Height == 800 && decoded.GetPixel(640, 600) == new SkiaSharp.SKColor(200, 40, 90)
+                          && decoded.GetPixel(10, 40) != new SkiaSharp.SKColor(200, 40, 90),
+                        $"the read-back frame is saved as {saved} (PNG, right size and colours, the date text drawn in the corner)");
+                System.IO.File.Delete(savedPath);
+            }
+
+            // Memory: 6000 small textures (sprites, labels) made, drawn and freed, half of them while a frame is being
+            // drawn. Each used to be its own vkAllocateMemory (drivers allow about 4096 at once); now a few blocks hold all.
+            var made = new System.Collections.Generic.List<RenderTexture>();
+            for (int i = 0; i < 3000; i++)
+                made.Add(R.CreateTexture(new Size(16 + i % 48, 16 + i % 32), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed));
+            bool drewAll = R.RenderFrame(() =>
+            {
+                R.Clear(RenderClearFlags.Target, Color.Black, 0, 0);
+                for (int i = 0; i < 3000; i++)
+                    made.Add(R.CreateTexture(new Size(16 + i % 40, 16 + i % 24), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed));
+                foreach (RenderTexture texture in made)
+                    R.DrawTexture(texture, new Rectangle(0, 0, 8, 8), new RectangleF(0, 0, 8, 8), Color.White);
+            });
+            int blocksWhileHeld = Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.MemoryBlocks;
+            foreach (RenderTexture texture in made) R.ReleaseTexture(texture);
+            int after = 0;
+            for (int frame = 0; frame < 4; frame++)
+                if (R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0))) after++;
+            int blocksAfter = Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.MemoryBlocks;
+            Check(drewAll && after >= 3 && made.Count == 6000 && blocksWhileHeld > 0 && blocksWhileHeld <= 16 && blocksAfter <= blocksWhileHeld,
+                $"Vulkan memory: 6000 textures (half made mid-frame) are drawn from {blocksWhileHeld} memory blocks, {blocksAfter} left after freeing them");
         }
+        // Lines wider than one pixel where the device has no wide lines (MoltenVK on a Mac): drawn as quads.
+        foreach (bool forceQuads in new[] { false, true })
+        {
+            Environment.SetEnvironmentVariable("ZIRCON_VK_NO_WIDE_LINES", forceQuads ? "1" : null);
+            byte[] lines = null; Size linesSize = Size.Empty;
+            using (R.CreateSession(RenderingPipelineIds.SilkVulkan, new RenderingPipelineContext(vkWindow, new RenderingHostSettings
+            {
+                GameSize = new Size(1024, 768), GetActiveSceneSize = () => new Size(1024, 768), GetMonitorScale = _ => 1F, VSync = false,
+                SaveException = ex => throw new Exception("Render failed", ex),
+            })))
+            {
+                vkWindow.ClientSize = new Size(1024, 768);
+                vkWindow.PumpEvents();
+                R.SetResolution(new Size(1024, 768));
+                R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                R.CaptureNextFrame((pixels, size) => { lines = pixels; linesSize = size; });
+                R.RenderFrame(() =>
+                {
+                    R.Clear(RenderClearFlags.Target, Color.Black, 0, 0);
+                    R.SetLineWidth(5F);
+                    R.DrawLine(new[] { new LinePoint(100, 100), new LinePoint(300, 100), new LinePoint(300, 200) }, Color.FromArgb(255, 0, 255, 0));
+                    R.SetLineWidth(1F);
+                });
+            }
+            int Green(int x, int y) => lines == null ? -1 : lines[(y * linesSize.Width + x) * 4 + 1];
+            Check(lines != null && linesSize == new Size(1024, 768) && Green(200, 98) > 200 && Green(200, 102) > 200 && Green(200, 105) < 50 && Green(302, 150) > 200 && Green(310, 150) < 50,
+                $"a 5 px line is 5 px thick{(forceQuads ? " drawn as quads (no wide lines, as on MoltenVK)" : "")} (green at 200,98/102: {Green(200, 98)}/{Green(200, 102)}, past it: {Green(200, 105)})");
+        }
+        Environment.SetEnvironmentVariable("ZIRCON_VK_NO_WIDE_LINES", null);
     }
 }
 
