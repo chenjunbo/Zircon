@@ -1,0 +1,782 @@
+{
+  "key": "daily-wanshitong",
+  "title": "Daily Know-It-All",
+  "titleZh": "每日万事通",
+  "intro": "Puts the Daily Know-It-All next to the teleport stone of Bichon Town, with 20 daily jobs in five level bands (one to five stars) as the pool. It stays off until it is switched on below.",
+  "introZh": "在比奇城传送石旁放一个每日万事通，带 20 件按等级分五段、一到五星的每日任务作为任务池。装好后默认关闭，在下面打开。",
+  "daily": true,
+  "npc": {
+    "name": "Daily Know-It-All",
+    "nameZh": "每日万事通",
+    "image": 31
+  },
+  "page": "Every day I have a few jobs going, one at a time, picked for your level. The more stars, the harder the job and the better the pay. Hand them in to me.\r\n\r\n[Today's job:1]\r\n\r\n[Exit:0]",
+  "pageZh": "每天我这儿有几件活儿，一次给你一件，按你的等级挑。星越多，活儿越难，报酬越好。办完了到我这儿交。\r\n\r\n[领取今日任务:1]\r\n\r\n[退出:0]",
+  "progress": "Come back to me once today's job is done.",
+  "progressZh": "今天的活儿办完了再来找我。",
+  "completed": "Well done, [PLAYERNAME]. Choose your pay, then ask me for the next job.",
+  "completedZh": "干得漂亮，[PLAYERNAME]。挑一样报酬，再来领下一件活儿。",
+  "archive": "You did a daily job for the Know-It-All.",
+  "archiveZh": "你替每日万事通办成了一件活儿。",
+  "towns": [
+    {
+      "map": "Bichon Town",
+      "near": "Hexa Holy Stone",
+      "quests": [
+        {
+          "name": "Daily Know-It-All: Pests in the Fields",
+          "nameZh": "每日万事通：田里的害兽",
+          "type": "Daily",
+          "minLevel": 1,
+          "maxLevel": 15,
+          "stars": 1,
+          "accept": "[PLAYERNAME], scarecrows and claw cats are back in the fields. Thin them out.",
+          "acceptZh": "[PLAYERNAME]，稻草人和利爪猫又回田里了。去收拾掉一些。",
+          "tasks": [
+            {
+              "kill": [
+                "Scarecrow",
+                "Claw Cat"
+              ],
+              "amount": 25
+            }
+          ],
+          "exp": 1000,
+          "choices": [
+            [
+              "Gold",
+              5000
+            ],
+            [
+              "Healing Potion (II)",
+              10
+            ],
+            [
+              "Mana Potion (II)",
+              10
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Spider Teeth",
+          "nameZh": "每日万事通：毒蜘蛛牙齿",
+          "type": "Daily",
+          "minLevel": 1,
+          "maxLevel": 15,
+          "stars": 2,
+          "accept": "[PLAYERNAME], the potion seller wants spitting spider teeth today.",
+          "acceptZh": "[PLAYERNAME]，药店今天要收喷毒蜘蛛牙齿。",
+          "tasks": [
+            {
+              "collect": "Spitting Spider Tooth",
+              "amount": 10,
+              "from": [
+                "Spitting Spider"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 2000,
+          "choices": [
+            [
+              "Gold",
+              10000
+            ],
+            [
+              "Healing Potion (II)",
+              20
+            ],
+            [
+              "Mana Potion (II)",
+              20
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Oma and Snakes",
+          "nameZh": "每日万事通：沃玛与虎蛇",
+          "type": "Daily",
+          "minLevel": 10,
+          "maxLevel": 15,
+          "stars": 3,
+          "accept": "[PLAYERNAME], Oma warriors and tiger snakes are attacking travellers. Stop them.",
+          "acceptZh": "[PLAYERNAME]，沃玛战士和虎蛇在袭击过路人。去制止它们。",
+          "tasks": [
+            {
+              "kill": [
+                "Oma Warrior"
+              ],
+              "amount": 25
+            },
+            {
+              "kill": [
+                "Tiger Snake"
+              ],
+              "amount": 25
+            }
+          ],
+          "exp": 4000,
+          "choices": [
+            [
+              "Gold",
+              20000
+            ],
+            [
+              "Elixir Of Haste",
+              1
+            ],
+            [
+              "Healing Potion (III)",
+              10
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Skeleton Patrol",
+          "nameZh": "每日万事通：清剿骷髅",
+          "type": "Daily",
+          "minLevel": 16,
+          "maxLevel": 24,
+          "stars": 1,
+          "accept": "[PLAYERNAME], skeletons are crawling out of the caves again. Put some down.",
+          "acceptZh": "[PLAYERNAME]，骷髅又从洞里爬出来了。去打倒一些。",
+          "tasks": [
+            {
+              "kill": [
+                "Skeleton",
+                "Skeleton Axeman",
+                "Skeleton Warrior",
+                "Skeleton Axe Thrower"
+              ],
+              "amount": 40
+            }
+          ],
+          "exp": 6000,
+          "choices": [
+            [
+              "Gold",
+              15000
+            ],
+            [
+              "Healing Potion (III)",
+              10
+            ],
+            [
+              "Mana Potion (III)",
+              10
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Flea Husks",
+          "nameZh": "每日万事通：跳蚤皮",
+          "type": "Daily",
+          "minLevel": 16,
+          "maxLevel": 24,
+          "stars": 2,
+          "accept": "[PLAYERNAME], the tanner needs flea husks today.",
+          "acceptZh": "[PLAYERNAME]，皮匠今天要跳蚤皮。",
+          "tasks": [
+            {
+              "collect": "Flea Husk",
+              "amount": 15,
+              "from": [
+                "Mutant Flea",
+                "Poisonous Mutant Flea",
+                "Blaster Mutant Flea"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 10000,
+          "choices": [
+            [
+              "Gold",
+              25000
+            ],
+            [
+              "Healing Potion (III)",
+              15
+            ],
+            [
+              "Mana Potion (III)",
+              15
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Zombie Bones",
+          "nameZh": "每日万事通：僵尸骨头",
+          "type": "Daily",
+          "minLevel": 16,
+          "maxLevel": 24,
+          "stars": 3,
+          "accept": "[PLAYERNAME], the priests want more zombie bones from the deserted mine.",
+          "acceptZh": "[PLAYERNAME]，祭司们还想要废弃矿洞的僵尸骨头。",
+          "tasks": [
+            {
+              "collect": "Zombie Bone",
+              "amount": 20,
+              "from": [
+                "Devouring Ghost",
+                "Corpse Raising Ghost",
+                "Voracious Ghost"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 16000,
+          "choices": [
+            [
+              "Gold",
+              40000
+            ],
+            [
+              "Oil Of The War God",
+              1
+            ],
+            [
+              "Elixir Of Haste",
+              2
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Clear the Mine",
+          "nameZh": "每日万事通：清空废弃矿洞",
+          "type": "Daily",
+          "minLevel": 18,
+          "maxLevel": 24,
+          "stars": 4,
+          "accept": "[PLAYERNAME], clear the deserted mine of its ghosts, as many as you can.",
+          "acceptZh": "[PLAYERNAME]，把废弃矿洞里的鬼怪清掉，能杀多少杀多少。",
+          "tasks": [
+            {
+              "kill": [
+                "GhostSorcerer",
+                "Ghost Mage",
+                "Devouring Ghost",
+                "Corpse Raising Ghost",
+                "Voracious Ghost"
+              ],
+              "amount": 60
+            }
+          ],
+          "exp": 25000,
+          "choices": [
+            [
+              "Gold",
+              60000
+            ],
+            [
+              "Oil Of Benediction",
+              1
+            ],
+            [
+              "Elixir Of Haste",
+              3
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Ant Hunt",
+          "nameZh": "每日万事通：猎杀蚂蚁",
+          "type": "Daily",
+          "minLevel": 25,
+          "maxLevel": 34,
+          "stars": 1,
+          "accept": "[PLAYERNAME], the ants are spreading out of their caves. Hunt them.",
+          "acceptZh": "[PLAYERNAME]，蚂蚁正从洞里往外扩散。去猎杀它们。",
+          "tasks": [
+            {
+              "kill": [
+                "Ant Soldier",
+                "Ant Needler",
+                "Armoured Ant"
+              ],
+              "amount": 50
+            }
+          ],
+          "exp": 20000,
+          "choices": [
+            [
+              "Gold",
+              30000
+            ],
+            [
+              "Healing Potion (III)",
+              20
+            ],
+            [
+              "Mana Potion (III)",
+              20
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Uma Horns",
+          "nameZh": "每日万事通：沃玛号角",
+          "type": "Daily",
+          "minLevel": 25,
+          "maxLevel": 34,
+          "stars": 2,
+          "accept": "[PLAYERNAME], bring me horns from the Uma temple.",
+          "acceptZh": "[PLAYERNAME]，从沃玛神殿带些号角回来。",
+          "tasks": [
+            {
+              "collect": "Horn",
+              "amount": 20,
+              "from": [
+                "Uma Infidel",
+                "Uma Flame Thrower",
+                "Spined Dark Lizard"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 30000,
+          "choices": [
+            [
+              "Gold",
+              50000
+            ],
+            [
+              "Elixir Of Haste",
+              2
+            ],
+            [
+              "Healing Potion (IV)",
+              10
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Insect Husks",
+          "nameZh": "每日万事通：虫皮",
+          "type": "Daily",
+          "minLevel": 30,
+          "maxLevel": 34,
+          "stars": 3,
+          "accept": "[PLAYERNAME], the armourers want insect husks from Despair Valley.",
+          "acceptZh": "[PLAYERNAME]，铁匠要绝望山谷的虫皮。",
+          "tasks": [
+            {
+              "collect": "Husk",
+              "amount": 20,
+              "from": [
+                "Centipede",
+                "Butterfly Worm",
+                "Wasp Hatchling",
+                "Mutant Maggot"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 45000,
+          "choices": [
+            [
+              "Gold",
+              70000
+            ],
+            [
+              "Oil Of Benediction",
+              1
+            ],
+            [
+              "Elixir Of Haste (II)",
+              2
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Boars of the Tomb",
+          "nameZh": "每日万事通：石墓野猪",
+          "type": "Daily",
+          "minLevel": 28,
+          "maxLevel": 34,
+          "stars": 4,
+          "accept": "[PLAYERNAME], the boars of the carved stone tomb are breeding again. Hunt them down.",
+          "acceptZh": "[PLAYERNAME]，石墓的野猪又繁殖起来了。去猎杀它们。",
+          "tasks": [
+            {
+              "kill": [
+                "Red Boar"
+              ],
+              "amount": 40
+            },
+            {
+              "kill": [
+                "Black Boar"
+              ],
+              "amount": 40
+            }
+          ],
+          "exp": 60000,
+          "choices": [
+            [
+              "Gold",
+              90000
+            ],
+            [
+              "Elixir Of Haste",
+              3
+            ],
+            [
+              "Oil Of Benediction",
+              1
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Spider Silk",
+          "nameZh": "每日万事通：蜘蛛线",
+          "type": "Daily",
+          "minLevel": 35,
+          "maxLevel": 44,
+          "stars": 1,
+          "accept": "[PLAYERNAME], the tailors need spider web thread today.",
+          "acceptZh": "[PLAYERNAME]，裁缝们今天要蜘蛛线。",
+          "tasks": [
+            {
+              "collect": "Spider Web Thread",
+              "amount": 20,
+              "from": [
+                "Dark Arachnid",
+                "Arachnid Gazer",
+                "Venomous Arachnid"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 50000,
+          "choices": [
+            [
+              "Gold",
+              60000
+            ],
+            [
+              "Healing Potion (IV)",
+              20
+            ],
+            [
+              "Mana Potion (IV)",
+              20
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Tears of Banya",
+          "nameZh": "每日万事通：潘夜之泪",
+          "type": "Daily",
+          "minLevel": 35,
+          "maxLevel": 44,
+          "stars": 3,
+          "accept": "[PLAYERNAME], collect Tears of Banya from the bone army of the stone cave.",
+          "acceptZh": "[PLAYERNAME]，从潘夜石窟的骷髅大军身上收集潘夜之泪。",
+          "tasks": [
+            {
+              "collect": "Tears Of Banya",
+              "amount": 20,
+              "from": [
+                "Bone Bladesman",
+                "Bone Soldier",
+                "Bone Archer",
+                "Bone Captain"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 80000,
+          "choices": [
+            [
+              "Gold",
+              100000
+            ],
+            [
+              "Oil Of Benediction",
+              2
+            ],
+            [
+              "Elixir Of Destruction (II)",
+              3
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Red Moon Claws",
+          "nameZh": "每日万事通：赤月指甲",
+          "type": "Daily",
+          "minLevel": 40,
+          "maxLevel": 44,
+          "stars": 5,
+          "accept": "[PLAYERNAME], the guardians of the Red Moon Valley are the hardest job I have. Bring me their claws.",
+          "acceptZh": "[PLAYERNAME]，赤月峡谷的守护者是我这儿最难的活儿。把它们的指甲带回来。",
+          "tasks": [
+            {
+              "collect": "Claw",
+              "amount": 25,
+              "from": [
+                "Red Moon Guardian",
+                "Red Moon Protector"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 150000,
+          "choices": [
+            [
+              "Gold",
+              200000
+            ],
+            [
+              "Oil Of Benediction",
+              3
+            ],
+            [
+              "Elixir Of Haste (III)",
+              2
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Zuma Fragments",
+          "nameZh": "每日万事通：祖玛雕像碎片",
+          "type": "Daily",
+          "minLevel": 45,
+          "maxLevel": 67,
+          "stars": 2,
+          "accept": "[PLAYERNAME], the scholars want statue fragments from the Zuma temple.",
+          "acceptZh": "[PLAYERNAME]，学者们要祖玛神殿的雕像碎片。",
+          "tasks": [
+            {
+              "collect": "Statue Fragment",
+              "amount": 20,
+              "from": [
+                "Zuma Sharpshooter",
+                "Zuma Fanatic",
+                "Zuma Guardian",
+                "Vicious Rat"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 120000,
+          "choices": [
+            [
+              "Gold",
+              120000
+            ],
+            [
+              "Healing Potion (V)",
+              20
+            ],
+            [
+              "Mana Potion (IV)",
+              20
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Minotaur Gems",
+          "nameZh": "每日万事通：牛魔夜明珠",
+          "type": "Daily",
+          "minLevel": 45,
+          "maxLevel": 67,
+          "stars": 3,
+          "accept": "[PLAYERNAME], take the dark gem stones from the minotaurs of the Banya temple.",
+          "acceptZh": "[PLAYERNAME]，去夺潘夜神殿牛魔身上的夜明珠。",
+          "tasks": [
+            {
+              "collect": "Dark Banya Gem Stone",
+              "amount": 25,
+              "from": [
+                "Minotaur",
+                "Frost Minotaur",
+                "Shock Minotaur",
+                "Fury Minotaur",
+                "Flame Minotaur"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 160000,
+          "choices": [
+            [
+              "Gold",
+              150000
+            ],
+            [
+              "Elixir Of Haste (II)",
+              3
+            ],
+            [
+              "Oil Of Benediction",
+              2
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Black Palace Emblems",
+          "nameZh": "每日万事通：黑度宫魔印",
+          "type": "Daily",
+          "minLevel": 50,
+          "maxLevel": 67,
+          "stars": 5,
+          "accept": "[PLAYERNAME], the Black Palace is the hardest job I have. Bring me its runed emblems.",
+          "acceptZh": "[PLAYERNAME]，黑度宫是我这儿最难的活儿。把震天魔印带回来。",
+          "tasks": [
+            {
+              "collect": "Runed Emblem",
+              "amount": 30,
+              "from": [
+                "Pink Goddess Of Black Palace",
+                "Green Goddess Of Black Palace",
+                "Mutant Captain",
+                "Stone Griffin",
+                "Flame Griffin"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 300000,
+          "choices": [
+            [
+              "Gold",
+              300000
+            ],
+            [
+              "Oil Of Benediction",
+              5
+            ],
+            [
+              "Elixir Of Haste (III)",
+              3
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Lizard Ore",
+          "nameZh": "每日万事通：蜥蜴魔光片",
+          "type": "Daily",
+          "minLevel": 68,
+          "maxLevel": 0,
+          "stars": 2,
+          "accept": "[PLAYERNAME], cut crystallized dark ore out of the desert dungeon lizards.",
+          "acceptZh": "[PLAYERNAME]，从沙漠地牢的蜥蜴身上剖出魔光片。",
+          "tasks": [
+            {
+              "collect": "Crystallized Dark Ore",
+              "amount": 20,
+              "from": [
+                "Raging Lizard",
+                "Saw Tooth Lizard",
+                "Venom Spitter",
+                "Sonic Lizard"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 500000,
+          "choices": [
+            [
+              "Gold",
+              250000
+            ],
+            [
+              "Elixir Of Destruction (III)",
+              3
+            ],
+            [
+              "Oil Of Benediction",
+              3
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Numa Relics",
+          "nameZh": "每日万事通：诺玛遗物",
+          "type": "Daily",
+          "minLevel": 72,
+          "maxLevel": 0,
+          "stars": 4,
+          "accept": "[PLAYERNAME], bring the relics of the Numa ruins back from their army.",
+          "acceptZh": "[PLAYERNAME]，从诺玛大军手里把遗址里的遗物带回来。",
+          "tasks": [
+            {
+              "collect": "Relic",
+              "amount": 25,
+              "from": [
+                "Numa Cavalry",
+                "Numa High Mage",
+                "Numa Stone Thrower",
+                "Numa Royal Guard",
+                "Numa Armored Soldier"
+              ],
+              "chance": 3
+            }
+          ],
+          "exp": 800000,
+          "choices": [
+            [
+              "Gold",
+              400000
+            ],
+            [
+              "Elixir Of Destruction (IV)",
+              2
+            ],
+            [
+              "Oil Of Benediction",
+              5
+            ]
+          ]
+        },
+        {
+          "name": "Daily Know-It-All: Icy Spirits",
+          "nameZh": "每日万事通：冰魄大军",
+          "type": "Daily",
+          "minLevel": 80,
+          "maxLevel": 0,
+          "stars": 5,
+          "accept": "[PLAYERNAME], the icy spirits of the frost dungeon are the hardest job I have. Break their ranks.",
+          "acceptZh": "[PLAYERNAME]，冰霜地牢的冰魄大军是我这儿最难的活儿。去冲散它们。",
+          "tasks": [
+            {
+              "kill": [
+                "Icy Spirit Warrior"
+              ],
+              "amount": 40
+            },
+            {
+              "kill": [
+                "Icy Ranger"
+              ],
+              "amount": 40
+            },
+            {
+              "kill": [
+                "Icy Spirit Solider"
+              ],
+              "amount": 40
+            }
+          ],
+          "exp": 1500000,
+          "choices": [
+            [
+              "Gold",
+              600000
+            ],
+            [
+              "Oil Of Benediction",
+              8
+            ],
+            [
+              "Elixir Of Haste (IV)",
+              3
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

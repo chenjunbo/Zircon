@@ -1,3 +1,6 @@
+/* The hidden attribute always hides, even on elements whose class sets a display (the event editor hid unused fields
+   this way, and .act-cell { display: flex } kept showing them). */
+[hidden] { display: none !important; }
 /* Zircon web admin. No inline styles anywhere: the page runs under a strict Content-Security-Policy. */
 :root {
   --bg: #f4f5f7;
@@ -356,11 +359,18 @@ a.equip-name:hover { text-decoration: underline; }
 dialog.modal { width: min(1040px, calc(100vw - 48px)); max-height: calc(100vh - 64px); padding: 0; border: 1px solid var(--border); border-radius: 16px;
   background: var(--surface); color: var(--text); box-shadow: 0 16px 48px rgba(20, 24, 32, .24); overflow: auto; }
 dialog.modal::backdrop { background: rgba(20, 24, 32, .45); }
-dialog.modal > .panel, dialog.modal > section { border: 0; margin: 0; border-radius: 0; padding: 24px 28px 28px; }
-dialog.modal > .panel > h2:first-child, dialog.modal > .panel > h3:first-child { margin-top: 0; padding-right: 40px; font-size: 18px; }
+/* Every pop-up's content gets the same inner space, whatever element it is (the activity, event and quest editors are
+   plain divs and sat flush against the left edge). */
+dialog.modal > :not(.modal-close) { border: 0; margin: 0; border-radius: 0; padding: 24px 28px 28px; }
+dialog.modal > :not(.modal-close) > h2:first-child, dialog.modal > :not(.modal-close) > h3:first-child { margin-top: 0; padding-right: 40px; font-size: 18px; }
 .modal-close { position: sticky; top: 12px; float: right; margin: 12px 12px 0 0; width: 32px; height: 32px; padding: 0; font-size: 20px; line-height: 1; z-index: 1; }
 /* pinned only when it is the last thing, so it never covers text after it */
-dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky; bottom: -28px; margin: 16px -28px -28px; padding: 12px 28px; background: var(--surface); border-top: 1px solid var(--border); z-index: 1; }
+/* The editors' save row: always in view at the bottom of the pop-up. */
+dialog.modal .dialog-actions { position: sticky; bottom: 0; margin: 16px -28px -28px; padding: 12px 28px; background: var(--surface); border-top: 1px solid var(--border); z-index: 1; border-radius: 0 0 16px 16px; }
+dialog.modal .dialog-actions .button-row { margin-top: 0; }
+dialog.modal .dialog-actions .action-result { margin: 8px 0 0; }
+dialog.modal .dialog-actions .action-result:empty { display: none; }
+dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky; bottom: 0; margin: 16px -28px -28px; padding: 12px 28px; background: var(--surface); border-top: 1px solid var(--border); z-index: 1; }
 .grid td.nowrap { white-space: nowrap; }
 .db-flags { display: flex; flex-wrap: wrap; gap: 4px 12px; min-height: 34px; align-items: center; } /* [Flags] enum: one checkbox per flag */
 .grid th, .grid td { word-break: keep-all; } /* Chinese words stay whole in narrow columns (战士 broke into one character a line) */
@@ -395,4 +405,9 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 /* Content packs on the quest page (P5-19) */
 .pack-towns { list-style: none; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px; }
 .pack-towns li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.pack-block + .pack-block { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
+.star-hint { margin: 16px 0 4px; }
+.star-weights { margin-bottom: 16px; }
+.star-weights .act-cell { min-width: 96px; flex: 0 0 96px; }
+.act-cell .db-check { height: 32px; display: flex; align-items: center; gap: 6px; }
 .pack-towns li.missing { border-style: dashed; color: var(--muted); }

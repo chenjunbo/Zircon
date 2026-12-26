@@ -32,11 +32,19 @@ namespace Server.WebAdmin
             public string Key { get; set; }
             public string Title { get; set; }
             public string TitleZh { get; set; }
+            public string Intro { get; set; }
+            public string IntroZh { get; set; }
             public PackNpc Npc { get; set; }
             public string Page { get; set; }
             public string Progress { get; set; }
             public string Completed { get; set; }
             public string Archive { get; set; }
+            /// <summary>
+            /// P5-19 ②: the daily Know-It-All. Its page's button 1 leads to a claim page (no text: the server gives the job),
+            /// its quests are only given by the claim (they require having completed themselves, which cannot hold), and
+            /// installing makes them the daily pool (<see cref="DailyKnowItAllEndpoints"/>).
+            /// </summary>
+            public bool Daily { get; set; }
             public List<PackTown> Towns { get; set; } = new();
         }
 
@@ -59,6 +67,9 @@ namespace Server.WebAdmin
             public string Name { get; set; }
             public string Type { get; set; }
             public int MinLevel { get; set; }
+            /// <summary>Daily pool: the highest level it is given to (0: any) and its star rating (1 to 5).</summary>
+            public int MaxLevel { get; set; }
+            public int Stars { get; set; } = 1;
             public string Accept { get; set; }
             public List<PackTask> Tasks { get; set; } = new();
             public int Exp { get; set; }
@@ -109,7 +120,7 @@ namespace Server.WebAdmin
 
         private static IResult List(Session s) => Results.Ok(Packs.Values.Select(p => new
         {
-            key = p.Key, title = p.Title, titleZh = p.TitleZh,
+            key = p.Key, title = p.Title, titleZh = p.TitleZh, intro = p.Intro, introZh = p.IntroZh, daily = p.Daily,
             towns = p.Towns.Select(t =>
             {
                 NPCInfo npc = Installed(s, p, t);
@@ -167,7 +178,27 @@ namespace Server.WebAdmin
                 return GameThread.Error(StatusCodes.Status400BadRequest, "pack_invalid", lacks);
             }
             if (towns.Count == 0)
-                return Results.Ok(new { installed = 0, quests = 0, skipped = pack.Towns.Count, towns = new List<object>() });
+            {
+                // The daily NPC is there but the settings lost it (DailyKnowItAll.json not written): installing again
+                // links it back, with its claim page and the quests it gives.
+                string relinked = null;
+                if (pack.Daily && DailyKnowItAll.Current.Npc == 0)
+                    foreach (var town in pack.Towns)
+                    {
+                        NPCInfo have = Installed(s, pack, town);
+                        NPCPage claimPage = have?.EntryPage?.Buttons.FirstOrDefault(b => b.ButtonID == 1)?.DestinationPage;
+                        if (claimPage == null) continue;
+                        var entries = s.GetCollection<QuestInfo>().Binding.Where(q => q.StartNPC == have).Select(q =>
+                        {
+                            var pq = town.Quests.FirstOrDefault(x => x.Name == q.QuestName);
+                            return new DailyKnowItAll.Entry { Quest = q.Index, MinLevel = Math.Max(1, pq?.MinLevel ?? 1), MaxLevel = pq?.MaxLevel ?? 0, Stars = Math.Clamp(pq?.Stars ?? 1, 1, DailyKnowItAll.MaxStars) };
+                        }).ToList();
+                        relinked = DailyKnowItAllEndpoints.Adopt(have.Index, claimPage.Index, entries, c);
+                        if (relinked == null) relinked = "";
+                        break;
+                    }
+                return Results.Ok(new { installed = 0, quests = 0, skipped = pack.Towns.Count, towns = new List<object>(), relinked = relinked != null, dailyError = string.IsNullOrEmpty(relinked) ? null : relinked });
+            }
 
             // Free cells next to the town NPCs, from the live maps (on the game thread).
             var spots = MainThreadDispatcher.InvokeAsync(() => towns.Select(t => FindSpot(t.Map.Index, t.Anchor)).ToList());
@@ -191,6 +222,7 @@ namespace Server.WebAdmin
             DbEditor.MarkDirty();
             T New<T>() where T : DBObject, new() => s.GetCollection<T>().CreateNewObject();
             var done = new List<object>();
+            var daily = new List<(int Npc, int Claim, List<DailyKnowItAll.Entry> Pool)>();
             int questCount = 0;
             for (int i = 0; i < towns.Count; i++)
             {
@@ -214,6 +246,18 @@ namespace Server.WebAdmin
                 npc.Image = pack.Npc.Image;
                 npc.EntryPage = page;
 
+                NPCPage claim = null;
+                if (pack.Daily)
+                {
+                    claim = New<NPCPage>();
+                    claim.Description = $"{pack.Npc.Name} ({town.Map}): claim";
+                    NPCButton button = New<NPCButton>();
+                    button.Page = page;
+                    button.ButtonID = 1;
+                    button.DestinationPage = claim;
+                }
+                var poolEntries = new List<DailyKnowItAll.Entry>();
+
                 foreach (PackQuest q in town.Quests)
                 {
                     QuestInfo quest = New<QuestInfo>();
@@ -226,7 +270,16 @@ namespace Server.WebAdmin
                     quest.StartNPC = npc;
                     quest.FinishNPC = npc;
 
-                    if (q.MinLevel > 1)
+                    if (pack.Daily)
+                    {
+                        // Never offered by the NPC itself: only the claim gives it (the level band is in the pool).
+                        QuestRequirement locked = New<QuestRequirement>();
+                        locked.Quest = quest;
+                        locked.Requirement = QuestRequirementType.HaveCompleted;
+                        locked.QuestParameter = quest;
+                        poolEntries.Add(new DailyKnowItAll.Entry { Quest = quest.Index, MinLevel = Math.Max(1, q.MinLevel), MaxLevel = q.MaxLevel, Stars = Math.Clamp(q.Stars, 1, DailyKnowItAll.MaxStars) });
+                    }
+                    else if (q.MinLevel > 1)
                     {
                         QuestRequirement level = New<QuestRequirement>();
                         level.Quest = quest;
@@ -274,11 +327,14 @@ namespace Server.WebAdmin
                     questCount++;
                 }
                 done.Add(new { map = town.Map, npc = npc.Index, x = spot.X, y = spot.Y, quests = town.Quests.Count });
+                if (claim != null) daily.Add((npc.Index, claim.Index, poolEntries));
             }
 
             SEnvir.Log($"[Web Admin] Content pack {pack.Key}: {towns.Count} towns, {questCount} quests added; by {GameThread.Who(c)}");
             object saved = DbEditorEndpoints.SaveAndApply(s, c);
-            return Results.Ok(new { installed = towns.Count, quests = questCount, skipped = pack.Towns.Count - towns.Count, towns = done, save = saved });
+            string dailyError = null;
+            foreach (var d in daily) dailyError ??= DailyKnowItAllEndpoints.Adopt(d.Npc, d.Claim, d.Pool, c);
+            return Results.Ok(new { installed = towns.Count, quests = questCount, skipped = pack.Towns.Count - towns.Count, towns = done, save = saved, dailyError });
         }
 
         /// <summary>

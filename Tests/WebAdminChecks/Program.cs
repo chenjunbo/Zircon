@@ -2709,10 +2709,10 @@ async Task RunGameChecks(TestServer server)
         {
             var packList = (await ItemCall(HttpMethod.Get, "api/packs")).Body;
             var wst = packList.EnumerateArray().FirstOrDefault(p => p.GetProperty("key").GetString() == "wanshitong");
-            Check(wst.ValueKind == JsonValueKind.Object && wst.GetProperty("towns").GetArrayLength() == 10
+            Check(packList.GetArrayLength() == 2 && wst.ValueKind == JsonValueKind.Object && wst.GetProperty("towns").GetArrayLength() == 10
                   && wst.GetProperty("towns").EnumerateArray().All(x => !x.GetProperty("installed").GetBoolean())
                   && wst.GetProperty("towns").EnumerateArray().Sum(x => x.GetProperty("quests").GetInt32()) == 31,
-                "the 万事通 pack is listed: 10 towns, 31 quests, none installed yet");
+                "the 万事通 pack is listed (with the daily one): 10 towns, 31 quests, none installed yet");
             Check((await ItemCall(HttpMethod.Post, "api/packs/nope/install", new { })).Status == HttpStatusCode.NotFound, "an unknown pack is 404");
             var inst = await ItemCall(HttpMethod.Post, "api/packs/wanshitong/install", new { });
             var instHot = inst.Status == HttpStatusCode.OK ? inst.Body.GetProperty("save").GetProperty("hot") : default;
@@ -2727,7 +2727,8 @@ async Task RunGameChecks(TestServer server)
             // Every name and text of the pack has its Chinese in the game's table (the client shows it in Chinese).
             var repoDir = new DirectoryInfo(AppContext.BaseDirectory);
             while (repoDir != null && !File.Exists(Path.Combine(repoDir.FullName, "Zircon Server.sln"))) repoDir = repoDir.Parent;
-            using (var packDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(repoDir!.FullName, "ServerCore", "Content", "wanshitong.json"))))
+            foreach (string packFile in new[] { "wanshitong.json", "daily-wanshitong.json" })
+            using (var packDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(repoDir!.FullName, "ServerCore", "Content", packFile))))
             {
                 var packRoot = packDoc.RootElement;
                 bool Zh(string table, JsonElement o, string en, string zh) => GameText.ChineseName(table, o.GetProperty(en).GetString()) == o.GetProperty(zh).GetString();
@@ -2735,7 +2736,7 @@ async Task RunGameChecks(TestServer server)
                 Check(Zh(GameText.NPCs, packRoot.GetProperty("npc"), "name", "nameZh") && Zh(GameText.NPCPages, packRoot, "page", "pageZh")
                       && Zh(GameText.QuestTexts, packRoot, "progress", "progressZh") && Zh(GameText.QuestTexts, packRoot, "completed", "completedZh") && Zh(GameText.QuestTexts, packRoot, "archive", "archiveZh")
                       && quests.All(q => Zh(GameText.Quests, q, "name", "nameZh") && Zh(GameText.QuestTexts, q, "accept", "acceptZh")),
-                    "every name and text of the pack is in the Chinese table");
+                    $"every name and text of {packFile} is in the Chinese table");
             }
             var bichon = inst.Status == HttpStatusCode.OK ? inst.Body.GetProperty("towns").EnumerateArray().FirstOrDefault(x => x.GetProperty("map").GetString() == "Bichon Town") : default;
             if (bichon.ValueKind == JsonValueKind.Object)
@@ -2802,6 +2803,118 @@ async Task RunGameChecks(TestServer server)
                 }
                 await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
             }
+        }
+
+        // P5-19 ② daily Know-It-All: off by default; installed with its pool; the bot claims jobs for its level, one at a
+        // time, up to the day's number; the pool quests are never taken the usual way.
+        {
+            var d0 = (await ItemCall(HttpMethod.Get, "api/daily-quests")).Body;
+            Check(!d0.GetProperty("enabled").GetBoolean() && d0.GetProperty("npc").ValueKind == JsonValueKind.Null && d0.GetProperty("pool").GetArrayLength() == 0
+                  && d0.GetProperty("perDay").GetInt32() == 5, "the daily Know-It-All is off by default, with no NPC or pool, 5 jobs a day");
+            var dInst = await ItemCall(HttpMethod.Post, "api/packs/daily-wanshitong/install", new { });
+            Check(dInst.Status == HttpStatusCode.OK && dInst.Body.GetProperty("installed").GetInt32() == 1 && dInst.Body.GetProperty("quests").GetInt32() == 20
+                  && dInst.Body.GetProperty("save").GetProperty("hot").GetProperty("restart").GetArrayLength() == 0,
+                $"installing the daily pack places its NPC with 20 jobs, live ({(dInst.Status == HttpStatusCode.OK ? "" : dInst.Body.ToString())})");
+            var d1 = (await ItemCall(HttpMethod.Get, "api/daily-quests")).Body;
+            var dPool = d1.GetProperty("pool").EnumerateArray().ToList();
+            Check(d1.GetProperty("npc").ValueKind == JsonValueKind.Object && dPool.Count == 20 && dPool.All(e => e.GetProperty("finishHere").GetBoolean() && e.GetProperty("locked").GetBoolean())
+                  && !d1.GetProperty("enabled").GetBoolean(),
+                "the pool holds the 20 jobs, handed in at the Daily Know-It-All and never offered the usual way; still off");
+            var dPut = (object body) => ItemCall(HttpMethod.Put, "api/daily-quests", body);
+            var poolBody = dPool.Select(e => new { quest = e.GetProperty("quest").GetInt32(), minLevel = e.GetProperty("minLevel").GetInt32(), maxLevel = e.GetProperty("maxLevel").GetInt32(), stars = e.GetProperty("stars").GetInt32() }).ToList();
+            Check((await dPut(new { enabled = true, perDay = 0, starWeights = new[] { 1, 1, 1, 1, 1 }, pool = poolBody })).Status == HttpStatusCode.BadRequest
+                  && (await dPut(new { enabled = true, perDay = 2, starWeights = new[] { 0, 0, 0, 0, 0 }, pool = poolBody })).Status == HttpStatusCode.BadRequest
+                  && (await dPut(new { enabled = true, perDay = 2, starWeights = new[] { 1, 1, 1, 1, 1 }, pool = new[] { new { quest = 999999, minLevel = 1, maxLevel = 0, stars = 1 } } })).Status == HttpStatusCode.BadRequest
+                  && (await dPut(new { enabled = true, perDay = 2, starWeights = new[] { 1, 1, 1, 1, 1 }, pool = poolBody.Take(1).Concat(poolBody.Take(1)).ToList() })).Status == HttpStatusCode.BadRequest,
+                "settings are checked: 0 jobs a day, all weights 0, an unknown quest and a quest twice are refused");
+
+            int dNpc = d1.GetProperty("npc").GetProperty("index").GetInt32();
+            var dTown = dInst.Body.GetProperty("towns")[0];
+            int dx0 = dTown.GetProperty("x").GetInt32(), dy0 = dTown.GetProperty("y").GetInt32();
+            int dRegion = (await ItemCall(HttpMethod.Get, $"api/db/NPCInfo/{dNpc}")).Body.GetProperty("row").GetProperty("Region").GetProperty("index").GetInt32();
+            int dMap = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{dRegion}")).Body.GetProperty("row").GetProperty("Map").GetProperty("index").GetInt32();
+            // The bot's client updates its game data (quests, their tasks, the NPC) as the real one does at login.
+            bot.Send(new C.ZZClientDataVersion { DataVersion = dInst.Body.GetProperty("save").GetProperty("version").GetString() });
+            var dQuestRows = (await ItemCall(HttpMethod.Get, $"api/db/QuestInfo?where=StartNPC:{dNpc}&pageSize=50")).Body.GetProperty("items").EnumerateArray().ToList();
+            while (Globals.QuestInfoList.Index < dQuestRows.Max(q => q.GetProperty("index").GetInt32())) Globals.QuestInfoList.CreateNewObject();
+            while (Globals.NPCInfoList.Index < dNpc) Globals.NPCInfoList.CreateNewObject();
+            foreach (var dq in dQuestRows)
+                foreach (var dt in (await ItemCall(HttpMethod.Get, $"api/db/QuestTask?where=Quest:{dq.GetProperty("index").GetInt32()}&pageSize=20")).Body.GetProperty("items").EnumerateArray())
+                {
+                    while (Globals.QuestTaskList.Index < dt.GetProperty("index").GetInt32()) Globals.QuestTaskList.CreateNewObject();
+                    Globals.QuestTaskList.Binding.First(x => x.Index == dt.GetProperty("index").GetInt32()).Amount = dt.GetProperty("Amount").GetInt32();
+                }
+            int oldLevel = (await ItemCall(HttpMethod.Get, $"api/characters/{meIdx}")).Body.GetProperty("character").GetProperty("level").GetInt32();
+            await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/level", new { level = 20 });
+            await Task.Delay(300);
+            bot.Drain<S.ObjectNPC>();
+            foreach (var (ddx, ddy) in new[] { (0, 2), (2, 0), (0, -2), (-2, 0), (1, 1), (-1, -1), (2, 2) })
+                if ((await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + dMap, x = dx0 + ddx, y = dy0 + ddy })).Status == HttpStatusCode.OK) break;
+            S.ObjectNPC? dSeen = null;
+            try { dSeen = await bot.WaitAsync<S.ObjectNPC>(o => o.NPCIndex == dNpc, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+            Check(dSeen != null, "the bot sees the Daily Know-It-All");
+            if (dSeen != null)
+            {
+                async Task<(S.Chat? Said, S.QuestChanged? Got)> Claim()
+                {
+                    bot.Drain<S.Chat>(); bot.Drain<S.QuestChanged>(); bot.Drain<S.NPCResponse>();
+                    bot.Send(new C.NPCCall { ObjectID = dSeen.ObjectID });
+                    try { await bot.WaitAsync<S.NPCResponse>(r => r.ObjectID == dSeen.ObjectID, TimeSpan.FromSeconds(3)); } catch (TimeoutException) { return (null, null); }
+                    bot.Send(new C.NPCButton { ButtonID = 1 });
+                    S.Chat? said = null; S.QuestChanged? got = null;
+                    try { said = await bot.WaitAsync<S.Chat>(c => c.Text.StartsWith("万事通"), TimeSpan.FromSeconds(3)); } catch (TimeoutException) { }
+                    try { got = await bot.WaitAsync<S.QuestChanged>(_ => true, TimeSpan.FromMilliseconds(600)); } catch (TimeoutException) { }
+                    return (said, got);
+                }
+                async Task<bool> HandIn(S.QuestChanged job)
+                {
+                    int qi = job.Quest.QuestIndex;
+                    var gold = (await ItemCall(HttpMethod.Get, $"api/db/QuestReward?where=Quest:{qi}&pageSize=20")).Body.GetProperty("items").EnumerateArray()
+                        .First(r => r.GetProperty("Choice").GetBoolean() && r.GetProperty("Item").GetProperty("label").GetString()!.Contains("Gold"));
+                    await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/quests/{job.Quest.Index}/finish-tasks");
+                    bot.Send(new C.NPCCall { ObjectID = dSeen.ObjectID });
+                    await Task.Delay(300);
+                    bot.Drain<S.QuestChanged>();
+                    bot.Send(new C.QuestComplete { Index = qi, ChoiceIndex = gold.GetProperty("index").GetInt32() });
+                    try { await bot.WaitAsync<S.QuestChanged>(x => x.Quest.QuestIndex == qi && x.Quest.Completed, TimeSpan.FromSeconds(4)); return true; } catch (TimeoutException) { return false; }
+                }
+                var off = await Claim();
+                Check(off.Said != null && off.Said.Text.Contains("还没开放") && off.Got == null, "while it is off the claim gives nothing and says so");
+                Check((await dPut(new { enabled = true, perDay = 5, starWeights = new[] { 40, 30, 15, 10, 5 }, pool = poolBody })).Status == HttpStatusCode.OK, "switched on with 5 jobs a day");
+                var band = poolBody.Where(e => e.minLevel <= 20 && (e.maxLevel == 0 || e.maxLevel >= 20)).Select(e => e.quest).ToHashSet();
+                var first = await Claim();
+                Check(first.Got != null && band.Contains(first.Got.Quest.QuestIndex) && first.Said != null && first.Said.Text.Contains("今天第 1/5") && first.Said.Text.Contains("★") && first.Said.Text.Contains("「"),
+                    $"the claim gives a job for level 20 from the pool, with its stars ({first.Said?.Text})");
+                var busy = await Claim();
+                Check(busy.Got == null && busy.Said != null && busy.Said.Text.Contains("没办完"), "one at a time: a second claim is refused until the first is handed in");
+                int other = band.First(q => q != first.Got?.Quest.QuestIndex);
+                bot.Drain<S.QuestChanged>();
+                bot.Send(new C.NPCCall { ObjectID = dSeen.ObjectID });
+                await Task.Delay(300);
+                bot.Send(new C.QuestAccept { Index = other });
+                S.QuestChanged? sneaked = null;
+                try { sneaked = await bot.WaitAsync<S.QuestChanged>(x => x.Quest.QuestIndex == other, TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+                Check(sneaked == null, "a pool job cannot be taken the usual way from the NPC");
+                Check(first.Got != null && await HandIn(first.Got), "the job is handed in at the Daily Know-It-All with the gold picked");
+                // Level 20 has 4 jobs: the next 3 are the others, the 5th comes round again.
+                var got = new List<int> { first.Got?.Quest.QuestIndex ?? 0 };
+                bool inOrder = true;
+                for (int n = 2; n <= 5; n++)
+                {
+                    var next = await Claim();
+                    if (next.Got == null || next.Said == null || !next.Said.Text.Contains($"今天第 {n}/5") || !await HandIn(next.Got)) { inOrder = false; break; }
+                    got.Add(next.Got.Quest.QuestIndex);
+                }
+                Check(inOrder && got.Take(4).Distinct().Count() == 4 && got.Take(4).All(band.Contains) && got.Count == 5 && got.Take(4).Contains(got[4]),
+                    $"five jobs in a day for a level with four: each once, then one again ({string.Join(",", got)})");
+                var sixth = await Claim();
+                Check(sixth.Got == null && sixth.Said != null && sixth.Said.Text.Contains("都给你了"), "the day's jobs are used up: the sixth claim is refused");
+            }
+            Check((await dPut(new { enabled = false, perDay = 5, starWeights = new[] { 1, 1, 1, 1, 1 }, pool = new object?[] { null } })).Status == HttpStatusCode.BadRequest, "an empty job in the pool is refused, not an error");
+            await dPut(new { enabled = false, perDay = 5, starWeights = new[] { 40, 30, 15, 10, 5 }, pool = poolBody });
+            await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/level", new { level = oldLevel });
+            bot.Send(new C.ZZClientDataVersion { DataVersion = "" });
+            await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
         }
 
         // A quest the bot takes in the game: find a quest without requirements, stand next to its NPC, talk, accept.

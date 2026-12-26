@@ -3517,8 +3517,16 @@ namespace Server.Models
         {
             if (Quests.Any(x => x.QuestInfo == quest)) return false;
 
+            return QuestRequirementsMet(quest, false);
+        }
+
+        /// <summary>The quest's requirements; skipSelf leaves out those about the quest itself (P5-19 ②: the daily
+        /// Know-It-All's jobs lock themselves so the NPC never offers them, and are given out by the claim).</summary>
+        public bool QuestRequirementsMet(QuestInfo quest, bool skipSelf)
+        {
             foreach (QuestRequirement requirement in quest.Requirements)
             {
+                if (skipSelf && requirement.QuestParameter == quest) continue;
                 switch (requirement.Requirement)
                 {
                     case QuestRequirementType.MinLevel:

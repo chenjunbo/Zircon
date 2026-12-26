@@ -292,7 +292,8 @@
         } catch (err) { msg.classList.add('error'); msg.textContent = Api.errorText(err); }
       });
       const row = el('div', 'button-row'); row.append(save);
-      editor.append(row, msg);
+      const foot = el('div', 'dialog-actions'); foot.append(row, msg); // stays at the bottom of the pop-up
+      editor.append(foot);
       editor.hidden = false;
     }
 

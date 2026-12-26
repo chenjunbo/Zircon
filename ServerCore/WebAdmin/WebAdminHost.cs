@@ -150,6 +150,7 @@ namespace Server.WebAdmin
             EncryptionEndpoints.Map(app);
             DbEditorEndpoints.Map(app);
             ContentPacks.Map(app); // P5-19
+            DailyKnowItAllEndpoints.Map(app); // P5-19 ②
             DiagnosticsEndpoints.Map(app);
             BackupEndpoints.Map(app);
             StatsHistory.Map(app);

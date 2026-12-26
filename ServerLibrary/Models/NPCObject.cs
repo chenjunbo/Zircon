@@ -34,6 +34,15 @@ namespace Server.Models
                     continue;
                 }
 
+                // P5-19 ②: the daily Know-It-All's claim page gives a job (and says so in the chat) instead.
+                if (DailyKnowItAll.Handle(ob, this, page))
+                {
+                    ob.NPC = null;
+                    ob.NPCPage = null;
+                    ob.Enqueue(new S.NPCClose());
+                    return;
+                }
+
                 DoActions(ob, page);
 
                 if (string.IsNullOrEmpty(page.Say))

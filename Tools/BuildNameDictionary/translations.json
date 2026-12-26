@@ -103,7 +103,8 @@
   },
   "npc": {
     "Chief Yonghyeon": "族长容贤",
-    "Know-It-All": "万事通"
+    "Know-It-All": "万事通",
+    "Daily Know-It-All": "每日万事通"
   },
   "instance": {
     "Test": "测试副本"
@@ -157,7 +158,27 @@
     "Know-It-All: Emblems of the Black Palace": "万事通：黑度宫的震天魔印",
     "Know-It-All: Relics of the Numa Ruins": "万事通：诺玛遗址的遗物",
     "Know-It-All: Wolves of the Frost": "万事通：冰原狼群",
-    "Know-It-All: The Icy Spirits": "万事通：冰魄"
+    "Know-It-All: The Icy Spirits": "万事通：冰魄",
+    "Daily Know-It-All: Pests in the Fields": "每日万事通：田里的害兽",
+    "Daily Know-It-All: Spider Teeth": "每日万事通：毒蜘蛛牙齿",
+    "Daily Know-It-All: Oma and Snakes": "每日万事通：沃玛与虎蛇",
+    "Daily Know-It-All: Skeleton Patrol": "每日万事通：清剿骷髅",
+    "Daily Know-It-All: Flea Husks": "每日万事通：跳蚤皮",
+    "Daily Know-It-All: Zombie Bones": "每日万事通：僵尸骨头",
+    "Daily Know-It-All: Clear the Mine": "每日万事通：清空废弃矿洞",
+    "Daily Know-It-All: Ant Hunt": "每日万事通：猎杀蚂蚁",
+    "Daily Know-It-All: Uma Horns": "每日万事通：沃玛号角",
+    "Daily Know-It-All: Insect Husks": "每日万事通：虫皮",
+    "Daily Know-It-All: Boars of the Tomb": "每日万事通：石墓野猪",
+    "Daily Know-It-All: Spider Silk": "每日万事通：蜘蛛线",
+    "Daily Know-It-All: Tears of Banya": "每日万事通：潘夜之泪",
+    "Daily Know-It-All: Red Moon Claws": "每日万事通：赤月指甲",
+    "Daily Know-It-All: Zuma Fragments": "每日万事通：祖玛雕像碎片",
+    "Daily Know-It-All: Minotaur Gems": "每日万事通：牛魔夜明珠",
+    "Daily Know-It-All: Black Palace Emblems": "每日万事通：黑度宫魔印",
+    "Daily Know-It-All: Lizard Ore": "每日万事通：蜥蜴魔光片",
+    "Daily Know-It-All: Numa Relics": "每日万事通：诺玛遗物",
+    "Daily Know-It-All: Icy Spirits": "每日万事通：冰魄大军"
   },
   "map": {
     "Dragon Abyss Lv 3 - OLD": "龙渊三层（旧）"
@@ -426,6 +447,7 @@
     "NPC Middle": "中间NPC",
     "Worms Near Boss": "首领附近的蠕虫",
     "Worms Bottle necks": "蠕虫狭窄处",
-    "Know-It-All": "万事通"
+    "Know-It-All": "万事通",
+    "Daily Know-It-All": "每日万事通"
   }
 }

@@ -211,7 +211,8 @@
         } catch (err) { msg.classList.add('error'); msg.textContent = Api.errorText(err); }
       }));
     }
-    editor.append(buttons, msg);
+    const foot = el('div', 'dialog-actions'); foot.append(buttons, msg); // stays at the bottom of the pop-up
+    editor.append(foot);
   }
 
   // host(root): the pop-up the editor shows in, put into the page once.

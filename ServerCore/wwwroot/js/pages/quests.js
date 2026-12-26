@@ -23,14 +23,69 @@
     top.append(bar, result);
     root.appendChild(top);
 
+    // P5-19 ②: the daily Know-It-All: on/off, jobs a day, how often each star rating comes up, and the pool of jobs.
+    const dailyPanel = el('section', 'panel');
+    async function loadDaily(note) {
+      dailyPanel.textContent = '';
+      let d;
+      try { d = await Api.get('api/daily-quests'); } catch (err) { dailyPanel.appendChild(el('p', 'action-result error', Api.errorText(err))); return; }
+      dailyPanel.appendChild(el('h2', null, t('dq.title')));
+      dailyPanel.appendChild(el('p', 'muted', t('dq.intro')));
+      dailyPanel.appendChild(el('p', d.npc ? null : 'action-result error',
+        d.npc ? t('dq.npcAt', { name: Names.npc(d.npc.name), map: Names.map(d.npc.map || ''), n: d.npc.index }) : t('dq.noNpc')));
+      const on = check(t('dq.enabled'), d.enabled);
+      const perDay = num(d.perDay, 1);
+      const weights = d.starWeights.map(w => num(w, 0));
+      const top = el('div', 'act-fields');
+      top.append(cell(t('dq.switch'), on.label), cell(t('dq.perDay'), perDay));
+      const wrow = el('div', 'act-fields star-weights');
+      weights.forEach((w, i) => wrow.appendChild(cell(t('dq.weight', { stars: '★'.repeat(i + 1) }), w)));
+      dailyPanel.append(top, el('p', 'muted small star-hint', t('dq.weightHint')), wrow);
+      const sec = el('div', 'act-section');
+      sec.appendChild(el('h4', null, t('dq.pool', { n: d.pool.length })));
+      sec.appendChild(el('p', 'muted small', t('dq.poolHint')));
+      const starValues = [1, 2, 3, 4, 5];
+      const pool = rows(sec, d.pool, e => {
+        const quest = refPicker('QuestInfo', e.quest ? { index: e.quest, label: e.name || '' } : null, t('dq.pickQuest'));
+        const minL = num(e.minLevel ?? 1, 1), maxL = num(e.maxLevel ?? 0, 0);
+        const stars = el('select', 'select');
+        for (const s of starValues) { const o = el('option', null, '★'.repeat(s)); o.value = String(s); stars.appendChild(o); }
+        stars.value = String(e.stars || 1);
+        const node = el('div', 'act-fields');
+        node.append(cell(t('dq.quest'), quest.node), cell(t('dq.minLevel'), minL), cell(t('dq.maxLevel'), maxL), cell(t('dq.stars'), stars));
+        // Warnings: handed in elsewhere, or also offered by its NPC the usual way.
+        if (e.missing) node.appendChild(el('small', 'action-result error', t('dq.missing', { n: e.quest })));
+        else if (e.quest && (!e.finishHere || !e.locked || e.others))
+          node.appendChild(el('small', 'muted', [!e.finishHere ? t('dq.notHere') : '', !e.locked ? t('dq.notLocked') : '', e.others ? t('dq.others') : ''].filter(Boolean).join(' ')));
+        return { node, values: () => ({ quest: quest.value(), minLevel: Number(minL.value), maxLevel: Number(maxL.value), stars: Number(stars.value) }) };
+      }, t('dq.addJob'));
+      dailyPanel.appendChild(sec);
+      const msg = el('p', 'action-result', note || '');
+      const save = button(t('q.save'), 'btn btn-primary');
+      save.addEventListener('click', async () => {
+        save.disabled = true; msg.classList.remove('error');
+        try {
+          const list = pool.items.filter(x => !x.removed).map(x => x.values());
+          if (list.some(x => !x.quest)) throw new Error(t('dq.pickAll'));
+          await Api.put('api/daily-quests', { enabled: on.box.checked, perDay: Number(perDay.value), starWeights: weights.map(w => Number(w.value)), pool: list });
+          await loadDaily(t('dq.saved'));
+        } catch (err) { msg.classList.add('error'); msg.textContent = err instanceof Api.ApiError ? Api.errorText(err) : err.message; }
+        finally { save.disabled = false; }
+      });
+      const row = el('div', 'button-row'); row.append(save);
+      dailyPanel.append(row, msg);
+    }
+
     // P5-19: content packs (万事通: one NPC per town with that town's jobs), written as ordinary quests.
     const packPanel = el('section', 'panel');
     root.appendChild(packPanel);
+    root.appendChild(dailyPanel);
     async function loadPacks(note) {
       packPanel.textContent = '';
       let packs;
       try { packs = await Api.get('api/packs'); } catch (err) { packPanel.appendChild(el('p', 'action-result error', Api.errorText(err))); return; }
       for (const p of packs) {
+        const block = el('div', 'pack-block'); packPanel.appendChild(block);
         const done = p.towns.filter(x => x.installed).length;
         const head = el('div', 'panel-head');
         head.appendChild(el('h2', null, I18n.current() === 'zh' ? p.titleZh : p.title));
@@ -47,24 +102,27 @@
             if (r.save && h.worldRunning === false) text += ' ' + t('q.savedStopped');
             else if (later.length) text += ' ' + t('q.savedPartly', { list: later.join('、') });
             if ((h.errors || []).length) text += ' ' + h.errors.join('; ');
+            if (r.relinked) text += ' ' + t('dq.relinked');
+            if (r.dailyError) text += ' ' + t('dq.notWritten', { msg: r.dailyError });
             await load();
-            await loadPacks({ key: p.key, text, error: !!(h.errors || []).length });
+            await loadPacks({ key: p.key, text, error: !!(h.errors || []).length || !!r.dailyError });
+            if (p.daily) loadDaily(); // the daily pack places its NPC and fills the pool
           } catch (err) { packSay.classList.add('error'); packSay.textContent = Api.errorText(err); busy = false; install.disabled = false; }
         });
         install.disabled = done === p.towns.length;
         head.appendChild(install);
-        packPanel.appendChild(head);
-        packPanel.appendChild(el('p', 'muted', t('q.packIntro', { done, all: p.towns.length })));
+        block.appendChild(head);
+        block.appendChild(el('p', 'muted', (I18n.current() === 'zh' ? p.introZh : p.intro) + ' ' + t('q.packIntro', { done, all: p.towns.length })));
         const list = el('ul', 'pack-towns');
         for (const x of p.towns) {
           const li = el('li', x.installed ? null : 'missing');
           li.append(el('span', null, Names.map(x.map)), el('span', 'muted', x.installed ? t('q.packQuests', { n: x.quests }) : t('q.packMissing')));
           list.appendChild(li);
         }
-        packPanel.appendChild(list);
+        block.appendChild(list);
         const packSay = el('p', 'action-result');
         if (note && note.key === p.key) { packSay.textContent = note.text; packSay.classList.toggle('error', note.error); }
-        packPanel.appendChild(packSay);
+        block.appendChild(packSay);
       }
     }
 
@@ -269,11 +327,13 @@
         });
         actions.append(del);
       }
-      editor.append(actions, msg);
+      const foot = el('div', 'dialog-actions'); foot.append(actions, msg); // stays at the bottom of the pop-up
+      editor.append(foot);
     }
 
     add.addEventListener('click', () => open(null));
     load();
     loadPacks();
+    loadDaily();
   });
 })();
