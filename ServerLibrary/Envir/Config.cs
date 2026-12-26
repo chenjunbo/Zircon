@@ -268,6 +268,8 @@ namespace Server.Envir
         public static bool AssistClassSkills { get; set; } = false;
         /// <summary>④ 聊天: the assist may answer whispers and shout by itself. Off by default.</summary>
         public static bool AssistAutoReply { get; set; } = false;
+        /// <summary>⑥ 物品: the assist may read new skill books and revive in town after death. Off by default.</summary>
+        public static bool AssistItems { get; set; } = false;
 
         [ConfigSection("ClientData")]
         /// <summary>Decision 12 ③: after a save, clients in the game load the new rows at once (new items, monsters,

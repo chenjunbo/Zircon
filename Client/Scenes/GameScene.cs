@@ -3239,7 +3239,9 @@ namespace Client.Scenes
         }
 
         /// <summary>Casts a spell the way its key does, with every check of a key press; also used by the assist (P6-3).</summary>
-        public void CastMagic(ClientUserMagic magic)
+        /// <param name="at">The assist's own target (oneself or a pet): used instead of the mouse for the target and the
+        /// place an area spell lands; the range check uses it too.</param>
+        public void CastMagic(ClientUserMagic magic, MapObject at = null)
         {
             if (Game.Observer || User == null || magic?.Info == null) return;
 
@@ -3502,7 +3504,7 @@ namespace Client.Scenes
                     {
                         target = MouseObject;
 
-                        if (MouseObject.Race == ObjectType.Monster && ((MonsterObject)MouseObject).MonsterInfo.AI >= 0)
+                        if ((MouseObject.Race == ObjectType.Monster && ((MonsterObject)MouseObject).MonsterInfo.AI >= 0) || (MouseObject.Race == ObjectType.Player && Assist.LockPlayers))
                             MapObject.MagicObject = target;
                         else
                             MapObject.MagicObject = null;
@@ -3515,7 +3517,7 @@ namespace Client.Scenes
                     {
                         target = MouseObject;
 
-                        if (MouseObject.Race == ObjectType.Monster && ((MonsterObject)MouseObject).MonsterInfo.AI >= 0)
+                        if ((MouseObject.Race == ObjectType.Monster && ((MonsterObject)MouseObject).MonsterInfo.AI >= 0) || (MouseObject.Race == ObjectType.Player && Assist.LockPlayers))
                             MapObject.MagicObject = target;
                         else
                             MapObject.MagicObject = null;
@@ -3547,7 +3549,7 @@ namespace Client.Scenes
                     target = MouseObject ?? User;
                     break;
                 case MagicType.CelestialLight:
-                    if (User.Buffs.All(x => x.Type == BuffType.CelestialLight)) return;
+                    if (User.Buffs.Any(x => x.Type == BuffType.CelestialLight)) return; // was All: with no buff at all it never cast
                     break;
 
                 case MagicType.Resurrection:
@@ -3691,7 +3693,7 @@ namespace Client.Scenes
                 case MagicType.MassHeal:
 
                 case MagicType.BurningFire:
-                    if (!Functions.InRange(MapControl.MapLocation, User.CurrentLocation, Globals.MagicRange))
+                    if (at == null && !Functions.InRange(MapControl.MapLocation, User.CurrentLocation, Globals.MagicRange))
                     {
                         if (CEnvir.Now < OutputTime) return;
                         OutputTime = CEnvir.Now.AddSeconds(1);
@@ -3702,6 +3704,8 @@ namespace Client.Scenes
                 default:
                     return;
             }
+
+            if (at != null) target = at;
 
             if (target != null && !Functions.InRange(target.CurrentLocation, User.CurrentLocation, Globals.MagicRange))
             {
@@ -3732,7 +3736,7 @@ namespace Client.Scenes
                 case MagicType.Neutralize:
                 case MagicType.BindingTalisman:
                 case MagicType.BrainStorm:
-                    targetLocation = MapControl.MapLocation;
+                    targetLocation = at?.CurrentLocation ?? MapControl.MapLocation;
                     break;
                 default:
                     targetLocation = target?.CurrentLocation ?? MapControl.MapLocation;

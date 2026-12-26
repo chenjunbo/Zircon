@@ -2069,10 +2069,10 @@ namespace Client.Envir
 
                     GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.GainedExperienceAndReadyForRefine, p.Amount), MessageType.Combat);
                 }
-                else
+                else if (!Assist.HideExpMessages) // P6-5: the "ready to refine" and lost experience lines are always shown
                     GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.GainedExperienceAndWeaponExperience, p.Amount, p.Amount / 10), MessageType.Combat);
             }
-            else
+            else if (!Assist.HideExpMessages)
                 GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.GainedExperience, p.Amount), MessageType.Combat);
         }
 

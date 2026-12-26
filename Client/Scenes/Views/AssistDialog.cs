@@ -21,10 +21,19 @@ namespace Client.Scenes.Views
         public override bool CustomSize => false;
         public override bool AutomaticVisibility => false;
 
-        private const int Width = 420, Height = 400;
+        private const int Width = 480, Height = 400;
 
         private readonly DXTabControl Tabs;
-        private readonly DXTab CommonTab, ProtectTab, ClassTab, ChatTab;
+        private readonly DXTab CommonTab, DisplayTab, ProtectTab, ItemsTab, ClassTab, ChatTab, CommandTab;
+        private DXTextBox NotesBox;
+        private DXButton LeaveGuildButton;
+        private DateTime LeaveGuildArmed;
+        private DXCheckBox BookBox, DeathBox;
+        private DXNumberBox DeathSecondsBox;
+        private DXLabel ItemsOffLabel;
+        private readonly List<(DXCheckBox Box, Func<bool> Get)> GameBoxes = new();
+        private DXComboBox WeatherBox;
+        private DXLabel DisplayOffLabel;
         private DXCheckBox SoundBox, ReplyBox, ShoutBox;
         private DXTextBox ReplyTextBox, ShoutTextBox;
         private DXNumberBox ShoutSecondsBox;
@@ -34,12 +43,13 @@ namespace Client.Scenes.Views
         private readonly Dictionary<MagicType, DXCheckBox> SkillBoxes = new();
         private string SkillListKey, TimedListKey;
         private DXLabel ClassOffLabel;
-        private DXCheckBox AmuletBox, PoisonBox;
+        private DXCheckBox AmuletBox, PoisonBox, AlternateBox, PetBuffBox, LowHpBox;
         private DXComboBox TimedBox;
         private DXNumberBox TimedSecondsBox;
         private DXLabel ProtectOffLabel;
         private DXNumberBox TownBox, RandomBox;
         private DXLabel CommonOffLabel;
+        private DXCheckBox PauseBox, DodgeBox;
         private readonly List<(DXCheckBox Box, Func<AssistSettings, bool> Get)> CommonBoxes = new();
         private bool Updating;
 
@@ -59,12 +69,18 @@ namespace Client.Scenes.Views
 
             CommonTab = NewTab(Assist.Text("常用", "Common"));
             BuildCommon();
+            DisplayTab = NewTab(Assist.Text("显示", "Display"));
+            BuildDisplay();
             ProtectTab = NewTab(Assist.Text("保护", "Protection"));
             BuildProtect();
+            ItemsTab = NewTab(Assist.Text("物品", "Items"));
+            BuildItems();
             ClassTab = NewTab(Assist.Text("职业", "Class"));
             BuildClass();
             ChatTab = NewTab(Assist.Text("聊天统计", "Chat & stats"));
             BuildChat();
+            CommandTab = NewTab(Assist.Text("命令便签", "Commands"));
+            BuildCommands();
             VisibleChanged += (o, e) => { if (Visible) Refresh(); else Assist.Flush(); };
 
             Assist.Changed += Refresh;
@@ -110,6 +126,71 @@ namespace Client.Scenes.Views
             return box;
         }
 
+        /// <summary>A shortcut to one of the game's own settings (the same as in the settings window).</summary>
+        private void GameOption(DXControl parent, int x, int y, string name, Func<bool> get, Action<bool> set)
+        {
+            DXCheckBox box = new DXCheckBox { Parent = parent, Location = new Point(x, y) };
+            DXLabel label = new DXLabel { Parent = parent, Outline = true, OutlineColour = Color.Black, ForeColour = Color.White, Text = name, Location = new Point(x + 17, y) };
+            label.MouseClick += (o, e) => box.Checked = !box.Checked;
+            box.CheckedChanged += (o, e) =>
+            {
+                if (Updating || get() == box.Checked) return;
+                set(box.Checked);
+                Config.Save("assist window");
+            };
+            GameBoxes.Add((box, get));
+        }
+
+        private void BuildDisplay()
+        {
+            DXTab tab = DisplayTab;
+            const int left = 16, right = 216;
+            int y = 8;
+
+            Heading(tab, Assist.Text("游戏设置（和「画面与按键设置」里的是同一个）", "Game settings (the same as in the settings window)"), y);
+            y += 20;
+            GameOption(tab, left, y, Assist.Text("数字飘血（伤害数字）", "Damage numbers"), () => Config.ShowDamageNumbers, v => Config.ShowDamageNumbers = v);
+            GameOption(tab, right, y, Assist.Text("物品名显示", "Item names"), () => Config.ShowItemNames, v => Config.ShowItemNames = v);
+            y += 22;
+            GameOption(tab, left, y, Assist.Text("怪物名显示", "Monster names"), () => Config.ShowMonsterNames, v => Config.ShowMonsterNames = v);
+            GameOption(tab, right, y, Assist.Text("玩家名显示", "Player names"), () => Config.ShowPlayerNames, v => Config.ShowPlayerNames = v);
+            y += 22;
+            GameOption(tab, left, y, Assist.Text("NPC 名显示", "NPC names"), () => Config.ShowNPCNames, v => Config.ShowNPCNames = v);
+            GameOption(tab, right, y, Assist.Text("天气效果", "Weather"), () => Config.DrawWeather, v => { Config.DrawWeather = v; RefreshWeather(); });
+            y += 30;
+
+            Heading(tab, Assist.Text("大补帖", "Assist"), y);
+            y += 20;
+            Option(tab, left, y, Assist.Text("关经验提示", "No experience lines"),
+                Assist.Text("聊天框里不再一行行显示获得多少经验（武器可以精炼、掉经验的提示照常显示）", "No \"gained experience\" lines in the chat box (refine-ready and lost experience still show)"),
+                s => s.HideExpMessages, (s, v) => s.HideExpMessages = v);
+            Option(tab, right, y, Assist.Text("清理尸体", "Hide corpses"),
+                Assist.Text("死掉的怪物倒地后不再画出来（选中的那个除外，挖肉照样能挖）", "Dead monsters are not drawn once they fall (the selected one still is)"),
+                s => s.HideCorpses, (s, v) => s.HideCorpses = v);
+            y += 26;
+            Text(tab, Assist.Text("天气（只改自己看到的）", "Weather (only what you see)"), left, y + 1);
+            WeatherBox = new DXComboBox { Parent = tab, Location = new Point(left + 170, y), Size = new Size(160, DXComboBox.DefaultNormalHeight) };
+            foreach (var (name, value) in new (string, int)[]
+            {
+                (Assist.Text("跟地图一样", "As the map"), -1), (Assist.Text("晴", "Clear"), 0), (Assist.Text("雨", "Rain"), (int)Weather.Rain),
+                (Assist.Text("雪", "Snow"), (int)Weather.Snow), (Assist.Text("雾", "Fog"), (int)Weather.Fog),
+                (Assist.Text("雷雨", "Thunderstorm"), (int)(Weather.Rain | Weather.Lightning)),
+            })
+                new DXListBoxItem { Parent = WeatherBox.ListBox, Label = { Text = name }, Item = value };
+            WeatherBox.SelectedItemChanged += (o, e) =>
+            {
+                if (Updating || WeatherBox.SelectedItem is not int value || Assist.Settings.WeatherChoice == value) return;
+                Assist.Set(s => s.WeatherChoice = value);
+                RefreshWeather();
+            };
+            y += 30;
+            Text(tab, Assist.Text("天气要「效果」和「粒子」都开着才画（画面与按键设置）。", "Weather needs effects and particles on (settings window)."), left, y, Color.Gray);
+            y += 18;
+            Text(tab, Assist.Text("数字显血、血条常显、Buff 时间、免蜡烛在「常用」页。", "Health numbers, bars, buff times, daylight: Common page."), left, y, Color.Gray);
+            y += 24;
+            DisplayOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的显示功能。", "This server has turned the assist's display options off."), left, y, Color.Orange);
+        }
+
         private void BuildCommon()
         {
             DXTab tab = CommonTab;
@@ -147,12 +228,26 @@ namespace Client.Scenes.Views
                 s => s.GoodDropAlert, (s, v) => s.GoodDropAlert = v);
             y += 30;
 
-            Heading(tab, Assist.Text("操作", "Movement"), y);
+            Heading(tab, Assist.Text("操作", "Operation"), y);
             y += 20;
             Option(tab, left, y, Assist.Text("免助跑", "Run at once"),
                 Assist.Text("按住右键直接跑，不用先走一步", "Holding the right button runs at once, without the first walking step"),
                 s => s.NoRunUp, (s, v) => s.NoRunUp = v);
-            y += 30;
+            Option(tab, right, y, Assist.Text("免 Shift", "No Shift"),
+                Assist.Text("左键按住选中的玩家时一直打，不用按 Shift；队友、行会、伴侣、宠物、和平模式和安全区里不算", "Holding the left button on the selected player keeps attacking without Shift; never allies, pets, peace mode or safe zones"),
+                s => s.NoShift, (s, v) => s.NoShift = v);
+            y += 22;
+            Option(tab, left, y, Assist.Text("锁人", "Lock players"),
+                Assist.Text("技能打过的玩家像怪一样记住，鼠标移开后同类技能还打他；点空地放开；队友和安全区里不锁", "A player hit by a spell is remembered like a monster; click empty ground to let go; never allies or in safe zones"),
+                s => s.LockPlayers, (s, v) => s.LockPlayers = v);
+            Option(tab, right, y, Assist.Text("自动关组", "Group invites off"),
+                Assist.Text("没在队伍里时「允许组队」一打开就关掉，别人拉不了你（在队里不动，免得把自己踢出队）", "Turns \"allow group\" off while you are not in a group"),
+                s => s.AutoGroupOff, (s, v) => s.AutoGroupOff = v);
+            y += 22;
+            PauseBox = SimpleOption(tab, left, y, Assist.Text("暂停所有自动辅助（保护、技能、物品、回复和喊话，设置不变）", "Pause every automatic part (settings kept)"),
+                (s, v) => s.PauseAll = v);
+            PauseBox.Hint = Assist.Text("显示类的功能不受影响", "Display options are not affected");
+            y += 28;
 
             CommonOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的常用功能。", "This server has turned the assist's common options off."), left, y, Color.Orange);
 
@@ -241,11 +336,18 @@ namespace Client.Scenes.Views
             SkillList = new DXControl { Parent = tab, Location = new Point(left, 28), Size = new Size(tab.Size.Width - 2 * left, 110), PassThrough = true };
 
             int y = 144;
-            Heading(tab, Assist.Text("护身符和毒药", "Amulets and poison"), y);
+            const int right = 216;
+            Heading(tab, Assist.Text("护身符、毒药和宠物", "Amulets, poison and pets"), y);
             y += 20;
-            AmuletBox = SimpleOption(tab, left, y, Assist.Text("护身符用完自动换上", "Equip an amulet when it runs out"), (s, v) => s.AutoAmulet = v);
+            AmuletBox = SimpleOption(tab, left, y, Assist.Text("护身符用完自动换上", "Refill amulets"), (s, v) => s.AutoAmulet = v);
+            PoisonBox = SimpleOption(tab, right, y, Assist.Text("毒药用完自动换上", "Refill poison"), (s, v) => s.AutoPoison = v);
             y += 22;
-            PoisonBox = SimpleOption(tab, left, y, Assist.Text("毒药用完自动换上（优先同一种）", "Equip poison when it runs out (same kind first)"), (s, v) => s.AutoPoison = v);
+            AlternateBox = SimpleOption(tab, left, y, Assist.Text("红绿毒交替", "Green and red by turns"), (s, v) => s.PoisonAlternate = v);
+            PetBuffBox = SimpleOption(tab, right, y, Assist.Text("给宠物也放（上面勾的盾和猛虎）", "Pets too (ticked shields)"), (s, v) => s.PetBuffs = v);
+            y += 22;
+            LowHpBox = SimpleOption(tab, left, y, Assist.Text("血少一半：隐身后治疗到八成", "Low health: hide, heal to 80%"), (s, v) => s.LowHpHeal = v);
+            DodgeBox = SimpleOption(tab, right, y, Assist.Text("自动躲避（法师、道士）", "Dodge (wizard, taoist)"), (s, v) => s.Dodge = v);
+            DodgeBox.Hint = Assist.Text("战斗中怪贴身时，停手就往离怪远的空格退一步", "In a fight, steps away from a monster next to you while you are idle");
             y += 30;
 
             Heading(tab, Assist.Text("定时技能", "Timed skill"), y);
@@ -271,7 +373,7 @@ namespace Client.Scenes.Views
             y += 26;
             Text(tab, Assist.Text("像自己按键一样放（法力、冷却等照旧）；buff 等你停手再放；", "Cast as their keys would; buffs wait until you stop;"), left, y, Color.Gray);
             y += 16;
-            Text(tab, Assist.Text("烈火类一次蓄一个，要选中旁边的怪；定时技能只能选对自己放的。", "one weapon skill at a time, with a monster next to you."), left, y, Color.Gray);
+            Text(tab, Assist.Text("打怪的技能要选中身边的怪；定时技能只能选对自己放的。", "fight skills need a selected monster next to you."), left, y, Color.Gray);
             y += 24;
             ClassOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的职业辅助。", "This server has turned the assist's class help off."), left, y, Color.Orange);
         }
@@ -344,6 +446,135 @@ namespace Client.Scenes.Views
                 $"{(int)time.TotalHours} h {time.Minutes} min | XP {Assist.StatsExperience:#,##0} ({Assist.StatsExperience / minutes:#,##0}/min)\nGold gained {Assist.StatsGold:#,##0} ({Assist.StatsGold / minutes:#,##0}/min, trades, mail and sales included)");
         }
 
+        /// <summary>⑨ The server's own player commands, one click each (the server answers in the chat box), and a notepad.</summary>
+        private void BuildCommands()
+        {
+            DXTab tab = CommandTab;
+            const int left = 16;
+            int y = 8;
+            Heading(tab, Assist.Text("常用命令（「允许」「屏蔽」类点一下切换；结果看聊天框）", "Commands (allow/block ones switch; the answer is in the chat box)"), y);
+            y += 22;
+            var commands = new (string Name, string Command, string Hint)[]
+            {
+                (Assist.Text("允许交易", "Allow trade"), "@允许交易", Assist.Text("开关别人向你发起交易", "Lets others ask you to trade, or not")),
+                (Assist.Text("允许入会", "Allow guild invites"), "@允许加入行会", Assist.Text("开关别人邀请你加入行会", "Lets others invite you to a guild, or not")),
+                (Assist.Text("允许召唤", "Allow recall"), "@允许召唤", Assist.Text("开关队长把你召唤过去", "Lets the group leader recall you, or not")),
+                (Assist.Text("组队召唤", "Recall group"), "@组队召唤", Assist.Text("队长把队员召唤到身边（要有召唤道具）", "The leader recalls the group (needs the item)")),
+                (Assist.Text("屏蔽私聊", "Block whispers"), "@屏蔽私聊", Assist.Text("开关所有人的私聊", "Blocks or allows whispers")),
+                (Assist.Text("掷骰子", "Roll a die"), "@掷骰子", Assist.Text("掷一次骰子，队友都能看到点数（要在队伍里）", "Rolls a die for the group to see (in a group only)")),
+            };
+            for (int i = 0; i < commands.Length; i++)
+            {
+                var (name, command, hint) = commands[i];
+                DXButton button = new DXButton
+                {
+                    Parent = tab, Label = { Text = name }, ButtonType = ButtonType.SmallButton, Hint = hint + "（" + command + "）",
+                    Size = new Size(140, SmallButtonHeight), Location = new Point(left + (i % 3) * 148, y + (i / 3) * 26),
+                };
+                button.MouseClick += (o, e) => Send(command);
+            }
+            y += 2 * 26 + 6;
+
+            LeaveGuildButton = new DXButton
+            {
+                Parent = tab, Label = { Text = Assist.Text("退出行会", "Leave guild") }, ButtonType = ButtonType.SmallButton,
+                Size = new Size(140, SmallButtonHeight), Location = new Point(left, y),
+                Hint = Assist.Text("3 秒内连点两下才退出（@退出行会）", "Click twice within 3 seconds to leave (@退出行会)"),
+            };
+            LeaveGuildButton.MouseClick += (o, e) =>
+            {
+                if (CEnvir.Now > LeaveGuildArmed)
+                {
+                    LeaveGuildArmed = CEnvir.Now.AddSeconds(3);
+                    GameScene.Game?.ReceiveChat(Assist.Text("再点一下「退出行会」就会退出行会。", "Click \"Leave guild\" again to leave your guild."), MessageType.Hint);
+                    return;
+                }
+                LeaveGuildArmed = DateTime.MinValue;
+                Send("@退出行会");
+            };
+            y += 30;
+            Text(tab, Assist.Text("允许重置伙伴的几级技能（再点一下取消）：", "Let a reset item change the companion's skill of level:"), left, y + 2);
+            y += 20;
+            int[] levels = { 3, 5, 7, 10, 11, 13, 15 };
+            for (int i = 0; i < levels.Length; i++)
+            {
+                int level = levels[i];
+                DXButton button = new DXButton
+                {
+                    Parent = tab, Label = { Text = level.ToString() }, ButtonType = ButtonType.SmallButton,
+                    Size = new Size(48, SmallButtonHeight), Location = new Point(left + i * 54, y),
+                    Hint = Assist.Text($"用伙伴技能重置道具时，允许改 {level} 级的技能（@宠物技能{level}）", $"A reset item may change the level {level} skill (@EnableLevel{level})"),
+                };
+                button.MouseClick += (o, e) => Send("@宠物技能" + level);
+            }
+            y += 32;
+
+            Heading(tab, Assist.Text("便签（只存在这台电脑上，每个角色一份）", "Notes (kept on this computer, one per character)"), y);
+            y += 20;
+            NotesBox = new DXTextBox
+            {
+                Parent = tab, Border = true, BorderColour = Constants.PrimaryColour, BackColour = Color.Black,
+                TextBox = { Multiline = true, AcceptsReturn = true },
+                Location = new Point(left, y), Size = new Size(tab.Size.Width - 2 * left, tab.Size.Height - y - 12), MaxLength = 2000,
+            };
+            NotesBox.InputTextChanged += (o, e) => { if (!Updating) Assist.SetQuietly(s => s.Notes = NotesBox.TextBox.Text, shoutText: false); };
+        }
+
+        private static void Send(string command)
+        {
+            if (GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return;
+            CEnvir.Enqueue(new C.Chat { Text = command, LinkedItemIndexes = new List<int>() });
+        }
+
+        private void BuildItems()
+        {
+            DXTab tab = ItemsTab;
+            const int left = 16;
+            int y = 8;
+            Heading(tab, Assist.Text("拾取", "Picking up"), y);
+            y += 20;
+            Text(tab, Assist.Text("手动捡按 Tab；自动捡和捡哪些在：", "By hand: Tab. Automatic pickup:"), left, y, Color.Gray);
+            DXButton pickup = new DXButton
+            {
+                Parent = tab, Label = { Text = Assist.Text("拾取设置", "Pickup settings") }, ButtonType = ButtonType.SmallButton,
+                Size = new Size(80, SmallButtonHeight), Location = new Point(tab.Size.Width - 80 - left, y - 2),
+            };
+            pickup.MouseClick += (o, e) => { if (GameScene.Game?.PickupFilterBox != null) GameScene.Game.PickupFilterBox.Visible = true; };
+            y += 24;
+            GameOption(tab, left, y, Assist.Text("修理时默认特修（游戏设置）", "Special repair by default (game setting)"), () => Config.SpecialRepair, v =>
+            {
+                Config.SpecialRepair = v;
+                DXCheckBox open = GameScene.Game?.NPCRepairBox?.SpecialCheckBox; // the repair window reads it only once
+                if (open != null && open.Checked != v) open.Checked = v;
+            });
+            y += 30;
+
+            Heading(tab, Assist.Text("技能书", "Skill books"), y);
+            y += 20;
+            BookBox = SimpleOption(tab, left, y, Assist.Text("自动学背包里的新技能书（学过的书不动）", "Read new skill books in the bag (books for known skills are kept)"), (s, v) => s.AutoBooks = v);
+            y += 20;
+            Text(tab, Assist.Text("学失败书会用掉，和自己读一样；血量低于一半时不读。", "A failed read uses the book up, as by hand."), left + 17, y, Color.Gray);
+            y += 30;
+
+            Heading(tab, Assist.Text("死亡", "Death"), y);
+            y += 20;
+            DeathBox = SimpleOption(tab, left, y, Assist.Text("死后自动回城复活，等（秒）", "Revive in town after dying, wait (s)"), (s, v) => s.DeathTown = v);
+            DeathSecondsBox = new DXNumberBox
+            {
+                Parent = tab, Location = new Point(left + 290, y - 1), Size = new Size(80, 20),
+                ValueTextBox = { Size = new Size(40, 18) }, MaxValue = 600, MinValue = 0, UpButton = { Location = new Point(63, 1) },
+            };
+            DeathSecondsBox.ValueTextBox.ValueChanged += (o, e) =>
+            {
+                if (Updating || Assist.Settings.DeathTownSeconds == (int)DeathSecondsBox.Value) return;
+                Assist.Set(s => s.DeathTownSeconds = (int)DeathSecondsBox.Value);
+            };
+            y += 20;
+            Text(tab, Assist.Text("多等一会儿道士还来得及救（设 0 就来不及）；在副本里会回到城里。", "Waiting gives a Taoist time; in an instance you go back to town."), left + 17, y, Color.Gray);
+            y += 26;
+            ItemsOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的自动学书和死亡回城。", "This server has turned the assist's book and revive help off."), left, y, Color.Orange);
+        }
+
         private DXCheckBox SimpleOption(DXControl parent, int x, int y, string name, Action<AssistSettings, bool> set)
         {
             DXCheckBox box = new DXCheckBox { Parent = parent, Location = new Point(x, y) };
@@ -353,11 +584,21 @@ namespace Client.Scenes.Views
             return box;
         }
 
+        /// <summary>The name on the class page: the spell's own, except the smart on/off ones and the four flowers.</summary>
+        private static string SkillName(MagicType type) => type switch
+        {
+            MagicType.HalfMoon => Assist.Text("智能半月", "Smart Half Moon"),
+            MagicType.DestructiveSurge => Assist.Text("智能十方斩", "Smart Surge"),
+            MagicType.FullBloom => Assist.Text("四花连招", "Four flowers"),
+            MagicType.BloodLust => Assist.Text("猛虎（给宠物）", "Blood Lust (pets)"),
+            _ => Assist.Known(type)?.Info.Name ?? type.ToString(),
+        };
+
         /// <summary>The learnt automatic skills as tick boxes, two columns; and the timed skill choices.</summary>
         private void RefreshClass()
         {
             bool allowed = Assist.Rules.ClassSkills;
-            var types = Assist.WeaponSkills.Concat(Assist.SelfBuffs.Keys).Where(t => Assist.Known(t) != null).ToList();
+            var types = Assist.ClassPageSkills.Where(t => Assist.Known(t) != null).ToList();
 
             // Rebuilt only when the learnt skills change (never from inside a box's own click).
             string key = (MapObject.User == null ? "-" : "+") + string.Join(",", types);
@@ -369,10 +610,10 @@ namespace Client.Scenes.Views
                 int i = 0;
                 foreach (MagicType type in types)
                 {
-                    int x = (i % 2) * 200, y = (i / 2) * 22;
+                    int x = (i % 3) * (SkillList.Size.Width / 3), y = (i / 3) * 22;
                     MagicType captured = type;
                     DXCheckBox box = new DXCheckBox { Parent = SkillList, Location = new Point(x, y) };
-                    DXLabel label = new DXLabel { Parent = SkillList, Outline = true, OutlineColour = Color.Black, ForeColour = Color.White, Text = Assist.Known(type).Info.Name, Location = new Point(x + 17, y) };
+                    DXLabel label = new DXLabel { Parent = SkillList, Outline = true, OutlineColour = Color.Black, ForeColour = Color.White, Text = SkillName(type), Location = new Point(x + 17, y) };
                     label.MouseClick += (o, e) => { if (!box.ReadOnly) box.Checked = !box.Checked; };
                     box.CheckedChanged += (o, e) =>
                     {
@@ -415,7 +656,12 @@ namespace Client.Scenes.Views
 
             AmuletBox.Checked = Assist.Settings.AutoAmulet;
             PoisonBox.Checked = Assist.Settings.AutoPoison;
-            AmuletBox.ReadOnly = PoisonBox.ReadOnly = !allowed;
+            AlternateBox.Checked = Assist.Settings.PoisonAlternate;
+            PetBuffBox.Checked = Assist.Settings.PetBuffs;
+            LowHpBox.Checked = Assist.Settings.LowHpHeal;
+            DodgeBox.Checked = Assist.Settings.Dodge;
+            DodgeBox.ReadOnly = !allowed;
+            AmuletBox.ReadOnly = PoisonBox.ReadOnly = AlternateBox.ReadOnly = PetBuffBox.ReadOnly = LowHpBox.ReadOnly = !allowed;
             TimedBox.Enabled = TimedSecondsBox.Enabled = allowed;
             ClassOffLabel.Visible = !allowed;
         }
@@ -446,6 +692,7 @@ namespace Client.Scenes.Views
                     box.ReadOnly = !allowed;
                 }
                 CommonOffLabel.Visible = !allowed;
+                PauseBox.Checked = Assist.Settings.PauseAll;
 
                 bool protect = Assist.Rules.Protect;
                 TownBox.Value = Math.Clamp(Assist.Settings.TownHpPercent, 0, 90);
@@ -454,6 +701,20 @@ namespace Client.Scenes.Views
                 ProtectOffLabel.Visible = !protect;
 
                 RefreshClass();
+
+                foreach (var (box, get) in GameBoxes) box.Checked = get();
+
+                bool items = Assist.Rules.Items;
+                BookBox.Checked = Assist.Settings.AutoBooks;
+                DeathBox.Checked = Assist.Settings.DeathTown;
+                BookBox.ReadOnly = DeathBox.ReadOnly = !items;
+                DeathSecondsBox.Enabled = items;
+                DeathSecondsBox.Value = Math.Clamp(Assist.Settings.DeathTownSeconds, 0, 600);
+                ItemsOffLabel.Visible = !items;
+                if (!Equals(WeatherBox.SelectedItem, Assist.Settings.WeatherChoice)) WeatherBox.ListBox.SelectItem(Assist.Settings.WeatherChoice);
+                WeatherBox.Enabled = Assist.Rules.Display;
+                DisplayOffLabel.Visible = !Assist.Rules.Display;
+                if (NotesBox.TextBox.Text != (Assist.Settings.Notes ?? "")) NotesBox.TextBox.Text = Assist.Settings.Notes ?? "";
 
                 bool reply = Assist.Rules.AutoReply;
                 SoundBox.Checked = Assist.Settings.WhisperSound;
@@ -480,6 +741,16 @@ namespace Client.Scenes.Views
             if (GameScene.Game == null || MapObject.User == null) return;
             if (GameScene.Game.MapControl?.MapInfo != null) GameScene.Game.MapControl.LLayer?.UpdateLights();
             GameScene.Game.BuffBox?.BuffsChanged();
+            RefreshWeather();
+        }
+
+        /// <summary>The weather is redrawn only when what should show changed (redrawing restarts the rain and snow).</summary>
+        private static void RefreshWeather()
+        {
+            var map = GameScene.Game?.MapControl;
+            if (map?.MapInfo == null) return;
+            if (map.DrawnWeather == (map.MapInfo, Assist.WeatherFor(map.MapInfo.Weather), Config.DrawWeather)) return;
+            map.UpdateWeather();
         }
 
         protected override void Dispose(bool disposing)

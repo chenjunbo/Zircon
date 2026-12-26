@@ -4417,7 +4417,7 @@ namespace Server.Envir
         public static S.ZZZZAssistRules AssistRulesPacket() => new()
         {
             Display = Config.AssistDisplay, Protect = Config.AssistProtect,
-            ClassSkills = Config.AssistClassSkills, AutoReply = Config.AssistAutoReply,
+            ClassSkills = Config.AssistClassSkills, AutoReply = Config.AssistAutoReply, Items = Config.AssistItems,
         };
 
         public static void BroadcastAssistRules()

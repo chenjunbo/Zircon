@@ -273,7 +273,7 @@ namespace Client.Scenes.Views
             {
                 DrawWorldNames();
 
-                if (MapObject.MouseObject != null && MapObject.MouseObject.Race != ObjectType.Item)
+                if (MapObject.MouseObject != null && MapObject.MouseObject.Race != ObjectType.Item && !Assist.HideCorpse(MapObject.MouseObject))
                 {
                     SetWorldOverlayScaleOrigin(MapObject.MouseObject);
                     MapObject.MouseObject.DrawName();
@@ -511,13 +511,13 @@ namespace Client.Scenes.Views
                 if (useLootRows)
                 {
                     foreach (MapObject ob in objectRows[y])
-                        if (ob.Dead)
+                        if (ob.Dead && !Assist.HideCorpse(ob))
                             ob.Draw();
                 }
                 else
                 {
                     foreach (MapObject ob in Objects)
-                        if (ob.Dead && ob.RenderY == y)
+                        if (ob.Dead && ob.RenderY == y && !Assist.HideCorpse(ob))
                             ob.Draw();
                 }
             }
@@ -738,33 +738,47 @@ namespace Client.Scenes.Views
                     Cells[ob.CurrentLocation.X, ob.CurrentLocation.Y].AddObject(ob);
         }
 
-        private void UpdateWeather()
+        /// <summary>What <see cref="UpdateWeather"/> drew last: the map, the weather and whether weather is drawn at all.</summary>
+        public (MapInfo Map, Weather Weather, bool Draw) DrawnWeather;
+
+        /// <summary>Also called by the assist when its weather choice changes (P6-5).</summary>
+        public void UpdateWeather()
         {
-            GameScene.Game.MapControl.ParticleEffects.Clear();
+            if (ParticleEffects == null) return;
+            // Only the weather: spell trails share the list.
+            for (int i = ParticleEffects.Count - 1; i >= 0; i--)
+                if (ParticleEffects[i] is Rain or Snow or Fog or Lightning)
+                {
+                    ParticleEffects[i].Dispose();
+                    ParticleEffects.RemoveAt(i);
+                }
+            if (MapInfo == null) { DrawnWeather = default; return; }
+            Weather weather = Assist.WeatherFor(MapInfo.Weather);
+            DrawnWeather = (MapInfo, weather, Config.DrawWeather);
 
             if (Config.DrawWeather)
             {
                 var point = new Point((Size.Width) / 2, (Size.Height) / 2);
 
-                if (GameScene.Game.MapControl.MapInfo.Weather.HasFlag(Weather.Rain))
+                if (weather.HasFlag(Weather.Rain))
                 {
                     var emitter = (ParticleEmitter)Activator.CreateInstance(typeof(Rain), point);
                     GameScene.Game.MapControl.ParticleEffects.Add(emitter);
                 }
 
-                if (GameScene.Game.MapControl.MapInfo.Weather.HasFlag(Weather.Snow))
+                if (weather.HasFlag(Weather.Snow))
                 {
                     var emitter = (ParticleEmitter)Activator.CreateInstance(typeof(Snow), point);
                     GameScene.Game.MapControl.ParticleEffects.Add(emitter);
                 }
 
-                if (GameScene.Game.MapControl.MapInfo.Weather.HasFlag(Weather.Fog))
+                if (weather.HasFlag(Weather.Fog))
                 {
                     var emitter = (ParticleEmitter)Activator.CreateInstance(typeof(Fog), point);
                     GameScene.Game.MapControl.ParticleEffects.Add(emitter);
                 }
 
-                if (GameScene.Game.MapControl.MapInfo.Weather.HasFlag(Weather.Lightning))
+                if (weather.HasFlag(Weather.Lightning))
                 {
                     var emitter = (ParticleEmitter)Activator.CreateInstance(typeof(Lightning), point);
                     GameScene.Game.MapControl.ParticleEffects.Add(emitter);
@@ -789,6 +803,10 @@ namespace Client.Scenes.Views
                 GameScene.Game.CancelAutoPath();
 
             MapButtons |= e.Button;
+
+            // P6-8 锁人: a click on empty ground lets go of a locked player.
+            if (e.Button == MouseButtons.Left && MapObject.MouseObject == null && MapObject.MagicObject?.Race == ObjectType.Player)
+                MapObject.MagicObject = null;
 
             if (e.Button == MouseButtons.Right)
             {
@@ -1007,6 +1025,7 @@ namespace Client.Scenes.Views
                             MapObject ob = list[i];
 
                             if (ob == MapObject.User || ob.Race == ObjectType.Spell || ((x != MapLocation.X || y != MapLocation.Y) && !ob.MouseOver(MouseLocation))) continue;
+                            if (Assist.HideCorpse(ob)) continue; // P6-5: a corpse not drawn cannot be pointed at either
 
                             if (ob.Dead || (ob.Race == ObjectType.Monster && ((MonsterObject)ob).CompanionObject != null))
                             {
@@ -1073,7 +1092,7 @@ namespace Client.Scenes.Views
 
             bool haselementalhurricane = MapObject.User.VisibleBuffs.ContainsKey(BuffType.ElementalHurricane);
 
-            if (!haselementalhurricane && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift))
+            if (!haselementalhurricane && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift || Assist.NoShiftAttack(MapButtons)))
             {
                 if (Functions.Distance(MapObject.TargetObject.CurrentLocation, MapObject.User.CurrentLocation) == 1 && CEnvir.Now > User.AttackTime && User.Horse == HorseType.None)
                 {
@@ -1442,6 +1461,19 @@ namespace Client.Scenes.Views
 
             return CanMove(next, distance) ? next : dir;
         }
+
+        /// <summary>P6-8 自动躲避: one step that way, when the cell is free (the usual movement checks apply).</summary>
+        public bool StepAway(MirDirection dir)
+        {
+            if (!CanStep(dir) || !GameScene.Game.MoveFrame) return false;
+            if ((User.Poison & (PoisonType.WraithGrip | PoisonType.Paralysis | PoisonType.Containment)) != 0) return false;
+            if (User.Buffs.Any(x => x.Type == BuffType.DragonRepulse || x.Type == BuffType.ElementalHurricane)) return false;
+            MapObject.User.AttemptAction(new ObjectAction(MirAction.Moving, dir, Functions.Move(MapObject.User.CurrentLocation, dir), 1, MagicType.None));
+            return true;
+        }
+
+        /// <summary>The next cell that way is free (walls, players, monsters and NPCs block).</summary>
+        public bool CanStep(MirDirection dir) => CanMove(dir, 1);
 
         private bool CanMove(MirDirection dir, int distance)
         {

@@ -39,9 +39,36 @@ namespace Client.Envir
         public List<MagicType> AutoSkills { get; set; } = new();
         public bool AutoAmulet { get; set; }
         public bool AutoPoison { get; set; }
+        // ⑦
+        public bool PetBuffs { get; set; }
+        public bool PoisonAlternate { get; set; }
+        public bool LowHpHeal { get; set; }
         /// <summary>A spell cast every <see cref="TimedSeconds"/> as its key would (None = off).</summary>
         public MagicType TimedSkill { get; set; } = MagicType.None;
         public int TimedSeconds { get; set; } = 10;
+
+        // ⑤ 显示（第二轮）
+        public bool HideExpMessages { get; set; }
+        public bool HideCorpses { get; set; }
+        /// <summary>-1 = the map's own weather; otherwise the <see cref="Weather"/> flags shown instead (0 = clear).</summary>
+        public int WeatherChoice { get; set; } = -1;
+
+        // ⑧ 操作
+        public bool NoShift { get; set; }
+        public bool LockPlayers { get; set; }
+        public bool AutoGroupOff { get; set; }
+        public bool Dodge { get; set; }
+        /// <summary>Every automatic part stops (protection, skills, items, replies and shouts); the settings stay.</summary>
+        public bool PauseAll { get; set; }
+
+        // ⑨ 便签
+        public string Notes { get; set; } = "";
+
+        // ⑥ 拾取与物品
+        public bool AutoBooks { get; set; }
+        public bool DeathTown { get; set; }
+        /// <summary>Seconds to wait after dying before reviving in town (a Taoist may still revive you).</summary>
+        public int DeathTownSeconds { get; set; } = 10;
 
         // ④ 聊天与统计
         public bool WhisperSound { get; set; } = true;
@@ -71,6 +98,31 @@ namespace Client.Envir
         public static bool GoodDropAlert => Rules.Display && Settings.GoodDropAlert;
         public static bool NoRunUp => Rules.Display && Settings.NoRunUp;
 
+        // ⑧ operation: attacking a player target without Shift, remembering a player as the spell target, group invitations off
+        public static bool NoShift => Rules.Display && Settings.NoShift;
+        /// <summary>No Shift only while the left button is held on the selected player, never on a group or guild member or
+        /// one's partner, nor in peace mode or a safe zone (Shift is still needed for pets and anyone else).</summary>
+        public static bool NoShiftAttack(MouseButtons buttons)
+        {
+            if (GameScene.Game?.User == null) return false;
+            MapObject target = MapObject.TargetObject;
+            UserObject user = MapObject.User;
+            return NoShift && GameScene.Game?.User != null && user != null && target != null && target.Race == ObjectType.Player && target != user
+                   && (buttons & MouseButtons.Left) != 0 && MapObject.MouseObject == target
+                   && user.AttackMode != AttackMode.Peace && !user.InSafeZone && !GameScene.Game.IsAlly(target.ObjectID);
+        }
+        /// <summary>Player lock: never on an ally, never in a safe zone.</summary>
+        public static bool LockPlayers => Rules.Display && Settings.LockPlayers && GameScene.Game?.User != null && !MapObject.User.InSafeZone
+                                          && (MapObject.MouseObject == null || !GameScene.Game.IsAlly(MapObject.MouseObject.ObjectID));
+
+        // ⑤ display, second round
+        public static bool HideExpMessages => Rules.Display && Settings.HideExpMessages;
+        /// <summary>Monster bodies that have finished dying are not drawn (players' and the target's are).</summary>
+        public static bool HideCorpse(MapObject ob) => Rules.Display && Settings.HideCorpses && ob is MonsterObject && ob.Dead
+            && ob.CurrentAction == MirAction.Dead && ob != MapObject.TargetObject;
+        /// <summary>The weather drawn on this map: the player's choice, or the map's own.</summary>
+        public static Weather WeatherFor(Weather map) => Rules.Display && Settings.WeatherChoice >= 0 ? (Weather)Settings.WeatherChoice : map;
+
         // ④ 聊天与统计: the sound and the counters are display; replies and shouts need the server's auto reply switch
         public static bool WhisperSound => Rules.Display && Settings.WhisperSound;
         public static bool AutoReply => Rules.AutoReply && Settings.AutoReply && !string.IsNullOrWhiteSpace(Settings.ReplyText);
@@ -93,9 +145,97 @@ namespace Client.Envir
             if (CEnvir.Now < NextCheck) return;
             NextCheck = CEnvir.Now.AddMilliseconds(250);
             if (Dirty && CEnvir.Now >= SaveAt) { Dirty = false; Save(); }
+            GroupOff();
+            if (Settings.PauseAll) return; // ⑧ 一键暂停
             Protect();
             ClassSkills();
             Shout();
+            Items();
+        }
+
+        private static DateTime NextGroupOff, NextDodge;
+
+        /// <summary>⑧ Group invitations stay off: switched off again whenever they are on (the group window's own box).</summary>
+        private static void GroupOff()
+        {
+            if (!Rules.Display || !Settings.AutoGroupOff || GameScene.Game?.GroupBox == null || GameScene.Game.Observer || MapObject.User == null) return;
+            // Not inside a group: switching off there leaves it (the server rejects invitations to grouped players anyway).
+            if (!GameScene.Game.GroupBox.AllowGroup || GameScene.Game.GroupBox.Members.Count > 0 || CEnvir.Now < NextGroupOff) return;
+            NextGroupOff = CEnvir.Now.AddSeconds(5); // until the server's answer turns the box off
+            CEnvir.Enqueue(new Library.Network.ClientPackets.GroupSwitch { Allow = false });
+        }
+
+        /// <summary>⑧ Wizards and Taoists step away from a monster standing next to them (one step a second, only while idle):
+        /// the free cell farthest from the monsters around.</summary>
+        private static bool Dodge(UserObject user)
+        {
+            if (!Settings.Dodge || (user.Class != MirClass.Wizard && user.Class != MirClass.Taoist) || CEnvir.Now < NextDodge) return false;
+            var near = GameScene.Game.MapControl.Objects.Where(ob => Hostile(ob) && Functions.InRange(ob.CurrentLocation, user.CurrentLocation, 1)
+                                                                      && ob.CurrentLocation != user.CurrentLocation).ToList();
+            if (near.Count == 0) return false;
+            var around = GameScene.Game.MapControl.Objects.Where(ob => Hostile(ob) && Functions.InRange(ob.CurrentLocation, user.CurrentLocation, 4)).ToList();
+            // The free cell whose nearest monster is farthest (then the farthest from them all); only a step that gains room.
+            (int Nearest, int Sum) Score(Point cell) => (around.Min(ob => Functions.Distance(ob.CurrentLocation, cell)), around.Sum(ob => Functions.Distance(ob.CurrentLocation, cell)));
+            var here = Score(user.CurrentLocation);
+            MirDirection best = MirDirection.Up;
+            (int Nearest, int Sum) bestScore = here;
+            bool found = false;
+            for (int d = 0; d < 8; d++)
+            {
+                MirDirection dir = (MirDirection)d;
+                if (!GameScene.Game.MapControl.CanStep(dir)) continue;
+                var score = Score(Functions.Move(user.CurrentLocation, dir));
+                if (score.Nearest < 2) continue;
+                if (score.Nearest > bestScore.Nearest || (score.Nearest == bestScore.Nearest && score.Sum > bestScore.Sum)) { bestScore = score; best = dir; found = true; }
+            }
+            if (!found) return false;
+            NextDodge = CEnvir.Now.AddSeconds(1);
+            return GameScene.Game.MapControl.StepAway(best);
+        }
+
+        private static DateTime NextBook, DiedAt, NextRevive;
+
+        /// <summary>⑥ New skill books, reviving in town (picking up is the server's own auto pickup, in the pickup window).</summary>
+        private static void Items()
+        {
+            if (!Rules.Items || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return;
+            UserObject user = MapObject.User;
+
+            if (user.Dead)
+            {
+                if (DiedAt == DateTime.MinValue) DiedAt = CEnvir.Now;
+                if (Settings.DeathTown && CEnvir.Now >= DiedAt.AddSeconds(Math.Clamp(Settings.DeathTownSeconds, 0, 600)) && CEnvir.Now >= NextRevive)
+                {
+                    NextRevive = CEnvir.Now.AddSeconds(5); // until the server answers
+                    CEnvir.Enqueue(new Library.Network.ClientPackets.TownRevive());
+                }
+                return;
+            }
+            DiedAt = DateTime.MinValue;
+            if (GameScene.Game.NPCBox?.Visible == true) return;
+
+            // Not while health is low: the server keeps only the last item asked for in the potion wait, a book would push out a potion.
+            if (Settings.AutoBooks && CEnvir.Now >= NextBook && CEnvir.Now > GameScene.Game.UseItemTime && user.Horse == HorseType.None
+                && user.CurrentHP >= user.Stats[Stat.Health] * 0.5) ReadBook(user);
+        }
+
+        /// <summary>Reads a book from the bag for a spell not learnt yet; books for known spells are kept (they would be used up
+        /// to level the spell).</summary>
+        private static void ReadBook(UserObject user)
+        {
+            NextBook = CEnvir.Now.AddSeconds(2);
+            DXItemCell[] bag = GameScene.Game.InventoryBox?.Grid?.Grid;
+            if (bag == null || user.Magics == null) return;
+            foreach (DXItemCell cell in bag)
+            {
+                ClientUserItem item = cell?.Item;
+                if (item?.Info == null || item.Info.ItemType != ItemType.Book || cell.Locked) continue;
+                if (user.Magics.Keys.Any(m => m.Index == item.Info.Shape)) continue;
+                if (!GameScene.Game.CanUseItem(item)) continue;
+                NextBook = CEnvir.Now.AddSeconds(5);
+                cell.UseItem();
+                return;
+            }
         }
 
         private static bool Dirty;
@@ -103,12 +243,12 @@ namespace Client.Envir
         private static readonly Dictionary<string, DateTime> Replied = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Text typed in the window: kept at once, written a second after the typing stops (no refresh, no write per key).</summary>
-        public static void SetQuietly(Action<AssistSettings> change)
+        public static void SetQuietly(Action<AssistSettings> change, bool shoutText = true)
         {
             change(Settings);
             Dirty = true;
             SaveAt = CEnvir.Now.AddSeconds(1);
-            PushShout();
+            if (shoutText) PushShout();
         }
 
         /// <summary>Typing still waiting to be written goes to the file now (the window closes, the game ends).</summary>
@@ -130,7 +270,7 @@ namespace Client.Envir
         {
             if (GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null || string.IsNullOrEmpty(text)) return;
             if (WhisperSound) DXSoundManager.Play(SoundIndex.QuestTake);
-            if (!AutoReply || type == MessageType.GMWhisperIn || IsAutoReply(text)) return; // never answer an answer
+            if (!AutoReply || Settings.PauseAll || type == MessageType.GMWhisperIn || IsAutoReply(text)) return; // never answer an answer
             int arrow = text.IndexOf("=>", StringComparison.Ordinal);
             if (arrow <= 0) return;
             string name = text.Substring(0, arrow).Trim();
@@ -186,7 +326,28 @@ namespace Client.Envir
             [MagicType.ReflectDamage] = BuffType.ReflectDamage, [MagicType.MagicShield] = BuffType.MagicShield,
             [MagicType.StrengthOfFaith] = BuffType.StrengthOfFaith, [MagicType.Evasion] = BuffType.Evasion,
             [MagicType.RagingWind] = BuffType.RagingWind,
+            // ⑦ second round
+            [MagicType.Renounce] = BuffType.Renounce, [MagicType.JudgementOfHeaven] = BuffType.JudgementOfHeaven,
+            [MagicType.CelestialLight] = BuffType.CelestialLight, [MagicType.LifeSteal] = BuffType.LifeSteal,
+            [MagicType.MagicResistance] = BuffType.MagicResistance, [MagicType.Resilience] = BuffType.Resilience,
+            [MagicType.ElementalSuperiority] = BuffType.ElementalSuperiority,
         };
+        /// <summary>⑦ Buffs that land on a place or a target: cast on oneself (and on one's pets with <see cref="AssistSettings.PetBuffs"/>).</summary>
+        public static readonly MagicType[] CastOnSelf = { MagicType.MagicResistance, MagicType.Resilience, MagicType.ElementalSuperiority, MagicType.LifeSteal };
+        /// <summary>⑦ Pet buffs (spell → buff on the pet).</summary>
+        public static readonly Dictionary<MagicType, BuffType> PetBuffs = new()
+        {
+            [MagicType.MagicResistance] = BuffType.MagicResistance, [MagicType.Resilience] = BuffType.Resilience, [MagicType.BloodLust] = BuffType.BloodLust,
+        };
+        /// <summary>⑦ Attacks cast at the selected monster in a fight (Swift Blade within spell range, Seismic Slam within 3).</summary>
+        public static readonly MagicType[] AttackSkills = { MagicType.SwiftBlade, MagicType.SeismicSlam };
+        /// <summary>⑦ Smart on/off: Destructive Surge with 3 or more monsters around, Half Moon with 2 or more, both off with one.</summary>
+        public static readonly MagicType[] SmartToggles = { MagicType.DestructiveSurge, MagicType.HalfMoon };
+        /// <summary>⑦ The Assassin's four flowers, readied one after the other (Full Bloom → White Lotus → Red Lotus → Sweet Brier).</summary>
+        public static readonly MagicType[] FourFlowers = { MagicType.FullBloom, MagicType.WhiteLotus, MagicType.RedLotus, MagicType.SweetBrier };
+        /// <summary>Every spell the class page lists.</summary>
+        public static IEnumerable<MagicType> ClassPageSkills => WeaponSkills.Concat(AttackSkills).Concat(SmartToggles).Concat(new[] { MagicType.FullBloom })
+            .Concat(SelfBuffs.Keys).Concat(new[] { MagicType.BloodLust }).Distinct();
         /// <summary>③ Warrior skills that ready the next hit; readied again in a fight when they are not ready.</summary>
         public static readonly MagicType[] WeaponSkills = { MagicType.FlamingSword, MagicType.DragonRise, MagicType.BladeStorm };
 
@@ -204,8 +365,11 @@ namespace Client.Envir
         /// <summary>Waits start over (another character, or the settings changed).</summary>
         private static void ResetWaits()
         {
-            NextSkill = NextTimed = NextSwap = DateTime.MinValue;
+            NextSkill = NextTimed = NextSwap = NextToggle = NextPoisonSwap = DateTime.MinValue;
             SkillWait.Clear();
+            PetSeen.Clear();
+            PetWait.Clear();
+            Healing = HideTried = false;
             LastPoisonShape = -1;
             LastAmuletShape = 0;
         }
@@ -242,11 +406,19 @@ namespace Client.Envir
             && !GameScene.Game.MapControl.Mining;
 
         /// <summary>Strength of Faith needs 5 plain (shape 0) amulets on the server, which takes the mana even without them.</summary>
+        /// <summary>Plain (shape 0) amulets each spell takes on the server, which takes the mana even when they are missing.</summary>
+        public static readonly Dictionary<MagicType, int> AmuletsNeeded = new()
+        {
+            [MagicType.StrengthOfFaith] = 5, [MagicType.MagicResistance] = 1, [MagicType.ElementalSuperiority] = 1,
+            [MagicType.Resilience] = 2, [MagicType.LifeSteal] = 2, [MagicType.BloodLust] = 2, [MagicType.Invisibility] = 2,
+            [MagicType.CelestialLight] = 20,
+        };
+
         private static bool CanCast(MagicType type)
         {
-            if (type != MagicType.StrengthOfFaith) return true;
+            if (!AmuletsNeeded.TryGetValue(type, out int needed)) return true;
             ClientUserItem amulet = GameScene.Game.CharacterBox?.Grid?[(int)EquipmentSlot.Amulet]?.Item;
-            return amulet != null && amulet.Info.Shape == 0 && amulet.Count >= 5;
+            return amulet != null && amulet.Info.ItemType == ItemType.Amulet && amulet.Info.Shape == 0 && amulet.Count >= needed;
         }
 
         /// <summary>③ Every spell goes through GameScene.CastMagic, the same checks as its key (mana, cooldown, horse, paralysis...).
@@ -281,6 +453,11 @@ namespace Client.Envir
                     return;
                 }
 
+            if (inFight && idle && Dodge(user)) { NextSkill = CEnvir.Now.AddMilliseconds(500); return; }
+            if (inFight && monsterNext && FightSkills(user, (MonsterObject)target)) return;
+            if (inFight && Settings.PoisonAlternate) AlternatePoison(target);
+            if (Settings.LowHpHeal && LowHealth(user)) return;
+
             if (!idle) return;
 
             // Buffs kept up
@@ -289,14 +466,31 @@ namespace Client.Envir
                 if (!SelfBuffs.TryGetValue(type, out BuffType buff)) continue;
                 if (SkillWait.TryGetValue(type, out DateTime wait) && CEnvir.Now < wait) continue;
                 if (type == MagicType.Endurance && !inFight) continue;
+                if (type == MagicType.Renounce && user.CurrentHP < user.Stats[Stat.Health] * 0.6) continue; // it costs health
+                if (type == MagicType.StrengthOfFaith && OwnPets(user).Count == 0) continue; // a pet spell
                 ClientUserMagic magic = Known(type);
                 if (magic == null || HasBuff(user, buff) || !CanCast(type) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) continue;
 
-                GameScene.Game.CastMagic(magic);
+                GameScene.Game.CastMagic(magic, Array.IndexOf(CastOnSelf, type) >= 0 ? user : null);
                 SkillWait[type] = CEnvir.Now.AddSeconds(3); // the buff comes back from the server
                 NextSkill = CEnvir.Now.AddMilliseconds(500);
                 return;
             }
+
+            // Pet buffs
+            if (Settings.PetBuffs)
+                foreach (MonsterObject pet in OwnPets(user))
+                    foreach (var (type, buff) in PetBuffs)
+                    {
+                        if (!Settings.AutoSkills.Contains(type) || pet.VisibleBuffs.ContainsKey(buff)) continue;
+                        if (PetWait.TryGetValue((pet.ObjectID, type), out DateTime wait) && CEnvir.Now < wait) continue;
+                        ClientUserMagic magic = Known(type);
+                        if (magic == null || !CanCast(type) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) continue;
+                        GameScene.Game.CastMagic(magic, pet);
+                        PetWait[(pet.ObjectID, type)] = CEnvir.Now.AddSeconds(5);
+                        NextSkill = CEnvir.Now.AddMilliseconds(500);
+                        return;
+                    }
 
             // The timed spell
             if (Settings.TimedSkill != MagicType.None && Array.IndexOf(TimedChoices, Settings.TimedSkill) >= 0 && CEnvir.Now >= NextTimed)
@@ -307,6 +501,123 @@ namespace Client.Envir
                 NextTimed = CEnvir.Now.AddSeconds(Math.Clamp(Settings.TimedSeconds, 1, 3600));
                 NextSkill = CEnvir.Now.AddMilliseconds(500);
             }
+        }
+
+        /// <summary>The player's own live pets in spell range (not companions), summoned at least 4 seconds ago.</summary>
+        private static List<MonsterObject> OwnPets(UserObject user)
+        {
+            var list = new List<MonsterObject>();
+            foreach (MapObject ob in GameScene.Game.MapControl.Objects)
+                if (ob is MonsterObject mon && !mon.Dead && mon.CompanionObject == null && mon.PetOwner == user.Name
+                    && Functions.InRange(user.CurrentLocation, mon.CurrentLocation, Globals.MagicRange))
+                {
+                    if (!PetSeen.TryGetValue(mon.ObjectID, out DateTime seen)) PetSeen[mon.ObjectID] = seen = CEnvir.Now;
+                    if (CEnvir.Now >= seen.AddSeconds(4)) list.Add(mon);
+                }
+            return list;
+        }
+        private static readonly Dictionary<uint, DateTime> PetSeen = new();
+        private static readonly Dictionary<(uint Pet, MagicType Spell), DateTime> PetWait = new();
+
+        private static bool Hostile(MapObject ob) => ob is MonsterObject mon && !mon.Dead && string.IsNullOrEmpty(mon.PetOwner) && mon.CompanionObject == null
+                                                       && mon.MonsterInfo != null && mon.MonsterInfo.AI >= 0; // guards and still things do not count
+
+        /// <summary>⑦ In a fight with a monster next to the player: Swift Blade / Seismic Slam at it, the four flowers, and Half
+        /// Moon / Destructive Surge switched on or off by how many monsters stand around.</summary>
+        private static bool FightSkills(UserObject user, MonsterObject target)
+        {
+            foreach (MagicType type in AttackSkills)
+            {
+                if (!Settings.AutoSkills.Contains(type) || (SkillWait.TryGetValue(type, out DateTime w) && CEnvir.Now < w)) continue;
+                ClientUserMagic magic = Known(type);
+                if (magic == null || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP || user.MagicAction != null || CEnvir.Now < user.NextMagicTime) continue;
+                GameScene.Game.CastMagic(magic, target);
+                SkillWait[type] = CEnvir.Now.AddSeconds(2);
+                NextSkill = CEnvir.Now.AddMilliseconds(500);
+                return true;
+            }
+
+            if (Settings.AutoSkills.Contains(MagicType.FullBloom))
+            {
+                MagicType next = user.Buffs.Any(x => x.Type == BuffType.RedLotus) ? MagicType.SweetBrier
+                    : user.Buffs.Any(x => x.Type == BuffType.WhiteLotus) ? MagicType.RedLotus
+                    : user.Buffs.Any(x => x.Type == BuffType.FullBloom) ? MagicType.WhiteLotus : MagicType.FullBloom;
+                ClientUserMagic magic = Known(next) ?? Known(next = MagicType.FullBloom); // a step not learnt: start again
+                if (magic != null && user.AttackMagic != next && CEnvir.Now >= magic.NextCast && magic.Cost <= user.CurrentMP
+                    && !(SkillWait.TryGetValue(next, out DateTime w) && CEnvir.Now < w))
+                {
+                    GameScene.Game.CastMagic(magic);
+                    SkillWait[next] = CEnvir.Now.AddSeconds(1);
+                    NextSkill = CEnvir.Now.AddMilliseconds(300);
+                    return true;
+                }
+            }
+
+            bool surge = Settings.AutoSkills.Contains(MagicType.DestructiveSurge) && Known(MagicType.DestructiveSurge) != null;
+            bool half = Settings.AutoSkills.Contains(MagicType.HalfMoon) && Known(MagicType.HalfMoon) != null;
+            if ((surge || half) && CEnvir.Now >= NextToggle)
+            {
+                int around = GameScene.Game.MapControl.Objects.Count(ob => Hostile(ob) && ob.CurrentLocation != user.CurrentLocation
+                                                                           && Functions.InRange(ob.CurrentLocation, user.CurrentLocation, 1));
+                bool wantSurge = surge && around >= 3, wantHalf = half && !wantSurge && around >= 2;
+                MagicType change = surge && user.CanDestructiveSurge != wantSurge ? MagicType.DestructiveSurge
+                    : half && user.CanHalfMoon != wantHalf ? MagicType.HalfMoon : MagicType.None;
+                if (change != MagicType.None)
+                {
+                    NextToggle = CEnvir.Now.AddSeconds(1.5); // the game allows one switch a second; the answer comes back first
+                    GameScene.Game.CastMagic(Known(change));
+                    return true;
+                }
+            }
+            return false;
+        }
+        private static DateTime NextToggle, NextPoisonSwap;
+        private static bool Healing, HideTried;
+
+        /// <summary>⑦ Taoist, health under half: invisibility first (if learnt and not on), then healing oneself until 80%.</summary>
+        private static bool LowHealth(UserObject user)
+        {
+            int max = user.Stats[Stat.Health];
+            if (max <= 0) return false;
+            if (user.CurrentHP < max * 0.5) Healing = true;
+            else if (user.CurrentHP >= max * 0.8) Healing = false;
+            if (!Healing) HideTried = false;
+            if (!Healing || user.MagicAction != null || CEnvir.Now < user.NextMagicTime) return false;
+
+            // Once per spell of low health: walking ends invisibility on the server, casting it again each time would only eat amulets.
+            ClientUserMagic hide = Known(MagicType.Invisibility);
+            if (hide != null && !HideTried && !user.Buffs.Any(x => x.Type == BuffType.Invisibility || x.Type == BuffType.Transparency)
+                && CanCast(MagicType.Invisibility) && CEnvir.Now >= hide.NextCast && hide.Cost <= user.CurrentMP)
+            {
+                HideTried = true;
+                GameScene.Game.CastMagic(hide);
+                NextSkill = CEnvir.Now.AddMilliseconds(500);
+                return true;
+            }
+            ClientUserMagic heal = Known(MagicType.Heal);
+            if (heal == null || CEnvir.Now < heal.NextCast || heal.Cost > user.CurrentMP) return false;
+            GameScene.Game.CastMagic(heal, user);
+            NextSkill = CEnvir.Now.AddMilliseconds(500);
+            return true;
+        }
+
+        /// <summary>⑦ Green and red poison by turns: once the target has the poison in the slot and not the other, the other kind
+        /// from the bag goes into the slot (green is shape 0, red the others, as the server's Poison Dust reads them).</summary>
+        private static void AlternatePoison(MapObject target)
+        {
+            if (target == null || target.Dead || CEnvir.Now < NextPoisonSwap) return;
+            ClientUserItem poison = GameScene.Game.CharacterBox?.Grid?[(int)EquipmentSlot.Poison]?.Item;
+            DXItemCell[] bag = GameScene.Game.InventoryBox?.Grid?.Grid;
+            if (poison == null || bag == null) return;
+            bool green = poison.Info.Shape == 0;
+            bool hasGreen = (target.Poison & PoisonType.Green) == PoisonType.Green, hasRed = (target.Poison & PoisonType.Red) == PoisonType.Red;
+            if (green ? !hasGreen || hasRed : !hasRed || hasGreen) return;
+            DXItemCell other = bag.FirstOrDefault(x => x?.Item?.Info != null && x.Item.Info.ItemType == ItemType.Poison && (x.Item.Info.Shape == 0) != green
+                                                      && !x.Locked && GameScene.Game.CanUseItem(x.Item));
+            if (other == null) return;
+            NextPoisonSwap = CEnvir.Now.AddSeconds(2);
+            LastPoisonShape = other.Item.Info.Shape; // the empty-slot refill keeps to it
+            other.UseItem();
         }
 
         /// <summary>③ An empty amulet or poison slot gets one from the bag (poison: the same kind as before when there is one).</summary>
@@ -415,6 +726,7 @@ namespace Client.Envir
             Alerted.Clear();
             ResetWaits();
             Replied.Clear();
+            DiedAt = NextRevive = NextBook = DateTime.MinValue;
             NextShout = CEnvir.Now.AddSeconds(MinShoutSeconds);
             ResetStats();
             if (string.IsNullOrEmpty(characterName))

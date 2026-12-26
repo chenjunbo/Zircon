@@ -3357,12 +3357,12 @@ async Task RunGameChecks(TestServer server)
         // P6-1 大补帖: the rules come with entering the game (common options on, automatic ones off) and follow the settings page.
         {
             var assistStart = await bot.WaitAsync<S.ZZZZAssistRules>(null, TimeSpan.FromSeconds(3));
-            Check(assistStart != null && assistStart.Display && !assistStart.Protect && !assistStart.ClassSkills && !assistStart.AutoReply,
-                "entering the game sends the assist rules: common options on, protection, class skills and auto replies off");
+            Check(assistStart != null && assistStart.Display && !assistStart.Protect && !assistStart.ClassSkills && !assistStart.AutoReply && !assistStart.Items,
+                "entering the game sends the assist rules: common options on, protection, class skills, auto replies and items off");
             var cfg = await ItemCall(HttpMethod.Get, "api/config");
             var assistSection = cfg.Body.GetProperty("sections").EnumerateArray().FirstOrDefault(s => s.GetProperty("name").GetString() == "Assist");
-            Check(assistSection.ValueKind == JsonValueKind.Object && assistSection.GetProperty("fields").GetArrayLength() == 4,
-                "the settings page has the Assist section with its four switches");
+            Check(assistSection.ValueKind == JsonValueKind.Object && assistSection.GetProperty("fields").GetArrayLength() == 5,
+                "the settings page has the Assist section with its five switches");
             var on = await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AssistProtect"] = true, ["AssistDisplay"] = false } });
             var changed = await bot.WaitAsync<S.ZZZZAssistRules>(r => r.Protect, TimeSpan.FromSeconds(5));
             Check(on.Status == HttpStatusCode.OK && changed != null && !changed.Display && changed.Protect && !changed.ClassSkills,

@@ -1589,6 +1589,8 @@ namespace Library.Network.ServerPackets
         public bool ClassSkills { get; set; }
         /// <summary>④ 聊天: automatic replies and shouts.</summary>
         public bool AutoReply { get; set; }
+        /// <summary>⑥ 物品: reading new skill books, reviving in town.</summary>
+        public bool Items { get; set; }
     }
     /// <summary>Server → online clients: the game data was saved with a new version.</summary>
     public sealed class ZClientDataAvailable : Packet

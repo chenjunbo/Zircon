@@ -319,9 +319,10 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         System.IO.File.WriteAllText(files[0], saved);
         Client.Envir.Assist.Load("Tester");
         string scene = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/Scenes/GameScene.cs"));
-        int cast = scene.IndexOf("public void CastMagic(ClientUserMagic magic)", StringComparison.Ordinal);
+        int cast = scene.IndexOf("public void CastMagic(ClientUserMagic magic, MapObject at = null)", StringComparison.Ordinal);
         string castBody = cast < 0 ? "" : scene.Substring(cast, scene.IndexOf("public void Displacement(", cast, StringComparison.Ordinal) - cast);
-        var missing = Client.Envir.Assist.SelfBuffs.Keys.Concat(Client.Envir.Assist.WeaponSkills).Concat(Client.Envir.Assist.TimedChoices)
+        var missing = Client.Envir.Assist.ClassPageSkills.Concat(Client.Envir.Assist.TimedChoices).Concat(Client.Envir.Assist.FourFlowers)
+            .Concat(new[] { Library.MagicType.Heal, Library.MagicType.Invisibility })
             .Where(t => !castBody.Contains($"case MagicType.{t}:")).ToList();
         Check(cast > 0 && missing.Count == 0, "assist class help: every automatic skill is one the cast code handles" + (missing.Count == 0 ? "" : " — missing " + string.Join(", ", missing)));
 
@@ -348,6 +349,83 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         Client.Envir.Assist.ResetStats();
         Check(Client.Envir.Assist.StatsExperience == 0 && Client.Envir.Assist.StatsGold == 0, "assist stats: reset");
         Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
+
+        // ⑤ 显示（第二轮）
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
+        Client.Envir.Assist.Set(s => { s.HideExpMessages = true; s.HideCorpses = true; s.WeatherChoice = (int)Library.Weather.Snow; });
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.HideExpMessages && Client.Envir.Assist.Settings.HideCorpses && Client.Envir.Assist.WeatherFor(Library.Weather.Rain) == Library.Weather.Snow,
+            "assist display: hidden experience lines, corpses and the chosen weather are saved and used");
+        Client.Envir.Assist.Set(s => s.WeatherChoice = 0);
+        Check(Client.Envir.Assist.WeatherFor(Library.Weather.Rain) == Library.Weather.None, "assist display: \"clear\" shows no weather on a rainy map");
+        Client.Envir.Assist.Set(s => s.WeatherChoice = -1);
+        Check(Client.Envir.Assist.WeatherFor(Library.Weather.Fog) == Library.Weather.Fog, "assist display: \"as the map\" keeps the map's weather");
+        Client.Envir.Assist.Set(s => s.WeatherChoice = (int)Library.Weather.Snow);
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
+        Check(!Client.Envir.Assist.HideExpMessages && Client.Envir.Assist.WeatherFor(Library.Weather.Fog) == Library.Weather.Fog,
+            "assist display: all of it is off while the server turns display options off");
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
+        Client.Envir.Assist.Set(s => { s.HideExpMessages = false; s.HideCorpses = false; s.WeatherChoice = -1; });
+        string mapSource = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/Scenes/Views/MapControl.cs"));
+        Check(System.Text.RegularExpressions.Regex.Matches(mapSource, @"ob\.Dead[^\n]*!Assist\.HideCorpse\(ob\)").Count == 2
+              && !mapSource.Contains("MapInfo.Weather.HasFlag"),
+            "assist display: both corpse drawing paths check the setting, and every weather kind follows the choice");
+
+        // ⑥ 物品
+        Client.Envir.Assist.Set(s => { s.AutoBooks = true; s.DeathTown = true; s.DeathTownSeconds = 25; });
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.AutoBooks && Client.Envir.Assist.Settings.DeathTown && Client.Envir.Assist.Settings.DeathTownSeconds == 25,
+            "assist items: new books and reviving in town (with its wait) are saved and read back");
+        Client.Envir.Assist.Set(s => { s.AutoBooks = false; s.DeathTown = false; s.DeathTownSeconds = 10; });
+        Check(typeof(Library.Network.ServerPackets.ZZZZAssistRules).GetProperty("Items") != null && !new Library.Network.ServerPackets.ZZZZAssistRules().Items,
+            "assist items: the server's switch reaches the client and is off unless the server sends it");
+
+        // ⑦ 更多职业技能
+        Check(Client.Envir.Assist.CastOnSelf.All(t => Client.Envir.Assist.SelfBuffs.ContainsKey(t)) && Client.Envir.Assist.PetBuffs.Keys.All(t => Client.Envir.Assist.ClassPageSkills.Contains(t)),
+            "assist class help 2: spells cast on oneself are kept-up buffs, and every pet buff can be ticked on the class page");
+        Check(castBody.Contains("MapObject at = null") && castBody.Contains("if (at != null) target = at;") && castBody.Contains("at == null && !Functions.InRange(MapControl.MapLocation"),
+            "assist class help 2: a cast can name its own target, which also replaces the mouse for range and place");
+        Check(Client.Envir.Assist.CastOnSelf.Concat(Client.Envir.Assist.PetBuffs.Keys).Concat(new[] { Library.MagicType.Invisibility, Library.MagicType.CelestialLight, Library.MagicType.StrengthOfFaith })
+              .All(t => Client.Envir.Assist.AmuletsNeeded.ContainsKey(t)) && !scene.Contains("User.Buffs.All(x => x.Type == BuffType.CelestialLight)"),
+            "assist class help 2: every amulet spell is checked for amulets first (no mana lost on empty casts), and Celestial Light can be cast");
+        Client.Envir.Assist.Set(s => { s.PetBuffs = true; s.PoisonAlternate = true; s.LowHpHeal = true; });
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.PetBuffs && Client.Envir.Assist.Settings.PoisonAlternate && Client.Envir.Assist.Settings.LowHpHeal,
+            "assist class help 2: pet buffs, alternating poison and low-health healing are saved and read back");
+        Client.Envir.Assist.Set(s => { s.PetBuffs = false; s.PoisonAlternate = false; s.LowHpHeal = false; });
+
+        // ⑧ 操作
+        Client.Envir.Assist.Set(s => { s.NoShift = true; s.LockPlayers = true; s.AutoGroupOff = true; s.Dodge = true; s.PauseAll = true; });
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.NoShift && Client.Envir.Assist.Settings.LockPlayers && Client.Envir.Assist.Settings.PauseAll && Client.Envir.Assist.Settings.AutoGroupOff && Client.Envir.Assist.Settings.Dodge
+              && !Client.Envir.Assist.LockPlayers, // not in the game: nothing to lock
+            "assist operation: no Shift, player lock, group invites off, dodge and pause are saved and read back");
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
+        Check(!Client.Envir.Assist.NoShift && !Client.Envir.Assist.LockPlayers && Client.Envir.Assist.Settings.PauseAll,
+            "assist operation: no Shift and player lock follow the server's display switch; pausing always works");
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
+        Client.Envir.Assist.Set(s => { s.NoShift = false; s.LockPlayers = false; s.AutoGroupOff = false; s.Dodge = false; s.PauseAll = false; });
+        string assistSource = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/Envir/Assist.cs"));
+        int pauseAt = assistSource.IndexOf("if (Settings.PauseAll) return;", StringComparison.Ordinal);
+        Check(pauseAt > 0 && pauseAt < assistSource.IndexOf("            Protect();", StringComparison.Ordinal)
+              && mapSource.Contains("CEnvir.Shift || Assist.NoShiftAttack(MapButtons)")
+              && assistSource.Contains("!AutoReply || Settings.PauseAll")
+              && assistSource.Contains("GroupBox.Members.Count > 0")
+              && System.Text.RegularExpressions.Regex.Matches(scene, "MouseObject.Race == ObjectType.Player && Assist.LockPlayers").Count == 2,
+            "assist operation: pause comes before every automatic part and stops replies, group invites go off only outside a group, and no Shift and player lock are wired in");
+
+        // ⑨ 命令和便签
+        Client.Envir.Assist.SetQuietly(s => s.Notes = "沃玛三层 10 点刷\n记得买符");
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.Notes == "沃玛三层 10 点刷\n记得买符", "assist notes: the notepad is kept per character, line breaks included");
+        Client.Envir.Assist.Set(s => s.Notes = "");
+        string dialogSource = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/Scenes/Views/AssistDialog.cs"));
+        string aliases = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../ServerLibrary/Envir/Commands/CommandAliases.cs"));
+        var sent = System.Text.RegularExpressions.Regex.Matches(dialogSource, "\"@([^\"]+)\"").Select(x => x.Groups[1].Value).Distinct().ToList();
+        var unknown = sent.Where(c => c != "宠物技能" && !aliases.Contains($"[\"{c}\"]")).ToList();
+        Check(sent.Count >= 8 && unknown.Count == 0 && dialogSource.Contains("\"@宠物技能\" + level")
+              && new[] { 3, 5, 7, 10, 11, 13, 15 }.All(l => aliases.Contains($"[\"宠物技能{l}\"]")),
+            "assist commands: every command button is a command the server knows" + (unknown.Count == 0 ? "" : " — unknown " + string.Join(", ", unknown)));
 
         Client.Envir.Assist.Load(null); // watching another player
         Client.Envir.Assist.Set(s => s.HealthNumbers = false);

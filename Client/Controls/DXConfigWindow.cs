@@ -628,7 +628,11 @@ namespace Client.Controls
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabDrawWeatherLabel },
             };
-            DrawWeatherCheckBox.CheckedChanged += (o, e) => Config.DrawWeather = DrawWeatherCheckBox.Checked;
+            DrawWeatherCheckBox.CheckedChanged += (o, e) =>
+            {
+                Config.DrawWeather = DrawWeatherCheckBox.Checked;
+                GameScene.Game?.MapControl?.UpdateWeather(); // at once, not only on the next map
+            };
             displayEffectsSection.AddControl("", DrawWeatherCheckBox);
 
             ColourGradingCheckBox = new DXCheckBox
