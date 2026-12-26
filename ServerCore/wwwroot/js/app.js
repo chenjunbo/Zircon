@@ -21,6 +21,7 @@
       { id: 'mail', label: 'nav.mail' },
       { id: 'market', label: 'nav.market' },
       { id: 'rankings', label: 'nav.rankings' },
+      { id: 'activities', label: 'nav.activities' },
       { id: 'announcements', label: 'nav.announcements' },
       { id: 'instances', label: 'nav.instances' },
       { id: 'events', label: 'nav.events' },

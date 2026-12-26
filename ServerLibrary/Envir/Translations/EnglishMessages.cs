@@ -341,6 +341,9 @@ namespace Server.Envir.Translations
         public override string CraftingCannotStart { get; set; } = "Unable to craft this recipe. Check its level, gold, ingredients, and inventory space.";
         public override string CraftingInterrupted { get; set; } = "Crafting interrupted.";
 
+        public override string ActivityStarted { get; set; } = "The event '{0}' has started!";
+        public override string ActivityEnded { get; set; } = "The event '{0}' has ended.";
+        public override string ActivityReward { get; set; } = "Online reward of the event '{0}': {1}";
         public override string AdminCurrencyGiven { get; set; } = "An administrator gave you {0:#,##0} {1}.{2}";
         public override string AdminCurrencyTaken { get; set; } = "An administrator took {0:#,##0} {1} from you.{2}";
         public override string CurrencyNameGold { get; set; } = "";

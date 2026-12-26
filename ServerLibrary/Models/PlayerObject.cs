@@ -9444,6 +9444,7 @@ namespace Server.Models
             stats[Stat.BaseGoldRate] += Config.GoldRate;
             stats[Stat.SkillRate] = Config.SkillRate;
             stats[Stat.CompanionRate] = Config.CompanionRate;
+            stats.Add(ActivityState.Bonus); // web admin activities (双倍经验 ...)
 
             if (stats.Count == 0) return;
 

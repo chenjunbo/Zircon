@@ -371,3 +371,16 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 /* Rows inside an action box (button rows, facts, check lists, headings) always take a line of their own. */
 .action-box > :is(.button-row, .facts, .db-flags, .wallet, h4) { flex-basis: 100%; }
 .action-box > h4 { margin: 8px 0 0; font-size: 13px; }
+
+/* Activities (activities.js): content checkboxes, then one section per chosen content with rows of fields. */
+.act-picks, .act-days { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
+.act-section { border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
+.act-section h4 { margin: 0 0 8px; font-size: 13px; }
+.act-section h5 { margin: 12px 0 4px; font-size: 12px; color: var(--muted); }
+.act-rows { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.act-row { display: flex; gap: 8px; align-items: flex-end; }
+.act-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; flex: 1; min-width: 0; }
+.act-cell { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
+.act-cell .filter, .act-cell .select { width: 100%; min-width: 0; height: 32px; }
+.act-lookup { display: block; min-width: 180px; }
+.act-lookup .filter { width: 100%; }

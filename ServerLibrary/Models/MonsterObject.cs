@@ -3192,6 +3192,34 @@ namespace Server.Models
                 }
             }
 
+            // Web admin activities (活动额外掉落): extra items while an activity runs.
+            foreach (ActivityDrop extra in ActivityState.Drops)
+            {
+                if (extra.Item == null || extra.Chance <= 0 || PetOwner != null) continue;
+                if (extra.Monster != null && extra.Monster != MonsterInfo) continue;
+                if (extra.Map != null && CurrentMap?.Info != extra.Map) continue;
+                if (extra.BossOnly && !MonsterInfo.IsBoss) continue;
+                if ((decimal)SEnvir.Random.NextDouble() >= rate / (extra.Chance * (decimal)Math.Max(1, players))) continue;
+
+                result = true;
+                long left = Math.Max(1, extra.Amount);
+                while (left > 0)
+                {
+                    UserItem item = SEnvir.CreateDropItem(extra.Item);
+                    item.Count = Math.Min(Math.Max(1, extra.Item.StackSize), left);
+                    left -= item.Count;
+                    item.SetTemporary(true);
+
+                    if (SEnvir.IsUndroppableCurrencyItem(extra.Item)) { owner.GainItem(item); continue; }
+                    if (NeedHarvest) { (drops ??= new List<UserItem>()).Add(item); continue; }
+
+                    Cell cell = GetDropLocation(Config.DropDistance, owner) ?? CurrentCell;
+                    ItemObject ob = new ItemObject { Item = item, Account = owner.Character.Account, Owners = eligibleAccounts, MonsterDrop = true };
+                    ob.Spawn(CurrentMap, cell.Location);
+                    if (companionAutoCollect) ob.PickUpItem(owner.Companion);
+                }
+            }
+
             if (eligibleAccounts == null)
                 drops = DropQuestRewards(owner, companionAutoCollect, drops);
 

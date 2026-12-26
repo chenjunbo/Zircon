@@ -2321,6 +2321,102 @@ async Task RunGameChecks(TestServer server)
               && (await ItemCall(HttpMethod.Delete, $"api/announcements/{saId}")).Status == HttpStatusCode.NotFound, "delete it; again is 404");
     }
 
+    // P5-17 ① activities: any mix of contents on a schedule; the bot sees the start, the bonus, the reward, the reminder,
+    // the monsters, an extra drop when it kills one, and the end.
+    {
+        var actMobs = (await ReadJson(await Get(http, "api/lookup/monsters?q=a", token))).EnumerateArray()
+            .Where(m => !m.GetProperty("boss").GetBoolean()).OrderBy(m => m.GetProperty("level").GetInt32()).ToList();
+        var actItem = (await ReadJson(await Get(http, "api/lookup/items?q=potion", token))).EnumerateArray().FirstOrDefault();
+        var gameGoldIdx = (await ItemCall(HttpMethod.Get, "api/lookup/currencies")).Body.EnumerateArray().First(c => c.GetProperty("type").GetString() == "GameGold").GetProperty("index").GetInt32();
+        var meNow = await Me();
+        string actMap = meNow.GetProperty("mapFile").ValueKind == JsonValueKind.String ? meNow.GetProperty("mapFile").GetString()! : "#" + meNow.GetProperty("mapIndex").GetInt32();
+        if (actMobs.Count == 0 || actItem.ValueKind != JsonValueKind.Object) Console.WriteLine("  skip activity checks: no monsters or potions in this data");
+        else
+        {
+            string mobName = actMobs[0].GetProperty("name").GetString()!;
+            int mobIndex = actMobs[0].GetProperty("index").GetInt32();
+            string itemName = actItem.GetProperty("name").GetString()!;
+            int itemIndex = actItem.GetProperty("index").GetInt32();
+            Check((await ItemCall(HttpMethod.Post, "api/activities", new { name = "空", enabled = true, schedule = "always" })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Post, "api/activities", new { name = "x", schedule = "window", from = "2026-01-02T00:00", to = "2026-01-01T00:00", rates = new { experience = 100 } })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Post, "api/activities", new { name = "x", schedule = "weekly", start = "20:00", end = "22:00", rates = new { experience = 100 } })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Post, "api/activities", new { name = "x", schedule = "always", rates = new { experience = 2000 } })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Post, "api/activities", new { name = "x", schedule = "always", drops = new[] { new { item = "no such item", chance = 1, amount = 1 } } })).Status == HttpStatusCode.NotFound,
+                "an activity needs a content, a valid time (end after start, a weekday) and known items; bonuses are at most 1000%");
+
+            bot.Drain<S.Chat>(); bot.Drain<S.BuffAdd>(); bot.Drain<S.MailNew>(); bot.Drain<S.CurrencyChanged>(); bot.Drain<S.ObjectMonster>();
+            var act = await ItemCall(HttpMethod.Post, "api/activities", new
+            {
+                name = "周末狂欢", enabled = true, schedule = "always", startMessage = "周末狂欢开始啦",
+                rates = new { experience = 100, drop = 50 },
+                drops = new[] { new { item = itemName, chance = 1, amount = 2, monster = mobName } },
+                reward = new { intervalMinutes = 60, atStart = true, items = new[] { new { item = itemName, count = 3 } }, currencies = new[] { new { currency = gameGoldIdx.ToString(), amount = 5L } } },
+                spawns = new[] { new { monster = mobName, map = actMap, count = 2, removeAtEnd = true } },
+                reminder = new { intervalMinutes = 60, text = "狂欢进行中" },
+            });
+            int actId = act.Status == HttpStatusCode.OK ? act.Body.GetProperty("id").GetInt32() : -1;
+            var started = await bot.WaitAsync<S.Chat>(c => c.Text == "周末狂欢开始啦", TimeSpan.FromSeconds(10));
+            var serverBuff = await bot.WaitAsync<S.BuffAdd>(b => b.Buff.Type == BuffType.Server && b.Buff.Stats[Stat.BaseExperienceRate] >= 100, TimeSpan.FromSeconds(10));
+            var mailed = await bot.WaitAsync<S.MailNew>(m => m.Mail.Sender == "周末狂欢", TimeSpan.FromSeconds(10));
+            var gg = await bot.WaitAsync<S.CurrencyChanged>(null, TimeSpan.FromSeconds(10));
+            var rewardSaid = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("周末狂欢") && c.Text.Contains("5"), TimeSpan.FromSeconds(10));
+            Check(act.Status == HttpStatusCode.OK && started.Type == MessageType.Announcement && serverBuff.Buff.Stats[Stat.BaseDropRate] >= 50
+                  && mailed.Mail.Items.Sum(i => i.Count) == 3 && gg != null && rewardSaid.Type == MessageType.System,
+                $"an activity turned on starts at once: start announcement, +100% experience and +50% drop in the server buff, the start reward (3 x {itemName} by mail, 5 game gold, a system message: {rewardSaid.Text})");
+            var actList = (await ItemCall(HttpMethod.Get, "api/activities")).Body;
+            var actRow = actList.GetProperty("items").EnumerateArray().First(a => a.GetProperty("id").GetInt32() == actId);
+            Check(actRow.GetProperty("running").GetBoolean() && actRow.GetProperty("spawned").GetInt32() == 2 && actRow.GetProperty("alive").GetInt32() == 2
+                  && actList.GetProperty("bonus").GetProperty("experience").GetInt32() == 100 && File.ReadAllText(Path.Combine(server.Folder, "Activities.json")).Contains("周末狂欢"),
+                "the list shows it running with its 2 monsters alive and the bonus now; it is kept in Activities.json");
+
+            // The extra drop: a sturdy bot kills one of the monsters next to it; the activity's item drops (chance 1 in 1).
+            await Post($"api/players/{idx}/buffs", new { type = "Resilience", minutes = 5, stats = new Dictionary<string, int> { ["Health"] = 5000, ["MinAC"] = 200, ["MaxAC"] = 200, ["MinDC"] = 5000, ["MaxDC"] = 5000 } });
+            bot.Drain<S.ObjectMonster>(); bot.Drain<S.ObjectItem>();
+            await Post($"api/players/{idx}/spawn", new { monster = mobIndex.ToString(), count = 1, range = 1 });
+            S.ObjectItem? dropped = null;
+            try
+            {
+                var target = await bot.WaitAsync<S.ObjectMonster>(m => m.MonsterIndex == mobIndex, TimeSpan.FromSeconds(5));
+                System.Drawing.Point at = target.Location;
+                for (int swing = 0; swing < 12 && dropped == null; swing++)
+                {
+                    foreach (var mv in bot.Drain<S.ObjectMove>()) if (mv.ObjectID == target.ObjectID) at = mv.Location;
+                    var me2 = await Me();
+                    var mine = new System.Drawing.Point(me2.GetProperty("x").GetInt32(), me2.GetProperty("y").GetInt32());
+                    bot.Send(new C.Attack { Direction = Functions.DirectionFromPoint(mine, at), Action = MirAction.Attack, AttackMagic = MagicType.None });
+                    try { dropped = await bot.WaitAsync<S.ObjectItem>(o => o.Item.InfoIndex == itemIndex, TimeSpan.FromSeconds(1.5)); } catch (TimeoutException) { }
+                }
+            }
+            catch (TimeoutException) { }
+            Check(dropped != null && dropped.Item.Count == 2, $"killing {mobName} drops the activity's extra item ({itemName} x2)");
+            await Post($"api/players/{idx}/buffs/remove", new { type = "Resilience" });
+
+            bot.Drain<S.Chat>(); bot.Drain<S.BuffAdd>();
+            var offAct = await ItemCall(HttpMethod.Post, $"api/activities/{actId}/enabled", new { enabled = false });
+            var ended = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("周末狂欢") && c.Type == MessageType.Announcement, TimeSpan.FromSeconds(10));
+            var plainBuff = await bot.WaitAsync<S.BuffAdd>(b => b.Buff.Type == BuffType.Server, TimeSpan.FromSeconds(10)).ContinueWith(x => x.IsCompletedSuccessfully ? x.Result : null);
+            var offRow = (await ItemCall(HttpMethod.Get, "api/activities")).Body.GetProperty("items").EnumerateArray().First(a => a.GetProperty("id").GetInt32() == actId);
+            Check(offAct.Status == HttpStatusCode.OK && !offRow.GetProperty("running").GetBoolean() && offRow.GetProperty("alive").GetInt32() == 0
+                  && (plainBuff == null || plainBuff.Buff.Stats[Stat.BaseExperienceRate] < 100),
+                $"turned off it ends at once: end announcement ({ended.Text}), the bonus goes, its monsters are taken back");
+
+            // Times: on now (daily, around now) and off now (weekly, not today); the next start is shown.
+            DateTime nowT = DateTime.Now;
+            string hm(DateTime d) => d.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            var daily = await ItemCall(HttpMethod.Post, "api/activities", new { name = "每日", enabled = true, schedule = "daily", start = hm(nowT.AddMinutes(-5)), end = hm(nowT.AddMinutes(10)), rates = new { gold = 20 } });
+            int notToday = ((int)nowT.DayOfWeek + 3) % 7;
+            var weekly = await ItemCall(HttpMethod.Post, "api/activities", new { name = "每周", enabled = true, schedule = "weekly", days = new[] { notToday }, start = "20:00", end = "22:00", rates = new { gold = 20 } });
+            Check(daily.Status == HttpStatusCode.OK && daily.Body.GetProperty("running").GetBoolean() && daily.Body.GetProperty("next").ValueKind == JsonValueKind.String
+                  && weekly.Status == HttpStatusCode.OK && !weekly.Body.GetProperty("running").GetBoolean()
+                  && weekly.Body.GetProperty("next").GetString()!.EndsWith("T20:00") && (int)DateTime.Parse(weekly.Body.GetProperty("next").GetString()!).DayOfWeek == notToday,
+                $"a daily activity around now runs (ends {daily.Body.GetProperty("next")}); a weekly one on another day waits for that day at 20:00 ({weekly.Body.GetProperty("next")})");
+            foreach (int id in new[] { actId, daily.Body.GetProperty("id").GetInt32(), weekly.Body.GetProperty("id").GetInt32() })
+                await ItemCall(HttpMethod.Delete, $"api/activities/{id}");
+            Check((await ItemCall(HttpMethod.Get, "api/activities")).Body.GetProperty("items").GetArrayLength() == 0
+                  && (await ItemCall(HttpMethod.Delete, $"api/activities/{actId}")).Status == HttpStatusCode.NotFound, "delete them; again is 404");
+        }
+    }
+
     // P5-7 companions: give one to the bot's account (the client is told), edit it.
     {
         var types = (await ItemCall(HttpMethod.Get, "api/lookup/companions")).Body.EnumerateArray().ToList();

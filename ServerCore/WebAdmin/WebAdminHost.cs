@@ -140,6 +140,7 @@ namespace Server.WebAdmin
             AccountAdvancedEndpoints.Map(app);
             RankingEndpoints.Map(app);
             ScheduledAnnouncements.Map(app);
+            Activities.Map(app);
             CompanionEndpoints.Map(app);
             CharacterDataEndpoints.Map(app);
             InstanceEndpoints.Map(app);

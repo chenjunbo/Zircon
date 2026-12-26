@@ -263,7 +263,7 @@ namespace Server.WebAdmin
             ? SEnvir.MagicInfoList.Binding.FirstOrDefault(m => m.Index == index)
             : SEnvir.MagicInfoList.Binding.FirstOrDefault(m => string.Equals(m.Name?.Trim(), key?.Trim(), StringComparison.OrdinalIgnoreCase));
 
-        private static MonsterInfo FindMonster(string key) => int.TryParse(key, out int index)
+        internal static MonsterInfo FindMonster(string key) => int.TryParse(key, out int index)
             ? SEnvir.MonsterInfoList.Binding.FirstOrDefault(m => m.Index == index)
             : SEnvir.GetMonsterInfo(key?.Trim());
 

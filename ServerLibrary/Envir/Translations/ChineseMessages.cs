@@ -355,6 +355,9 @@ namespace Server.Envir.Translations
         public override string CraftingCannotStart { get; set; } = "无法制作该配方。请检查制作等级、金币、材料和背包空间。";
         public override string CraftingInterrupted { get; set; } = "制造被中断。";
     
+        public override string ActivityStarted { get; set; } = "活动「{0}」开始了！";
+        public override string ActivityEnded { get; set; } = "活动「{0}」结束了。";
+        public override string ActivityReward { get; set; } = "活动「{0}」在线奖励：{1}";
         public override string AdminCurrencyGiven { get; set; } = "管理员赠送你 {0:#,##0} {1}。{2}";
         public override string AdminCurrencyTaken { get; set; } = "管理员扣除了你 {0:#,##0} {1}。{2}";
         public override string CurrencyNameGold { get; set; } = "金币";
