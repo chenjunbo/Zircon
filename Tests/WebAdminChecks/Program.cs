@@ -673,6 +673,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             hook.Status = 200;
 
             await PutConfig(token, new Dictionary<string, object> { ["WebHookEnabled"] = false });
+            await Task.Delay(1500); // a send already on its way when the switch went off may still land
             int before = hook.Events.Count;
             await Login(http, admin.Email, admin.Password);
             await Login(http, "nobody@test.local", "Whatever1");
@@ -2699,6 +2700,106 @@ async Task RunGameChecks(TestServer server)
                 Check((await ItemCall(HttpMethod.Get, "api/db/NPCInfo/lookup?q=" + Uri.EscapeDataString("管理员"))).Body.GetArrayLength() > 0
                       || (await ItemCall(HttpMethod.Get, "api/db/ItemInfo/lookup?q=" + Uri.EscapeDataString("药"))).Body.GetArrayLength() > 0,
                     "the data lookups find rows by their Chinese names");
+                await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
+            }
+        }
+
+        // P5-19 万事通 content pack: one NPC per town with that town's jobs, installed live; the bot takes a job from the
+        // Bichon Town Know-It-All, finishes it and picks the gold.
+        {
+            var packList = (await ItemCall(HttpMethod.Get, "api/packs")).Body;
+            var wst = packList.EnumerateArray().FirstOrDefault(p => p.GetProperty("key").GetString() == "wanshitong");
+            Check(wst.ValueKind == JsonValueKind.Object && wst.GetProperty("towns").GetArrayLength() == 10
+                  && wst.GetProperty("towns").EnumerateArray().All(x => !x.GetProperty("installed").GetBoolean())
+                  && wst.GetProperty("towns").EnumerateArray().Sum(x => x.GetProperty("quests").GetInt32()) == 31,
+                "the 万事通 pack is listed: 10 towns, 31 quests, none installed yet");
+            Check((await ItemCall(HttpMethod.Post, "api/packs/nope/install", new { })).Status == HttpStatusCode.NotFound, "an unknown pack is 404");
+            var inst = await ItemCall(HttpMethod.Post, "api/packs/wanshitong/install", new { });
+            var instHot = inst.Status == HttpStatusCode.OK ? inst.Body.GetProperty("save").GetProperty("hot") : default;
+            Check(inst.Status == HttpStatusCode.OK && inst.Body.GetProperty("installed").GetInt32() == 10 && inst.Body.GetProperty("quests").GetInt32() == 31
+                  && instHot.GetProperty("inserted").GetInt32() >= 10 * 3 + 31 && instHot.GetProperty("restart").GetArrayLength() == 0 && instHot.GetProperty("errors").GetArrayLength() == 0,
+                $"installing puts a Know-It-All in 10 towns with 31 quests into the running game ({(inst.Status == HttpStatusCode.OK ? instHot.GetProperty("inserted").ToString() : inst.Body.ToString())} new rows, nothing waits for a restart)");
+            var again = await ItemCall(HttpMethod.Post, "api/packs/wanshitong/install", new { });
+            Check(again.Status == HttpStatusCode.OK && again.Body.GetProperty("installed").GetInt32() == 0 && again.Body.GetProperty("skipped").GetInt32() == 10,
+                "installing again adds nothing (every town has its Know-It-All)");
+            Check((await ItemCall(HttpMethod.Get, "api/packs")).Body.EnumerateArray().First(p => p.GetProperty("key").GetString() == "wanshitong")
+                  .GetProperty("towns").EnumerateArray().All(x => x.GetProperty("installed").GetBoolean()), "the pack shows every town installed");
+            // Every name and text of the pack has its Chinese in the game's table (the client shows it in Chinese).
+            var repoDir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (repoDir != null && !File.Exists(Path.Combine(repoDir.FullName, "Zircon Server.sln"))) repoDir = repoDir.Parent;
+            using (var packDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(repoDir!.FullName, "ServerCore", "Content", "wanshitong.json"))))
+            {
+                var packRoot = packDoc.RootElement;
+                bool Zh(string table, JsonElement o, string en, string zh) => GameText.ChineseName(table, o.GetProperty(en).GetString()) == o.GetProperty(zh).GetString();
+                var quests = packRoot.GetProperty("towns").EnumerateArray().SelectMany(x => x.GetProperty("quests").EnumerateArray()).ToList();
+                Check(Zh(GameText.NPCs, packRoot.GetProperty("npc"), "name", "nameZh") && Zh(GameText.NPCPages, packRoot, "page", "pageZh")
+                      && Zh(GameText.QuestTexts, packRoot, "progress", "progressZh") && Zh(GameText.QuestTexts, packRoot, "completed", "completedZh") && Zh(GameText.QuestTexts, packRoot, "archive", "archiveZh")
+                      && quests.All(q => Zh(GameText.Quests, q, "name", "nameZh") && Zh(GameText.QuestTexts, q, "accept", "acceptZh")),
+                    "every name and text of the pack is in the Chinese table");
+            }
+            var bichon = inst.Status == HttpStatusCode.OK ? inst.Body.GetProperty("towns").EnumerateArray().FirstOrDefault(x => x.GetProperty("map").GetString() == "Bichon Town") : default;
+            if (bichon.ValueKind == JsonValueKind.Object)
+            {
+                int kNpc = bichon.GetProperty("npc").GetInt32(), kx = bichon.GetProperty("x").GetInt32(), ky = bichon.GetProperty("y").GetInt32();
+                int kRegion = (await ItemCall(HttpMethod.Get, $"api/db/NPCInfo/{kNpc}")).Body.GetProperty("row").GetProperty("Region").GetProperty("index").GetInt32();
+                int kMap = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{kRegion}")).Body.GetProperty("row").GetProperty("Map").GetProperty("index").GetInt32();
+                var kLive = (await ItemCall(HttpMethod.Get, $"api/mapview/{kMap}/live")).Body;
+                Check(kLive.TryGetProperty("npcs", out var kNpcs) && kNpcs.EnumerateArray().Any(n => n.GetProperty("name").GetString() == "Know-It-All" && n.GetProperty("x").GetInt32() == kx && n.GetProperty("y").GetInt32() == ky),
+                    $"the Bichon Town Know-It-All stands on the live map at {kx},{ky}");
+                var kQuests = (await ItemCall(HttpMethod.Get, $"api/db/QuestInfo?where=StartNPC:{kNpc}&pageSize=50")).Body.GetProperty("items").EnumerateArray().ToList();
+                var meat = kQuests.FirstOrDefault(q => q.GetProperty("QuestType").GetString() == "Repeatable");
+                Check(kQuests.Count == 4 && meat.ValueKind == JsonValueKind.Object, "the Bichon Town Know-It-All gives 4 quests, one of them repeatable");
+                if (meat.ValueKind == JsonValueKind.Object)
+                {
+                    int mq = meat.GetProperty("index").GetInt32();
+                    var golds = (await ItemCall(HttpMethod.Get, $"api/db/QuestReward?where=Quest:{mq}&pageSize=50")).Body.GetProperty("items").EnumerateArray()
+                        .Where(r => r.GetProperty("Choice").GetBoolean() && r.GetProperty("Item").GetProperty("label").GetString()!.Contains("Gold")).ToList();
+                    // The client updates its game data (the real one does at login): now it knows the new NPC and quests.
+                    bot.Send(new C.ZZClientDataVersion { DataVersion = inst.Body.GetProperty("save").GetProperty("version").GetString() });
+                    int maxQuest = kQuests.Max(q => q.GetProperty("index").GetInt32());
+                    while (Globals.QuestInfoList.Index < maxQuest) Globals.QuestInfoList.CreateNewObject();
+                    while (Globals.NPCInfoList.Index < kNpc) Globals.NPCInfoList.CreateNewObject();
+                    // Its tasks too (progress packets name them), with their amounts.
+                    var mTasks = (await ItemCall(HttpMethod.Get, $"api/db/QuestTask?where=Quest:{mq}&pageSize=50")).Body.GetProperty("items").EnumerateArray().ToList();
+                    while (mTasks.Count > 0 && Globals.QuestTaskList.Index < mTasks.Max(x => x.GetProperty("index").GetInt32())) Globals.QuestTaskList.CreateNewObject();
+                    foreach (var mt in mTasks)
+                        Globals.QuestTaskList.Binding.First(x => x.Index == mt.GetProperty("index").GetInt32()).Amount = mt.GetProperty("Amount").GetInt32();
+                    await Task.Delay(300);
+                    bot.Drain<S.ObjectNPC>();
+                    foreach (var (dx, dy) in new[] { (0, 2), (2, 0), (0, -2), (-2, 0), (1, 1), (-1, -1), (2, 2) })
+                        if ((await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + kMap, x = kx + dx, y = ky + dy })).Status == HttpStatusCode.OK) break;
+                    S.ObjectNPC? kSeen = null;
+                    try { kSeen = await bot.WaitAsync<S.ObjectNPC>(o => o.NPCIndex == kNpc, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+                    Check(kSeen != null, "a client with the new data sees the Know-It-All");
+                    if (kSeen != null)
+                    {
+                        bot.Drain<S.NPCResponse>();
+                        bot.Send(new C.NPCCall { ObjectID = kSeen.ObjectID });
+                        S.NPCResponse? kTalk = null;
+                        try { kTalk = await bot.WaitAsync<S.NPCResponse>(r => r.ObjectID == kSeen.ObjectID, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+                        Check(kTalk != null, "talking to the Know-It-All opens its page");
+                        bot.Drain<S.QuestChanged>();
+                        bot.Send(new C.QuestAccept { Index = mq });
+                        S.QuestChanged? kTook = null;
+                        try { kTook = await bot.WaitAsync<S.QuestChanged>(x => x.Quest.QuestIndex == mq, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+                        Check(kTook != null, "the bot takes the Know-It-All's repeatable job");
+                        if (kTook != null && golds.Count == 1)
+                        {
+                            await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/quests/{kTook.Quest.Index}/finish-tasks");
+                            bot.Send(new C.NPCCall { ObjectID = kSeen.ObjectID });
+                            await Task.Delay(300);
+                            bot.Drain<S.CurrencyChanged>(); bot.Drain<S.QuestChanged>();
+                            bot.Send(new C.QuestComplete { Index = mq, ChoiceIndex = golds[0].GetProperty("index").GetInt32() });
+                            S.QuestChanged? kDone = null;
+                            try { kDone = await bot.WaitAsync<S.QuestChanged>(x => x.Quest.QuestIndex == mq && x.Quest.Completed, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+                            S.CurrencyChanged? kGold = null;
+                            try { kGold = await bot.WaitAsync<S.CurrencyChanged>(_ => true, TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+                            Check(kDone != null && kGold != null, "handing the job in with the gold picked completes it and pays the gold");
+                        }
+                        else Check(golds.Count == 1, "the job has one gold choice");
+                    }
+                    bot.Send(new C.ZZClientDataVersion { DataVersion = "" }); // back to the start data for the checks below
+                }
                 await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
             }
         }

@@ -102,7 +102,8 @@
     "TerracottaBoss": "兵马俑统领"
   },
   "npc": {
-    "Chief Yonghyeon": "族长容贤"
+    "Chief Yonghyeon": "族长容贤",
+    "Know-It-All": "万事通"
   },
   "instance": {
     "Test": "测试副本"
@@ -125,7 +126,38 @@
     "Reclaiming the Carved Tomb Pt. 1": "收复石阁庙（一）",
     "Reclaiming the Carved Tomb Pt. 2": "收复石阁庙（二）",
     "Reclaiming the Carved Tomb Pt. 3": "收复石阁庙（三）",
-    "Reclaiming the Carved Tomb Pt. 4": "收复石阁庙（四）"
+    "Reclaiming the Carved Tomb Pt. 4": "收复石阁庙（四）",
+    "Know-It-All: Meat for the Butcher": "万事通：给屠夫送肉",
+    "Know-It-All: Scarecrows in the Fields": "万事通：田里的稻草人",
+    "Know-It-All: Teeth and Gall": "万事通：毒牙与蛇胆",
+    "Know-It-All: Bones of the Bichon Cave": "万事通：比奇洞穴的骷髅",
+    "Know-It-All: Pork and Venison": "万事通：猪肉和鹿肉",
+    "Know-It-All: The Oma Raiders": "万事通：沃玛劫掠者",
+    "Know-It-All: Crawlers in the Grass": "万事通：草丛里的虫子",
+    "Know-It-All: Flea Husks": "万事通：跳蚤皮",
+    "Know-It-All: Wolf Meat and Leaves": "万事通：狼肉和花叶",
+    "Know-It-All: Chestnuts and Yetis": "万事通：栗子与雪人",
+    "Know-It-All: The Deserted Mine": "万事通：废弃矿洞",
+    "Know-It-All: The Carved Stone Tomb": "万事通：石墓",
+    "Know-It-All: Mutton for the Village": "万事通：村里的羊肉",
+    "Know-It-All: Horns of the Uma Temple": "万事通：沃玛神殿的号角",
+    "Know-It-All: Jewels of the Desert": "万事通：沙漠宝玉",
+    "Know-It-All: Beads of the Forest": "万事通：林中的思念珍珠",
+    "Know-It-All: Elephants and Cannibals": "万事通：巨象与食人族",
+    "Know-It-All: More Prayer Beads": "万事通：再要些念珠",
+    "Know-It-All: Ghouls of the Valley": "万事通：山谷里的腐尸",
+    "Know-It-All: Tears of Banya": "万事通：潘夜之泪",
+    "Know-It-All: The Minotaurs' Gems": "万事通：牛魔的夜明珠",
+    "Know-It-All: Husks of Despair Valley": "万事通：绝望山谷的皮",
+    "Know-It-All: Spider Silk": "万事通：蜘蛛线",
+    "Know-It-All: Claws of the Red Moon": "万事通：赤月的指甲",
+    "Know-It-All: Dangers of the Desert": "万事通：沙漠险途",
+    "Know-It-All: Fragments of Zuma": "万事通：祖玛雕像碎片",
+    "Know-It-All: Ore of the Lizards": "万事通：蜥蜴的魔光片",
+    "Know-It-All: Emblems of the Black Palace": "万事通：黑度宫的震天魔印",
+    "Know-It-All: Relics of the Numa Ruins": "万事通：诺玛遗址的遗物",
+    "Know-It-All: Wolves of the Frost": "万事通：冰原狼群",
+    "Know-It-All: The Icy Spirits": "万事通：冰魄"
   },
   "map": {
     "Dragon Abyss Lv 3 - OLD": "龙渊三层（旧）"
@@ -393,6 +425,7 @@
     "Teleport Landing Left": "左传送到达点",
     "NPC Middle": "中间NPC",
     "Worms Near Boss": "首领附近的蠕虫",
-    "Worms Bottle necks": "蠕虫狭窄处"
+    "Worms Bottle necks": "蠕虫狭窄处",
+    "Know-It-All": "万事通"
   }
 }

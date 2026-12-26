@@ -149,6 +149,7 @@ namespace Server.WebAdmin
             UserDataEndpoints.Map(app);
             EncryptionEndpoints.Map(app);
             DbEditorEndpoints.Map(app);
+            ContentPacks.Map(app); // P5-19
             DiagnosticsEndpoints.Map(app);
             BackupEndpoints.Map(app);
             StatsHistory.Map(app);

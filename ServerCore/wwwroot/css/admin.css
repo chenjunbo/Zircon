@@ -392,3 +392,7 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 /* A panel title with a button beside it (events page). */
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .panel-head > h2 { margin: 0; }
+/* Content packs on the quest page (P5-19) */
+.pack-towns { list-style: none; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px; }
+.pack-towns li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.pack-towns li.missing { border-style: dashed; color: var(--muted); }

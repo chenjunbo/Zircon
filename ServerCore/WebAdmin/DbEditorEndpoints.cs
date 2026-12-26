@@ -375,6 +375,12 @@ namespace Server.WebAdmin
         private static IResult Save(Session s, HttpContext c)
         {
             if (!DbEditor.Dirty) return GameThread.Error(StatusCodes.Status409Conflict, "no_change", "There are no unsaved changes.");
+            return Results.Ok(SaveAndApply(s, c));
+        }
+
+        /// <summary>Saves the editor's changes to System.db and applies them to the running world (the editor lock is held).</summary>
+        internal static object SaveAndApply(Session s, HttpContext c)
+        {
             DbEditor.Save(s);
 
             // P1-24: copy the saved values onto the running world (on the game thread; this thread holds the editor lock).
@@ -395,11 +401,11 @@ namespace Server.WebAdmin
             SEnvir.Log($"[Web Admin] Game data saved to System.db (version {s.SystemDatabaseVersion}); {hot.Summary}; by {GameThread.Who(c)}");
             foreach (string e in hot.Errors) SEnvir.Log($"[Web Admin] Hot apply error: {e}");
             ClientDataEndpoints.Announce(); // P1-23: online clients fetch the changed tables
-            return Results.Ok(new
+            return new
             {
                 status = Status(), version = s.SystemDatabaseVersion,
                 hot = new { worldRunning = hot.WorldRunning, rows = hot.Rows, fields = hot.Fields, inserted = hot.Inserted, removed = hot.Removed, playersRefreshed = hot.PlayersRefreshed, regions = hot.Regions, spawnsAdded = hot.SpawnsAdded, mapsRemarked = hot.MapsRemarked, npcsRespawned = hot.NPCsRespawned, heldBack = hot.HeldBack, safeZoneMaps = hot.SafeZoneMaps, playersSafeZoneChanged = hot.PlayersSafeZoneChanged, applied = hot.Applied, restart = hot.Restart, errors = hot.Errors },
-            });
+            };
         }
     }
 }

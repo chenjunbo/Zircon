@@ -23,6 +23,51 @@
     top.append(bar, result);
     root.appendChild(top);
 
+    // P5-19: content packs (万事通: one NPC per town with that town's jobs), written as ordinary quests.
+    const packPanel = el('section', 'panel');
+    root.appendChild(packPanel);
+    async function loadPacks(note) {
+      packPanel.textContent = '';
+      let packs;
+      try { packs = await Api.get('api/packs'); } catch (err) { packPanel.appendChild(el('p', 'action-result error', Api.errorText(err))); return; }
+      for (const p of packs) {
+        const done = p.towns.filter(x => x.installed).length;
+        const head = el('div', 'panel-head');
+        head.appendChild(el('h2', null, I18n.current() === 'zh' ? p.titleZh : p.title));
+        let busy = false;
+        const install = confirmClick(button(t(done ? 'q.packFill' : 'q.packInstall'), 'btn btn-small'), async () => {
+          if (busy) return;
+          busy = true; install.disabled = true;
+          try {
+            const r = await Api.post('api/packs/' + encodeURIComponent(p.key) + '/install', {});
+            // Saved, but did it reach the running game? (as the quest editor's save says)
+            const h = (r.save && r.save.hot) || {};
+            const later = (h.restart || []).map(x => t('q.restartReason', { type: x.type, n: x.count }));
+            let text = t('q.packDone', { towns: r.installed, quests: r.quests, skipped: r.skipped });
+            if (r.save && h.worldRunning === false) text += ' ' + t('q.savedStopped');
+            else if (later.length) text += ' ' + t('q.savedPartly', { list: later.join('、') });
+            if ((h.errors || []).length) text += ' ' + h.errors.join('; ');
+            await load();
+            await loadPacks({ key: p.key, text, error: !!(h.errors || []).length });
+          } catch (err) { packSay.classList.add('error'); packSay.textContent = Api.errorText(err); busy = false; install.disabled = false; }
+        });
+        install.disabled = done === p.towns.length;
+        head.appendChild(install);
+        packPanel.appendChild(head);
+        packPanel.appendChild(el('p', 'muted', t('q.packIntro', { done, all: p.towns.length })));
+        const list = el('ul', 'pack-towns');
+        for (const x of p.towns) {
+          const li = el('li', x.installed ? null : 'missing');
+          li.append(el('span', null, Names.map(x.map)), el('span', 'muted', x.installed ? t('q.packQuests', { n: x.quests }) : t('q.packMissing')));
+          list.appendChild(li);
+        }
+        packPanel.appendChild(list);
+        const packSay = el('p', 'action-result');
+        if (note && note.key === p.key) { packSay.textContent = note.text; packSay.classList.toggle('error', note.error); }
+        packPanel.appendChild(packSay);
+      }
+    }
+
     const listPanel = el('section', 'panel');
     const wrap = el('div', 'table-wrap');
     const table = el('table', 'grid');
@@ -229,5 +274,6 @@
 
     add.addEventListener('click', () => open(null));
     load();
+    loadPacks();
   });
 })();

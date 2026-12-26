@@ -149,6 +149,10 @@ foreach (var r in official.GetCollection<MapRegion>().Binding) if (!string.IsNul
 foreach (var q in official.GetCollection<QuestInfo>().Binding) if (!string.IsNullOrWhiteSpace(q.QuestName) && Resolve("quest", q.QuestName) == null) left.Add("quest: " + q.QuestName);
 foreach (var c in official.GetCollection<CastleInfo>().Binding) if (!string.IsNullOrWhiteSpace(c.Name) && Resolve("castle", c.Name) == null) left.Add("castle: " + c.Name);
 foreach (var x in official.GetCollection<InstanceInfo>().Binding) if (!string.IsNullOrWhiteSpace(x.Name) && Resolve("instance", x.Name) == null) left.Add("instance: " + x.Name);
+// Our own names that are not in the official data (content packs such as 万事通, P5-19) are kept too.
+foreach (var kind in dictionary.Keys.ToList())
+    if (curated[kind] is JsonObject own)
+        foreach (var name in own.Select(p => p.Key).ToList()) Resolve(kind, name);
 
 var output = new JsonObject
 {
