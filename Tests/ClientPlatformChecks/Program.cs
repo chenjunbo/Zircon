@@ -306,6 +306,30 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         Client.Envir.Assist.Set(s => { s.TownHpPercent = 0; s.RandomHpPercent = 0; });
         Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
 
+        // ③ 职业辅助
+        Client.Envir.Assist.Set(s => { s.AutoSkills.Add(Library.MagicType.MagicShield); s.AutoSkills.Add(Library.MagicType.FlamingSword); s.TimedSkill = Library.MagicType.Heal; s.TimedSeconds = 15; s.AutoAmulet = true; });
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.AutoSkills.Count == 2 && Client.Envir.Assist.Settings.AutoSkills.Contains(Library.MagicType.MagicShield)
+              && Client.Envir.Assist.Settings.TimedSkill == Library.MagicType.Heal && Client.Envir.Assist.Settings.TimedSeconds == 15 && Client.Envir.Assist.Settings.AutoAmulet,
+            "assist class help: chosen skills, timed skill and amulet swap are saved and read back");
+        string saved = System.IO.File.ReadAllText(files[0]);
+        System.IO.File.WriteAllText(files[0], saved.Replace("\"AutoSkills\": [", "\"AutoSkills\": null, \"Unused\": ["));
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.AutoSkills != null && Client.Envir.Assist.Settings.AutoSkills.Count == 0, "assist class help: a file without a skill list gives an empty list");
+        System.IO.File.WriteAllText(files[0], saved);
+        Client.Envir.Assist.Load("Tester");
+        string scene = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/Scenes/GameScene.cs"));
+        int cast = scene.IndexOf("public void CastMagic(ClientUserMagic magic)", StringComparison.Ordinal);
+        string castBody = cast < 0 ? "" : scene.Substring(cast, scene.IndexOf("public void Displacement(", cast, StringComparison.Ordinal) - cast);
+        var missing = Client.Envir.Assist.SelfBuffs.Keys.Concat(Client.Envir.Assist.WeaponSkills).Concat(Client.Envir.Assist.TimedChoices)
+            .Where(t => !castBody.Contains($"case MagicType.{t}:")).ToList();
+        Check(cast > 0 && missing.Count == 0, "assist class help: every automatic skill is one the cast code handles" + (missing.Count == 0 ? "" : " — missing " + string.Join(", ", missing)));
+
+        var unsafeTimed = new[] { Library.MagicType.FireBall, Library.MagicType.HalfMoon, Library.MagicType.Heal, Library.MagicType.FireWall,
+            Library.MagicType.Teleportation, Library.MagicType.PoisonDust, Library.MagicType.FlamingSword };
+        Check(!unsafeTimed.Any(t => Client.Envir.Assist.TimedChoices.Contains(t)),
+            "assist class help: the timed skill cannot be a target, area, teleport or on/off spell");
+
         Client.Envir.Assist.Load(null); // watching another player
         Client.Envir.Assist.Set(s => s.HealthNumbers = false);
         Client.Envir.Assist.Load("Tester");

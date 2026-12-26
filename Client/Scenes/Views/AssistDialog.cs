@@ -6,6 +6,7 @@ using Library;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
@@ -23,7 +24,14 @@ namespace Client.Scenes.Views
         private const int Width = 420, Height = 400;
 
         private readonly DXTabControl Tabs;
-        private readonly DXTab CommonTab, ProtectTab;
+        private readonly DXTab CommonTab, ProtectTab, ClassTab;
+        private DXControl SkillList;
+        private readonly Dictionary<MagicType, DXCheckBox> SkillBoxes = new();
+        private string SkillListKey, TimedListKey;
+        private DXLabel ClassOffLabel;
+        private DXCheckBox AmuletBox, PoisonBox;
+        private DXComboBox TimedBox;
+        private DXNumberBox TimedSecondsBox;
         private DXLabel ProtectOffLabel;
         private DXNumberBox TownBox, RandomBox;
         private DXLabel CommonOffLabel;
@@ -48,6 +56,9 @@ namespace Client.Scenes.Views
             BuildCommon();
             ProtectTab = NewTab(Assist.Text("保护", "Protection"));
             BuildProtect();
+            ClassTab = NewTab(Assist.Text("职业", "Class"));
+            BuildClass();
+            VisibleChanged += (o, e) => { if (Visible) Refresh(); };
 
             Assist.Changed += Refresh;
             Refresh();
@@ -215,6 +226,125 @@ namespace Client.Scenes.Views
             ProtectOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的保护功能。", "This server has turned the assist's protection off."), left, y, Color.Orange);
         }
 
+        private void BuildClass()
+        {
+            DXTab tab = ClassTab;
+            const int left = 16;
+            Heading(tab, Assist.Text("自动技能（只列出已学会的）", "Automatic skills (learnt ones only)"), 8);
+            SkillList = new DXControl { Parent = tab, Location = new Point(left, 28), Size = new Size(tab.Size.Width - 2 * left, 110), PassThrough = true };
+
+            int y = 144;
+            Heading(tab, Assist.Text("护身符和毒药", "Amulets and poison"), y);
+            y += 20;
+            AmuletBox = SimpleOption(tab, left, y, Assist.Text("护身符用完自动换上", "Equip an amulet when it runs out"), (s, v) => s.AutoAmulet = v);
+            y += 22;
+            PoisonBox = SimpleOption(tab, left, y, Assist.Text("毒药用完自动换上（优先同一种）", "Equip poison when it runs out (same kind first)"), (s, v) => s.AutoPoison = v);
+            y += 30;
+
+            Heading(tab, Assist.Text("定时技能", "Timed skill"), y);
+            y += 22;
+            TimedBox = new DXComboBox { Parent = tab, Location = new Point(left, y), Size = new Size(200, DXComboBox.DefaultNormalHeight) };
+            TimedBox.SelectedItemChanged += (o, e) =>
+            {
+                if (Updating) return;
+                MagicType type = TimedBox.SelectedItem is MagicType m ? m : MagicType.None;
+                if (Assist.Settings.TimedSkill != type) Assist.Set(s => s.TimedSkill = type);
+            };
+            Text(tab, Assist.Text("每隔（秒）", "every (s)"), left + 215, y + 1);
+            TimedSecondsBox = new DXNumberBox
+            {
+                Parent = tab, Location = new Point(left + 290, y), Size = new Size(80, 20),
+                ValueTextBox = { Size = new Size(40, 18) }, MaxValue = 3600, MinValue = 1, UpButton = { Location = new Point(63, 1) },
+            };
+            TimedSecondsBox.ValueTextBox.ValueChanged += (o, e) =>
+            {
+                if (Updating || Assist.Settings.TimedSeconds == (int)TimedSecondsBox.Value) return;
+                Assist.Set(s => s.TimedSeconds = (int)TimedSecondsBox.Value);
+            };
+            y += 26;
+            Text(tab, Assist.Text("像自己按键一样放（法力、冷却等照旧）；buff 等你停手再放；", "Cast as their keys would; buffs wait until you stop;"), left, y, Color.Gray);
+            y += 16;
+            Text(tab, Assist.Text("烈火类一次蓄一个，要选中旁边的怪；定时技能只能选对自己放的。", "one weapon skill at a time, with a monster next to you."), left, y, Color.Gray);
+            y += 24;
+            ClassOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的职业辅助。", "This server has turned the assist's class help off."), left, y, Color.Orange);
+        }
+
+        private DXCheckBox SimpleOption(DXControl parent, int x, int y, string name, Action<AssistSettings, bool> set)
+        {
+            DXCheckBox box = new DXCheckBox { Parent = parent, Location = new Point(x, y) };
+            DXLabel label = new DXLabel { Parent = parent, Outline = true, OutlineColour = Color.Black, ForeColour = Color.White, Text = name, Location = new Point(x + 17, y) };
+            label.MouseClick += (o, e) => { if (!box.ReadOnly) box.Checked = !box.Checked; };
+            box.CheckedChanged += (o, e) => { if (!Updating) Assist.Set(s => set(s, box.Checked)); };
+            return box;
+        }
+
+        /// <summary>The learnt automatic skills as tick boxes, two columns; and the timed skill choices.</summary>
+        private void RefreshClass()
+        {
+            bool allowed = Assist.Rules.ClassSkills;
+            var types = Assist.WeaponSkills.Concat(Assist.SelfBuffs.Keys).Where(t => Assist.Known(t) != null).ToList();
+
+            // Rebuilt only when the learnt skills change (never from inside a box's own click).
+            string key = (MapObject.User == null ? "-" : "+") + string.Join(",", types);
+            if (key != SkillListKey)
+            {
+                SkillListKey = key;
+                foreach (DXControl old in SkillList.Controls.ToList()) old.Dispose();
+                SkillBoxes.Clear();
+                int i = 0;
+                foreach (MagicType type in types)
+                {
+                    int x = (i % 2) * 200, y = (i / 2) * 22;
+                    MagicType captured = type;
+                    DXCheckBox box = new DXCheckBox { Parent = SkillList, Location = new Point(x, y) };
+                    DXLabel label = new DXLabel { Parent = SkillList, Outline = true, OutlineColour = Color.Black, ForeColour = Color.White, Text = Assist.Known(type).Info.Name, Location = new Point(x + 17, y) };
+                    label.MouseClick += (o, e) => { if (!box.ReadOnly) box.Checked = !box.Checked; };
+                    box.CheckedChanged += (o, e) =>
+                    {
+                        if (Updating) return;
+                        Assist.Set(s =>
+                        {
+                            s.AutoSkills.Remove(captured);
+                            if (!box.Checked) return;
+                            s.AutoSkills.Add(captured);
+                            // Defiance and Might remove each other on the server: only one of them.
+                            if (captured == MagicType.Defiance) s.AutoSkills.Remove(MagicType.Might);
+                            if (captured == MagicType.Might) s.AutoSkills.Remove(MagicType.Defiance);
+                        });
+                    };
+                    SkillBoxes[type] = box;
+                    i++;
+                }
+                if (types.Count == 0 && MapObject.User != null)
+                    Text(SkillList, Assist.Text("还没有学会能自动放的技能。", "No learnt skill the assist can cast yet."), 0, 0, Color.Gray);
+            }
+            foreach (var (type, box) in SkillBoxes)
+            {
+                box.Checked = Assist.Settings.AutoSkills.Contains(type);
+                box.ReadOnly = !allowed;
+            }
+
+            var magics = MapObject.User?.Magics?.Keys.Where(m => Array.IndexOf(Assist.TimedChoices, m.Magic) >= 0).OrderBy(m => m.Name).ToList()
+                         ?? new List<Library.SystemModels.MagicInfo>();
+            string timedKey = string.Join(",", magics.Select(m => m.Magic));
+            if (timedKey != TimedListKey)
+            {
+                TimedListKey = timedKey;
+                foreach (DXControl item in TimedBox.ListBox.Controls.ToList()) if (item is DXListBoxItem) item.Dispose();
+                new DXListBoxItem { Parent = TimedBox.ListBox, Label = { Text = Assist.Text("不用", "Off") }, Item = MagicType.None };
+                foreach (var magic in magics)
+                    new DXListBoxItem { Parent = TimedBox.ListBox, Label = { Text = magic.Name }, Item = magic.Magic };
+            }
+            if (!Equals(TimedBox.SelectedItem, Assist.Settings.TimedSkill)) TimedBox.ListBox.SelectItem(Assist.Settings.TimedSkill);
+            TimedSecondsBox.Value = Math.Clamp(Assist.Settings.TimedSeconds, 1, 3600);
+
+            AmuletBox.Checked = Assist.Settings.AutoAmulet;
+            PoisonBox.Checked = Assist.Settings.AutoPoison;
+            AmuletBox.ReadOnly = PoisonBox.ReadOnly = !allowed;
+            TimedBox.Enabled = TimedSecondsBox.Enabled = allowed;
+            ClassOffLabel.Visible = !allowed;
+        }
+
         /// <summary>The same as the exit window's "to character select", without the window.</summary>
         public static void QuickLogout()
         {
@@ -247,6 +377,8 @@ namespace Client.Scenes.Views
                 RandomBox.Value = Math.Clamp(Assist.Settings.RandomHpPercent, 0, 90);
                 TownBox.Enabled = RandomBox.Enabled = protect;
                 ProtectOffLabel.Visible = !protect;
+
+                RefreshClass();
             }
             finally
             {

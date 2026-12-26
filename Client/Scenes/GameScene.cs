@@ -3235,6 +3235,14 @@ namespace Client.Scenes
 
             if (magic == null) return;
 
+            CastMagic(magic);
+        }
+
+        /// <summary>Casts a spell the way its key does, with every check of a key press; also used by the assist (P6-3).</summary>
+        public void CastMagic(ClientUserMagic magic)
+        {
+            if (Game.Observer || User == null || magic?.Info == null) return;
+
             bool horseMagic = magic.Info.School == MagicSchool.Horse;
 
             if (horseMagic != (User.Horse != HorseType.None)) return;

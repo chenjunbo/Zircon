@@ -33,6 +33,15 @@ namespace Client.Envir
         // ② 保护: health percent below which a scroll is used (0 = off)
         public int TownHpPercent { get; set; }
         public int RandomHpPercent { get; set; }
+
+        // ③ 职业辅助
+        /// <summary>Buffs kept up and weapon skills readied in a fight (<see cref="Assist.SelfBuffs"/>, <see cref="Assist.WeaponSkills"/>).</summary>
+        public List<MagicType> AutoSkills { get; set; } = new();
+        public bool AutoAmulet { get; set; }
+        public bool AutoPoison { get; set; }
+        /// <summary>A spell cast every <see cref="TimedSeconds"/> as its key would (None = off).</summary>
+        public MagicType TimedSkill { get; set; } = MagicType.None;
+        public int TimedSeconds { get; set; } = 10;
     }
 
     public static class Assist
@@ -70,6 +79,162 @@ namespace Client.Envir
             if (CEnvir.Now < NextCheck) return;
             NextCheck = CEnvir.Now.AddMilliseconds(250);
             Protect();
+            ClassSkills();
+        }
+
+        /// <summary>③ Buffs cast on oneself while they are missing (spell → its buff).</summary>
+        public static readonly Dictionary<MagicType, BuffType> SelfBuffs = new()
+        {
+            [MagicType.Defiance] = BuffType.Defiance, [MagicType.Might] = BuffType.Might, [MagicType.Endurance] = BuffType.Endurance,
+            [MagicType.ReflectDamage] = BuffType.ReflectDamage, [MagicType.MagicShield] = BuffType.MagicShield,
+            [MagicType.StrengthOfFaith] = BuffType.StrengthOfFaith, [MagicType.Evasion] = BuffType.Evasion,
+            [MagicType.RagingWind] = BuffType.RagingWind,
+        };
+        /// <summary>③ Warrior skills that ready the next hit; readied again in a fight when they are not ready.</summary>
+        public static readonly MagicType[] WeaponSkills = { MagicType.FlamingSword, MagicType.DragonRise, MagicType.BladeStorm };
+
+        /// <summary>③ Spells the timed slot may cast: ones on oneself only (no target, no area at the mouse, no toggles).</summary>
+        public static readonly MagicType[] TimedChoices = SelfBuffsAndExtras();
+        private static MagicType[] SelfBuffsAndExtras() =>
+            new[] { MagicType.Defiance, MagicType.Might, MagicType.Endurance, MagicType.ReflectDamage, MagicType.MagicShield,
+                MagicType.StrengthOfFaith, MagicType.Evasion, MagicType.RagingWind, MagicType.Invisibility, MagicType.Concentration,
+                MagicType.DarkConversion };
+
+        private static DateTime NextSkill, NextTimed, NextSwap;
+        private static readonly Dictionary<MagicType, DateTime> SkillWait = new();
+        private static int LastPoisonShape = -1, LastAmuletShape = 0;
+
+        /// <summary>Waits start over (another character, or the settings changed).</summary>
+        private static void ResetWaits()
+        {
+            NextSkill = NextTimed = NextSwap = DateTime.MinValue;
+            SkillWait.Clear();
+            LastPoisonShape = -1;
+            LastAmuletShape = 0;
+        }
+
+        private static bool Ready(UserObject user, MagicType type) => type switch
+        {
+            MagicType.FlamingSword => user.CanFlamingSword,
+            MagicType.DragonRise => user.CanDragonRise,
+            MagicType.BladeStorm => user.CanBladeStorm,
+            _ => false,
+        };
+
+        /// <summary>The user's learnt spell of this type, if any.</summary>
+        public static ClientUserMagic Known(MagicType type)
+        {
+            UserObject user = MapObject.User;
+            if (user?.Magics == null) return null;
+            foreach (var pair in user.Magics)
+                if (pair.Key.Magic == type) return pair.Value;
+            return null;
+        }
+
+        /// <summary>Defiance and Might remove each other on the server: either one on counts for both.</summary>
+        private static bool HasBuff(UserObject user, BuffType buff) => user.Buffs.Any(x => x.Type == buff
+            || (buff == BuffType.MagicShield && x.Type == BuffType.SuperiorMagicShield)
+            || (buff == BuffType.Defiance && x.Type == BuffType.Might) || (buff == BuffType.Might && x.Type == BuffType.Defiance));
+
+        /// <summary>Not taking anything from the player: no spell key waiting, not walking, running, path-finding or mining,
+        /// a second after the last step.</summary>
+        private static bool Idle(UserObject user) =>
+            user.CurrentAction == MirAction.Standing && user.ActionQueue.Count == 0 && user.MagicAction == null
+            && CEnvir.Now >= user.NextMagicTime && CEnvir.Now >= user.MoveTime.AddSeconds(1)
+            && GameScene.Game.MapControl.MapButtons == MouseButtons.None && !GameScene.Game.AutoRun && GameScene.Game.AutoPathRoute == null
+            && !GameScene.Game.MapControl.Mining;
+
+        /// <summary>Strength of Faith needs 5 plain (shape 0) amulets on the server, which takes the mana even without them.</summary>
+        private static bool CanCast(MagicType type)
+        {
+            if (type != MagicType.StrengthOfFaith) return true;
+            ClientUserItem amulet = GameScene.Game.CharacterBox?.Grid?[(int)EquipmentSlot.Amulet]?.Item;
+            return amulet != null && amulet.Info.Shape == 0 && amulet.Count >= 5;
+        }
+
+        /// <summary>③ Every spell goes through GameScene.CastMagic, the same checks as its key (mana, cooldown, horse, paralysis...).
+        /// Paused when dead, in a safe zone, watching, or talking to an NPC. Buffs and the timed spell only when the player is
+        /// idle (<see cref="Idle"/>); Endurance only in a fight. Weapon skills: one at a time (Blade Storm, Dragon Rise, Flaming
+        /// Sword, the first not waiting), only with a live monster next to the player as the target and none of them ready.</summary>
+        private static void ClassSkills()
+        {
+            if (!Rules.ClassSkills || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return;
+            UserObject user = MapObject.User;
+            if (user.Dead || user.InSafeZone || GameScene.Game.NPCBox?.Visible == true) return;
+
+            SwapAmuletAndPoison();
+
+            if (CEnvir.Now < NextSkill) return;
+            bool inFight = CEnvir.Now < user.CombatTime.AddSeconds(10);
+            bool idle = Idle(user);
+
+            // Weapon skills
+            MapObject target = MapObject.TargetObject;
+            bool monsterNext = target is MonsterObject m && !m.Dead && string.IsNullOrEmpty(m.PetOwner) && m.CompanionObject == null
+                               && Functions.InRange(target.CurrentLocation, user.CurrentLocation, 1);
+            if (monsterNext && !WeaponSkills.Any(t => Ready(user, t)))
+                foreach (MagicType type in new[] { MagicType.BladeStorm, MagicType.DragonRise, MagicType.FlamingSword })
+                {
+                    if (!Settings.AutoSkills.Contains(type) || (SkillWait.TryGetValue(type, out DateTime w) && CEnvir.Now < w)) continue;
+                    ClientUserMagic magic = Known(type);
+                    if (magic == null || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) continue;
+                    GameScene.Game.CastMagic(magic);
+                    SkillWait[type] = CEnvir.Now.AddSeconds(3);
+                    NextSkill = CEnvir.Now.AddMilliseconds(500);
+                    return;
+                }
+
+            if (!idle) return;
+
+            // Buffs kept up
+            foreach (MagicType type in Settings.AutoSkills)
+            {
+                if (!SelfBuffs.TryGetValue(type, out BuffType buff)) continue;
+                if (SkillWait.TryGetValue(type, out DateTime wait) && CEnvir.Now < wait) continue;
+                if (type == MagicType.Endurance && !inFight) continue;
+                ClientUserMagic magic = Known(type);
+                if (magic == null || HasBuff(user, buff) || !CanCast(type) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) continue;
+
+                GameScene.Game.CastMagic(magic);
+                SkillWait[type] = CEnvir.Now.AddSeconds(3); // the buff comes back from the server
+                NextSkill = CEnvir.Now.AddMilliseconds(500);
+                return;
+            }
+
+            // The timed spell
+            if (Settings.TimedSkill != MagicType.None && Array.IndexOf(TimedChoices, Settings.TimedSkill) >= 0 && CEnvir.Now >= NextTimed)
+            {
+                ClientUserMagic magic = Known(Settings.TimedSkill);
+                if (magic == null || !CanCast(Settings.TimedSkill) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) return;
+                GameScene.Game.CastMagic(magic);
+                NextTimed = CEnvir.Now.AddSeconds(Math.Clamp(Settings.TimedSeconds, 1, 3600));
+                NextSkill = CEnvir.Now.AddMilliseconds(500);
+            }
+        }
+
+        /// <summary>③ An empty amulet or poison slot gets one from the bag (poison: the same kind as before when there is one).</summary>
+        private static void SwapAmuletAndPoison()
+        {
+            if ((!Settings.AutoAmulet && !Settings.AutoPoison) || CEnvir.Now < NextSwap) return;
+            DXItemCell[] equipment = GameScene.Game.CharacterBox?.Grid;
+            DXItemCell[] bag = GameScene.Game.InventoryBox?.Grid?.Grid;
+            if (equipment == null || bag == null) return;
+
+            NextSwap = CEnvir.Now.AddSeconds(2);
+            ClientUserItem poison = equipment[(int)EquipmentSlot.Poison]?.Item;
+            if (poison != null) LastPoisonShape = poison.Info.Shape;
+            ClientUserItem amulet = equipment[(int)EquipmentSlot.Amulet]?.Item;
+            if (amulet != null && amulet.Info.ItemType == ItemType.Amulet) LastAmuletShape = amulet.Info.Shape;
+
+            DXItemCell Pick(ItemType type, int shape) => bag.FirstOrDefault(x => x?.Item?.Info != null && x.Item.Info.ItemType == type
+                && (shape < 0 || x.Item.Info.Shape == shape) && !x.Locked && GameScene.Game.CanUseItem(x.Item));
+
+            DXItemCell cell = null;
+            if (Settings.AutoAmulet && amulet == null)
+                cell = Pick(ItemType.Amulet, LastAmuletShape); // the same kind (plain amulets first): never a special one by chance
+            if (cell == null && Settings.AutoPoison && poison == null)
+                cell = (LastPoisonShape >= 0 ? Pick(ItemType.Poison, LastPoisonShape) : null) ?? Pick(ItemType.Poison, -1);
+            cell?.UseItem();
         }
 
         /// <summary>Health low: a town scroll first, a random scroll otherwise; paused when dead, in a safe zone, watching, or talking
@@ -150,6 +315,7 @@ namespace Client.Envir
         public static void Load(string characterName)
         {
             Alerted.Clear();
+            ResetWaits();
             if (string.IsNullOrEmpty(characterName))
             {
                 FilePath = null;
@@ -165,6 +331,7 @@ namespace Client.Envir
             {
                 if (File.Exists(FilePath))
                     Settings = JsonSerializer.Deserialize<AssistSettings>(File.ReadAllText(FilePath)) ?? new AssistSettings();
+                Settings.AutoSkills ??= new List<MagicType>();
             }
             catch (Exception ex)
             {
@@ -195,6 +362,7 @@ namespace Client.Envir
         public static void Set(Action<AssistSettings> change)
         {
             change(Settings);
+            NextTimed = DateTime.MinValue; // a shorter interval takes effect at once
             Save();
             Changed?.Invoke();
         }
