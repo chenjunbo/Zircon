@@ -13,6 +13,8 @@
     root.appendChild(body);
     const onlineList = el('datalist'); onlineList.id = 'evt-online';
     root.appendChild(onlineList);
+    const editorHost = EventEditor.host(root);
+    const edit = (kind, index) => EventEditor.open(kind, index, editorHost, load);
 
     async function post(path, payload, ok) {
       result.classList.remove('error');
@@ -29,7 +31,11 @@
         body.textContent = '';
         for (const [kind, list, title] of [['world', r.world, 'evt.world'], ['player', r.player, 'evt.player'], ['monster', r.monster, 'evt.monster']]) {
           const panel = el('section', 'panel');
-          panel.appendChild(el('h2', null, t(title) + ' (' + list.length + ')'));
+          const head = el('div', 'panel-head');
+          const add = button(t('ee.new'), 'btn btn-small');
+          add.addEventListener('click', () => edit(kind, null));
+          head.append(el('h2', null, t(title) + ' (' + list.length + ')'), add);
+          panel.appendChild(head);
           if (!list.length) panel.appendChild(el('p', 'muted', t('evt.none')));
           for (const e of list) {
             const box = el('div', 'action-box');
@@ -63,7 +69,10 @@
               if (!armed) { armed = true; rs.textContent = t('acc.confirm2'); setTimeout(() => { armed = false; rs.textContent = t('evt.reset'); }, 4000); return; }
               post('api/events/reset', { kind, event: e.index }, x => t('evt.resetOk', { n: x.reset }));
             });
-            box.appendChild(rs);
+            const ed = button(t('ann.edit'), 'btn btn-small');
+            ed.addEventListener('click', () => edit(kind, e.index));
+            const btns = el('div', 'button-row'); btns.append(ed, rs);
+            box.appendChild(btns);
             panel.appendChild(box);
           }
           body.appendChild(panel);

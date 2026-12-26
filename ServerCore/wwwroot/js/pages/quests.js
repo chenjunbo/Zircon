@@ -3,68 +3,11 @@
 // writes System.db and applies it to the running game (P1-24 hot reload; new quests, tasks, requirements and rewards
 // too), and online clients fetch the changed quest data (P1-23).
 (function () {
-  const { el, button, number, lookupInput, confirmClick } = Ui;
+  const { el, button, confirmClick } = Ui;
   const t = (k, v) => I18n.t(k, v);
   const ev = (type, v) => (window.DbNames ? DbNames.value(type, v) : v);
 
-  // "<map> - <region>" in the interface language (either name may contain " - ").
-  function regionLabel(label) {
-    if (!label) return label;
-    for (const both of [true, false])
-      for (let i = label.indexOf(' - '); i > 0; i = label.indexOf(' - ', i + 1)) {
-        const map = label.slice(0, i), region = label.slice(i + 3);
-        const m = Names.map(map) !== map, r = Names.region(region) !== region;
-        if (both ? m && r : m || r) return Names.map(map) + ' - ' + Names.region(region);
-      }
-    return label;
-  }
-  const refLabel = (type, ref) => {
-    if (!ref) return '';
-    const l = ref.label || '';
-    switch (type) {
-      case 'NPCInfo': return Names.npc(l);
-      case 'ItemInfo': return Names.item(l);
-      case 'MonsterInfo': return Names.monster(l);
-      case 'MapInfo': return Names.map(l);
-      case 'QuestInfo': return Names.quest(l);
-      case 'MapRegion': return regionLabel(l);
-      default: return l;
-    }
-  };
-
-  async function allRows(type, where) {
-    const out = [];
-    for (let page = 1; ; page++) {
-      const r = await Api.get('api/db/' + type + '?pageSize=500&page=' + page + (where ? '&where=' + encodeURIComponent(where) : ''));
-      out.push(...r.items);
-      if (page * 500 >= r.matched) return out;
-    }
-  }
-
-  // A search box for a row of a table (by English or Chinese name or number): shows the name in the interface language
-  // and keeps the row's index.
-  function refPicker(type, ref, placeholder) {
-    const l = lookupInput('api/db/' + type + '/lookup', placeholder, r => '#' + r.index + ' ' + refLabel(type, r), r => r.label);
-    let index = ref ? ref.index : null;
-    l.input.value = ref ? '#' + ref.index + ' ' + refLabel(type, ref) : '';
-    l.input.addEventListener('change', () => {
-      const m = /^#(\d+)/.exec(l.input.value.trim());
-      index = l.input.value.trim() === '' ? null : (m ? Number(m[1]) : index);
-    });
-    const node = el('span', 'act-lookup'); node.append(l.input, l.list);
-    return { node, value: () => index };
-  }
-
-  function selectOf(enumType, values, value, empty) {
-    const s = el('select', 'select');
-    if (empty) { const o = el('option', null, empty); o.value = ''; s.appendChild(o); }
-    for (const v of values) { const o = el('option', null, ev(enumType, v)); o.value = v; s.appendChild(o); }
-    s.value = values.includes(value) ? value : (empty ? '' : values[0]);
-    return s;
-  }
-  const num = (v, min) => { const i = el('input', 'filter'); i.type = 'number'; if (min !== undefined) i.min = String(min); i.value = String(v ?? 0); return i; };
-  const cell = (label, node) => { const w = el('span', 'act-cell'); w.append(el('small', 'muted', label), node); return w; };
-  const check = (label, on) => { const l = el('label', 'db-check'); const c = el('input'); c.type = 'checkbox'; c.checked = !!on; l.append(c, document.createTextNode(label)); return { label: l, box: c }; };
+  const { refLabel, allRows, refPicker, selectOf, num, cell, check, rows } = DbForm;
 
   Ui.page('quests', function (root) {
     root.appendChild(el('h1', null, t('nav.quests')));
@@ -133,25 +76,6 @@
     }
     search.addEventListener('input', show);
     typeFilter.addEventListener('change', show);
-
-    // Rows of one child table: rows(container, existing rows, make(row) -> { node, values() }, add label) -> { read() }.
-    function rows(container, list, make, addLabel) {
-      const items = [];
-      const body = el('div', 'act-rows');
-      const plus = button(addLabel, 'btn btn-small');
-      function addOne(row) {
-        const r = make(row || {});
-        r.index = row ? row.index : null;
-        const remove = button('×', 'btn btn-small'); remove.title = t('act.removeRow'); remove.setAttribute('aria-label', t('act.removeRow'));
-        const line = el('div', 'act-row'); line.append(r.node, remove);
-        remove.addEventListener('click', () => { r.removed = true; line.remove(); });
-        items.push(r); body.appendChild(line);
-      }
-      (list || []).forEach(addOne);
-      plus.addEventListener('click', () => addOne(null));
-      container.append(body, plus);
-      return { items };
-    }
 
     async function open(index) {
       editor.textContent = '';
@@ -270,16 +194,7 @@
           let qi = index;
           if (qi == null) qi = (await Api.post('api/db/QuestInfo', { values })).row.index;
           else await Api.put('api/db/QuestInfo/' + qi, { values });
-          // Each child row: changed ones updated, new ones created, removed ones deleted.
-          async function sync(type, items, parent, extra) {
-            for (const it of items) {
-              if (it.removed) { if (it.index != null) await Api.del('api/db/' + type + '/' + it.index + '?cascade=true'); continue; }
-              const v = Object.assign(it.values(), parent);
-              if (it.index == null) it.index = (await Api.post('api/db/' + type, { values: v })).row.index;
-              else await Api.put('api/db/' + type + '/' + it.index, { values: v });
-              if (extra) await extra(it);
-            }
-          }
+          const sync = DbForm.saveRows;
           await sync('QuestRequirement', reqRows.items, { Quest: qi });
           await sync('QuestReward', rewRows.items, { Quest: qi });
           await sync('QuestTask', taskRows.items, { Quest: qi }, it => sync('QuestTaskMonsterDetails', it.details.items, { Task: it.index }));

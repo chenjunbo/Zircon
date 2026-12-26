@@ -50,6 +50,10 @@ namespace Server.WebAdmin
             // P5-17 ②: quests and their parts (players take a quest from what their own game data shows, so a client sees a
             // new quest once its data has it; the server accepts it at once).
             typeof(QuestInfo), typeof(QuestRequirement), typeof(QuestReward), typeof(QuestTask), typeof(QuestTaskMonsterDetails),
+            // P5-17 ③: world / player / monster events (server-only; the event handler reads the trigger lists as it goes).
+            typeof(WorldEventInfo), typeof(WorldEventTrigger), typeof(WorldEventAction), typeof(WorldEventInfoTriggerStat),
+            typeof(PlayerEventInfo), typeof(PlayerEventTrigger), typeof(PlayerEventAction), typeof(PlayerEventInfoTriggerStat),
+            typeof(MonsterEventInfo), typeof(MonsterEventTrigger), typeof(MonsterEventAction), typeof(MonsterEventInfoTriggerStat),
         };
 
         /// <summary>
@@ -60,7 +64,45 @@ namespace Server.WebAdmin
         internal static readonly HashSet<Type> LiveRemoveTypes = new()
         {
             typeof(QuestRequirement), typeof(QuestReward), typeof(QuestTaskMonsterDetails),
+            // An event's triggers, actions and buff stats (progress counts kept for a removed trigger are just never used).
+            typeof(WorldEventTrigger), typeof(WorldEventAction), typeof(WorldEventInfoTriggerStat),
+            typeof(PlayerEventTrigger), typeof(PlayerEventAction), typeof(PlayerEventInfoTriggerStat),
+            typeof(MonsterEventTrigger), typeof(MonsterEventAction), typeof(MonsterEventInfoTriggerStat),
         };
+
+        /// <summary>The event action a buff stat row belongs to (its totals are worked out when it loads).</summary>
+        private static DBObject StatOwner(DBObject ob) => ob switch
+        {
+            WorldEventInfoTriggerStat s => s.Action, PlayerEventInfoTriggerStat s => s.Action, MonsterEventInfoTriggerStat s => s.Action,
+            WorldEventAction or PlayerEventAction or MonsterEventAction => ob,
+            _ => null,
+        };
+
+        /// <summary>
+        /// Removes a row from the running game. The game opens its database for player data only, so game data tables are
+        /// read-only and DBObject.Delete does nothing there: the table is writable just for this delete (it unlinks the
+        /// row from the rows pointing at it), then read-only again, so the game still never writes System.db.
+        /// </summary>
+        private static void LiveDelete(DBObject ob)
+        {
+            object collection = typeof(DBObject).GetProperty("Collection", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(ob)!;
+            PropertyInfo readOnly = collection.GetType().GetProperty("ReadOnly", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            bool was = (bool)readOnly.GetValue(collection)!;
+            readOnly.SetValue(collection, false);
+            try { ob.Delete(); }
+            finally { readOnly.SetValue(collection, was); }
+            if (DbEditor.Objects(SEnvir.Session, ob.GetType()).Contains(ob)) throw new InvalidOperationException("the row was not removed");
+        }
+
+        private static void RecalculateStats(DBObject action)
+        {
+            switch (action)
+            {
+                case WorldEventAction a: a.StatsChanged(); break;
+                case PlayerEventAction a: a.StatsChanged(); break;
+                case MonsterEventAction a: a.StatsChanged(); break;
+            }
+        }
 
         public sealed record Pending(string Type, string Reason, int Count, List<string> Examples);
         public sealed record Applied(string Type, int Rows, int Fields);
@@ -102,6 +144,7 @@ namespace Server.WebAdmin
             var npcsToRespawn = new HashSet<NPCInfo>();
             var safeZoneMaps = new HashSet<MapInfo>(); // maps whose safe zones are marked again
             var insertedRows = new List<DBObject>();
+            var statOwners = new HashSet<DBObject>(); // event actions whose buff stats changed
 
             // New rows first (references between them are set in the field pass below). The live collection hands out
             // ++Index, so a row appended in the editor gets the same index here when nothing newer exists in the game.
@@ -139,7 +182,8 @@ namespace Server.WebAdmin
                 {
                     if (edited.ContainsKey(index)) continue;
                     if (!LiveRemoveTypes.Contains(type)) { NeedsRestart("removed_rows", ob); continue; }
-                    try { ob.Delete(); running.Remove(index); report.Removed++; }
+                    if (StatOwner(ob) is DBObject owner && owner != ob) statOwners.Add(owner);
+                    try { LiveDelete(ob); running.Remove(index); report.Removed++; }
                     catch (Exception ex) { report.Errors.Add($"{type.Name} #{index}: {ex.Message}"); }
                 }
 
@@ -291,6 +335,14 @@ namespace Server.WebAdmin
             var held = insertedRows.Where(r => ClientDataVisibility.GatedTypes.Contains(r.GetType())).ToList();
             ClientDataVisibility.Register(editor.SystemDatabaseVersion, held);
             report.HeldBack = held.Count;
+
+            // Event actions: their buff / item stats are totalled when they load; total them again.
+            foreach (DBObject ob in touched) if (StatOwner(ob) is DBObject owner) statOwners.Add(owner);
+            foreach (DBObject owner in statOwners)
+            {
+                try { RecalculateStats(owner); }
+                catch (Exception ex) { report.Errors.Add($"event stats: {ex.Message}"); }
+            }
 
             // Online players' totals come from item, set and map stats: recalculate them (sends the client a stats update).
             if (touched.Any(o => PlayerStatTypes.Contains(o.GetType())))

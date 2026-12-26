@@ -2532,6 +2532,49 @@ async Task RunGameChecks(TestServer server)
             "progress: quests, discipline, milestones, friends, blocks, refines, drops and purchases");
         Check((await ItemCall(HttpMethod.Get, "api/characters/99999999/progress")).Status == HttpStatusCode.NotFound, "progress of an unknown character is 404");
 
+        // P5-17 ③ event editor: a new player event (made the way the page makes it) works in the running game at once:
+        // the bot types its command, gets the message, then the buff with its stat; a stat changed after that applies too.
+        {
+            var pe = await ItemCall(HttpMethod.Post, "api/db/PlayerEventInfo", new { values = new Dictionary<string, object?> { ["Description"] = "Web Event", ["TrackingType"] = "Player", ["MaxValue"] = 10 } });
+            int pei = pe.Body.GetProperty("row").GetProperty("index").GetInt32();
+            await ItemCall(HttpMethod.Post, "api/db/PlayerEventTrigger", new { values = new Dictionary<string, object?> { ["Event"] = pei, ["Type"] = "PlayerCommand", ["StringParameter1"] = "webevt", ["Value"] = 1 } });
+            await ItemCall(HttpMethod.Post, "api/db/PlayerEventAction", new { values = new Dictionary<string, object?> { ["Event"] = pei, ["Type"] = "PlayerMessage", ["TriggerValue"] = 1, ["Restrict"] = true, ["StringParameter1"] = "网页事件第一步" } });
+            var buffAct = await ItemCall(HttpMethod.Post, "api/db/PlayerEventAction", new { values = new Dictionary<string, object?> { ["Event"] = pei, ["Type"] = "PlayerBuffAdd", ["TriggerValue"] = 2, ["Restrict"] = true, ["StringParameter1"] = "Veteran" } });
+            int bai = buffAct.Body.GetProperty("row").GetProperty("index").GetInt32();
+            var st = await ItemCall(HttpMethod.Post, "api/db/PlayerEventInfoTriggerStat", new { values = new Dictionary<string, object?> { ["Action"] = bai, ["Stat"] = "MaxDC", ["Amount"] = 7 } });
+            var eSave = await ItemCall(HttpMethod.Post, "api/db/save", new { });
+            var eHot = eSave.Body.GetProperty("hot");
+            Check(eSave.Status == HttpStatusCode.OK && eHot.GetProperty("inserted").GetInt32() >= 5 && eHot.GetProperty("restart").GetArrayLength() == 0,
+                $"a new player event with a trigger, two actions and a buff stat is added to the running game ({eHot.GetProperty("inserted")} new rows, nothing waits for a restart)");
+            bot.Drain<S.Chat>();
+            bot.Send(new C.Chat { Text = "@event webevt" });
+            S.Chat? step1 = null;
+            try { step1 = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("网页事件第一步"), TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+            Check(step1 != null, "the bot types the event's command and gets the event's message (progress 1)");
+            // The stat changed before the buff is given: the action's totals are worked out again on save.
+            await ItemCall(HttpMethod.Put, $"api/db/PlayerEventInfoTriggerStat/{st.Body.GetProperty("row").GetProperty("index").GetInt32()}", new { values = new { Amount = 9 } });
+            await ItemCall(HttpMethod.Post, "api/db/save", new { });
+            bot.Drain<S.BuffAdd>();
+            bot.Send(new C.Chat { Text = "@event webevt" });
+            S.BuffAdd? gotBuff = null;
+            try { gotBuff = await bot.WaitAsync<S.BuffAdd>(b => b.Buff.Type == BuffType.Veteran, TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+            Check(gotBuff != null && gotBuff.Buff.Stats != null && gotBuff.Buff.Stats[Stat.MaxDC] == 9,
+                $"progress 2 gives the event's buff with its changed stat (MaxDC {gotBuff?.Buff.Stats?[Stat.MaxDC]})");
+            // A trigger removed while the world runs: typing the command no longer moves the progress.
+            var trig = (await ItemCall(HttpMethod.Get, $"api/db/PlayerEventTrigger?where=Event:{pei}")).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
+            var delTrig = await ItemCall(HttpMethod.Delete, $"api/db/PlayerEventTrigger/{trig}");
+            var eSave3 = (await ItemCall(HttpMethod.Post, "api/db/save", new { })).Body.GetProperty("hot");
+            Check(delTrig.Status == HttpStatusCode.OK && eSave3.GetProperty("removed").GetInt32() == 1 && eSave3.GetProperty("restart").GetArrayLength() == 0,
+                "an event's trigger can be removed while the world runs, at once");
+            var eSave4 = (await ItemCall(HttpMethod.Put, "api/db/PlayerEventInfo/" + pei, new { values = new { MaxValue = 11 } }), (await ItemCall(HttpMethod.Post, "api/db/save", new { })).Body.GetProperty("hot")).Item2;
+            Check(eSave4.GetProperty("removed").GetInt32() == 0, "and it is really gone from the running game (the next save has nothing left to remove)");
+            var delEvent = await ItemCall(HttpMethod.Delete, $"api/db/PlayerEventInfo/{pei}?cascade=true");
+            Check(delEvent.Status == HttpStatusCode.Conflict, "a whole event is only deleted with the world stopped (progress points at it)");
+            var buffs = (await ItemCall(HttpMethod.Get, "api/lookup/buffs")).Body;
+            Check(buffs.GetProperty("all").EnumerateArray().Any(b => b.GetString() == "Veteran"), "the buff list for event actions has every buff type");
+            if (gotBuff != null) await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/buffs/remove", new { type = "Veteran" });
+        }
+
         // P5-17 ② quest page: a new quest (made the way the page makes it) is in the running game at once: the bot takes it
         // from its NPC without a restart; a reward changed or removed applies at once too.
         {
@@ -2601,6 +2644,9 @@ async Task RunGameChecks(TestServer server)
                 var qSave2 = (await ItemCall(HttpMethod.Post, "api/db/save", new { })).Body.GetProperty("hot");
                 Check(qSave2.GetProperty("removed").GetInt32() == 1 && qSave2.GetProperty("fields").GetInt32() >= 1 && qSave2.GetProperty("restart").GetArrayLength() == 0,
                     "a reward changed and a reward removed apply to the running game at once");
+                await ItemCall(HttpMethod.Put, $"api/db/QuestReward/{rew1.Body.GetProperty("row").GetProperty("index").GetInt32()}", new { values = new { Amount = 8 } });
+                Check((await ItemCall(HttpMethod.Post, "api/db/save", new { })).Body.GetProperty("hot").GetProperty("removed").GetInt32() == 0,
+                    "the removed reward is really gone from the running game (the next save has nothing left to remove)");
                 bot.Send(new C.ZZClientDataVersion { DataVersion = "" }); // back to the start data for the checks below
                 Check((await ItemCall(HttpMethod.Get, "api/db/NPCInfo/lookup?q=" + Uri.EscapeDataString("管理员"))).Body.GetArrayLength() > 0
                       || (await ItemCall(HttpMethod.Get, "api/db/ItemInfo/lookup?q=" + Uri.EscapeDataString("药"))).Body.GetArrayLength() > 0,

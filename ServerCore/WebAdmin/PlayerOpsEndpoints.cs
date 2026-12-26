@@ -54,6 +54,7 @@ namespace Server.WebAdmin
             app.MapGet("/api/lookup/buffs", () => Results.Ok(new
             {
                 types = AddableBuffs.Select(b => b.ToString()).ToArray(),
+                all = Enum.GetNames(typeof(BuffType)), // event actions can add any buff type (P5-17 ③)
                 stats = Enum.GetNames(typeof(Stat)),
             })).RequireAuthorization();
         }
