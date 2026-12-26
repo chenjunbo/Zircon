@@ -262,7 +262,7 @@ namespace Server.Envir
         /// <summary>P6-1 大补帖 ① 常用: players may use the assist's display options (health numbers, buff times, always light,
         /// hiding companion chatter, boss and drop alerts, running without the first walking step). Sent to clients at once.</summary>
         public static bool AssistDisplay { get; set; } = true;
-        /// <summary>② 保护: the assist may use town/random teleport scrolls or log out when health is low. Off by default.</summary>
+        /// <summary>② 保护: the assist may use town/random teleport scrolls when health is low. Off by default.</summary>
         public static bool AssistProtect { get; set; } = false;
         /// <summary>③ 职业辅助: the assist may cast buffs and skills for the player (magic shield, flaming sword, amulets...). Off by default.</summary>
         public static bool AssistClassSkills { get; set; } = false;

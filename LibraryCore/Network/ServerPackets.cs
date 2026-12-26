@@ -1583,7 +1583,7 @@ namespace Library.Network.ServerPackets
     {
         /// <summary>① 常用: display and small conveniences.</summary>
         public bool Display { get; set; }
-        /// <summary>② 保护: scrolls or logging out when health is low.</summary>
+        /// <summary>② 保护: scrolls when health is low.</summary>
         public bool Protect { get; set; }
         /// <summary>③ 职业辅助: skills and buffs cast by the assist.</summary>
         public bool ClassSkills { get; set; }

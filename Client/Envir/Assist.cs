@@ -29,6 +29,10 @@ namespace Client.Envir
         public bool BossAlert { get; set; } = true;
         public bool GoodDropAlert { get; set; } = true;
         public bool NoRunUp { get; set; }
+
+        // ② 保护: health percent below which a scroll is used (0 = off)
+        public int TownHpPercent { get; set; }
+        public int RandomHpPercent { get; set; }
     }
 
     public static class Assist
@@ -50,7 +54,94 @@ namespace Client.Envir
         public static bool GoodDropAlert => Rules.Display && Settings.GoodDropAlert;
         public static bool NoRunUp => Rules.Display && Settings.NoRunUp;
 
+        // ② 保护, only while the server allows protection
+        public static int TownHpPercent => Rules.Protect ? Math.Clamp(Settings.TownHpPercent, 0, 90) : 0;
+        public static int RandomHpPercent => Rules.Protect ? Math.Clamp(Settings.RandomHpPercent, 0, 90) : 0;
+
         private static readonly HashSet<uint> Alerted = new();
+        private static DateTime NextCheck, NextProtect, NextMissingHint;
+
+        /// <summary>Consumable shapes the server reads as town and random teleport (PlayerObject.ItemUse).</summary>
+        public const int TownTeleportShape = 2, RandomTeleportShape = 3;
+
+        /// <summary>Called every frame in the game (GameScene.Process).</summary>
+        public static void Process()
+        {
+            if (CEnvir.Now < NextCheck) return;
+            NextCheck = CEnvir.Now.AddMilliseconds(250);
+            Protect();
+        }
+
+        /// <summary>Health low: a town scroll first, a random scroll otherwise; paused when dead, in a safe zone, watching, or talking
+        /// to an NPC. The scroll is used as a click on it would (same checks). A scroll the map does not allow is not tried; one
+        /// that did not move the character within 3 seconds (refused by the server) is not tried again for 30 seconds. A random
+        /// scroll is used again only after health dropped further, so standing still at low health does not use up the stack.</summary>
+        private static void Protect()
+        {
+            int town = TownHpPercent, random = RandomHpPercent;
+            if (town == 0 && random == 0) return;
+            if (GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return;
+            UserObject user = MapObject.User;
+            int max = user.Stats[Stat.Health];
+            if (max <= 0) return;
+            int percent = (int)(user.CurrentHP * 100L / max);
+            CheckLastScroll(user);
+
+            if (percent >= Math.Max(town, random)) RandomHpAtUse = int.MaxValue; // recovered: random may be used again
+            if (user.Dead || user.InSafeZone || GameScene.Game.NPCBox?.Visible == true || CEnvir.Now < NextProtect) return;
+
+            MapInfo map = GameScene.Game.MapControl?.MapInfo;
+            bool instanceOk = GameScene.Game.MapControl?.InstanceInfo == null || GameScene.Game.MapControl.InstanceInfo.AllowTeleport;
+            bool townOk = town > 0 && percent < town && map != null && map.AllowTT && instanceOk && CEnvir.Now >= TownRefusedUntil;
+            bool randomOk = random > 0 && percent < random && map != null && map.AllowRT && instanceOk && CEnvir.Now >= RandomRefusedUntil
+                            && user.CurrentHP < RandomHpAtUse;
+            bool wanted = (town > 0 && percent < town) || (random > 0 && percent < random && user.CurrentHP < RandomHpAtUse);
+
+            if (townOk && UseScroll(TownTeleportShape, user)) return;
+            if (randomOk && UseScroll(RandomTeleportShape, user)) { RandomHpAtUse = user.CurrentHP; return; }
+
+            if (wanted && CEnvir.Now >= NextMissingHint)
+            {
+                NextMissingHint = CEnvir.Now.AddSeconds(30);
+                string why = map != null && ((town > 0 && !map.AllowTT) || (random > 0 && !map.AllowRT) || !instanceOk)
+                    ? Text("这张地图不允许使用传送卷", "this map does not allow teleport scrolls")
+                    : Text("背包里没有能用的回城卷或随机卷", "no usable town or random teleport scroll in the bag");
+                GameScene.Game.ReceiveChat(Text($"[大补帖] 血量 {percent}%，{why}", $"[Assist] Health {percent}%, {why}"), MessageType.System);
+            }
+        }
+
+        private static int RandomHpAtUse = int.MaxValue;
+        private static DateTime TownRefusedUntil, RandomRefusedUntil, LastScrollTime;
+        private static int LastScrollShape;
+        private static Point LastScrollLocation;
+        private static int LastScrollMap;
+
+        /// <summary>3 seconds after a scroll: still on the same cell of the same map means the server refused it.</summary>
+        private static void CheckLastScroll(UserObject user)
+        {
+            if (LastScrollShape == 0 || CEnvir.Now < LastScrollTime.AddSeconds(3)) return;
+            bool moved = user.CurrentLocation != LastScrollLocation || (GameScene.Game.MapControl?.MapInfo?.Index ?? 0) != LastScrollMap;
+            if (!moved)
+            {
+                if (LastScrollShape == TownTeleportShape) TownRefusedUntil = CEnvir.Now.AddSeconds(30);
+                else RandomRefusedUntil = CEnvir.Now.AddSeconds(30);
+            }
+            LastScrollShape = 0;
+        }
+
+        private static bool UseScroll(int shape, UserObject user)
+        {
+            DXItemCell cell = GameScene.Game.InventoryBox?.Grid?.Grid?.FirstOrDefault(x => x?.Item?.Info != null
+                && x.Item.Info.ItemType == ItemType.Consumable && x.Item.Info.Shape == shape && !x.Locked && GameScene.Game.CanUseItem(x.Item));
+            if (cell == null || !cell.UseItem()) return false;
+            NextProtect = CEnvir.Now.AddSeconds(3);
+            LastScrollShape = shape; LastScrollTime = CEnvir.Now; LastScrollLocation = user.CurrentLocation;
+            LastScrollMap = GameScene.Game.MapControl?.MapInfo?.Index ?? 0;
+            int percent = (int)(user.CurrentHP * 100L / Math.Max(1, user.Stats[Stat.Health]));
+            string name = shape == TownTeleportShape ? Text("回城卷", "town teleport") : Text("随机卷", "random teleport");
+            GameScene.Game.ReceiveChat(Text($"[大补帖] 血量 {percent}%，用了{name}", $"[Assist] Health {percent}%, used a {name} scroll"), MessageType.Hint);
+            return true;
+        }
 
         public static event Action Changed;
 

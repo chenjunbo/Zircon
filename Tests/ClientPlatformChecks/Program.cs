@@ -293,6 +293,19 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
             "assist: with the server's yes, exactly the options the player ticked work");
         Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
         Check(!Client.Envir.Assist.HealthNumbers, "assist: the server turning the common options off stops them at once");
+        // ② 保护
+        Client.Envir.Assist.Set(s => { s.TownHpPercent = 30; s.RandomHpPercent = 500; });
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
+        Check(Client.Envir.Assist.TownHpPercent == 0 && Client.Envir.Assist.RandomHpPercent == 0, "assist protection: off while the server does not allow it");
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Protect = true });
+        Check(Client.Envir.Assist.TownHpPercent == 30 && Client.Envir.Assist.RandomHpPercent == 90 && !Client.Envir.Assist.HealthNumbers,
+            "assist protection: on with the server's yes, at most 90%, and the common options still follow their own switch");
+        string server = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../ServerLibrary/Models/PlayerObject.cs"));
+        Check(server.Contains($"case {Client.Envir.Assist.TownTeleportShape}: //Town Teleport") && server.Contains($"case {Client.Envir.Assist.RandomTeleportShape}: //Random Teleport"),
+            "assist protection: the scroll shapes are the ones the server reads as town and random teleport");
+        Client.Envir.Assist.Set(s => { s.TownHpPercent = 0; s.RandomHpPercent = 0; });
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
+
         Client.Envir.Assist.Load(null); // watching another player
         Client.Envir.Assist.Set(s => s.HealthNumbers = false);
         Client.Envir.Assist.Load("Tester");

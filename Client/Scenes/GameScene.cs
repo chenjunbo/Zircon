@@ -1253,6 +1253,8 @@ namespace Client.Scenes
         {
             base.Process();
 
+            Assist.Process(); // P6 大补帖: protection and the other automatic parts
+
             if (CEnvir.Now >= MoveTime)
             {
                 MoveTime = CEnvir.Now.AddMilliseconds(100);

@@ -23,7 +23,9 @@ namespace Client.Scenes.Views
         private const int Width = 420, Height = 400;
 
         private readonly DXTabControl Tabs;
-        private readonly DXTab CommonTab;
+        private readonly DXTab CommonTab, ProtectTab;
+        private DXLabel ProtectOffLabel;
+        private DXNumberBox TownBox, RandomBox;
         private DXLabel CommonOffLabel;
         private readonly List<(DXCheckBox Box, Func<AssistSettings, bool> Get)> CommonBoxes = new();
         private bool Updating;
@@ -44,6 +46,8 @@ namespace Client.Scenes.Views
 
             CommonTab = NewTab(Assist.Text("常用", "Common"));
             BuildCommon();
+            ProtectTab = NewTab(Assist.Text("保护", "Protection"));
+            BuildProtect();
 
             Assist.Changed += Refresh;
             Refresh();
@@ -157,6 +161,60 @@ namespace Client.Scenes.Views
             logout.MouseClick += (o, e) => QuickLogout();
         }
 
+        private DXNumberBox Percent(DXControl parent, int x, int y, Func<AssistSettings, int> get, Action<AssistSettings, int> set)
+        {
+            DXNumberBox box = new DXNumberBox
+            {
+                Parent = parent, Location = new Point(x, y), Size = new Size(80, 20),
+                ValueTextBox = { Size = new Size(40, 18) }, MaxValue = 90, MinValue = 0, UpButton = { Location = new Point(63, 1) },
+            };
+            box.ValueTextBox.ValueChanged += (o, e) =>
+            {
+                if (Updating || get(Assist.Settings) == (int)box.Value) return;
+                Assist.Set(s => set(s, (int)box.Value));
+            };
+            return box;
+        }
+
+        private void BuildProtect()
+        {
+            DXTab tab = ProtectTab;
+            const int left = 16;
+            int y = 8;
+
+            Heading(tab, Assist.Text("血量低时", "When health is low"), y);
+            y += 24;
+            Text(tab, Assist.Text("生命低于 % 时用回城卷", "Town teleport below health %"), left, y + 2);
+            TownBox = Percent(tab, 250, y, s => s.TownHpPercent, (s, v) => s.TownHpPercent = v);
+            y += 26;
+            Text(tab, Assist.Text("生命低于 % 时用随机卷", "Random teleport below health %"), left, y + 2);
+            RandomBox = Percent(tab, 250, y, s => s.RandomHpPercent, (s, v) => s.RandomHpPercent = v);
+            y += 28;
+            Text(tab, Assist.Text("0 = 不用。先用回城卷，地图不让回城或没有回城卷再用随机卷；", "0 = off. Town scroll first, random if the map or bag"), left, y, Color.Gray);
+            y += 16;
+            Text(tab, Assist.Text("随机后血没再掉就不再随机；死亡、安全区、和 NPC 对话时不用。", "does not allow it. Random again only after more damage."), left, y, Color.Gray);
+            y += 16;
+            Text(tab, Assist.Text("战斗中不能小退（服务器规定 10 秒），所以这里不做自动小退。", "No automatic logout: refused within 10 s of a fight."), left, y, Color.Gray);
+            y += 30;
+
+            Heading(tab, Assist.Text("喝药", "Potions"), y);
+            y += 22;
+            Text(tab, Assist.Text("自动喝药由服务器执行，在原来的自动喝药窗口里设置：", "The server drinks potions; set them here:"), left, y);
+            y += 22;
+            DXButton potions = new DXButton
+            {
+                Parent = tab,
+                Label = { Text = Assist.Text("自动喝药设置", "Auto potions") },
+                ButtonType = ButtonType.SmallButton,
+                Size = new Size(110, SmallButtonHeight),
+                Location = new Point(left, y),
+            };
+            potions.MouseClick += (o, e) => GameScene.Game.AutoPotionBox.Visible = true;
+            y += 34;
+
+            ProtectOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的保护功能。", "This server has turned the assist's protection off."), left, y, Color.Orange);
+        }
+
         /// <summary>The same as the exit window's "to character select", without the window.</summary>
         public static void QuickLogout()
         {
@@ -183,6 +241,12 @@ namespace Client.Scenes.Views
                     box.ReadOnly = !allowed;
                 }
                 CommonOffLabel.Visible = !allowed;
+
+                bool protect = Assist.Rules.Protect;
+                TownBox.Value = Math.Clamp(Assist.Settings.TownHpPercent, 0, 90);
+                RandomBox.Value = Math.Clamp(Assist.Settings.RandomHpPercent, 0, 90);
+                TownBox.Enabled = RandomBox.Enabled = protect;
+                ProtectOffLabel.Visible = !protect;
             }
             finally
             {
