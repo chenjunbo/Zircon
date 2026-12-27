@@ -8,14 +8,16 @@
 //   wil  <in.wil> <out.Zl> <model.onnx> <2|4>              1.45 library -> HD .Zl
 //   data <model.onnx> <client Data folder> [names...]      the interface libraries (or the named ones) into <Data>/HD/,
 //                                                          interface 4x, anything else named 2x; finished ones are skipped
+// Add --world to the data mode for the world's art instead of the interface (characters, skills, monsters, maps; 2x);
 // Add --cpu to run the model on the CPU; --out <folder> writes the data mode's HD files there instead of <Data>/HD.
 using SkiaSharp;
 
 bool cpu = args.Contains("--cpu");
+bool world = args.Contains("--world");
 string? outRoot = null;
 int outAt = Array.IndexOf(args, "--out");
 if (outAt >= 0 && outAt + 1 < args.Length) { outRoot = args[outAt + 1]; args = args.Where((_, i) => i != outAt && i != outAt + 1).ToArray(); }
-args = args.Where(a => a != "--cpu").ToArray();
+args = args.Where(a => a != "--cpu" && a != "--world").ToArray();
 
 try
 {
@@ -57,11 +59,12 @@ try
             using var up = new Upscaler(args[1], cpu);
             string data = args[2], hd = outRoot ?? Path.Combine(data, "HD");
             var names = args.Length > 3 ? args.Skip(3).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
-            foreach (string file in Directory.GetFiles(data, "*.Zl").OrderBy(f => new FileInfo(f).Length))
+            foreach (string file in Directory.GetFiles(data, "*.Zl").OrderBy(f => world ? Hd.WorldOrder(Path.GetFileNameWithoutExtension(f)) : 0).ThenBy(f => new FileInfo(f).Length))
             {
                 string name = Path.GetFileNameWithoutExtension(file);
                 if (names != null && !names.Contains(name)) continue;
-                if (names == null && !Hd.IsInterface(name)) continue; // decided 2026-12-27: only the interface gets HD art
+                // The interface is the built-in HD pack; --world does everything else (its own patch pack, 2x).
+                if (names == null && Hd.IsInterface(name) == world) continue;
                 string target = Path.Combine(hd, Path.GetFileName(file));
                 if (File.Exists(target) && File.GetLastWriteTimeUtc(target) >= File.GetLastWriteTimeUtc(file)) { Console.WriteLine($"{name}: done before, skipped"); continue; }
                 Hd.Library(up, ZlReader.Read(file), Hd.ScaleFor(name), target, name);
@@ -93,10 +96,26 @@ static class Hd
             || n is "inventory" or "equip" or "cbicons" or "help" or "micon" or "storeitem" or "npcface" || n.StartsWith("equipeffect-ui");
     }
 
+    private static bool Binary(byte[]? rgba)
+    {
+        if (rgba == null) return true;
+        for (int i = 3; i < rgba.Length; i += 4) if (rgba[i] != 0 && rgba[i] != 255) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Upscales a library and writes it. Each picture is compressed as soon as it is upscaled (on the CPU, while the GPU
+    /// does the next), so only compressed pictures are kept: big libraries fit in memory. The format is known before:
+    /// a picture's alpha stays binary when the source's is (see <see cref="Upscaler.Upscale"/>).
+    /// </summary>
     public static void Library(Upscaler up, SortedDictionary<int, Art> art, int scale, string target, string name)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var result = new SortedDictionary<int, Art>();
+        bool bc1 = art.Count > 0 && art.Values.All(a => Binary(a.Rgba) && Binary(a.Shadow?.Rgba) && Binary(a.Overlay?.Rgba));
+        var headers = new SortedDictionary<int, Art>();
+        var encoded = new System.Collections.Concurrent.ConcurrentDictionary<int, byte[]>();
+        var running = new List<Task>();
+        using var slots = new SemaphoreSlim(Math.Max(2, Environment.ProcessorCount));
         long pixels = 0;
         int done = 0;
         foreach (var (i, a) in art)
@@ -104,27 +123,46 @@ static class Hd
             var big = new Art
             {
                 Width = a.Width * scale, Height = a.Height * scale, OffSetX = a.OffSetX * scale, OffSetY = a.OffSetY * scale,
-                ShadowType = a.ShadowType, Rgba = up.Upscale(a.Rgba, a.Width, a.Height, scale, out bool binary),
+                ShadowType = a.ShadowType, Rgba = up.Upscale(a.Rgba, a.Width, a.Height, scale, out _),
             };
             if (a.Shadow != null)
-            {
-                big.Shadow = new Layer { Width = a.Shadow.Width * scale, Height = a.Shadow.Height * scale, OffSetX = a.Shadow.OffSetX * scale, OffSetY = a.Shadow.OffSetY * scale, Rgba = up.Upscale(a.Shadow.Rgba, a.Shadow.Width, a.Shadow.Height, scale, out bool b) };
-                binary &= b;
-            }
+                big.Shadow = new Layer { Width = a.Shadow.Width * scale, Height = a.Shadow.Height * scale, OffSetX = a.Shadow.OffSetX * scale, OffSetY = a.Shadow.OffSetY * scale, Rgba = up.Upscale(a.Shadow.Rgba, a.Shadow.Width, a.Shadow.Height, scale, out _) };
             if (a.Overlay != null)
-            {
-                big.Overlay = new Layer { Width = a.Overlay.Width * scale, Height = a.Overlay.Height * scale, Rgba = up.Upscale(a.Overlay.Rgba, a.Overlay.Width, a.Overlay.Height, scale, out bool b) };
-                binary &= b;
-            }
-            big.BinaryAlpha = binary;
-            result[i] = big;
+                big.Overlay = new Layer { Width = a.Overlay.Width * scale, Height = a.Overlay.Height * scale, Rgba = up.Upscale(a.Overlay.Rgba, a.Overlay.Width, a.Overlay.Height, scale, out _) };
+            big.BinaryAlpha = bc1;
+            headers[i] = big;
             pixels += (long)a.Width * a.Height;
+            a.Rgba = Array.Empty<byte>(); // the source picture is done with
+            slots.Wait();
+            running.Add(Task.Run(() =>
+            {
+                try
+                {
+                    encoded[i] = ZlWriter.EncodePicture(big, bc1);
+                    big.Rgba = null!; // keep only the compressed bytes
+                    if (big.Shadow != null) big.Shadow.Rgba = null!;
+                    if (big.Overlay != null) big.Overlay.Rgba = null!;
+                }
+                finally { slots.Release(); }
+            }));
             if (++done % 200 == 0) Console.WriteLine($"  {name}: {done}/{art.Count}");
         }
+        Task.WaitAll(running.ToArray());
         var upscaleTime = sw.Elapsed;
-        ZlWriter.Write(target, result);
-        Console.WriteLine($"  times: model {Upscaler.ModelTime.Elapsed.TotalSeconds:F0} s, upscale total {upscaleTime.TotalSeconds:F0} s, compress+write {(sw.Elapsed - upscaleTime).TotalSeconds:F0} s");
+        ZlWriter.Write(target, headers, new SortedDictionary<int, byte[]>(encoded), bc1);
+        Console.WriteLine($"  times: model {Upscaler.ModelTime.Elapsed.TotalSeconds:F0} s, upscale+compress {upscaleTime.TotalSeconds:F0} s, write {(sw.Elapsed - upscaleTime).TotalSeconds:F0} s");
         Console.WriteLine($"{name}: {art.Count} pictures, {pixels / 1000000.0:F1} Mpx, {scale}x on {up.Device}, {sw.Elapsed.TotalSeconds:F0} s -> {target} ({new FileInfo(target).Length / 1048576.0:F1} MB)");
+    }
+
+    /// <summary>The order the world's art is done in: what players see most first.</summary>
+    public static int WorldOrder(string name)
+    {
+        string n = name.ToLowerInvariant();
+        if (n.StartsWith("m-") || n.StartsWith("wm-") || n.StartsWith("a-") || n.StartsWith("wa-")) return 0; // characters, hair, weapons
+        if (n.StartsWith("magic")) return 1;                                                                    // skills
+        if (n.StartsWith("mon-") || n.StartsWith("npc") || n.StartsWith("horse")) return 2;                      // monsters, NPCs, mounts
+        if (n.StartsWith("monmagic") || n.StartsWith("equipeffect")) return 3;                                  // monster skills, gear glow
+        return 4;                                                                                               // map tiles and the rest
     }
 }
 

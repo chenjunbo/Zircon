@@ -30,39 +30,48 @@ static class ZlWriter
     public static void Write(string path, SortedDictionary<int, Art> art)
     {
         bool bc1 = art.Count > 0 && art.Values.All(a => a.BinaryAlpha);
-        var encoders = new ThreadLocal<BcEncoder>(() =>
-        {
-            var e = new BcEncoder();
-            e.OutputOptions.GenerateMipMaps = false;
-            e.OutputOptions.Quality = CompressionQuality.Balanced;
-            e.OutputOptions.Format = bc1 ? CompressionFormat.Bc1WithAlpha : CompressionFormat.Bc3;
-            return e;
-        });
-        byte[] Encode(byte[] rgba, int w, int h)
-        {
-            // BC blocks are 4x4: pad to whole blocks, as the client sizes the texture that way.
-            int pw = w + (4 - w % 4) % 4, ph = h + (4 - h % 4) % 4;
-            if (pw != w || ph != h)
-            {
-                var padded = new byte[pw * ph * 4];
-                for (int y = 0; y < h; y++) Buffer.BlockCopy(rgba, y * w * 4, padded, y * pw * 4, w * 4);
-                rgba = padded;
-            }
-            return encoders.Value!.EncodeToRawBytes(rgba, pw, ph, PixelFormat.Rgba32)[0];
-        }
-
         var encoded = new System.Collections.Concurrent.ConcurrentDictionary<int, byte[]>();
-        Parallel.ForEach(art, pair =>
-        {
-            var a = pair.Value;
-            using var ms = new MemoryStream();
-            ms.Write(Encode(a.Rgba, a.Width, a.Height));
-            if (a.Shadow != null) ms.Write(Encode(a.Shadow.Rgba, a.Shadow.Width, a.Shadow.Height));
-            if (a.Overlay != null) ms.Write(Encode(a.Overlay.Rgba, a.Overlay.Width, a.Overlay.Height));
-            encoded[pair.Key] = ms.ToArray();
-        });
-        var data = new SortedDictionary<int, byte[]>(encoded);
+        Parallel.ForEach(art, pair => encoded[pair.Key] = EncodePicture(pair.Value, bc1));
+        Write(path, art, new SortedDictionary<int, byte[]>(encoded), bc1);
+    }
 
+    private static readonly ThreadLocal<BcEncoder> Bc1Encoders = new(() => NewEncoder(CompressionFormat.Bc1WithAlpha));
+    private static readonly ThreadLocal<BcEncoder> Bc3Encoders = new(() => NewEncoder(CompressionFormat.Bc3));
+    private static BcEncoder NewEncoder(CompressionFormat format)
+    {
+        var e = new BcEncoder();
+        e.OutputOptions.GenerateMipMaps = false;
+        e.OutputOptions.Quality = CompressionQuality.Balanced;
+        e.OutputOptions.Format = format;
+        return e;
+    }
+
+    private static byte[] Encode(byte[] rgba, int w, int h, bool bc1)
+    {
+        // BC blocks are 4x4: pad to whole blocks, as the client sizes the texture that way.
+        int pw = w + (4 - w % 4) % 4, ph = h + (4 - h % 4) % 4;
+        if (pw != w || ph != h)
+        {
+            var padded = new byte[pw * ph * 4];
+            for (int y = 0; y < h; y++) Buffer.BlockCopy(rgba, y * w * 4, padded, y * pw * 4, w * 4);
+            rgba = padded;
+        }
+        return (bc1 ? Bc1Encoders : Bc3Encoders).Value!.EncodeToRawBytes(rgba, pw, ph, PixelFormat.Rgba32)[0];
+    }
+
+    /// <summary>A picture's stored bytes: image, then shadow, then overlay.</summary>
+    public static byte[] EncodePicture(Art a, bool bc1)
+    {
+        using var ms = new MemoryStream();
+        ms.Write(Encode(a.Rgba, a.Width, a.Height, bc1));
+        if (a.Shadow != null) ms.Write(Encode(a.Shadow.Rgba, a.Shadow.Width, a.Shadow.Height, bc1));
+        if (a.Overlay != null) ms.Write(Encode(a.Overlay.Rgba, a.Overlay.Width, a.Overlay.Height, bc1));
+        return ms.ToArray();
+    }
+
+    /// <summary>Writes a library from pictures already encoded (their Rgba is not needed: only sizes and offsets).</summary>
+    public static void Write(string path, SortedDictionary<int, Art> art, SortedDictionary<int, byte[]> data, bool bc1)
+    {
         int count = art.Count == 0 ? 0 : art.Keys.Max() + 1;
         int headerSize = 4 + count + art.Count * HeaderSize;
         int position = headerSize + 4;
