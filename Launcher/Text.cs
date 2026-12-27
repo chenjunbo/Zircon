@@ -23,6 +23,10 @@ namespace Launcher
         public static string Packs => Zh ? "高清包：" : "HD packs:";
         public static string HdInterface => Zh ? "界面高清（约 1 GB）" : "Sharp interface (about 1 GB)";
         public static string HdWorld => Zh ? "人物、技能等高清（很大）" : "Sharp characters, skills... (large)";
+        /// <summary>A ticked pack the server does not offer (yet): said, not counted as a failed file.</summary>
+        public static string PacksNotOffered(System.Collections.Generic.IEnumerable<string> packs) =>
+            (Zh ? "；这个服务器还没有：" : "; this server does not offer yet: ")
+            + string.Join(Zh ? "、" : ", ", System.Linq.Enumerable.Select(packs, p => p == "hd-ui" ? HdInterface : p == "hd-world" ? HdWorld : p));
         public static string PacksChanged => Zh ? "高清包的选择改了：点「检查更新」下载或删除" : "HD packs changed: Check for updates to download or remove them";
 
         static string Translate(string s)

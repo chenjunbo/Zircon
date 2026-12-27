@@ -161,6 +161,13 @@ async Task PackChecks(string serverCore)
     PatchUpdater Pack() => new PatchUpdater { ClientFolder = game, Host = PatchUpdater.PackHost("http://patch.test/files/", "hd-ui"), Pack = "hd-ui", Handler = handler };
     string Read(string rel) { string f = Path.Combine(game, rel.Replace('\\', Path.DirectorySeparatorChar)); return File.Exists(f) ? File.ReadAllText(f) : null; }
 
+    // A pack the server does not offer (no list: 404) is said as such, not a failed download.
+    {
+        var missing = await new PatchUpdater { ClientFolder = game, Host = PatchUpdater.PackHost("http://patch.test/files/", "hd-world"), Pack = "hd-world", Handler = handler }.RunAsync(false);
+        var broken = await new PatchUpdater { ClientFolder = game, Host = "http://patch.test/other/", Handler = new ThrowingHandler() }.RunAsync(false);
+        Check(!missing.Ok && missing.NotOffered && !broken.Ok && !broken.NotOffered, $"a pack the server does not have is 'not offered' (404), a broken connection is a failure ({missing.Error})");
+    }
+
     var r = await Game().RunAsync(false);
     Check(r.Ok && Read(@"Data\Interface.Zl") == "interface" && Read(@"Data\HD\Interface.Zl") == null && !PatchUpdater.PackInstalled(game, "hd-ui"),
           "the game's update alone: no HD files");
@@ -501,4 +508,9 @@ static class ComputedSettingConfig
     [ConfigSection("Patcher")]
     public static string Host { get; set; } = "http://default.test/";
     public static string HostForThisSystem => Host;
+}
+sealed class ThrowingHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        throw new HttpRequestException("connection refused");
 }

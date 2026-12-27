@@ -134,7 +134,8 @@ namespace Launcher
         public static PatchUpdater NewPackUpdater(string pack) => new PatchUpdater
         {
             ClientFolder = ClientFolder,
-            Host = PatchUpdater.PackHost(Config.Host, pack),
+            // The packs sit under this system's patch site (a Mac's MacHost, not Host, which may be another server).
+            Host = PatchUpdater.PackHost(Config.HostForThisSystem, pack),
             Pack = pack,
             Username = Config.UseLogin ? Config.Username : null,
             Password = Config.UseLogin ? Config.Password : null,
@@ -160,6 +161,7 @@ namespace Launcher
                 PatchUpdateResult r = await updater.RunAsync(repair);
                 LauncherLog.Write(r.Ok ? $"Pack {pack}: checked {r.Checked}, updated {r.Updated.Count}, failed {r.Failed.Count}" : $"Pack {pack} failed: {r.Error}");
                 if (r.Refused.Count > 0) LauncherLog.Write($"Pack {pack}: left alone (a pack may not install them): {string.Join(", ", r.Refused)}");
+                if (!r.Ok && r.NotOffered) { result.PacksNotOffered.Add(pack); continue; } // the server has no such pack: nothing failed
                 if (!r.Ok) { result.Failed.Add(pack + ": " + r.Error); continue; }
                 result.Updated.AddRange(r.Updated);
                 result.Removed.AddRange(r.Removed);

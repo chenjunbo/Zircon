@@ -3499,7 +3499,7 @@ namespace Server.Envir
                     return;
                 }
 
-                if (account.LastIP != con.IPAddress && account.LastSum != p.CheckSum)
+                if (Config.AccountInUseResetsPassword && account.LastIP != con.IPAddress && account.LastSum != p.CheckSum)
                 {
                     account.Connection.TrySendDisconnect(new G.Disconnect { Reason = DisconnectReason.AnotherUserPassword });
                     string password = Functions.RandomString(Random, 10);

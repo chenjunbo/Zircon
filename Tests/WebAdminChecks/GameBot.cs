@@ -127,9 +127,9 @@ sealed class GameBot : IAsyncDisposable
         return (await WaitAsync<S.NewAccount>()).Result;
     }
 
-    public async Task<S.Login> LoginAsync(string email, string password)
+    public async Task<S.Login> LoginAsync(string email, string password, string checkSum = "")
     {
-        Send(new C.Login { EMailAddress = email, Password = password, CheckSum = "" });
+        Send(new C.Login { EMailAddress = email, Password = password, CheckSum = checkSum });
         return await WaitAsync<S.Login>();
     }
 

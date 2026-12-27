@@ -55,6 +55,11 @@ namespace Server.Envir
 
         [ConfigSection("Control")]
         public static bool AllowLogin { get; set; } = true;
+        /// <summary>Upstream's guard: logging in to an account that is online from another IP and another device kicks the
+        /// player, sets a random password and mails it. Off: the second login only ends the first session (log in again to
+        /// play), so a player on two computers (Windows and Mac) is not locked out, and a server that sends no mail never
+        /// leaves a password nobody knows.</summary>
+        public static bool AccountInUseResetsPassword { get; set; } = false;
         /// <summary>P2-10 (fork ConnectionLimit): refuse player logins while more connections than this are open; admin logins still work. 0: no limit.</summary>
         public static int ConnectionLimit { get; set; } = 0;
         /// <summary>P2-10 (fork 排名只显示前多少名): players only see the top N of the rankings (admins see all). 0: no limit.</summary>

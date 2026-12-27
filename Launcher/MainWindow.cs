@@ -109,7 +109,9 @@ namespace Launcher
             _start.IsEnabled = _repair.IsEnabled = _check.IsEnabled = true;
             if (!r.Ok) { _status.Text = Text.Status_(r.Error); return; }
             _bar.Value = 100;
-            _status.Text = r.Failed.Count > 0 ? Text.Failed(r.Failed.Count) : Text.Done;
+            _status.Text = (r.Failed.Count > 0 ? Text.Failed(r.Failed.Count) : Text.Done)
+                           + (r.PacksNotOffered.Count > 0 ? Text.PacksNotOffered(r.PacksNotOffered) : "");
+            if (r.PacksNotOffered.Count > 0) LauncherLog.Write("Packs this server does not offer: " + string.Join(", ", r.PacksNotOffered));
             if (r.RestartNeeded)
             {
                 _status.Text = Text.Restart;

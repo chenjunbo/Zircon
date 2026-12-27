@@ -1287,6 +1287,7 @@
       'cfg.EncryptionKey': '数据库加密密钥（System.db，会发给客户端）',
       'cfg.UsersEncryptionKey': 'Users.db 加密密钥（只在服务端）',
       'cfg.AllowLogin': '允许登录',
+      'cfg.AccountInUseResetsPassword': '重复登录时改密码（异地异设备登录在线账号：踢下线并把随机新密码发到邮箱；关：只把先登录的挤下线）',
       'cfg.ConnectionLimit': '连接数上限（超过后拒绝玩家登录，管理员不受限；0 = 不限）',
       'cfg.RankingTopLimit': '排行榜只给玩家看前多少名（管理员不受限；0 = 不限）',
       'cfg.WelcomeMessagesFile': '欢迎语文件（每行一条，玩家进游戏时发送；改了文件不用重启；留空 = 不发）',

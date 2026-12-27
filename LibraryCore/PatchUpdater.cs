@@ -36,6 +36,10 @@ namespace Library
         public string RemovalSkipped { get; set; }
         /// <summary>Files that were in use (the running launcher's own files) were replaced: start the launcher again.</summary>
         public bool RestartNeeded { get; set; }
+        /// <summary>The site has no patch list at all (404): for a pack, this server does not offer it (not a failure).</summary>
+        public bool NotOffered { get; set; }
+        /// <summary>Packs the player ticked that this server does not offer.</summary>
+        public List<string> PacksNotOffered { get; } = new();
 
         /// <summary>One of the launcher's own files: Launcher.* beside the game (Windows), or anything in Launcher.app (macOS).</summary>
         public static bool IsLauncherFile(string name)
@@ -168,6 +172,8 @@ namespace Library
             try
             {
                 using var response = await client.GetAsync(Join(Host, PatchBuilder.ListFileName) + "?nocache=" + Guid.NewGuid().ToString("N"), cancel);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                    return new PatchUpdateResult { Ok = false, NotOffered = true, Error = "The patch list could not be downloaded: the site has none (404): " + Host };
                 response.EnsureSuccessStatusCode();
                 using var stream = new MemoryStream(await response.Content.ReadAsByteArrayAsync(cancel));
                 live = PatchBuilder.ReadList(stream);

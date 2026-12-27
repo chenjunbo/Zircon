@@ -1623,6 +1623,20 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(sharedGz.StatusCode == HttpStatusCode.OK && !File.Exists(Path.Combine(pout, "mac-arm64", PatchBuilder.WebName(@"Data\Interface.Zl")))
               && File.Exists(Path.Combine(pout, "mac-arm64", PatchBuilder.WebName(@"Zircon.app\Contents\MacOS\Zircon"))),
               "shared game files are compressed once (in the main patch) and served for the Mac from there");
+        // The HD packs are served under a system's folder too (a Mac launcher's patch site is /patch/mac-arm64/).
+        {
+            string packDir = Path.Combine(pout, PatchBuilder.PacksFolder, "hd-ui");
+            Directory.CreateDirectory(packDir);
+            File.WriteAllText(Path.Combine(packDir, PatchBuilder.ListFileName), "pack list");
+            var root = await patchHttp.GetAsync("patch/packs/hd-ui/" + PatchBuilder.ListFileName);
+            var mac = await patchHttp.GetAsync("patch/mac-arm64/packs/hd-ui/" + PatchBuilder.ListFileName);
+            var noSystem = await patchHttp.GetAsync("patch/nope/packs/hd-ui/" + PatchBuilder.ListFileName);
+            var noPack = await patchHttp.GetAsync("patch/mac-arm64/packs/nope/" + PatchBuilder.ListFileName);
+            Check(root.StatusCode == HttpStatusCode.OK && mac.StatusCode == HttpStatusCode.OK && await mac.Content.ReadAsStringAsync() == "pack list"
+                  && noSystem.StatusCode == HttpStatusCode.NotFound && noPack.StatusCode == HttpStatusCode.NotFound,
+                  "the HD packs are served at /patch/packs/ and under each system's folder (not for an unknown system or pack)");
+            Directory.Delete(Path.Combine(pout, PatchBuilder.PacksFolder), true);
+        }
         var apiOnPatch = await patchHttp.GetAsync("api/health");
         var pageOnPatch = await patchHttp.GetAsync("app.html");
         var postOnPatch = await patchHttp.PostAsync("api/auth/master", JsonContent.Create(new { Password = MasterPassword }));
@@ -4318,6 +4332,26 @@ async Task RunGameChecks(TestServer server)
           && (await ItemCall(HttpMethod.Post, $"api/characters/{idx}/cooldowns/clear", new { })).Body.GetProperty("cooldowns").EnumerateObject().All(c => c.Value.ValueKind == JsonValueKind.Null)
           && (await ItemCall(HttpMethod.Post, $"api/characters/{idx}/divorce", new { })).Body.GetProperty("error").GetString() == "not_married",
         "offline: hermit points reset, cooldowns cleared; divorcing an unmarried character is refused");
+
+    // The same account from a second computer (another device) while online: the first is pushed off, the password is
+    // NOT changed (AccountInUseResetsPassword is off by default), and logging in again works with the same password.
+    {
+        await using var first = await GameBot.ConnectAsync(server.GamePort);
+        var firstLogin = await first.LoginAsync(GameEmail, GamePassword, "windows-pc");
+        await using var second = await GameBot.ConnectAsync(server.GamePort);
+        var secondLogin = await second.LoginAsync(GameEmail, GamePassword, "mac");
+        string pushed;
+        try { pushed = (await first.WaitAsync<G.Disconnect>(null, TimeSpan.FromSeconds(5))).Reason.ToString(); } catch (Exception) { pushed = "no answer"; }
+        S.Login retry = null;
+        for (int i = 0; i < 20 && retry?.Result != LoginResult.Success; i++)
+        {
+            if (i > 0) await Task.Delay(250);
+            retry = await second.LoginAsync(GameEmail, GamePassword, "mac");
+        }
+        Check(firstLogin.Result == LoginResult.Success && secondLogin.Result == LoginResult.AlreadyLoggedIn && pushed == nameof(DisconnectReason.AnotherUser) && retry.Result == LoginResult.Success,
+            $"a second computer logging in to an online account pushes the first off and gets in on the next try with the same password ({secondLogin.Result}, {pushed}, {retry.Result})");
+    }
+    for (int i = 0; i < 20 && (await ReadJson(await Get(http, "api/accounts?filter=online&q=" + Uri.EscapeDataString(GameEmail), token))).GetProperty("items").GetArrayLength() > 0; i++) await Task.Delay(250);
 
     // Ban while online: disconnected as Banned, and the next login is refused.
     await using (var bot2 = await GameBot.ConnectAsync(server.GamePort))

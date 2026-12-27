@@ -57,6 +57,11 @@ namespace Server.WebAdmin
             // P8-6 optional packs (ServerCore --build-pack): /patch/packs/hd-ui/PList.Bin and so on.
             app.MapGet("/patch/" + PatchBuilder.PacksFolder + "/{pack}/{file}", (string pack, string file) =>
                 PatchBuilder.OptionalPacks.Contains(pack) ? Serve(Path.Combine(OutputFolder, PatchBuilder.PacksFolder, pack), file) : Results.NotFound());
+            // The same packs under a system's folder (/patch/osx-arm64/packs/hd-ui/...): a Mac launcher whose patch site is its
+            // own folder finds them there too (the art is the same for every system).
+            app.MapGet("/patch/{platform}/" + PatchBuilder.PacksFolder + "/{pack}/{file}", (string platform, string pack, string file) =>
+                Config.PatchPlatforms().Any(p => p.Name == platform) && PatchBuilder.OptionalPacks.Contains(pack)
+                    ? Serve(Path.Combine(OutputFolder, PatchBuilder.PacksFolder, pack), file) : Results.NotFound());
 
             var g = app.MapGroup("/api/patch").RequireAuthorization();
             g.MapGet("", Status);
