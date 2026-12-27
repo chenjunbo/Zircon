@@ -589,5 +589,21 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         $"auto potions by percent: 70% of the maximum follows it; a typed number becomes a percent; the biggest potion that wastes nothing (else the smallest) ({math} {forBig} {forSmall} {tie})");
 }
 
+// Auto potions by missing amount (缺多少喝什么): one row per potion, the biggest first, following the maximum.
+{
+    var plan = Client.Envir.PotionPlan.MissingRows(new[] { ("small", 100), ("big", 300), ("small", 100), ("huge", 2000), ("none", 0) }, 1000, 8);
+    bool order = plan.Count == 2 && plan[0] == ("big", 300) && plan[1] == ("small", 100); // the huge one heals more than the maximum
+    bool values = Client.Envir.PotionPlan.Value(Client.Envir.PotionPlan.Missing, 1000, 300) == 700
+        && Client.Envir.PotionPlan.Value(Client.Envir.PotionPlan.Missing, 600, 300) == 300   // 凝血离魂 lowered the maximum: still "missing 300"
+        && Client.Envir.PotionPlan.Value(Client.Envir.PotionPlan.Missing, 1200, 300) == 900  // level up
+        && Client.Envir.PotionPlan.Value(Client.Envir.PotionPlan.Missing, 1000, 0) == 0
+        && Client.Envir.PotionPlan.Value(Client.Envir.PotionPlan.Percent, 1000, 70) == 700
+        && Client.Envir.PotionPlan.Value(Client.Envir.PotionPlan.Fixed, 1000, 450) == 450
+        && Client.Envir.PotionPlan.Follow(Client.Envir.PotionPlan.Missing, 1000, 850) == 150  // typed 850: now "missing 150"
+        && Client.Envir.PotionPlan.Follow(Client.Envir.PotionPlan.Percent, 1000, 600) == 60;
+    bool limit = Client.Envir.PotionPlan.MissingRows(Enumerable.Range(1, 12).Select(i => ($"p{i}", i * 10)), 1000, 8).Count == 8;
+    Check(order && values && limit, $"auto potions by missing amount: a row per potion, biggest first; 'missing 300' stays 300 missing when the maximum changes; a typed number becomes the amount ({order} {values} {limit})");
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

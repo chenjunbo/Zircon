@@ -13,6 +13,32 @@ namespace Client.Envir
     {
         public const int DefaultPercent = 70;
 
+        /// <summary>How a row's number is kept: as typed, a percent of the maximum, or "missing at least N" (缺血量).</summary>
+        public const int Fixed = 0, Percent = 1, Missing = 2;
+
+        /// <summary>The number the server gets for a row: drink when health is at or below it.</summary>
+        public static int Value(int mode, int maximum, int follow) => mode switch
+        {
+            Percent => Threshold(maximum, follow),
+            Missing => follow <= 0 || maximum <= 0 ? 0 : Math.Max(1, maximum - follow),
+            _ => follow,
+        };
+
+        /// <summary>The percent or missing amount a number typed by hand stands for.</summary>
+        public static int Follow(int mode, int maximum, int value) => mode switch
+        {
+            Percent => PercentOf(value, maximum),
+            Missing => value <= 0 || maximum <= 0 ? 0 : Math.Max(1, maximum - value),
+            _ => value,
+        };
+
+        /// <summary>"Missing N → this potion" (缺多少喝什么): one row per potion, the biggest first, because the server takes the
+        /// first row that matches; a row drinks only when at least the potion's amount is missing, so nothing is wasted.
+        /// Potions that heal the whole maximum or more are left out (they would never be drunk).</summary>
+        public static List<(T Item, int Missing)> MissingRows<T>(IEnumerable<(T Item, int Amount)> potions, int maximum, int rows) where T : class =>
+            potions.Where(p => p.Amount > 0 && p.Amount < maximum).GroupBy(p => p.Item).Select(g => g.First())
+                .OrderByDescending(p => p.Amount).Take(Math.Max(0, rows)).Select(p => (p.Item, p.Amount)).ToList();
+
         /// <summary>The number for a percent of the maximum (0 when the percent is off).</summary>
         public static int Threshold(int maximum, int percent) =>
             percent <= 0 || maximum <= 0 ? 0 : Math.Max(1, (int)(maximum * (long)Math.Min(percent, 99) / 100));

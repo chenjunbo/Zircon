@@ -405,7 +405,14 @@ namespace Client.Envir.Translations
         public override string AutoPotionQuickNone { get; set; } = "No usable health or mana potion in the bag; nothing changed.";
         public override string AutoPotionQuickDone { get; set; } = "Quick set: potions below {0}%. Health {1}; mana {2} (rows 1 and 2, by percent: they follow level ups and buffs).";
         public override string AutoPotionFollow { get; set; } = "By %";
-        public override string AutoPotionFollowHint { get; set; } = "A percent of maximum health / mana: the numbers follow level ups and buffs (such as Blood Sacrifice); a number typed by hand becomes the new percent";
+        public override string AutoPotionFollowHint { get; set; } = "Fixed: the number stays. By %: a percent of maximum health / mana. Missing: drink when this much is missing (number = maximum - missing). The last two follow level ups and buffs (such as Blood Sacrifice); a number typed by hand becomes the new percent or amount";
+        public override string AutoPotionQuickMissing { get; set; } = "By Missing";
+        public override string AutoPotionQuickMissingHint { get; set; } = "One row per potion, the biggest first: drink it when at least what it heals is missing, so nothing is wasted. Follows level ups and buffs";
+        public override string AutoPotionQuickMissingDone { get; set; } = "Quick set (by missing): health {0}; mana {1}. Follows level ups and buffs";
+        public override string AutoPotionMissingItem { get; set; } = "{1} when {0} missing";
+        public override string AutoPotionListSeparator { get; set; } = ", ";
+        public override string AutoPotionModeFixed { get; set; } = "Fixed";
+        public override string AutoPotionModeMissing { get; set; } = "Missing";
 
         public override string CharacterCharacterTabLabel { get; set; } = "Character";
         public override string CharacterHermitTabLabel { get; set; } = "Hermit";

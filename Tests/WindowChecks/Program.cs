@@ -674,6 +674,28 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         tab.Dispose();
     }
 
+    // The auto potion window: the quick set controls (比例 %, 快速设置, 按缺血量) and each row's mode box fit inside it.
+    {
+        string why = "";
+        bool fits = false;
+        try
+        {
+            var dialog = new Client.Scenes.Views.AutoPotionDialog();
+            var footer = new Client.Controls.DXControl[] { dialog.QuickPercentBox, dialog.QuickButton, dialog.MissingButton };
+            int right = footer.Max(c => c.Location.X + c.Size.Width);
+            var row = dialog.Rows[0];
+            bool rowFits = row.ModeBox.Location.X >= row.HealthTargetBox.Location.X + row.HealthTargetBox.Size.Width && row.ModeBox.Location.X + row.ModeBox.Size.Width <= row.Size.Width
+                           && row.ModeBox.Location.Y >= row.EnabledCheckBox.Location.Y + row.EnabledCheckBox.Size.Height - 2;
+            bool apart = dialog.QuickButton.Location.X >= dialog.QuickPercentBox.Location.X + dialog.QuickPercentBox.Size.Width
+                         && dialog.MissingButton.Location.X >= dialog.QuickButton.Location.X + dialog.QuickButton.Size.Width;
+            fits = right <= dialog.Size.Width - 4 && apart && rowFits && footer.All(c => c.Location.Y + c.Size.Height <= dialog.Size.Height);
+            why = $"footer right {right} of {dialog.Size.Width}, apart {apart}, row mode box {row.ModeBox.Location}/{row.ModeBox.Size} in {row.Size}";
+            try { dialog.Dispose(); } catch (NullReferenceException) { } // its dispose expects a running game scene            try { dialog.Dispose(); } catch (NullReferenceException) { } // its dispose expects a running game scene
+        }
+        catch (Exception ex) { why = ex.GetType().Name + ": " + ex.Message; }
+        Check(fits, $"auto potion window: quick set buttons and the row mode boxes fit inside ({why})");
+    }
+
     // Clipboard through SDL (the user's clipboard is put back afterwards).
     string saved = game.GetText();
     game.SetText("剪贴板 test");

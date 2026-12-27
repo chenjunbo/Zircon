@@ -404,7 +404,14 @@ namespace Client.Envir.Translations
         public override string AutoPotionQuickNone { get; set; } = "背包里没有能用的生命或魔法药水，快速设置没有改动。";
         public override string AutoPotionQuickDone { get; set; } = "快速设置：低于 {0}% 时自动喝药。生命 {1}；魔法 {2}（第 1、2 行，按比例，升级或状态改变时跟着变）。";
         public override string AutoPotionFollow { get; set; } = "按比例";
-        public override string AutoPotionFollowHint { get; set; } = "按最大生命/魔法的比例：升级、状态改变（如凝血离魂）后数值自动跟着变；手动改数值会变成新的比例";
+        public override string AutoPotionFollowHint { get; set; } = "固定：数值不变。按比例：最大生命/魔法的百分之几。按缺血：缺多少时喝（数值 = 最大值 − 缺的量）。后两种升级、状态改变（如凝血离魂）后自动跟着变，手动改数值会变成新的比例或缺血量";
+        public override string AutoPotionQuickMissing { get; set; } = "按缺血量";
+        public override string AutoPotionQuickMissingHint { get; set; } = "缺多少喝什么：背包里每种药一行，大药在上面；缺的血不少于这瓶药加的量时才喝，一点不浪费。升级、状态改变后跟着变";
+        public override string AutoPotionQuickMissingDone { get; set; } = "快速设置（缺多少喝什么）：生命 {0}；魔法 {1}。升级或状态改变时跟着变";
+        public override string AutoPotionMissingItem { get; set; } = "缺 {0} 喝{1}";
+        public override string AutoPotionListSeparator { get; set; } = "，";
+        public override string AutoPotionModeFixed { get; set; } = "固定";
+        public override string AutoPotionModeMissing { get; set; } = "按缺血";
 
         public override string CharacterCharacterTabLabel { get; set; } = "角色";
         public override string CharacterHermitTabLabel { get; set; } = "隐士";

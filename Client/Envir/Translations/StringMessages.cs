@@ -404,6 +404,13 @@ namespace Client.Envir.Translations
         public abstract string AutoPotionQuickDone { get; set; }
         public abstract string AutoPotionFollow { get; set; }
         public abstract string AutoPotionFollowHint { get; set; }
+        public abstract string AutoPotionQuickMissing { get; set; }
+        public abstract string AutoPotionQuickMissingHint { get; set; }
+        public abstract string AutoPotionQuickMissingDone { get; set; }
+        public abstract string AutoPotionMissingItem { get; set; }
+        public abstract string AutoPotionListSeparator { get; set; }
+        public abstract string AutoPotionModeFixed { get; set; }
+        public abstract string AutoPotionModeMissing { get; set; }
 
         public abstract string CharacterCharacterTabLabel { get; set; }
         public abstract string CharacterHermitTabLabel { get; set; }
