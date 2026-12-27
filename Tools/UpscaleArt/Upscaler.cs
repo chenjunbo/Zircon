@@ -28,12 +28,24 @@ sealed class Upscaler : IDisposable
     public void Dispose() => _session.Dispose();
 
     /// <summary>rgba: width*height*4 bytes (R,G,B,A). Returns the image scale times bigger.</summary>
-    public byte[] Upscale(byte[] rgba, int width, int height, int scale)
+    public byte[] Upscale(byte[] rgba, int width, int height, int scale) => Upscale(rgba, width, height, scale, out _);
+
+    /// <summary>
+    /// binaryAlpha: the picture is only fully opaque or fully transparent (most of the game's art). Its outline is then
+    /// enlarged smoothly and cut at half (no model pass), and stays all-or-nothing, so the library can be stored as BC1.
+    /// </summary>
+    public byte[] Upscale(byte[] rgba, int width, int height, int scale, out bool binaryAlpha)
     {
         if (scale != 2 && scale != 4) throw new ArgumentOutOfRangeException(nameof(scale));
         int n = width * height;
         bool opaque = true;
-        for (int i = 0; i < n; i++) if (rgba[i * 4 + 3] != 255) { opaque = false; break; }
+        binaryAlpha = true;
+        for (int i = 0; i < n; i++)
+        {
+            byte a = rgba[i * 4 + 3];
+            if (a != 255) opaque = false;
+            if (a != 0 && a != 255) binaryAlpha = false;
+        }
 
         float[] colour = new float[3 * n];
         byte[] filled = Bleed(rgba, width, height);
@@ -43,7 +55,8 @@ sealed class Upscaler : IDisposable
 
         int W = width * Model, H = height * Model, N = W * H;
         float[]? bigAlpha = null;
-        if (!opaque)
+        byte[]? cutAlpha = binaryAlpha && !opaque ? SmoothCut(rgba, width, height, Model) : null;
+        if (!opaque && cutAlpha == null)
         {
             float[] alpha = new float[3 * n];
             for (int i = 0; i < n; i++) alpha[i] = alpha[n + i] = alpha[2 * n + i] = rgba[i * 4 + 3] / 255F;
@@ -54,12 +67,40 @@ sealed class Upscaler : IDisposable
         for (int i = 0; i < N; i++)
         {
             for (int c = 0; c < 3; c++) big[i * 4 + c] = ToByte(bigColour[c * N + i]);
-            big[i * 4 + 3] = bigAlpha == null ? (byte)255 : ToByte((bigAlpha[i] + bigAlpha[N + i] + bigAlpha[2 * N + i]) / 3F);
+            big[i * 4 + 3] = cutAlpha != null ? cutAlpha[i] : bigAlpha == null ? (byte)255 : ToByte((bigAlpha[i] + bigAlpha[N + i] + bigAlpha[2 * N + i]) / 3F);
         }
-        return scale == 4 ? big : Halve(big, W, H);
+        if (scale == 4) return big;
+        byte[] half = Halve(big, W, H);
+        if (binaryAlpha) for (int i = 3; i < half.Length; i += 4) half[i] = half[i] >= 128 ? (byte)255 : (byte)0;
+        return half;
+    }
+
+    /// <summary>Alpha enlarged with bilinear filtering and cut at half: smooth outlines, still all-or-nothing.</summary>
+    static byte[] SmoothCut(byte[] rgba, int width, int height, int scale)
+    {
+        int W = width * scale, H = height * scale;
+        byte[] a = new byte[W * H];
+        for (int Y = 0; Y < H; Y++)
+        {
+            float fy = (Y + 0.5F) / scale - 0.5F;
+            int y0 = Math.Clamp((int)MathF.Floor(fy), 0, height - 1), y1 = Math.Min(y0 + 1, height - 1);
+            float ty = Math.Clamp(fy - y0, 0, 1);
+            for (int X = 0; X < W; X++)
+            {
+                float fx = (X + 0.5F) / scale - 0.5F;
+                int x0 = Math.Clamp((int)MathF.Floor(fx), 0, width - 1), x1 = Math.Min(x0 + 1, width - 1);
+                float tx = Math.Clamp(fx - x0, 0, 1);
+                float v = (rgba[(y0 * width + x0) * 4 + 3] * (1 - tx) + rgba[(y0 * width + x1) * 4 + 3] * tx) * (1 - ty)
+                        + (rgba[(y1 * width + x0) * 4 + 3] * (1 - tx) + rgba[(y1 * width + x1) * 4 + 3] * tx) * ty;
+                a[Y * W + X] = v >= 127.5F ? (byte)255 : (byte)0;
+            }
+        }
+        return a;
     }
 
     static byte ToByte(float v) => (byte)Math.Clamp((int)MathF.Round(v * 255F), 0, 255);
+
+    public static readonly System.Diagnostics.Stopwatch ModelTime = new();
 
     float[] Run(float[] planes, int width, int height)
     {
@@ -71,18 +112,20 @@ sealed class Upscaler : IDisposable
                 int x0 = Math.Max(0, tx - Pad), y0 = Math.Max(0, ty - Pad);
                 int x1 = Math.Min(width, tx + Tile + Pad), y1 = Math.Min(height, ty + Tile + Pad);
                 int w = x1 - x0, h = y1 - y0;
-                var input = new DenseTensor<float>(new[] { 1, 3, h, w });
+                float[] tile = new float[3 * w * h];
                 for (int c = 0; c < 3; c++)
                     for (int y = 0; y < h; y++)
-                        for (int x = 0; x < w; x++)
-                            input[0, c, y, x] = planes[c * width * height + (y0 + y) * width + x0 + x];
-                using var output = _session.Run(new[] { NamedOnnxValue.CreateFromTensor("x", input) });
-                var o = output.First().AsTensor<float>();
-                int cx0 = tx, cy0 = ty, cx1 = Math.Min(width, tx + Tile), cy1 = Math.Min(height, ty + Tile);
+                        Array.Copy(planes, c * width * height + (y0 + y) * width + x0, tile, (c * h + y) * w, w);
+                ModelTime.Start();
+                using var output = _session.Run(new[] { NamedOnnxValue.CreateFromTensor("x", new DenseTensor<float>(tile, new[] { 1, 3, h, w })) });
+                ModelTime.Stop();
+                float[] o = output.First().AsTensor<float>() is DenseTensor<float> dense ? dense.Buffer.ToArray() : output.First().AsTensor<float>().ToArray();
+                int ow = w * Model, oh = h * Model;
+                int cx0 = (tx - x0) * Model, cy0 = (ty - y0) * Model;
+                int cw = (Math.Min(width, tx + Tile) - tx) * Model, ch = (Math.Min(height, ty + Tile) - ty) * Model;
                 for (int c = 0; c < 3; c++)
-                    for (int y = (cy0 - y0) * Model; y < (cy1 - y0) * Model; y++)
-                        for (int x = (cx0 - x0) * Model; x < (cx1 - x0) * Model; x++)
-                            result[c * W * H + (y0 * Model + y) * W + x0 * Model + x] = o[0, c, y, x];
+                    for (int y = 0; y < ch; y++)
+                        Array.Copy(o, (c * oh + cy0 + y) * ow + cx0, result, c * W * H + (ty * Model + y) * W + tx * Model, cw);
             }
         return result;
     }

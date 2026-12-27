@@ -10,4 +10,7 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\RenderingCore\RenderingCore.csproj" />
+  </ItemGroup>
 </Project>

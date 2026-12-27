@@ -242,6 +242,15 @@ namespace Shared.Rendering
 
             return Images[index];
         }
+        /// <summary>P8-2: an image's pixels as RGBA (its stored width x height), without a renderer. For tools (HD art).</summary>
+        public byte[] ReadPixels(int index, ImageType type, out Size size)
+        {
+            size = Size.Empty;
+            if (!Loaded) ReadLibrary();
+            if (Images == null || index < 0 || index >= Images.Length || Images[index] == null || _BReader == null) return null;
+            return Images[index].ReadPixels(_BReader, ReadCompressedPayload, type, out size);
+        }
+
         public MirImage CreateImage(int index, ImageType type)
         {
             if (Alt(index) is MirLibrary alt) return alt.CreateImage(index, type);
@@ -1567,6 +1576,76 @@ namespace Shared.Rendering
             _shadowVisibleBounds = Rectangle.Empty;
 
             RenderingPipelineManager.UnregisterTextureCache(this);
+        }
+
+        /// <summary>P8-2: the stored pixels of the image, shadow or overlay as RGBA, decoded on the CPU (no texture is made).</summary>
+        public byte[] ReadPixels(BinaryReader reader, Func<int, byte[]> payloadReader, ImageType type, out Size size)
+        {
+            size = Size.Empty;
+            if (Position == 0 && payloadReader == null) return null;
+
+            int imagePayload = ImageDataSize + ImageBc7DataSize + ImageFallbackDataSize;
+            int shadowPayload = ShadowDataSize + ShadowBc7DataSize + ShadowFallbackDataSize;
+            (ZlImageCodec codec, short w, short h, int start, int primary) = type switch
+            {
+                ImageType.Shadow => (ShadowCodec, ShadowWidth, ShadowHeight, imagePayload, ShadowDataSize),
+                ImageType.Overlay => (OverlayCodec, OverlayWidth, OverlayHeight, imagePayload + shadowPayload, OverlayDataSize),
+                _ => (ImageCodec, Width, Height, 0, ImageDataSize),
+            };
+            if (w <= 0 || h <= 0 || primary <= 0) return null;
+
+            byte[] buffer;
+            lock (reader)
+            {
+                byte[] payload = payloadReader?.Invoke(Position);
+                if (payload != null) buffer = ReadPayloadSegment(payload, start, primary);
+                else
+                {
+                    reader.BaseStream.Seek(Position + start, SeekOrigin.Begin);
+                    buffer = reader.ReadBytes(primary);
+                }
+            }
+
+            byte[] bgra;
+            int bw = w, bh = h;
+            switch (codec)
+            {
+                case ZlImageCodec.Png:
+                    bgra = DecodePngBgra(buffer, out Size png); bw = png.Width; bh = png.Height;
+                    break;
+                case ZlImageCodec.Bgra32:
+                    bgra = buffer;
+                    break;
+                default:
+                {
+                    var format = codec switch
+                    {
+                        ZlImageCodec.Dxt1 => BCnEncoder.Shared.CompressionFormat.Bc1WithAlpha,
+                        ZlImageCodec.Bc7 => BCnEncoder.Shared.CompressionFormat.Bc7,
+                        _ => BCnEncoder.Shared.CompressionFormat.Bc3,
+                    };
+                    bw = w + (4 - w % 4) % 4; bh = h + (4 - h % 4) % 4;
+                    BCnEncoder.Shared.ColorRgba32[] decoded = new BCnEncoder.Decoder.BcDecoder().DecodeRaw(buffer, bw, bh, format);
+                    bgra = new byte[decoded.Length * 4];
+                    for (int i = 0; i < decoded.Length; i++)
+                    {
+                        bgra[i * 4] = decoded[i].b; bgra[i * 4 + 1] = decoded[i].g; bgra[i * 4 + 2] = decoded[i].r; bgra[i * 4 + 3] = decoded[i].a;
+                    }
+                    break;
+                }
+            }
+
+            // Crop the block padding away and swap to RGBA.
+            byte[] rgba = new byte[w * h * 4];
+            for (int y = 0; y < h && y < bh; y++)
+                for (int x = 0; x < w && x < bw; x++)
+                {
+                    int s = (y * bw + x) * 4, d = (y * w + x) * 4;
+                    if (s + 3 >= bgra.Length) continue;
+                    rgba[d] = bgra[s + 2]; rgba[d + 1] = bgra[s + 1]; rgba[d + 2] = bgra[s]; rgba[d + 3] = bgra[s + 3];
+                }
+            size = new Size(w, h);
+            return rgba;
         }
 
         public void CreateImage(BinaryReader reader, Func<int, byte[]> payloadReader = null)
