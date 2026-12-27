@@ -37,5 +37,12 @@ namespace Launcher
         public static string PatchNotesUrl { get; set; } = "https://www.zirconserver.com";
         /// <summary>Check for updates as soon as the window opens.</summary>
         public static bool CheckOnStart { get; set; } = true;
+
+        [ConfigSection("Packs")]
+        /// <summary>P8-6 optional packs (the player ticks them in the window): the interface's HD art, the world's HD art.</summary>
+        public static bool HdInterface { get; set; }
+        public static bool HdWorld { get; set; }
+
+        public static bool PackWanted(string pack) => pack switch { "hd-ui" => HdInterface, "hd-world" => HdWorld, _ => false };
     }
 }

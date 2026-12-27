@@ -54,6 +54,10 @@ namespace Server.WebAdmin
                 return own is Microsoft.AspNetCore.Http.HttpResults.NotFound ? Serve(OutputFolder, file) : own;
             });
 
+            // P8-6 optional packs (ServerCore --build-pack): /patch/packs/hd-ui/PList.Bin and so on.
+            app.MapGet("/patch/" + PatchBuilder.PacksFolder + "/{pack}/{file}", (string pack, string file) =>
+                PatchBuilder.OptionalPacks.Contains(pack) ? Serve(Path.Combine(OutputFolder, PatchBuilder.PacksFolder, pack), file) : Results.NotFound());
+
             var g = app.MapGroup("/api/patch").RequireAuthorization();
             g.MapGet("", Status);
             g.MapGet("/files", (string q) => Files(q));

@@ -20,9 +20,14 @@ namespace Launcher
         public static string Restart => Zh ? "启动器自己的文件已更新，正在重新启动…" : "The launcher was updated; starting it again…";
         public static string NoGame(string f) => Zh ? $"找不到游戏程序：{f}" : $"The game was not found: {f}";
         public static string Status_(string s) => Zh ? Translate(s) : s;
+        public static string Packs => Zh ? "高清包：" : "HD packs:";
+        public static string HdInterface => Zh ? "界面高清（约 1 GB）" : "Sharp interface (about 1 GB)";
+        public static string HdWorld => Zh ? "人物、技能等高清（很大）" : "Sharp characters, skills... (large)";
+        public static string PacksChanged => Zh ? "高清包的选择改了：点「检查更新」下载或删除" : "HD packs changed: Check for updates to download or remove them";
 
         static string Translate(string s)
         {
+            if (s.StartsWith("Downloading the patch list of ")) return "正在下载更新列表：" + s.Substring("Downloading the patch list of ".Length);
             if (s.StartsWith("Downloading the patch list")) return "正在下载更新列表";
             if (s.StartsWith("Checking files: ")) return "正在检查文件：" + s.Substring("Checking files: ".Length).Replace(" of ", " / ");
             if (s.StartsWith("Downloading ")) return "正在下载 " + s.Substring("Downloading ".Length);

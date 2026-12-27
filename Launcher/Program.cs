@@ -89,7 +89,7 @@ namespace Launcher
             return 0;
         }
 
-        /// <summary>The [Patcher] keys of a Launcher.ini (Host, UseLogin, Username, Password).</summary>
+        /// <summary>The [Patcher] keys of a Launcher.ini (Host, UseLogin, Username, Password) and its [Packs] choices.</summary>
         private static void LoadPatcherSettings(string path)
         {
             if (!File.Exists(path)) return;
@@ -99,8 +99,15 @@ namespace Launcher
                 string line = raw.Trim();
                 if (line.StartsWith("[") && line.EndsWith("]")) { section = line[1..^1].Trim(); continue; }
                 int eq = line.IndexOf('=');
-                if (eq <= 0 || !section.Equals("Patcher", StringComparison.OrdinalIgnoreCase)) continue;
+                if (eq <= 0) continue;
                 string key = line[..eq].Trim(), value = line[(eq + 1)..].Trim();
+                if (section.Equals("Packs", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (key == "HdInterface") Config.HdInterface = bool.TryParse(value, out bool on) && on;
+                    if (key == "HdWorld") Config.HdWorld = bool.TryParse(value, out bool on2) && on2;
+                    continue;
+                }
+                if (!section.Equals("Patcher", StringComparison.OrdinalIgnoreCase)) continue;
                 switch (key)
                 {
                     case "Host": Config.Host = value; break;
@@ -123,12 +130,50 @@ namespace Launcher
             Password = Config.UseLogin ? Config.Password : null,
         };
 
+        /// <summary>P8-6: an optional pack's updater (its patch site is under the main one's packs/ folder).</summary>
+        public static PatchUpdater NewPackUpdater(string pack) => new PatchUpdater
+        {
+            ClientFolder = ClientFolder,
+            Host = PatchUpdater.PackHost(Config.Host, pack),
+            Pack = pack,
+            Username = Config.UseLogin ? Config.Username : null,
+            Password = Config.UseLogin ? Config.Password : null,
+        };
+
+        /// <summary>
+        /// After the game's update: installs or updates the packs the player ticked, removes the ones unticked since.
+        /// The result is the game's with the packs' files added in.
+        /// </summary>
+        public static async Task UpdatePacks(PatchUpdateResult result, bool repair, Action<PatchProgress> progress)
+        {
+            foreach (string pack in PatchBuilder.OptionalPacks)
+            {
+                if (!Config.PackWanted(pack))
+                {
+                    if (!PatchUpdater.PackInstalled(ClientFolder, pack)) continue;
+                    int removed = NewPackUpdater(pack).RemovePack();
+                    LauncherLog.Write($"Pack {pack} removed ({removed} files)");
+                    continue;
+                }
+                var updater = NewPackUpdater(pack);
+                if (progress != null) updater.Progress += progress;
+                PatchUpdateResult r = await updater.RunAsync(repair);
+                LauncherLog.Write(r.Ok ? $"Pack {pack}: checked {r.Checked}, updated {r.Updated.Count}, failed {r.Failed.Count}" : $"Pack {pack} failed: {r.Error}");
+                if (!r.Ok) { result.Failed.Add(pack + ": " + r.Error); continue; }
+                result.Updated.AddRange(r.Updated);
+                result.Removed.AddRange(r.Removed);
+                result.Failed.AddRange(r.Failed);
+            }
+        }
+
         private static async Task<int> RunConsole(bool repair)
         {
             var updater = NewUpdater();
             string last = null;
-            updater.Progress += p => { if (p.Status != last) { last = p.Status; Console.WriteLine(p.Status + (p.Total > 0 ? $" ({p.Done}/{p.Total} bytes)" : "")); } };
+            void Print(PatchProgress p) { if (p.Status != last) { last = p.Status; Console.WriteLine(p.Status + (p.Total > 0 ? $" ({p.Done}/{p.Total} bytes)" : "")); } }
+            updater.Progress += Print;
             PatchUpdateResult r = await updater.RunAsync(repair);
+            if (r.Ok) await UpdatePacks(r, repair, Print);
             LauncherLog.Write(r.Ok ? $"Update: checked {r.Checked}, updated {r.Updated.Count}, removed {r.Removed.Count}, failed {r.Failed.Count}" : "Update failed: " + r.Error);
             if (!r.Ok) { Console.Error.WriteLine(r.Error); return 1; }
             Console.WriteLine($"Checked {r.Checked} file(s), updated {r.Updated.Count}, removed {r.Removed.Count}, failed {r.Failed.Count}.");

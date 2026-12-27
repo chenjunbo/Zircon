@@ -43,9 +43,13 @@ namespace Library
             "*.bak", "*.backup", "*-backup", "*.old", "*.part", "*.tmp",
             "*.log", "Logs\\", "Chat Logs.txt", "Screenshots\\",
             "*.ini",             // each player's own settings (Zircon.ini, Launcher.ini): sending one would reset them every update
-            "Version.bin", "PList.Bin", "Patch\\", FileName,
+            "Version.bin", "Version-*.bin", "PList.Bin", "Patch\\", FileName,
             "Thumbs.db", ".DS_Store",
+            "HD\\",              // P8-6: HD art (Data\HD, Data\Classic145\HD) is only in the optional packs (--build-pack)
         };
+
+        /// <summary>The defaults for an optional pack (<see cref="PatchBuilder.Build(string, string, IProgress{string}, bool)"/> with pack): HD folders are its content.</summary>
+        public static readonly string[] PackDefaults = Defaults.Where(r => r != "HD\\").ToArray();
 
         private readonly List<(Regex Pattern, bool Keep)> _rules = new();
 
@@ -70,10 +74,11 @@ namespace Library
         }
 
         /// <summary>The defaults, then the client folder's PatchIgnore.txt when there is one.</summary>
-        public static PatchIgnore For(string clientFolder)
+        public static PatchIgnore For(string clientFolder, bool pack = false)
         {
             string file = Path.Combine(clientFolder, FileName);
-            return new PatchIgnore(File.Exists(file) ? Defaults.Concat(File.ReadAllLines(file)) : Defaults);
+            string[] defaults = pack ? PackDefaults : Defaults;
+            return new PatchIgnore(File.Exists(file) ? defaults.Concat(File.ReadAllLines(file)) : defaults);
         }
 
         /// <summary>True when the file (name inside the client folder, backslashes) is not sent.</summary>
@@ -89,6 +94,13 @@ namespace Library
     public static class PatchBuilder
     {
         public const string ListFileName = "PList.Bin";
+
+        /// <summary>
+        /// P8-6: optional packs the player chooses in the launcher, each a patch of its own in the patch site's
+        /// <c>packs/&lt;name&gt;/</c>: <c>hd-ui</c> the interface's HD art, <c>hd-world</c> the world's (characters, skills...).
+        /// </summary>
+        public const string PacksFolder = "packs";
+        public static readonly string[] OptionalPacks = { "hd-ui", "hd-world" };
 
         /// <summary>The name of a file's compressed copy on the patch site (as the Launcher asks for it).</summary>
         public static string WebName(string fileName) => fileName.Replace("\\", "-") + ".gz";
@@ -143,10 +155,10 @@ namespace Library
         public static Dictionary<string, string> Sources(string clientFolder) => Sources(clientFolder, null);
 
         /// <summary>The same; the files <see cref="PatchIgnore"/> leaves out go to <paramref name="ignored"/>.</summary>
-        public static Dictionary<string, string> Sources(string clientFolder, List<string> ignored)
+        public static Dictionary<string, string> Sources(string clientFolder, List<string> ignored, bool pack = false)
         {
             string root = Path.GetFullPath(clientFolder);
-            PatchIgnore ignore = PatchIgnore.For(root);
+            PatchIgnore ignore = PatchIgnore.For(root, pack);
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
             {
@@ -205,13 +217,16 @@ namespace Library
         /// changed since the output folder's own list (or whose .gz is missing), then writes the new list last, through a temporary
         /// file, so a Launcher never reads a list whose files are not there yet.
         /// </summary>
-        public static Result Build(string clientFolder, string outputFolder, IProgress<string> progress = null)
+        public static Result Build(string clientFolder, string outputFolder, IProgress<string> progress = null) => Build(clientFolder, outputFolder, progress, false);
+
+        /// <summary>The same; <paramref name="pack"/>: an optional pack's folder (laid out like the client), whose HD folders are sent.</summary>
+        public static Result Build(string clientFolder, string outputFolder, IProgress<string> progress, bool pack)
         {
             if (!Directory.Exists(clientFolder)) throw new DirectoryNotFoundException($"Client folder not found: {clientFolder}");
             string root = Path.GetFullPath(clientFolder), output = Path.GetFullPath(outputFolder);
             if (IsInside(output, root)) throw new ArgumentException("The output folder must not be inside the client folder.");
             var ignored = new List<string>();
-            Result result = Build(Sources(root, ignored), output, progress);
+            Result result = Build(Sources(root, ignored, pack), output, progress);
             result.Ignored.AddRange(ignored);
             return result;
         }

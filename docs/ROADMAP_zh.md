@@ -22,7 +22,7 @@
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
 | T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 875，其中 472 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
-| T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 48）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
+| T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 58）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
 | T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 108）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
@@ -669,8 +669,10 @@
 - [x] **P8-2 高清图库**（2026-12-27）：`zl`（整库）、`wil`（1.45 的库转 `.Zl`，可同时放大）、`data`（客户端 `Data` 里的界面库全部做到 `Data/HD/`，做过的跳过）。`MirLibrary.ReadPixels` 不用渲染器就能读出任何版本 `.Zl` 的像素。写出的库客户端原样能读（已读回对比）。
 - [~] **P8-3 客户端画高清图**（2026-12-27 代码完成，等你实测）：设置 → 图形 →「界面图片：普通 / 高清」（默认高清；没装高清包时和普通一样）。启动时每个图库找 `Data/HD/同名.Zl`（分支的 `ForkX.Zl` 也找）。画图时换成高清贴图，位置、大小、鼠标点中都按原图算；**只在画面实际放大到 1.75 倍以上时才用高清图**（4K 全屏、界面缩放 2 倍等），否则 4 倍图缩回原大小只会丢细节；高清贴图用平滑采样画。渲染器记住每张贴图的倍数，所有画图入口统一换算贴图坐标，所以界面代码一行没改。T-WIN 新增 4 项（Vulkan 实画截屏）：高清图画在原图的位置和大小、关掉画原图、按变换放大画、界面缩放 2 倍画。D3D11 走同一段换算代码，没有截屏接口，等你实测。
 - [x] **P8-4 跑界面高清包**（2026-12-27）：客户端 17 个界面库 4 倍，显卡共约 25 分钟，4.1 GB（最大 Interface1c 1.9 GB）；1.45 主题 4 个库 4 倍，约 2 分钟，393 MB。抽查主栏和物品图标：原图放大有锯齿和像素块，高清版边缘平滑、圆角清楚。放在测试目录 `ZirconTestData\hd-pack\Data\`（`HD\` 和 `Classic145\HD\`），没有动你的客户端；装法：把这个 `Data` 合并进客户端的 `Data`。
-- [-] ~~P8-5 人物、怪物、地图、特效~~（你 2026-12-27 定：只做界面）
-- [ ] **P8-6 做成补丁**：高清包走现有的补丁下载，玩家可选下不下。
+- [~] **P8-5 人物、技能等游戏画面高清**（你 2026-12-27 先定只做界面，后来又要做，「做成补丁包就行」）：`UpscaleArt data --world` 跑客户端里所有非界面的库（2 倍），顺序是人物（含头发、武器）→ 技能 → 怪物、NPC、坐骑 → 怪物技能、装备光效 → 地图和其他，做成可选的「人物、技能等高清」包（`hd-world`）。工具改成每张图放大完马上压缩，内存只留压缩后的数据，最大的怪物库也放得下（这台机器 28.8 GB 内存）。显卡要跑好几个小时，正在后台跑。
+- [x] **P8-6 做成补丁**（2026-12-27）：两个可选包，各自是一个独立的补丁，放在补丁站的 `packs/hd-ui/`（界面高清，含 1.45 的高清图）和 `packs/hd-world/`（人物、技能等高清）。
+  - 做包：`ServerCore --build-pack <包的文件夹> <补丁输出文件夹> <hd-ui|hd-world>`，包的文件夹和客户端一样摆（`Data\HD\…`、`Data\Classic145\HD\…`）。游戏本体的补丁默认不带任何 `HD\` 文件夹，免得高清图被强制下载。服务器的 `/patch/packs/<名字>/` 提供下载。
+  - 启动器：窗口里多一行「高清包：☐ 界面高清 ☐ 人物、技能等高清」（默认都不勾），存在 `Launcher.ini` 的 `[Packs]`；点「检查更新」时先更新游戏，再下载勾上的包、删掉取消的包。每个包有自己的已安装清单（`Version-hd-ui.bin` 等），所以游戏更新（包括「修复」）不会删高清图，删包也只删它自己的文件。命令行 `Launcher --update` 一样。
 
 ## 风险与待决事项
 
@@ -782,6 +784,7 @@
 | 2026-12-23 | P3-1、P3-6 | Avalonia 跨平台启动器（只更新，HTTP 补丁），更新逻辑 `LibraryCore/PatchUpdater.cs`，删除 `Patcher`；清掉 DevExpress 残留 | T-PATCH：30（新增 20 项：空目录下载全部文件、进度按压缩字节、Version.bin 和临时文件、清单不走缓存、已是最新只下清单、删掉的文件重下、手改的文件修复才重下、新补丁只下变化的、损坏的下载不替换并下次重试、修复全部重算、正在使用的文件改名替换并下次清理、跳出目录的路径拒绝、站点没有清单报错；`Launcher --update` 走本机 HTTP 下载、`--repair`、没有清单退出 1、`--host` 只收 http/https、参数错误退出 2）；人工：窗口用 `--folder` 和本机空端口打开，中文界面、错误显示正常（截图核对）；sln 0 错误；T-PLUGIN 15、T-CDATA 29、T-MIRDB 10、T-MAP 14。注意：第一次跑测试时启动器没读到测试目录的 Launcher.ini，用默认的上游补丁站开始下载，已中止并删除下载的文件；现在 `--folder` 会读该目录的 Launcher.ini，测试都带 `--host`，并且 2 分钟超时就结束进程 |
 | 2026-12-23 | P4-8（部分）、整理 | 启动器支持 Mac/Linux：各系统的补丁站、app 包外的客户端目录、新程序文件的可执行权限、启动 Zircon.app；勾掉已完成的 P1-23、P1-24（列出仍需重启的）、P2-4 | T-PATCH：32（新增：像程序的新文件判定、macOS app 里的客户端目录）；`dotnet publish` osx-arm64 / osx-x64 / linux-x64 成功（各有 apphost 和原生库）；Mac 实机待测 |
 | 2026-12-23 | P4-1（代码） | 客户端平台抽象层 `Client/Platform`：自有输入类型（数值同 WinForms）、窗口接口、文字排版标志、游戏循环计时器；文本框事件改走 DXTextBox 自己的事件 | T-PLAT：19（新增：按键/鼠标/排版枚举逐值一致、所有按键×修饰键的事件属性一致、Handled/SuppressKeyPress/KeyChar 回写、已处理状态保留、鼠标事件、Tab 预览键、光标映射、计时器 6 项、滚轮步长）；LabelRenderingChecks 像素对比通过；客户端 0 错误、警告不变；真实窗口待你实测 |
+| 2026-12-27 | P8-6 高清图做成可选补丁包；P8-5 游戏画面高清开跑 | 补丁生成器和启动器支持可选包（见 P8-6）；`ServerCore --build-pack`；服务器 `/patch/packs/`；启动器窗口加两个勾选；放大工具每张图边放大边压缩、`--world` 批量做游戏画面 | T-PATCH **58**（+10：游戏补丁不带 HD 文件夹、`--build-pack` 写出包、不认识的包名拒绝、只装游戏没有高清、装包、游戏更新和修复不动包、包更新只下改动、取消只删包自己的、启动器命令行勾上下载/取消删除）；改过的工具重跑旧库结果一致（NPCface 逐字节相同，GameInter1 只差显卡计算误差 62 字节）；Launcher、ServerCore 0 错误 |
 | 2026-12-27 | P8-4 界面高清包生成 | `UpscaleArt data`（加 `--out` 写到别处）跑完客户端全部界面库，`wil` 模式跑完 1.45 的 4 个库；抽图对比原图和高清版 | 21 个库全部生成无错；读回尺寸都是原图 4 倍、位置偏移跟着放大；肉眼对比清晰度明显提高。只生成数据，没有改代码 |
 | 2026-12-27 | P7 主栏审查修正 | 独立审查找出的都修了：切换主题后，站在主栏上沿的窗口（腰带、聊天、聊天分页、菜单）跟着主栏上下移；任何压住主栏实心部分的窗口抬上去（读入旧位置后也检查）；1.45 主栏也显示新邮件/任务提示（挂到 1.45 的邮件、任务按钮上）和攻击/宠物模式（左端右边一行字）；两层都开子控件缓存（原来的缓存性能不丢）；没装 1.45 图时「界面风格」灰掉；按钮和血/经验/负重的提示随时刷新 | T-WIN **60**（+2：提示图标跟着主题走、窗口跟主栏移动/不压主栏）；T-PLAT 108；T-BUILD 0 错误（含 Mac/Linux 版） |
 | 2026-12-27 | 阶段 7：界面风格切换 + 1.45 主栏（P7-1 第一步、P7-2、P7-3 主栏） | 设置里加「界面风格」；主栏原有控件放进一层，切到 1.45 时换成 1.45 主栏那一层；1.45 的 4 个界面库转好并登记；`GetKeyBindLabel` 在按键表没读入时不再出错 | T-WIN **58**（+5：默认主栏、切到 1.45 后 800×134 和 12 个按钮带提示、中间能点穿两端挡住、实画截屏两端有图中间透明、切回默认）；T-PLAT 108；T-PORT 20；T-BUILD 0 错误（含 Mac/Linux 版）。等你进游戏看 |

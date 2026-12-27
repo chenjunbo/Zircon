@@ -49,6 +49,34 @@ namespace Library
     {
         public const string VersionFileName = "Version.bin", PatchFolderName = "Patch";
 
+        /// <summary>P8-6: the optional pack this updater installs (<see cref="PatchBuilder.OptionalPacks"/>), or null for the game itself.
+        /// A pack keeps its own list of installed files, so the game's update never removes a pack's files and the other way round.</summary>
+        public string Pack { get; init; }
+        public string InstalledListName => Pack == null ? VersionFileName : $"Version-{Pack}.bin";
+
+        /// <summary>A pack's patch site under the game's (packs are the same on every system).</summary>
+        public static string PackHost(string host, string pack) => (host.EndsWith("/") ? host : host + "/") + PatchBuilder.PacksFolder + "/" + pack + "/";
+
+        public static bool PackInstalled(string clientFolder, string pack) => File.Exists(Path.Combine(clientFolder, $"Version-{pack}.bin"));
+
+        /// <summary>Removes what this pack installed (only the files its own list names) and its list. Returns how many files went.</summary>
+        public int RemovePack()
+        {
+            if (Pack == null) throw new InvalidOperationException("Not a pack.");
+            string list = Path.Combine(ClientFolder, InstalledListName);
+            List<PatchFile> installed = PatchBuilder.ReadList(list);
+            int removed = 0;
+            foreach (PatchFile file in installed ?? new List<PatchFile>())
+            {
+                string local = LocalPath(file.FileName);
+                if (local == null || !File.Exists(local)) continue;
+                try { File.Delete(local); removed++; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // in use (the game is running): left
+            }
+            if (File.Exists(list)) File.Delete(list);
+            return removed;
+        }
+
         /// <summary>The client folder (where the game files go).</summary>
         public string ClientFolder { get; init; }
         /// <summary>The patch site, ending with '/', e.g. <c>https://example.com/patch/</c> or a ServerCore's <c>/patch/</c>.</summary>
@@ -113,7 +141,7 @@ namespace Library
             _done = 0; _total = 0;
             using HttpClient client = NewClient();
 
-            Report("Downloading the patch list");
+            Report(Pack == null ? "Downloading the patch list" : $"Downloading the patch list of {Pack}");
             List<PatchFile> live;
             try
             {
@@ -128,7 +156,7 @@ namespace Library
             }
 
             // What earlier updates installed (also when repairing: it says which files are the patch's to remove).
-            List<PatchFile> installed = PatchBuilder.ReadList(Path.Combine(ClientFolder, VersionFileName));
+            List<PatchFile> installed = PatchBuilder.ReadList(Path.Combine(ClientFolder, InstalledListName));
             List<PatchFile> current = repair ? null : installed;
             var result = new PatchUpdateResult { Ok = true, Checked = live.Count };
             var todo = new List<PatchFile>();
@@ -256,7 +284,7 @@ namespace Library
 
             try
             {
-                using (var fs = File.Create(Path.Combine(ClientFolder, VersionFileName)))
+                using (var fs = File.Create(Path.Combine(ClientFolder, InstalledListName)))
                     PatchBuilder.WriteList(fs, live);
                 if (Directory.Exists(patchFolder)) Directory.Delete(patchFolder, true);
             }

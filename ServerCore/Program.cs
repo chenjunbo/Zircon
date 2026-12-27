@@ -20,6 +20,14 @@ namespace Server
                 if (args.Length < 3) { Console.Error.WriteLine("Usage: ServerCore --build-patch <clean client folder> <output folder>"); return 2; }
                 return BuildPatch(args[1], args[2]);
             }
+            // P8-6: ServerCore --build-pack <pack folder> <patch output folder> <hd-ui|hd-world>: an optional pack, written to
+            // <patch output>/packs/<name>/. The pack folder is laid out like the client (Data\HD\..., Data\Classic145\HD\...).
+            if (args.Length >= 1 && args[0] == "--build-pack")
+            {
+                if (args.Length < 4 || !PatchBuilder.OptionalPacks.Contains(args[3]))
+                { Console.Error.WriteLine("Usage: ServerCore --build-pack <pack folder> <patch output folder> <" + string.Join("|", PatchBuilder.OptionalPacks) + ">"); return 2; }
+                return BuildPatch(args[1], System.IO.Path.Combine(PathUtil.Native(args[2]), PatchBuilder.PacksFolder, args[3]), pack: true);
+            }
 
             // The compiled-in default is public; the web admin refuses master logins while it is still in use.
             AdminAuth.DefaultMasterPassword = Config.MasterPassword;
@@ -114,14 +122,14 @@ namespace Server
             return result.Failed.Count == 0 && result.Maps > 0 ? 0 : 1;
         }
 
-        private static int BuildPatch(string client, string output)
+        private static int BuildPatch(string client, string output, bool pack = false)
         {
             client = PathUtil.Native(client); output = PathUtil.Native(output);
             if (!System.IO.Directory.Exists(client)) { Console.Error.WriteLine($"Folder not found: {client}"); return 2; }
             Console.WriteLine($"Building patch: {client} -> {output}");
             try
             {
-                var result = PatchBuilder.Build(client, output);
+                var result = PatchBuilder.Build(client, output, null, pack);
                 foreach (string name in result.Changed) Console.WriteLine("  + " + name);
                 foreach (string name in result.Removed) Console.WriteLine("  - " + name + " (no longer in the client folder; launchers delete it)");
                 foreach (string name in result.Ignored) Console.WriteLine("  x " + name + " (not sent: PatchIgnore)");

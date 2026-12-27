@@ -88,6 +88,7 @@ try
 
     await LauncherChecks();
     IgnoreChecks();
+    await PackChecks(serverCore);
 }
 finally
 {
@@ -119,6 +120,64 @@ void IgnoreChecks()
     var rules = new PatchIgnore(new[] { "a/b/", "*.x", "!keep.x", "c?.txt" });
     Check(rules.Ignores("a\\b\\c.Zl") && !rules.Ignores("z\\a\\b\\c.Zl") && rules.Ignores("q\\w.X") && !rules.Ignores("keep.x") && rules.Ignores("c1.txt") && !rules.Ignores("c12.txt"),
           "rules: a folder path from the client folder, a name in any folder (any case), ! sends it after all, ? one character");
+}
+
+// P8-6: optional packs (HD art): built apart from the game's patch, installed and removed on their own.
+async Task PackChecks(string serverCore)
+{
+    string src = Path.Combine(work, "psrc"), hd = Path.Combine(work, "phd"), site = Path.Combine(work, "psite"), game = Path.Combine(work, "pgame");
+    void Write(string root, string rel, string text) { string f = Path.Combine(root, rel.Replace('\\', Path.DirectorySeparatorChar)); Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllText(f, text); }
+    Write(src, "Zircon.exe", "game");
+    Write(src, @"Data\Interface.Zl", "interface");
+    Write(src, @"Data\HD\Interface.Zl", "an HD copy left in the server's client folder");
+    Write(src, @"Data\Classic145\GameInter.Zl", "1.45 bar");
+    Write(src, @"Data\Classic145\HD\GameInter.Zl", "1.45 bar HD");
+    Write(hd, @"Data\HD\Interface.Zl", "interface HD");
+    Write(hd, @"Data\Classic145\HD\GameInter.Zl", "1.45 bar HD");
+
+    var game1 = PatchBuilder.Build(src, site);
+    var names = PatchBuilder.ReadList(Path.Combine(site, "PList.Bin")).Select(f => f.FileName).OrderBy(n => n).ToList();
+    Check(names.SequenceEqual(new[] { @"Data\Classic145\GameInter.Zl", @"Data\Interface.Zl", "Zircon.exe" }) && game1.Ignored.Count(n => n.Contains(@"\HD\")) == 2,
+          $"the game's patch leaves the HD folders out (they are the optional packs) ({string.Join(", ", names)})");
+
+    string packSite = Path.Combine(site, PatchBuilder.PacksFolder, "hd-ui");
+    using (var p = Process.Start(new ProcessStartInfo("dotnet", $"\"{serverCore}\" --build-pack \"{hd}\" \"{site}\" hd-ui") { RedirectStandardOutput = true, RedirectStandardError = true })!)
+    {
+        string text = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        var pack = PatchBuilder.ReadList(Path.Combine(packSite, "PList.Bin"))?.Select(f => f.FileName).OrderBy(n => n).ToList();
+        Check(p.ExitCode == 0 && pack != null && pack.SequenceEqual(new[] { @"Data\Classic145\HD\GameInter.Zl", @"Data\HD\Interface.Zl" }),
+              $"ServerCore --build-pack writes the pack to packs/hd-ui/ with its HD files (exit {p.ExitCode}; {(pack == null ? text.Trim() : string.Join(", ", pack))})");
+    }
+    using (var p = Process.Start(new ProcessStartInfo("dotnet", $"\"{serverCore}\" --build-pack \"{hd}\" \"{site}\" nonsense") { RedirectStandardOutput = true, RedirectStandardError = true })!)
+    {
+        p.WaitForExit();
+        Check(p.ExitCode == 2 && !Directory.Exists(Path.Combine(site, PatchBuilder.PacksFolder, "nonsense")), "--build-pack refuses a pack name it does not know");
+    }
+
+    Directory.CreateDirectory(game);
+    var handler = new FolderHandler(site, new List<string>());
+    PatchUpdater Game() => new PatchUpdater { ClientFolder = game, Host = "http://patch.test/files/", Handler = handler };
+    PatchUpdater Pack() => new PatchUpdater { ClientFolder = game, Host = PatchUpdater.PackHost("http://patch.test/files/", "hd-ui"), Pack = "hd-ui", Handler = handler };
+    string Read(string rel) { string f = Path.Combine(game, rel.Replace('\\', Path.DirectorySeparatorChar)); return File.Exists(f) ? File.ReadAllText(f) : null; }
+
+    var r = await Game().RunAsync(false);
+    Check(r.Ok && Read(@"Data\Interface.Zl") == "interface" && Read(@"Data\HD\Interface.Zl") == null && !PatchUpdater.PackInstalled(game, "hd-ui"),
+          "the game's update alone: no HD files");
+    r = await Pack().RunAsync(false);
+    Check(r.Ok && r.Updated.Count == 2 && Read(@"Data\HD\Interface.Zl") == "interface HD" && Read(@"Data\Classic145\HD\GameInter.Zl") == "1.45 bar HD"
+          && PatchUpdater.PackInstalled(game, "hd-ui") && File.Exists(Path.Combine(game, "Version.bin")),
+          $"the pack installs its files and keeps its own list next to the game's ({r.Updated.Count} updated, {r.Error})");
+    r = await Game().RunAsync(true);
+    Check(r.Ok && r.Removed.Count == 0 && Read(@"Data\HD\Interface.Zl") == "interface HD", "the game's update (even a repair) leaves the pack's files alone");
+    Write(hd, @"Data\HD\Interface.Zl", "interface HD v2");
+    PatchBuilder.Build(hd, packSite, null, pack: true);
+    r = await Pack().RunAsync(false);
+    Check(r.Ok && r.Updated.SequenceEqual(new[] { @"Data\HD\Interface.Zl" }) && Read(@"Data\HD\Interface.Zl") == "interface HD v2", "a new pack updates only what changed");
+    int removed = Pack().RemovePack();
+    Check(removed == 2 && Read(@"Data\HD\Interface.Zl") == null && Read(@"Data\Classic145\HD\GameInter.Zl") == null && !PatchUpdater.PackInstalled(game, "hd-ui")
+          && Read(@"Data\Interface.Zl") == "interface" && Read(@"Data\Classic145\GameInter.Zl") == "1.45 bar" && Read("Zircon.exe") == "game",
+          $"unticking the pack removes only its files ({removed}); the game's stay");
 }
 
 // P3-1: the new launcher's update (LibraryCore/PatchUpdater) against a patch the builder made.
@@ -317,6 +376,21 @@ async Task LauncherChecks()
     Check(c1 == 0 && t1.Contains("updated 3") && File.ReadAllText(Path.Combine(cliGame, "Zircon.exe")) == "game v2", $"Launcher --update downloads the client over HTTP (exit {c1}; {t1.Trim().Split('\n').Last()})");
     var (c2, t2) = Launch($"--update --repair --folder \"{cliGame}\" --host http://localhost:{port}/p/");
     Check(c2 == 0 && t2.Contains("updated 0"), $"Launcher --update --repair finds nothing to do (exit {c2})");
+    // P8-6: a ticked pack is downloaded after the game, an unticked one removed.
+    string packHd = Path.Combine(work, "lpackhd");
+    Directory.CreateDirectory(Path.Combine(packHd, "Data", "HD"));
+    File.WriteAllText(Path.Combine(packHd, "Data", "HD", "Big.Zl"), "big HD");
+    PatchBuilder.Build(packHd, Path.Combine(site, PatchBuilder.PacksFolder, "hd-world"), null, pack: true);
+    string hdFile = Path.Combine(cliGame, "Data", "HD", "Big.Zl");
+    File.WriteAllText(Path.Combine(cliGame, "Launcher.ini"), $"[Patcher]\r\nHost=http://localhost:{port}/p/\r\n[Packs]\r\nHdWorld=True\r\n");
+    var (p5, pt5) = Launch($"--update --folder \"{cliGame}\"");
+    Check(p5 == 0 && File.Exists(hdFile) && File.ReadAllText(hdFile) == "big HD" && File.Exists(Path.Combine(cliGame, "Version-hd-world.bin")),
+          $"Launcher --update with the world HD pack ticked downloads it after the game (exit {p5}; {pt5.Trim().Split('\n').Last()})");
+    File.WriteAllText(Path.Combine(cliGame, "Launcher.ini"), $"[Patcher]\r\nHost=http://localhost:{port}/p/\r\n[Packs]\r\nHdWorld=False\r\n");
+    var (p6, _) = Launch($"--update --folder \"{cliGame}\"");
+    Check(p6 == 0 && !File.Exists(hdFile) && !File.Exists(Path.Combine(cliGame, "Version-hd-world.bin")) && File.ReadAllText(Path.Combine(cliGame, "Zircon.exe")) == "game v2",
+          $"unticked, the next update removes the pack and keeps the game (exit {p6})");
+    File.WriteAllText(Path.Combine(cliGame, "Launcher.ini"), $"[Patcher]\r\nHost=http://localhost:{port}/p/\r\n");
     File.WriteAllText(Path.Combine(cliGame, "Launcher.ini"), $"[Patcher]\r\nHost=http://localhost:{port}/none/\r\n");
     var (c3, _) = Launch($"--update --folder \"{cliGame}\" --host http://localhost:{port}/none/");
     var (c5, _) = Launch($"--update --folder \"{cliGame}\" --host ftp://example.invalid/");

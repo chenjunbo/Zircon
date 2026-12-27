@@ -26,7 +26,7 @@ namespace Launcher
         public MainWindow()
         {
             Title = Text.Title;
-            Width = 620; Height = 380; CanResize = false;
+            Width = 620; Height = 410; CanResize = false;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             try { Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Launcher/Zircon.ico"))); } catch { }
 
@@ -39,7 +39,7 @@ namespace Launcher
             }
             catch { }
 
-            var grid = new Grid { Margin = new Thickness(16, 12), ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto") };
+            var grid = new Grid { Margin = new Thickness(16, 12), ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*,Auto") };
             void Row(int r, string label, TextBlock value)
             {
                 var l = new TextBlock { Text = label, Margin = new Thickness(0, 2, 10, 2), Foreground = Brushes.Gray };
@@ -53,6 +53,19 @@ namespace Launcher
             Grid.SetRow(_bar, 3); Grid.SetColumnSpan(_bar, 2); _bar.Margin = new Thickness(0, 8);
             grid.Children.Add(_bar);
 
+            // P8-6: optional HD packs, applied (downloaded or removed) at the next update.
+            var packs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+            var hdUi = new CheckBox { Content = Text.HdInterface, IsChecked = Config.HdInterface };
+            var hdWorld = new CheckBox { Content = Text.HdWorld, IsChecked = Config.HdWorld };
+            hdUi.IsCheckedChanged += (_, _) => { Config.HdInterface = hdUi.IsChecked == true; _status.Text = Text.PacksChanged; };
+            hdWorld.IsCheckedChanged += (_, _) => { Config.HdWorld = hdWorld.IsChecked == true; _status.Text = Text.PacksChanged; };
+            packs.Children.Add(hdUi);
+            packs.Children.Add(hdWorld);
+            var packsLabel = new TextBlock { Text = Text.Packs, Margin = new Thickness(0, 6, 10, 2), Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetRow(packsLabel, 4); Grid.SetRow(packs, 4); Grid.SetColumn(packs, 1);
+            grid.Children.Add(packsLabel);
+            grid.Children.Add(packs);
+
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
             if (!string.IsNullOrWhiteSpace(Config.PatchNotesUrl))
             {
@@ -63,7 +76,7 @@ namespace Launcher
             buttons.Children.Add(_check);
             buttons.Children.Add(_repair);
             buttons.Children.Add(_start);
-            Grid.SetRow(buttons, 5); Grid.SetColumnSpan(buttons, 2);
+            Grid.SetRow(buttons, 6); Grid.SetColumnSpan(buttons, 2);
             grid.Children.Add(buttons);
             root.Children.Add(grid);
             Content = root;
@@ -85,7 +98,11 @@ namespace Launcher
             var updater = Program.NewUpdater();
             updater.Progress += p => Dispatcher.UIThread.Post(() => Show(p));
             PatchUpdateResult r;
-            try { r = await updater.RunAsync(repair); }
+            try
+            {
+                r = await updater.RunAsync(repair);
+                if (r.Ok) await Program.UpdatePacks(r, repair, p => Dispatcher.UIThread.Post(() => Show(p)));
+            }
             catch (Exception ex) { r = new PatchUpdateResult { Ok = false, Error = ex.Message }; LauncherLog.Write("Update error: " + ex); }
             LauncherLog.Write(r.Ok ? $"Update: checked {r.Checked}, updated {r.Updated.Count}, removed {r.Removed.Count}{(r.RemovalSkipped != null ? " (" + r.RemovalSkipped + ")" : "")}, failed {r.Failed.Count}{(r.Failed.Count > 0 ? ": " + string.Join("; ", r.Failed.Take(5)) : "")}" : "Update failed: " + r.Error);
             _running = false;
