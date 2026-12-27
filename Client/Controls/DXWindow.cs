@@ -274,6 +274,8 @@ namespace Client.Controls
                 HintPosition = HintPosition.TopLeft
             };
             CloseButton.MouseClick += (o, e) => Visible = false;
+            _closeHover = CloseButton.HoverIndex;
+            _closePressed = CloseButton.PressedIndex;
 
             TitleLabel = new DXWindowTitleLabel
             {
@@ -281,6 +283,7 @@ namespace Client.Controls
                 Parent = this,
                 Visible = HasTitle,
             };
+            ApplyClassicCloseButton();
         }
 
         #region Methods
@@ -332,7 +335,9 @@ namespace Client.Controls
         private void UpdateLocations()
         {
             if (CloseButton != null)
-                CloseButton.Location = new Point(DisplayArea.Width - CloseButton.Size.Width - 3, 3);
+                CloseButton.Location = CloseButton.LibraryFile == LibraryFile.Classic145GameInter
+                    ? new Point(DisplayArea.Width - CloseButton.Size.Width - 8, 6)
+                    : new Point(DisplayArea.Width - CloseButton.Size.Width - 3, 3);
 
         }
 
@@ -471,7 +476,7 @@ namespace Client.Controls
         }
         protected void DrawWindow()
         {
-            if (InterfaceLibrary == null) return;
+            if (InterfaceLibrary == null && !ClassicFrameAvailable) return;
 
             if (!WindowValid)
             {
@@ -509,8 +514,84 @@ namespace Client.Controls
             RenderingPipelineManager.SetOpacity(oldOpacity);
         }
 
+        /// <summary>P7: redraw every window's frame (the interface style changed).</summary>
+        public static void InvalidateFrames()
+        {
+            foreach (DXWindow window in Windows)
+            {
+                window.WindowValid = false;
+                window.ApplyClassicCloseButton();
+            }
+        }
+
+        private int _closeHover, _closePressed;
+
+        /// <summary>P7: under the classic style the close button is the 1.45 round one (GameInter 1211, pressed 1212).</summary>
+        private void ApplyClassicCloseButton()
+        {
+            if (CloseButton == null || CloseButton.IsDisposed) return;
+            bool classic = ClassicFrameAvailable;
+            if (classic && CloseButton.LibraryFile != LibraryFile.Classic145GameInter && CloseButton.LibraryFile != LibraryFile.Interface) return; // a window's own close art
+            if (!classic && CloseButton.LibraryFile != LibraryFile.Classic145GameInter) return;
+            CloseButton.LibraryFile = classic ? LibraryFile.Classic145GameInter : LibraryFile.Interface;
+            CloseButton.Index = classic ? 1211 : 15;
+            CloseButton.HoverIndex = classic ? 1211 : _closeHover;
+            CloseButton.PressedIndex = classic ? 1212 : _closePressed;
+            CloseButton.Location = new Point(DisplayArea.Width - CloseButton.Size.Width - (classic ? 8 : 3), classic ? 6 : 3);
+        }
+
+        /// <summary>The 1.45 window art (GameInter 1248: stone edges, gold corners, wood inside) the classic style frames windows with.</summary>
+        public const int ClassicFrameIndex = 1248;
+        private const int ClassicFrameSlice = 40;
+
+        /// <summary>
+        /// P7: under the classic 1.45 style a window is framed with 1.45 art, cut into nine parts (corners kept, edges and the
+        /// wood inside repeated), so a window of any size gets it. False when the style is Zircon or the 1.45 art is missing.
+        /// </summary>
+        private bool DrawClassicEdges()
+        {
+            if (Config.UITheme != 1 || !CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library)) return false;
+            if (!library.TryGetTexture(ClassicFrameIndex, ImageType.Image, out MirImage image, out RenderTexture texture, out Rectangle? source)) return false;
+            Rectangle full = source ?? new Rectangle(0, 0, image.Width, image.Height);
+            int W = image.Width, H = image.Height, w = Size.Width, h = Size.Height;
+            int c = ClassicFrameSlice, cw = Math.Min(c, w / 2), ch = Math.Min(c, h / 2);
+            int midW = W - 2 * c, midH = H - 2 * c;
+            if (midW <= 0 || midH <= 0) return false;
+
+            void Part(int sx, int sy, int sw, int sh, int dx, int dy)
+            {
+                if (sw <= 0 || sh <= 0) return;
+                RenderingPipelineManager.DrawTexture(texture, new Rectangle(full.X + sx, full.Y + sy, sw, sh), new RectangleF(dx, dy, sw, sh), Color.White);
+            }
+
+            for (int y = ch; y < h - ch; y += midH)
+                for (int x = cw; x < w - cw; x += midW)
+                    Part(c, c, Math.Min(midW, w - cw - x), Math.Min(midH, h - ch - y), x, y);
+            for (int x = cw; x < w - cw; x += midW)
+            {
+                int n = Math.Min(midW, w - cw - x);
+                Part(c, 0, n, ch, x, 0);
+                Part(c, H - ch, n, ch, x, h - ch);
+            }
+            for (int y = ch; y < h - ch; y += midH)
+            {
+                int n = Math.Min(midH, h - ch - y);
+                Part(0, c, cw, n, 0, y);
+                Part(W - cw, c, cw, n, w - cw, y);
+            }
+            Part(0, 0, cw, ch, 0, 0);
+            Part(W - cw, 0, cw, ch, w - cw, 0);
+            Part(0, H - ch, cw, ch, 0, h - ch);
+            Part(W - cw, H - ch, cw, ch, w - cw, h - ch);
+            return true;
+        }
+
+        private static bool ClassicFrameAvailable => Config.UITheme == 1 && CEnvir.LibraryList.ContainsKey(LibraryFile.Classic145GameInter);
+
         private void DrawEdges()
         {
+            if (DrawClassicEdges() || InterfaceLibrary == null) return;
+
             Size s;
 
             if (HasTopBorder)

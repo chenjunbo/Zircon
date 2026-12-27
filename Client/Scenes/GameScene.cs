@@ -540,6 +540,7 @@ namespace Client.Scenes
 
             LoadChatTabs();
             KeepWindowsAboveMainPanel();
+            MainPanel?.DockClassicChat();
             ClampUIControls();
         }
 
@@ -981,6 +982,7 @@ namespace Client.Scenes
             ConsignmentBox.LoadSettings();
             CraftingRecipeBox.LoadSettings();
             KeepWindowsAboveMainPanel();
+            MainPanel?.DockClassicChat();
             ClampUIControls();
         }
 
@@ -1037,6 +1039,7 @@ namespace Client.Scenes
                 control.Location = FollowBar(new Rectangle(control.Location, control.Size), oldTop, shift);
             }
             KeepWindowsAboveMainPanel();
+            MainPanel.DockClassicChat();
         }
 
         /// <summary>A window standing on the bar's old top edge moves with it.</summary>
@@ -1047,10 +1050,16 @@ namespace Client.Scenes
         public static Point AboveBar(Rectangle window, Rectangle[] solid, int barTop) =>
             solid.Any(s => s.IntersectsWith(window)) ? new Point(window.X, Math.Max(0, barTop - window.Height)) : window.Location;
 
-        /// <summary>The solid parts of a bar: all of it, or the 1.45 bar's two ends (its middle is open).</summary>
-        public static Rectangle[] SolidParts(Rectangle bar, bool openMiddle) => openMiddle
-            ? [new Rectangle(bar.X, bar.Y, 178, bar.Height), new Rectangle(bar.X + 614, bar.Y, bar.Width - 614, bar.Height)]
-            : [bar];
+        /// <summary>
+        /// The solid parts of a bar: all of it, or the 1.45 bar's two ends (its middle is open). The 1.45 bar's chat box rises
+        /// above it (the bar is the bottom 134 of a taller panel); the ends start at the bar itself.
+        /// </summary>
+        public static Rectangle[] SolidParts(Rectangle bar, bool openMiddle)
+        {
+            if (!openMiddle) return [bar];
+            int top = Math.Max(0, bar.Height - 134);
+            return [new Rectangle(bar.X, bar.Y + top, 178, bar.Height - top), new Rectangle(bar.X + 614, bar.Y + top, bar.Width - 614, bar.Height - top)];
+        }
 
         private bool BarNeighbour(DXControl control, Size uiSize) =>
             control != MainPanel && control != MapControl && control.Size.Width < uiSize.Width && control.Size.Height < uiSize.Height;

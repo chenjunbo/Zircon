@@ -527,7 +527,47 @@ namespace Client.Scenes.Views
         private DXControl ZirconLayer, ClassicLayer;
         private static UserObject ClassicUser => GameScene.Game?.User;
         private DXLabel ClassicVitalsLabel, ClassicACLabel, ClassicDCLabel, ClassicModeLabel;
-        private DXControl ClassicMailButton, ClassicQuestButton;
+        private DXControl ClassicMailButton, ClassicQuestButton, ClassicChatFrame;
+        /// <summary>How far the 1.45 chat box rises above the bar (1161 is 152 high, the bar 134).</summary>
+        public const int ClassicChatRise = 18;
+
+        private DXControl _dockedChat;
+        private Rectangle? _chatBefore, _chatBoxBefore;
+
+        /// <summary>
+        /// 1.45: the chat log (the chat window showing local chat) sits in the chat box's black area and the typing bar just
+        /// above it, as in 1.45. Back on the Zircon bar they go back where they were.
+        /// </summary>
+        public void DockClassicChat()
+        {
+            GameScene game = GameScene.Game;
+            if (game == null) return;
+            bool classic = ClassicLayer?.Visible == true;
+            if (classic)
+            {
+                DXControl chat = (ChatTab.Tabs.FirstOrDefault(t => t.Panel?.LocalCheckBox.Checked == true) ?? ChatTab.Tabs.FirstOrDefault())?.CurrentTabControl;
+                if (chat != null)
+                {
+                    if (_dockedChat != chat) { _chatBefore = new Rectangle(chat.Location, chat.Size); _dockedChat = chat; }
+                    chat.Size = new Size(344, 82);
+                    chat.Location = new Point(Location.X + 172 + 6, Location.Y + 38);
+                }
+                if (game.ChatTextBox != null)
+                {
+                    _chatBoxBefore ??= new Rectangle(game.ChatTextBox.Location, game.ChatTextBox.Size);
+                    game.ChatTextBox.Location = new Point(Location.X + 172 + 6, Location.Y - game.ChatTextBox.Size.Height);
+                }
+                return;
+            }
+            if (_dockedChat != null && _chatBefore is Rectangle before && !_dockedChat.IsDisposed)
+            {
+                _dockedChat.Size = before.Size;
+                _dockedChat.Location = before.Location;
+            }
+            if (_chatBoxBefore is Rectangle box && game.ChatTextBox != null) game.ChatTextBox.Location = box.Location;
+            _dockedChat = null;
+            _chatBefore = _chatBoxBefore = null;
+        }
 
         /// <summary>The 1.45 interface libraries are installed (made from the player's own 1.45 client by Tools/UpscaleArt).</summary>
         /// <summary>The 1.45 libraries' files are there (cheap: does not read them).</summary>
@@ -543,7 +583,9 @@ namespace Client.Scenes.Views
             if (classic && ClassicLayer == null) CreateClassicLayer();
 
             LibraryFile = classic ? LibraryFile.Classic145GameInter : LibraryFile.GameInter;
-            Index = classic ? 1160 : 50;
+            // 1.45: the bar (800x134) with the chat box over its opening, 18 higher (drawn by the classic layer): 800x152.
+            Index = classic ? -1 : 50;
+            if (classic) Size = new Size(800, ClassicChatRise + 134);
             // The 1.45 bar is open in the middle (the game shows through): only its two ends take the mouse.
             PassThrough = classic;
 
@@ -557,16 +599,23 @@ namespace Client.Scenes.Views
             if (ClassicLayer != null)
             {
                 ClassicLayer.Visible = classic;
-                ClassicLayer.Size = Size;
+                ClassicChatFrame.Visible = classic;
             }
 
             GameScene.Game?.PlaceMainPanel();
+            DockClassicChat();
+            DXWindow.InvalidateFrames(); // windows draw the 1.45 frame or Zircon's
         }
 
         private void CreateClassicLayer()
         {
             CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library);
-            ClassicLayer = new DXControl { Parent = this, Size = Size, PassThrough = true, Visible = false, CacheChildControls = true };
+            ClassicLayer = new DXControl { Parent = this, Location = new Point(0, ClassicChatRise), Size = new Size(800, 134), PassThrough = true, Visible = false, CacheChildControls = true };
+            ClassicLayer.BeforeDraw += (o, e) =>
+            {
+                if (!library.TryGetTexture(1160, ImageType.Image, out MirImage bar, out var texture, out var source)) return;
+                PresentTexture(texture, source, this, new Rectangle(ClassicLayer.DisplayArea.Location, new Size(bar.Width, bar.Height)), Color.White, ClassicLayer);
+            };
 
             // The bar's two solid ends: clicks there must not walk the character.
             new DXControl { Parent = ClassicLayer, Location = new Point(0, 0), Size = new Size(178, 134) };
@@ -600,11 +649,22 @@ namespace Client.Scenes.Views
                 string.Format(CEnvir.Language.MainPanelBigMapButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.MapBigWindow)));
             ClassicButton(library, 1174, new Point(637, 74), CashShopButton);
 
+            // The chat box (GameInter 1161) over the bar's opening: the chat log goes into its black area (DockClassicChat).
+            ClassicChatFrame = new DXControl { Parent = this, Location = new Point(172, 0), Size = new Size(456, 152), PassThrough = true, Visible = false };
+            ClassicChatFrame.BeforeDraw += (o, e) =>
+            {
+                if (!library.TryGetTexture(1161, ImageType.Image, out MirImage frame, out var texture, out var source)) return;
+                PresentTexture(texture, source, this, new Rectangle(ClassicChatFrame.DisplayArea.Location, new Size(frame.Width, frame.Height)), Color.White, ClassicChatFrame);
+            };
+            // Its frame takes the mouse; its log (where the chat window sits) and its open right pane do not.
+            foreach (Rectangle solid in new[] { new Rectangle(0, 0, 456, 38), new Rectangle(0, 38, 6, 114), new Rectangle(350, 38, 6, 114), new Rectangle(438, 38, 18, 114), new Rectangle(0, 120, 356, 32), new Rectangle(356, 136, 82, 16) })
+                new DXControl { Parent = ClassicChatFrame, Location = solid.Location, Size = solid.Size };
+
             // Text fields: health and mana under the globe, defence and attack bottom right.
             ClassicVitalsLabel = ClassicText(new Rectangle(4, 106, 136, 16));
-            // Attack and pet mode: just right of the left end, on the bar's bottom line.
-            ClassicModeLabel = ClassicText(new Rectangle(182, 114, 260, 16));
-            ClassicModeLabel.DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.Left;
+            // Attack and pet mode: in the chat box's open right pane (one per line).
+            ClassicModeLabel = ClassicText(new Rectangle(528, 40, 82, 40));
+            ClassicModeLabel.DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak;
             ClassicModeLabel.ForeColour = Color.Cyan;
             ClassicModeLabel.Outline = true;
             ClassicModeLabel.OutlineColour = Color.Black;
@@ -615,7 +675,7 @@ namespace Client.Scenes.Views
                 if (ClassicUser == null) return;
                 ClassicVitalsLabel.Text = $"{HealthLabel.Text}   {ManaLabel.Text}";
                 ClassicACLabel.Text = ACLabel.Text;
-                string modes = string.Join("   ", new[] { AttackModeLabel, PetModeLabel }.Where(l => l.Visible && !string.IsNullOrEmpty(l.Text)).Select(l => l.Text));
+                string modes = string.Join("\n", new[] { AttackModeLabel, PetModeLabel }.Where(l => l.Visible && !string.IsNullOrEmpty(l.Text)).Select(l => l.Text));
                 ClassicModeLabel.Text = modes;
                 ClassicModeLabel.Visible = modes.Length > 0;
                 ClassicDCLabel.Text = ClassicUser.Class switch

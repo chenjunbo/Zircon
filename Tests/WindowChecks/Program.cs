@@ -302,8 +302,8 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     panel.ApplyTheme();
                     var classicLayer = (Client.Controls.DXControl)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicLayer", flags).GetValue(panel);
                     int buttons = ((System.Collections.Generic.List<Client.Controls.DXControl>)typeof(Client.Controls.DXControl).GetProperty("Controls", flags).GetValue(classicLayer)).Count(c => !string.IsNullOrEmpty(c.Hint) && c.Size.Width < 60);
-                    Check(panel.Size == new Size(800, 134) && !zirconLayer.Visible && classicLayer.Visible && buttons == 12,
-                        $"1.45 theme on: the 800x134 bar, the Zircon bar hidden, 12 buttons with hints ({panel.Size}, {buttons})");
+                    Check(panel.Size == new Size(800, 152) && !zirconLayer.Visible && classicLayer.Visible && buttons == 12,
+                        $"1.45 theme on: the 800x134 bar with the chat box 18 above it (800x152), the Zircon bar hidden, 12 buttons with hints ({panel.Size}, {buttons})");
                     {
                         // 1024x768: the Zircon bar's top is 700, the 1.45 bar's 634 (shift -66).
                         Point beltNow = Client.Scenes.GameScene.FollowBar(new Rectangle(700, 660, 300, 40), 700, -66);
@@ -314,24 +314,74 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         Check(beltNow == new Point(700, 594) && movedByUser == new Point(700, 300) && overEnd == new Point(120, 574) && overMiddle == new Point(400, 650),
                             $"1.45 bar: windows on the bar's top edge move with it, others stay, nothing covers its solid ends ({beltNow}, {movedByUser}, {overEnd}, {overMiddle})");
                     }
+                    {
+                        var tall = Client.Scenes.GameScene.SolidParts(new Rectangle(112, 616, 800, 152), true);
+                        Check(tall[0] == new Rectangle(112, 634, 178, 134) && tall[1] == new Rectangle(726, 634, 186, 134),
+                            $"1.45 bar with its chat box: the solid ends start at the bar, below the chat box's rise ({tall[0]}, {tall[1]})");
+                    }
                     Check(panel.NewMailIcon.Parent?.Parent == classicLayer && panel.CompletedQuestIcon.Parent?.Parent == classicLayer && panel.AvailableQuestIcon.Parent?.Parent == classicLayer,
                         "1.45 bar: the new-mail and quest alerts sit on its mail and quest buttons");
                     var root = new Client.Controls.DXControl { Size = new Size(1024, 768) };
                     root.IsVisible = true; // stands in for the scene
                     panel.Parent = root;
                     panel.Location = new Point(100, 500);
-                    bool middleOpen = !panel.IsMouseOver(new Point(100 + 400, 500 + 60));
-                    bool endsTaken = panel.IsMouseOver(new Point(100 + 20, 500 + 20)) && panel.IsMouseOver(new Point(100 + 780, 500 + 120));
-                    Check(middleOpen && endsTaken, $"1.45 bar: clicks in its open middle reach the game, its two ends take them (middle open {middleOpen}, ends {endsTaken})");
+                    bool middleOpen = !panel.IsMouseOver(new Point(100 + 570, 500 + 80)) && !panel.IsMouseOver(new Point(100 + 300, 500 + 80));
+                    bool endsTaken = panel.IsMouseOver(new Point(100 + 20, 500 + 40)) && panel.IsMouseOver(new Point(100 + 780, 500 + 138)) && panel.IsMouseOver(new Point(100 + 400, 500 + 10));
+                    Check(middleOpen && endsTaken, $"1.45 bar: the chat log and the open pane let clicks through, the ends and the chat box's frame take them (open {middleOpen}, taken {endsTaken})");
                     byte[] barShot = null;
                     R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
                     R.CaptureNextFrame((pixels, size) => barShot = pixels);
                     R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); root.Draw(); });
                     int bw = R.GetBackBufferSize().Width;
                     int BarLum(int x, int y) => barShot == null ? -1 : barShot[(y * bw + x) * 4] + barShot[(y * bw + x) * 4 + 1] + barShot[(y * bw + x) * 4 + 2];
-                    // Through the left end's carving (x 20, y 60), the globe's rim (x 68, y 4) and the oval (x 720, y 50); the middle stays clear.
-                    Check(BarLum(100 + 20, 500 + 60) > 60 && BarLum(100 + 720, 500 + 50) > 60 && BarLum(100 + 400, 500 + 60) == 0,
-                        $"1.45 bar drawn: its two ends show, the middle is clear (left {BarLum(120, 560)}, oval {BarLum(820, 550)}, middle {BarLum(500, 560)})");
+                    // The left end's carving, the oval, the chat box's top ornament; its black log; its open pane stays clear.
+                    Check(BarLum(100 + 20, 500 + 78) > 60 && BarLum(100 + 720, 500 + 68) > 60 && BarLum(100 + 392, 500 + 20) > 60
+                          && BarLum(100 + 300, 500 + 80) is > 0 and < 90 && BarLum(100 + 570, 500 + 80) == 0,
+                        $"1.45 bar drawn: ends, chat box and its dark log show, its open pane is clear (left {BarLum(120, 578)}, oval {BarLum(820, 568)}, ornament {BarLum(492, 520)}, log {BarLum(400, 580)}, pane {BarLum(670, 580)})");
+
+                    // P7: windows are framed with 1.45 art under the classic style.
+                    string interfaceData = @"D:\code\ZirconTestData\client-latest\Data\Interface.Zl";
+                    var interfaceLib = new MirLibrary(interfaceData); interfaceLib.ReadLibrary();
+                    Client.Envir.CEnvir.LibraryList[Library.LibraryFile.Interface] = interfaceLib;
+                    typeof(Client.Controls.DXControl).GetField("InterfaceLibrary", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)?.SetValue(null, interfaceLib);
+                    var window = new FrameTestWindow { Parent = root, Location = new Point(300, 100), Size = new Size(300, 200), Visible = true };
+                    byte[] Shot()
+                    {
+                        byte[] got = null;
+                        R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                        R.CaptureNextFrame((pixels, size) => got = pixels);
+                        R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); window.Draw(); });
+                        return got;
+                    }
+                    (int r, int g, int b) Px(byte[] f, int x, int y) => f == null ? (-1, -1, -1) : (f[(y * bw + x) * 4 + 2], f[(y * bw + x) * 4 + 1], f[(y * bw + x) * 4]);
+                    Client.Controls.DXWindow.InvalidateFrames();
+                    var classicShot = Shot();
+                    var wood = Px(classicShot, 300 + 150, 100 + 100);
+                    var corner = Px(classicShot, 300 + 10, 100 + 6);
+                    Client.Envir.Config.UITheme = 0;
+                    Client.Controls.DXWindow.InvalidateFrames();
+                    var zirconShot = Shot();
+                    Check(window.CloseButton.LibraryFile == Library.LibraryFile.Interface && window.CloseButton.Index == 15, "Zircon style: the close button is Zircon's again");
+                    var zircon = Px(zirconShot, 300 + 10, 100 + 6);
+                    Client.Envir.Config.UITheme = 1;
+                    Client.Controls.DXWindow.InvalidateFrames();
+                    bool closeClassic = window.CloseButton.LibraryFile == Library.LibraryFile.Classic145GameInter && window.CloseButton.Index == 1211;
+                    Check(closeClassic, $"1.45 style: the window's close button is the 1.45 round one ({window.CloseButton.LibraryFile} {window.CloseButton.Index})");
+                    Check(wood.r > wood.b + 8 && wood.r < 120 && corner.r > 120 && corner.g > 100 && corner.b < corner.r && zircon != corner,
+                        $"1.45 style: a window is framed with 1.45 art (wood inside {wood}, gold corner {corner}; Zircon frame there {zircon})");
+                    if (Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string shots)
+                    {
+                        // For a look by eye: the bar with its chat box and a framed window, as raw BGRA.
+                        Client.Controls.DXWindow.InvalidateFrames();
+                        byte[] all = null;
+                        R.CaptureNextFrame((pixels, size) => all = pixels);
+                        R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.FromArgb(40, 70, 40), 0, 0); root.Draw(); });
+                        if (all != null) System.IO.File.WriteAllBytes(System.IO.Path.Combine(shots, $"classic-{bw}x{all.Length / 4 / bw}.bgra"), all);
+                    }
+                    window.Dispose();
+                    typeof(Client.Controls.DXControl).GetField("InterfaceLibrary", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.SetValue(null, null);
+                    Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Interface);
+                    interfaceLib.Dispose();
                     Client.Envir.Config.UITheme = 0;
                     panel.ApplyTheme();
                     Check(panel.Size == zirconSize && zirconLayer.Visible && !classicLayer.Visible && !panel.PassThrough && panel.NewMailIcon.Parent?.Parent == zirconLayer,
@@ -582,4 +632,13 @@ static class HdArt
         for (int i = 0; i < 6; i++) writer.Write((short)0);
         writer.Write(data.ToArray());
     }
+}
+
+
+/// <summary>P7: the smallest window, to see its frame.</summary>
+sealed class FrameTestWindow : Client.Controls.DXWindow
+{
+    public override Client.UserModels.WindowType Type => Client.UserModels.WindowType.None;
+    public override bool CustomSize => false;
+    public override bool AutomaticVisibility => false;
 }
