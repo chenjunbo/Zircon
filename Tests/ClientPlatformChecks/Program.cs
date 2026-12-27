@@ -553,6 +553,15 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     bool least = Client.Models.EffectQuality.LastingRate(0.55F) < 0.2F && Client.Models.EffectQuality.LastingRate(0.55F) > 0F && !Client.Models.EffectQuality.LastingAnimated && !Client.Models.EffectQuality.CastLight && Client.Models.EffectQuality.CastRate(0.7F) == 0.35F;
     Client.Envir.Config.SpellEffectLevel = 9;
     bool clamped = Client.Models.EffectQuality.Level == 2;
+    bool savedDraw = Client.Envir.Config.DrawEffects;
+    Client.Envir.Config.DrawEffects = false; Client.Envir.Config.SpellEffectLevel = 0;
+    bool offShown = Client.Models.EffectQuality.Choice == 3; // "full" with effects off used to look like a broken setting
+    Client.Models.EffectQuality.Choice = 1;
+    bool pickOn = Client.Envir.Config.DrawEffects && Client.Envir.Config.SpellEffectLevel == 1 && Client.Models.EffectQuality.Choice == 1;
+    Client.Models.EffectQuality.Choice = 3;
+    bool pickOff = !Client.Envir.Config.DrawEffects && Client.Envir.Config.SpellEffectLevel == 1;
+    Client.Envir.Config.DrawEffects = savedDraw;
+    Check(offShown && pickOn && pickOff, $"skill effects choice: effects off shows as 关闭; picking a level turns effects on; 关闭 turns them off ({offShown} {pickOn} {pickOff})");
     Client.Envir.Config.SpellEffectLevel = saved;
     Check(full && faint && least && clamped, $"skill effects setting: full as before; faint halves lasting spells and drops their light; least keeps them visible but still, without effect lights ({full} {faint} {least} {clamped})");
 }

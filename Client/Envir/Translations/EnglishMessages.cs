@@ -232,6 +232,7 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowGraphicsTabSpellEffectsFull { get; set; } = "Full";
         public override string CommonControlConfigWindowGraphicsTabSpellEffectsFaint { get; set; } = "Faint";
         public override string CommonControlConfigWindowGraphicsTabSpellEffectsLeast { get; set; } = "Least";
+        public override string CommonControlConfigWindowGraphicsTabSpellEffectsOff { get; set; } = "Off";
         public override string CommonControlConfigWindowGraphicsTabWorldHd { get; set; } = "World HD:";
         public override string CommonControlConfigWindowGraphicsTabWorldHdCharacters { get; set; } = "Characters";
         public override string CommonControlConfigWindowGraphicsTabWorldHdMagic { get; set; } = "Spells";

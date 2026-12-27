@@ -13,7 +13,19 @@ namespace Client.Models
     /// </summary>
     public static class EffectQuality
     {
-        public const int Full = 0, Faint = 1, Least = 2;
+        public const int Full = 0, Faint = 1, Least = 2, Off = 3;
+
+        /// <summary>The settings choice 完整 / 淡化 / 最少 / 关闭: the level, or <see cref="Off"/> when effects are not drawn
+        /// (<see cref="Config.DrawEffects"/>, which also hides the loot glow).</summary>
+        public static int Choice
+        {
+            get => Config.DrawEffects ? Level : Off;
+            set
+            {
+                Config.DrawEffects = value != Off;
+                if (value != Off) Config.SpellEffectLevel = Math.Clamp(value, Full, Least);
+            }
+        }
 
         public static int Level => Math.Clamp(Config.SpellEffectLevel, Full, Least);
 

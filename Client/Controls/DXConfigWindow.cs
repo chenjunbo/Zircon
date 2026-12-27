@@ -22,6 +22,7 @@ namespace Client.Controls
 
         //Graphics
         public DXCheckBox FullScreenCheckBox, BorderlessCheckbox, VSyncCheckBox, LimitFPSCheckBox, ClipMouseCheckBox, DebugLabelCheckBox, SmoothMoveCheckBox;
+        private DXComboBox SpellEffectsComboBox;
         private DXComboBox GameSizeComboBox, DefaultMonitorComboBox, LanguageComboBox, RenderingPipelineComboBox, WindowScaleComboBox, UpscalingComboBox;
         private DXComboBox UIUpscalingComboBox, HdArtComboBox, UIThemeComboBox, FontRenderingComboBox, FontFamilyComboBox, TextOutlineComboBox;
 
@@ -148,6 +149,7 @@ namespace Client.Controls
             MonsterBoxVisibleCheckBox.Checked = Config.MonsterBoxVisible;
             LogChatCheckBox.Checked = Config.LogChat;
             DrawEffectsCheckBox.Checked = Config.DrawEffects;
+            SpellEffectsComboBox?.ListBox.SelectItem(Client.Models.EffectQuality.Choice);
             DrawWeatherCheckBox.Checked = Config.DrawWeather;
             ColourGradingCheckBox.Checked = Config.ColourGrading;
             ShowTargetOutlineCheckBox.Checked = Config.ShowTargetOutline;
@@ -528,11 +530,13 @@ namespace Client.Controls
                     Config.TextureMemoryLimit = index;
                     MirLibrary.TrimTextures(null);
                 });
-            // Skill effects: fire walls, tempests and the like fainter (and still at the least level), fewer lights.
-            AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffects,
+            // Skill effects: full, faint (fire walls, tempests and the like fainter, without light), least (also still), or
+            // off. Off is the old "draw effects" box (Config.DrawEffects: no cast effects, no loot glow); having both, one
+            // could pick "full" and still see nothing, so they are one choice now.
+            SpellEffectsComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffects,
                 [CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffectsFull, CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffectsFaint,
-                 CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffectsLeast],
-                Math.Clamp(Config.SpellEffectLevel, 0, 2), index => Config.SpellEffectLevel = index);
+                 CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffectsLeast, CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffectsOff],
+                Client.Models.EffectQuality.Choice, index => Client.Models.EffectQuality.Choice = index);
             DXCheckBox AddWorldHd(string label, bool value, Action<bool> set)
             {
                 DXCheckBox box = new() { Label = { Text = label }, Checked = value };
@@ -724,7 +728,7 @@ namespace Client.Controls
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabDrawEffectsLabel },
             };
             DrawEffectsCheckBox.CheckedChanged += (o, e) => Config.DrawEffects = DrawEffectsCheckBox.Checked;
-            displayEffectsSection.AddControl("", DrawEffectsCheckBox);
+            // Not shown: the skill effects choice above has "off" (it kept apart from "full" looked like a broken setting).
 
             DrawWeatherCheckBox = new DXCheckBox
             {

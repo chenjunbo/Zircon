@@ -230,6 +230,7 @@ namespace Client.Envir.Translations
         public abstract string CommonControlConfigWindowGraphicsTabSpellEffectsFull { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabSpellEffectsFaint { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabSpellEffectsLeast { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabSpellEffectsOff { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabWorldHd { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabWorldHdCharacters { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabWorldHdMagic { get; set; }

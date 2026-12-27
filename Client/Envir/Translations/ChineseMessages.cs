@@ -231,6 +231,7 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowGraphicsTabSpellEffectsFull { get; set; } = "完整";
         public override string CommonControlConfigWindowGraphicsTabSpellEffectsFaint { get; set; } = "淡化";
         public override string CommonControlConfigWindowGraphicsTabSpellEffectsLeast { get; set; } = "最少";
+        public override string CommonControlConfigWindowGraphicsTabSpellEffectsOff { get; set; } = "关闭";
         public override string CommonControlConfigWindowGraphicsTabWorldHd { get; set; } = "世界高清：";
         public override string CommonControlConfigWindowGraphicsTabWorldHdCharacters { get; set; } = "人物装备";
         public override string CommonControlConfigWindowGraphicsTabWorldHdMagic { get; set; } = "技能光效";
