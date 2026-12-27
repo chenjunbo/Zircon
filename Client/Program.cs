@@ -72,6 +72,7 @@ namespace Client
             MirLibrary.GetCacheDuration = () => Config.CacheDuration;
             MirLibrary.GetUseZlAtlasPages = () => Config.UseZlAtlasPages;
             MirLibrary.DrawCounted = () => CEnvir.DPSCounter++;
+            MirLibrary.GetUseHd = () => Config.HdArt;
 
             foreach (KeyValuePair<LibraryFile, string> pair in Libraries.LibraryList)
             {
@@ -85,6 +86,10 @@ namespace Client
                 string forkPath = PathUtil.Existing(Path.Combine(Path.GetDirectoryName(libraryPath) ?? ".", "Fork" + Path.GetFileName(libraryPath)));
                 if (File.Exists(forkPath))
                     library.Fallback = new MirLibrary(forkPath);
+
+                // P8-3: HD copies (Data\HD\X.Zl, from Tools/UpscaleArt), drawn instead of the originals while HD art is on.
+                library.Hd = OpenHd(libraryPath);
+                if (library.Fallback != null) library.Fallback.Hd = OpenHd(forkPath);
 
                 CEnvir.LibraryList[pair.Key] = library;
             }
@@ -211,6 +216,13 @@ namespace Client
 
             foreach (MirLibrary library in CEnvir.LibraryList.Values)
                 library?.DisposeTextures();
+        }
+
+        /// <summary>P8-3: the HD copy of a library: Data\HD\ plus the same file name, if installed.</summary>
+        private static MirLibrary OpenHd(string libraryPath)
+        {
+            string hdPath = PathUtil.Existing(Path.Combine(Path.GetDirectoryName(libraryPath) ?? ".", "HD", Path.GetFileName(libraryPath)));
+            return File.Exists(hdPath) ? new MirLibrary(hdPath) : null;
         }
 
         internal static void InvalidateUiRenderCaches()

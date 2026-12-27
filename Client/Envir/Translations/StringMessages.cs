@@ -216,6 +216,9 @@ namespace Client.Envir.Translations
         public abstract string CommonControlConfigWindowGraphicsTabDrawEffectsLabel { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabDrawWeatherLabel { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabUIUpscaling { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabHdArt { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabHdArtNormal { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabFontRendering { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabHighQuality { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabFontFamily { get; set; }

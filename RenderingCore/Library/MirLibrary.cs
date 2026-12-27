@@ -46,6 +46,52 @@ namespace Shared.Rendering
             _FStream = File.OpenRead(fileName);
             _BReader = new BinaryReader(_FStream);
         }
+        /// <summary>
+        /// P8-3: the high-definition copy of this library (Data/HD/same name), made by Tools/UpscaleArt. Its pictures are the
+        /// same pictures 2 or 4 times bigger. While <see cref="GetUseHd"/> is on they are drawn instead of the originals, at
+        /// the originals' size and place: positions, sizes and mouse hits still come from the originals.
+        /// </summary>
+        public MirLibrary Hd { get; set; }
+        public static Func<bool> GetUseHd { get; set; } = () => false;
+
+        /// <summary>The HD texture for a picture, or an invalid one (draw the original). Registers its texel scale.</summary>
+        private RenderTexture HdTexture(MirImage image, ImageType type)
+        {
+            MirLibrary hd = Hd;
+            if (hd == null || image == null || !GetUseHd()) return default;
+            if (!hd.Loaded) { hd.ReadLibrary(); if (!hd.Loaded) return default; }
+            if (image.HdScale == 0)
+            {
+                image.HdScale = -1;
+                MirImage big = hd.Images != null && image.Index < hd.Images.Length ? hd.Images[image.Index] : null;
+                if (big != null && image.Width > 0 && big.Width % image.Width == 0)
+                {
+                    int k = big.Width / image.Width;
+                    if (k >= 2 && k <= 8 && big.Height == image.Height * k)
+                    {
+                        image.HdImage = big;
+                        image.HdScale = k;
+                    }
+                }
+            }
+            if (image.HdScale < 2) return default;
+
+            MirImage hdImage = image.HdImage;
+            int scale = image.HdScale;
+            bool sameShape = type switch
+            {
+                ImageType.Shadow => hdImage.ShadowWidth == image.ShadowWidth * scale && hdImage.ShadowHeight == image.ShadowHeight * scale,
+                ImageType.Overlay => hdImage.OverlayWidth == image.OverlayWidth * scale && hdImage.OverlayHeight == image.OverlayHeight * scale,
+                _ => true,
+            };
+            if (!sameShape) return default;
+
+            RenderTexture texture = hd.GetRenderTexture(hdImage, type, out _);
+            if (!texture.IsValid) return default;
+            RenderingPipelineManager.SetTexelScale(texture, scale);
+            return texture;
+        }
+
         public void ReadLibrary()
         {
             lock (LoadLocker)
@@ -94,7 +140,8 @@ namespace Shared.Rendering
 
                     Images[i] = new MirImage(reader, Version)
                     {
-                        OwnerName = Path.GetFileNameWithoutExtension(FileName)
+                        OwnerName = Path.GetFileNameWithoutExtension(FileName),
+                        Index = i,
                     };
                 }
 
@@ -151,7 +198,8 @@ namespace Shared.Rendering
 
                     Images[i] = new MirImage(reader, Version)
                     {
-                        OwnerName = Path.GetFileNameWithoutExtension(FileName)
+                        OwnerName = Path.GetFileNameWithoutExtension(FileName),
+                        Index = i,
                     };
                 }
 
@@ -305,6 +353,19 @@ namespace Shared.Rendering
         private RenderTexture GetRenderTexture(MirImage image, ImageType type, out Rectangle? sourceRectangle)
         {
             sourceRectangle = null;
+
+            RenderTexture hdTexture = HdTexture(image, type);
+            if (hdTexture.IsValid)
+            {
+                // In the original picture's units: the renderer maps them onto the bigger texture.
+                sourceRectangle = type switch
+                {
+                    ImageType.Shadow => new Rectangle(0, 0, image.ShadowWidth, image.ShadowHeight),
+                    ImageType.Overlay => new Rectangle(0, 0, image.OverlayWidth, image.OverlayHeight),
+                    _ => new Rectangle(0, 0, image.Width, image.Height),
+                };
+                return hdTexture;
+            }
 
             switch (type)
             {
@@ -496,6 +557,8 @@ namespace Shared.Rendering
             switch (type)
             {
                 case ImageType.Image:
+                    texture = HdTexture(image, type);
+                    if (texture.IsValid) break;
                     if (!image.ImageValid) image.CreateImage(_BReader, ReadCompressedPayload);
                     texture = image.Image;
                     break;
@@ -559,6 +622,8 @@ namespace Shared.Rendering
                     }
                     break;
                 case ImageType.Overlay:
+                    texture = HdTexture(image, type);
+                    if (texture.IsValid) break;
                     if (!image.OverlayValid) image.CreateOverlay(_BReader, ReadCompressedPayload);
                     texture = image.Overlay;
                     break;
@@ -1280,6 +1345,10 @@ namespace Shared.Rendering
         public short OffSetX;
         public short OffSetY;
         public byte ShadowType;
+        /// <summary>P8-3: this picture's number in its library, and its HD copy (HdScale: 0 = not looked up, -1 = none).</summary>
+        public int Index;
+        public MirImage HdImage;
+        public int HdScale;
         public RenderTexture Image;
         public bool ImageValid { get; private set; }
         public byte[] ImageData;

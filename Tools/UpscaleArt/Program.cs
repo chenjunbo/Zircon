@@ -6,8 +6,8 @@
 //   zl   <model.onnx> <2|4> <in.Zl> <out.Zl>              a whole library
 //   wil  <in.wil> <out.Zl>                                 1.45 library -> .Zl, same size (no model)
 //   wil  <in.wil> <out.Zl> <model.onnx> <2|4>              1.45 library -> HD .Zl
-//   data <model.onnx> <client Data folder> [names...]      every library (or the named ones) into <Data>/HD/,
-//                                                          interface libraries 4x, the rest 2x; finished ones are skipped
+//   data <model.onnx> <client Data folder> [names...]      the interface libraries (or the named ones) into <Data>/HD/,
+//                                                          interface 4x, anything else named 2x; finished ones are skipped
 // Add --cpu to run the model on the CPU.
 using SkiaSharp;
 
@@ -58,6 +58,7 @@ try
             {
                 string name = Path.GetFileNameWithoutExtension(file);
                 if (names != null && !names.Contains(name)) continue;
+                if (names == null && !Hd.IsInterface(name)) continue; // decided 2026-12-27: only the interface gets HD art
                 string target = Path.Combine(hd, Path.GetFileName(file));
                 if (File.Exists(target) && File.GetLastWriteTimeUtc(target) >= File.GetLastWriteTimeUtc(file)) { Console.WriteLine($"{name}: done before, skipped"); continue; }
                 Hd.Library(up, ZlReader.Read(file), Hd.ScaleFor(name), target, name);
@@ -80,12 +81,13 @@ static string Strip(string path) => Path.Combine(Path.GetDirectoryName(path) ?? 
 static class Hd
 {
     /// <summary>Interface libraries get 4x (they are small and read closely); the world's art gets 2x (decided 2026-12-27).</summary>
-    public static int ScaleFor(string name)
+    public static int ScaleFor(string name) => IsInterface(name) ? 4 : 2;
+
+    public static bool IsInterface(string name)
     {
         string n = name.ToLowerInvariant();
         return n.StartsWith("interface") || n.StartsWith("gameinter") || n.StartsWith("prog") || n.StartsWith("login")
-            || n is "inventory" or "equip" or "cbicons" or "help" or "micon" or "storeitem" or "npcface" || n.StartsWith("equipeffect-ui")
-            ? 4 : 2;
+            || n is "inventory" or "equip" or "cbicons" or "help" or "micon" or "storeitem" or "npcface" || n.StartsWith("equipeffect-ui");
     }
 
     public static void Library(Upscaler up, SortedDictionary<int, Art> art, int scale, string target, string name)

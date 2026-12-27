@@ -218,6 +218,9 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowGraphicsTabDrawEffectsLabel { get; set; } = "Draw Effects";
         public override string CommonControlConfigWindowGraphicsTabDrawWeatherLabel { get; set; } = "Draw Weather";
         public override string CommonControlConfigWindowGraphicsTabUIUpscaling { get; set; } = "UI Upscaling";
+        public override string CommonControlConfigWindowGraphicsTabHdArt { get; set; } = "Interface Art";
+        public override string CommonControlConfigWindowGraphicsTabHdArtNormal { get; set; } = "Normal";
+        public override string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; } = "HD";
         public override string CommonControlConfigWindowGraphicsTabFontRendering { get; set; } = "Font Rendering";
         public override string CommonControlConfigWindowGraphicsTabHighQuality { get; set; } = "High Quality";
         public override string CommonControlConfigWindowGraphicsTabFontFamily { get; set; } = "Font Family";

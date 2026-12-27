@@ -914,10 +914,40 @@ namespace Shared.Rendering
             _activePipeline?.FlushLines();
         }
 
+        // P8-3: a high-definition texture holds a picture `scale` times bigger than the picture it stands for. Callers keep
+        // working in the original picture's units; here the source is mapped onto the texture's texels and the drawn quad
+        // is shrunk back, so the picture lands exactly where and as big as the original would.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Runtime.CompilerServices.StrongBox<int>> _texelScales = new();
+
+        public static void SetTexelScale(RenderTexture texture, int scale)
+        {
+            if (!texture.IsValid) return;
+            if (_texelScales.TryGetValue(texture.NativeHandle, out var box)) { box.Value = scale; return; }
+            if (scale != 1) _texelScales.AddOrUpdate(texture.NativeHandle, new System.Runtime.CompilerServices.StrongBox<int>(scale));
+        }
+
+        public static int GetTexelScale(RenderTexture texture) =>
+            texture.IsValid && _texelScales.TryGetValue(texture.NativeHandle, out var box) ? box.Value : 1;
+
+        private static Rectangle ToTexels(Rectangle source, int scale) =>
+            scale == 1 ? source : new Rectangle(source.X * scale, source.Y * scale, source.Width * scale, source.Height * scale);
+
+        /// <summary>The pipelines draw transform(p - center) + translation over the source's texels; keep that in picture units.</summary>
+        private static void ToTexels(RenderTexture texture, ref Rectangle? source, ref Matrix3x2 transform, ref Vector3 center)
+        {
+            int scale = GetTexelScale(texture);
+            if (scale == 1) return;
+            if (source.HasValue) source = ToTexels(source.Value, scale);
+            center *= scale;
+            transform = Matrix3x2.CreateScale(1F / scale) * transform;
+        }
+
         public static void DrawTextureBlend(RenderTexture texture, Rectangle? sourceRectangle, Matrix3x2 transform, Vector3 center, Vector3 translation, Color colour, float blendRate, BlendMode mode = BlendMode.NORMAL)
         {
             if (!texture.IsValid)
                 throw new ArgumentException("A valid texture handle is required.", nameof(texture));
+
+            ToTexels(texture, ref sourceRectangle, ref transform, ref center);
 
             if (_activePipeline == null)
                 throw new InvalidOperationException("No rendering pipeline has been initialized.");
@@ -976,13 +1006,15 @@ namespace Shared.Rendering
             if (_activePipeline == null)
                 throw new InvalidOperationException("No rendering pipeline has been initialized.");
 
-            _activePipeline.DrawTexture(texture, sourceRectangle, ScaleUIRectangle(destinationRectangle), colour);
+            _activePipeline.DrawTexture(texture, ToTexels(sourceRectangle, GetTexelScale(texture)), ScaleUIRectangle(destinationRectangle), colour);
         }
 
         public static void DrawTexture(RenderTexture texture, Rectangle? sourceRectangle, Matrix3x2 transform, Vector3 center, Vector3 translation, Color colour)
         {
             if (!texture.IsValid)
                 throw new ArgumentException("A valid texture handle is required.", nameof(texture));
+
+            ToTexels(texture, ref sourceRectangle, ref transform, ref center);
 
             if (_activePipeline == null)
                 throw new InvalidOperationException("No rendering pipeline has been initialized.");
@@ -1010,7 +1042,7 @@ namespace Shared.Rendering
             if (_activePipeline == null)
                 throw new InvalidOperationException("No rendering pipeline has been initialized.");
 
-            _activePipeline.QueueSprite(texture, sourceRectangle, ScaleUIRectangle(destinationRectangle), colour);
+            _activePipeline.QueueSprite(texture, ToTexels(sourceRectangle, GetTexelScale(texture)), ScaleUIRectangle(destinationRectangle), colour);
         }
 
         public static void EndSpriteBatch()

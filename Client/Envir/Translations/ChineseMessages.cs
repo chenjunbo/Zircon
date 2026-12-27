@@ -217,6 +217,9 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowGraphicsTabDrawEffectsLabel { get; set; } = "特效绘制";
         public override string CommonControlConfigWindowGraphicsTabDrawWeatherLabel { get; set; } = "天气绘制";
         public override string CommonControlConfigWindowGraphicsTabUIUpscaling { get; set; } = "界面纹理放大";
+        public override string CommonControlConfigWindowGraphicsTabHdArt { get; set; } = "界面图片";
+        public override string CommonControlConfigWindowGraphicsTabHdArtNormal { get; set; } = "普通";
+        public override string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; } = "高清";
         public override string CommonControlConfigWindowGraphicsTabFontRendering { get; set; } = "字体渲染";
         public override string CommonControlConfigWindowGraphicsTabHighQuality { get; set; } = "高质量";
         public override string CommonControlConfigWindowGraphicsTabFontFamily { get; set; } = "字体";

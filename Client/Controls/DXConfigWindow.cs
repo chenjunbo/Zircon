@@ -23,7 +23,7 @@ namespace Client.Controls
         //Graphics
         public DXCheckBox FullScreenCheckBox, BorderlessCheckbox, VSyncCheckBox, LimitFPSCheckBox, ClipMouseCheckBox, DebugLabelCheckBox, SmoothMoveCheckBox;
         private DXComboBox GameSizeComboBox, DefaultMonitorComboBox, LanguageComboBox, RenderingPipelineComboBox, WindowScaleComboBox, UpscalingComboBox;
-        private DXComboBox UIUpscalingComboBox, FontRenderingComboBox, FontFamilyComboBox, TextOutlineComboBox;
+        private DXComboBox UIUpscalingComboBox, HdArtComboBox, FontRenderingComboBox, FontFamilyComboBox, TextOutlineComboBox;
 
         //Sound
         public DXCheckBox BackgroundSoundBox;
@@ -511,6 +511,13 @@ namespace Client.Controls
                 {
                     if (Config.UITextureUpscaling == index) return;
                     Config.UITextureUpscaling = index;
+                    Program.InvalidateUiRenderCaches();
+                });
+            HdArtComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabHdArt,
+                [CEnvir.Language.CommonControlConfigWindowGraphicsTabHdArtNormal, CEnvir.Language.CommonControlConfigWindowGraphicsTabHdArtSharp], Config.HdArt ? 1 : 0, index =>
+                {
+                    if (Config.HdArt == (index == 1)) return;
+                    Config.HdArt = index == 1;
                     Program.InvalidateUiRenderCaches();
                 });
             FontRenderingComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabFontRendering,

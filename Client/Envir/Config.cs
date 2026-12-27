@@ -58,6 +58,8 @@ namespace Client.Envir
         public static int WindowScalePercent { get; set; } = 0;
         public static int TextureUpscaling { get; set; } = (int)TextureUpscaleMode.Enhanced;
         public static int UITextureUpscaling { get; set; } = (int)TextureUpscaleMode.Enhanced;
+        /// <summary>P8-3: draw the HD copies of the interface (Data/HD/, from Tools/UpscaleArt) when they are installed.</summary>
+        public static bool HdArt { get; set; } = true;
         public static bool HighQualityFonts { get; set; } = true;
         public static bool ThinTextOutline { get; set; } = true;
         public static int UIScalePercent { get; set; } = 100;

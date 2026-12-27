@@ -216,6 +216,59 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
             int blocksAfter = Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.MemoryBlocks;
             Check(drewAll && after >= 3 && made.Count == 6000 && blocksWhileHeld > 0 && blocksWhileHeld <= 16 && blocksAfter <= blocksWhileHeld,
                 $"Vulkan memory: 6000 textures (half made mid-frame) are drawn from {blocksWhileHeld} memory blocks, {blocksAfter} left after freeing them");
+
+            // P8-3 HD art: a library's HD copy (4x bigger pictures) is drawn instead of the original, in the original's place
+            // and size; switched off, the original is drawn. Original: 8x8 red. HD copy: 32x32, left half green, right half blue.
+            {
+                string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zircon-hd-" + Guid.NewGuid().ToString("N"));
+                System.IO.Directory.CreateDirectory(dir);
+                string sd = System.IO.Path.Combine(dir, "Test.Zl"), hdFile = System.IO.Path.Combine(dir, "HD-Test.Zl");
+                HdArt.WriteSolidZl(sd, 8, 8, (x, y) => (255, 0, 0));
+                HdArt.WriteSolidZl(hdFile, 32, 32, (x, y) => x < 16 ? (0, 255, 0) : (0, 0, 255));
+                // Window = game size, so screen pixels are game pixels.
+                vkWindow.ClientSize = new Size(1024, 768);
+                vkWindow.PumpEvents();
+                R.SetResolution(new Size(1024, 768));
+                for (int frame = 0; frame < 2; frame++) R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                var lib = new MirLibrary(sd) { Hd = new MirLibrary(hdFile) };
+                lib.ReadLibrary();
+                bool useHd = true;
+                MirLibrary.GetUseHd = () => useHd;
+                byte[] Frame(Action draw)
+                {
+                    byte[] got = null;
+                    R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                    R.CaptureNextFrame((pixels, size) => got = pixels);
+                    R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); draw(); });
+                    return got;
+                }
+                int W = R.GetBackBufferSize().Width;
+                string Px(byte[] f, int x, int y) => f == null ? "none" : $"{f[(y * W + x) * 4 + 2]},{f[(y * W + x) * 4 + 1]},{f[(y * W + x) * 4]}";
+                bool Is(byte[] f, int x, int y, int r, int g, int b) => f != null && Math.Abs(f[(y * W + x) * 4 + 2] - r) < 40 && Math.Abs(f[(y * W + x) * 4 + 1] - g) < 40 && Math.Abs(f[(y * W + x) * 4] - b) < 40;
+
+                byte[] hdShot = Frame(() => lib.Draw(0, 100, 100, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image));
+                Check(Is(hdShot, 101, 103, 0, 255, 0) && Is(hdShot, 106, 103, 0, 0, 255) && Is(hdShot, 109, 103, 0, 0, 0) && Is(hdShot, 103, 109, 0, 0, 0),
+                    $"HD art: the 4x copy is drawn in the original's 8x8 place (left {Px(hdShot, 101, 103)}, right {Px(hdShot, 106, 103)}, past the edge {Px(hdShot, 109, 103)})");
+                useHd = false;
+                byte[] sdShot = Frame(() => lib.Draw(0, 100, 100, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image));
+                Check(Is(sdShot, 101, 103, 255, 0, 0) && Is(sdShot, 106, 103, 255, 0, 0) && Is(sdShot, 109, 103, 0, 0, 0),
+                    $"HD art switched off: the original is drawn ({Px(sdShot, 101, 103)})");
+                useHd = true;
+                byte[] scaled = Frame(() => lib.Draw(0, 200, 200, Color.White, false, 1F, Shared.Envir.ImageType.Image, 2F));
+                Check(Is(scaled, 202, 205, 0, 255, 0) && Is(scaled, 213, 205, 0, 0, 255) && Is(scaled, 217, 205, 0, 0, 0) && Is(scaled, 205, 217, 0, 0, 0),
+                    $"HD art through a transform (drawn at 2x): still the original's 16x16 place (left {Px(scaled, 202, 205)}, right {Px(scaled, 213, 205)}, past it {Px(scaled, 217, 205)})");
+                byte[] ui = Frame(() =>
+                {
+                    R.PushUIScale(2F);
+                    try { lib.Draw(0, 50, 50, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image); }
+                    finally { R.PopUIScale(); }
+                });
+                Check(Is(ui, 102, 105, 0, 255, 0) && Is(ui, 113, 105, 0, 0, 255) && Is(ui, 117, 105, 0, 0, 0),
+                    $"HD art at UI scale 2: the 8x8 picture covers 16x16 screen pixels from the HD copy (left {Px(ui, 102, 105)}, right {Px(ui, 113, 105)}, past it {Px(ui, 117, 105)})");
+                MirLibrary.GetUseHd = () => false;
+                lib.Hd.Dispose(); lib.Dispose();
+                try { System.IO.Directory.Delete(dir, true); } catch (System.IO.IOException) { }
+            }
         }
         // Lines wider than one pixel where the device has no wide lines (MoltenVK on a Mac): drawn as quads.
         foreach (bool forceQuads in new[] { false, true })
@@ -428,4 +481,31 @@ sealed class RecordingScene : Client.Controls.DXScene
     public override void OnMouseClick(Client.Platform.MirMouseEventArgs e) { Log.Add($"click {e.Button} {e.Clicks} {e.X},{e.Y}"); }
     public override void OnMouseMove(Client.Platform.MirMouseEventArgs e) { Log.Add($"move {e.Button} {e.X},{e.Y}"); }
     public override void OnMouseWheel(Client.Platform.MirMouseEventArgs e) { Log.Add($"wheel {e.Delta} {e.X},{e.Y}"); }
+}
+
+
+/// <summary>P8-3 test art: a version 0 .Zl (BC1) with one picture made of solid 4x4 blocks.</summary>
+static class HdArt
+{
+    public static void WriteSolidZl(string path, int w, int h, Func<int, int, (int r, int g, int b)> colour)
+    {
+        var data = new System.IO.MemoryStream();
+        for (int by = 0; by < h; by += 4)
+            for (int bx = 0; bx < w; bx += 4)
+            {
+                var (r, g, b) = colour(bx, by);
+                ushort c = (ushort)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+                data.Write(BitConverter.GetBytes(c)); data.Write(BitConverter.GetBytes(c)); data.Write(new byte[4]);
+            }
+        using var writer = new System.IO.BinaryWriter(System.IO.File.Create(path));
+        int headerSize = 4 + 1 + 25;
+        writer.Write(headerSize);
+        writer.Write(1);                 // one picture, version 0 (BC1)
+        writer.Write(true);
+        writer.Write(headerSize + 4);    // where its data starts
+        writer.Write((short)w); writer.Write((short)h); writer.Write((short)0); writer.Write((short)0);
+        writer.Write((byte)0);
+        for (int i = 0; i < 6; i++) writer.Write((short)0);
+        writer.Write(data.ToArray());
+    }
 }
