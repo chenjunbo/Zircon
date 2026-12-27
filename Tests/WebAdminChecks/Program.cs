@@ -3704,7 +3704,12 @@ async Task RunGameChecks(TestServer server)
                 // P6-10: the new settings come back; a spot that cannot be reached falls back to where the bot is;
                 // no experience for a second moves the hunter on (no random scroll in the bag: another place in reach).
                 bot.Drain<S.ZZAutoHunt>();
-                bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50, CenterX = 1999, CenterY = 1999, NoExpSeconds = 1, KeepDistance = true, Pickup = true });
+                bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50, CenterX = 1999, CenterY = 1999, NoExpSeconds = 1 });
+                var anywhere = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+                Check(anywhere.Active && anywhere.Message.Contains("不起作用"), $"a hunting spot with no area is not used, and the player is told ({anywhere.Message})");
+                bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 50 });
+                await bot.WaitAsync<S.ZZAutoHunt>(h => !h.Active, TimeSpan.FromSeconds(5));
+                bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50, Range = 30, CenterX = 1999, CenterY = 1999, NoExpSeconds = 1, KeepDistance = true, Pickup = true });
                 var spot = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
                 Check(spot.Active && spot.CenterX == 1999 && spot.CenterY == 1999 && spot.NoExpSeconds == 1 && spot.KeepDistance && spot.Pickup && !spot.TimeLimited
                       && spot.Message.Contains("走不到") && spot.Center.X < 1999,

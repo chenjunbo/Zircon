@@ -44,7 +44,14 @@ namespace Server.Models
         private ItemObject AutoHuntItem;
         private readonly HashSet<uint> AutoHuntItemsTried = new();
         private DateTime AutoHuntItemsTriedClear;
-        private int AutoHuntCentreMisses;
+        private DateTime AutoHuntCentreProgress;
+        private int AutoHuntCentreBest = int.MaxValue;
+        private Point AutoHuntWanderGoal;
+        private DateTime AutoHuntSkippedClean;
+        /// <summary>Monsters given up on after no experience from them (ObjectID → until when).</summary>
+        private readonly Dictionary<uint, DateTime> AutoHuntSkipped = new();
+        private int AutoHuntTargetHp = -1;
+        private bool AutoHuntSteppedBack;
 
         public S.ZZAutoHunt AutoHuntPacket(string message = null) => new()
         {
@@ -130,8 +137,12 @@ namespace Server.Models
             Character.AutoHuntSkill = skill;
             Character.AutoHuntRange = Math.Clamp(p.Range, 0, AutoHuntMaxRange);
             Character.AutoHuntStopHp = Math.Clamp(p.StopHpPercent, 0, 90);
-            Character.AutoHuntCenterX = Math.Max(0, p.CenterX);
-            Character.AutoHuntCenterY = Math.Max(0, p.CenterY);
+            int centreX = Math.Max(0, p.CenterX), centreY = Math.Max(0, p.CenterY);
+            // The spot belongs to the map it was typed on (a changed spot, or one never stored with a map, is this map's).
+            if (centreX != Character.AutoHuntCenterX || centreY != Character.AutoHuntCenterY || Character.AutoHuntCenterMap == 0)
+                Character.AutoHuntCenterMap = (centreX > 0 || centreY > 0) ? CurrentMap?.Info?.Index ?? 0 : 0;
+            Character.AutoHuntCenterX = centreX;
+            Character.AutoHuntCenterY = centreY;
             Character.AutoHuntNoExpSeconds = Math.Clamp(p.NoExpSeconds, 0, AutoHuntMaxNoExpSeconds);
             Character.AutoHuntKeepDistance = p.KeepDistance;
             Character.AutoHuntPickup = p.Pickup;
@@ -157,7 +168,9 @@ namespace Server.Models
             {
                 Point chosen = new(Character.AutoHuntCenterX, Character.AutoHuntCenterY);
                 Cell cell = CurrentMap.GetCell(chosen);
-                if (cell != null && CurrentMap.IsWalkable(chosen.X, chosen.Y) && cell.SafeZone == null) AutoHuntCenter = chosen;
+                if (Character.AutoHuntRange <= 0) centreNote = "范围是 0（不限）时挂机地点不起作用，要用请把范围设成大于 0。";
+                else if (Character.AutoHuntCenterMap != 0 && Character.AutoHuntCenterMap != CurrentMap.Info.Index) centreNote = $"挂机地点 ({chosen.X},{chosen.Y}) 是在别的地图上设的，改用你现在的位置（要在这张图用，改一下坐标再保存）。";
+                else if (cell != null && CurrentMap.IsWalkable(chosen.X, chosen.Y) && cell.SafeZone == null) AutoHuntCenter = chosen;
                 else centreNote = $"({chosen.X},{chosen.Y}) 在这张地图上走不到，改用你现在的位置。";
             }
             AutoHuntMap = CurrentMap;
@@ -165,6 +178,11 @@ namespace Server.Models
             AutoHuntPath = null;
             AutoHuntItem = null;
             AutoHuntItemsTried.Clear();
+            AutoHuntSkipped.Clear();
+            AutoHuntTargetHp = -1;
+            AutoHuntSteppedBack = false;
+            AutoHuntCentreProgress = SEnvir.Now;
+            AutoHuntCentreBest = int.MaxValue;
             AutoHuntNextStep = SEnvir.Now;
             AutoHuntTimeTick = SEnvir.Now;
             AutoHuntLastExp = SEnvir.Now;
@@ -189,10 +207,15 @@ namespace Server.Models
         private bool AutoHuntTargetValid(MonsterObject mob) =>
             mob != null && mob.Node != null && !mob.Dead && mob.CurrentMap == CurrentMap && mob.PetOwner == null && CanAttackTarget(mob)
             && InAutoHuntArea(mob.CurrentLocation) && Functions.InRange(CurrentLocation, mob.CurrentLocation, Math.Max(Config.AutoHuntSearchRange, 1))
-            && mob.CurrentCell?.SafeZone == null;
+            && mob.CurrentCell?.SafeZone == null && !(AutoHuntSkipped.TryGetValue(mob.ObjectID, out DateTime until) && SEnvir.Now < until);
 
         private MonsterObject FindAutoHuntTarget()
         {
+            if (AutoHuntSkipped.Count > 0 && SEnvir.Now >= AutoHuntSkippedClean) // at most once a second
+            {
+                AutoHuntSkippedClean = SEnvir.Now.AddSeconds(1);
+                foreach (uint id in AutoHuntSkipped.Where(x => x.Value <= SEnvir.Now).Select(x => x.Key).ToList()) AutoHuntSkipped.Remove(id);
+            }
             MonsterObject best = null;
             int bestDistance = int.MaxValue;
             foreach (MapObject ob in VisibleObjects)
@@ -247,7 +270,9 @@ namespace Server.Models
                 AutoHuntItem = null;
                 return true;
             }
-            if (CanMove && AutoHuntStepTowards(item.CurrentLocation)) return true;
+            // Between steps: wait, the item is still wanted. Held in place (bound, contained): hunt instead, a caster can still cast.
+            if (!CanMove) return SEnvir.Now < MoveTime;
+            if (AutoHuntStepTowards(item.CurrentLocation)) return true;
             AutoHuntItemsTried.Add(item.ObjectID);
             AutoHuntItem = null;
             return false;
@@ -258,28 +283,60 @@ namespace Server.Models
         private bool AutoHuntMoveOn()
         {
             AutoHuntLastExp = SEnvir.Now;
+            // The monster that gave nothing (out of reach, too strong, no experience) is left alone for two minutes.
+            if (AutoHuntTarget != null) AutoHuntSkipped[AutoHuntTarget.ObjectID] = SEnvir.Now.AddMinutes(2);
+            foreach (uint id in AutoHuntSkipped.Where(x => x.Value <= SEnvir.Now).Select(x => x.Key).ToList()) AutoHuntSkipped.Remove(id);
             AutoHuntTarget = null;
+            AutoHuntTargetHp = -1;
             AutoHuntPath = null;
-            if (Character.AutoHuntRange <= 0 && CurrentMap.Info.AllowRT)
+            if (Character.AutoHuntRange <= 0 && AutoHuntRandomScroll())
             {
-                for (int slot = 0; slot < Inventory.Length; slot++)
+                AutoHuntCenter = CurrentLocation;
+                Connection.ReceiveChat($"{Character.AutoHuntNoExpSeconds} 秒没有经验，用随机卷换了个地方。", MessageType.System);
+                return true;
+            }
+            AutoHuntWanderNow(); // a path to somewhere else right away, before a monster in view takes over again
+            Connection.ReceiveChat($"{Character.AutoHuntNoExpSeconds} 秒没有经验，换个地方找怪。", MessageType.System);
+            return AutoHuntPath != null;
+        }
+
+        /// <summary>Uses random scrolls from the bag until the hunter lands outside a safe zone (at most three); true when it moved.</summary>
+        private bool AutoHuntRandomScroll()
+        {
+            if (!CurrentMap.Info.AllowRT) return false;
+            bool moved = false;
+            for (int tries = 0; tries < 3; tries++)
+            {
+                int slot = Array.FindIndex(Inventory, s => s?.Info != null && s.Info.ItemType == ItemType.Consumable && s.Info.Shape == 3 && CanUseItem(s));
+                if (slot < 0) break;
+                Point before = CurrentLocation;
+                ItemUse(new CellLinkInfo { GridType = GridType.Inventory, Slot = slot, Count = 1 });
+                if (CurrentLocation == before) break;
+                moved = true;
+                if (!InSafeZone) break;
+            }
+            return moved;
+        }
+
+        /// <summary>A path to a random point (inside the area, or near the player).</summary>
+        private void AutoHuntWanderNow()
+        {
+            AutoHuntNextWander = SEnvir.Now.AddSeconds(8);
+            AutoHuntPath = null;
+            Point origin = Character.AutoHuntRange > 0 ? AutoHuntCenter : CurrentLocation;
+            int reach = Character.AutoHuntRange > 0 ? Character.AutoHuntRange : 15;
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                Point p = new(origin.X + SEnvir.Random.Next(-reach, reach + 1), origin.Y + SEnvir.Random.Next(-reach, reach + 1));
+                if (p == CurrentLocation || !CurrentMap.IsWalkable(p.X, p.Y) || !AutoHuntCanStep(p)) continue;
+                if (AutoPathService.Instance.TryBuildCurrentPath(this, p, false, out List<Point> path) && path.Count >= 2)
                 {
-                    UserItem scroll = Inventory[slot];
-                    if (scroll?.Info == null || scroll.Info.ItemType != ItemType.Consumable || scroll.Info.Shape != 3 || !CanUseItem(scroll)) continue;
-                    Point before = CurrentLocation;
-                    ItemUse(new CellLinkInfo { GridType = GridType.Inventory, Slot = slot, Count = 1 });
-                    if (CurrentLocation != before)
-                    {
-                        AutoHuntCenter = CurrentLocation;
-                        Connection.ReceiveChat($"{Character.AutoHuntNoExpSeconds} 秒没有经验，用随机卷换了个地方。", MessageType.System);
-                        return true;
-                    }
-                    break;
+                    if (path[0] != CurrentLocation) path.Insert(0, CurrentLocation);
+                    AutoHuntPath = path;
+                    AutoHuntWanderGoal = path[^1]; // where the path really ends
+                    return;
                 }
             }
-            AutoHuntNextWander = SEnvir.Now; // pick a new point to walk to now
-            Connection.ReceiveChat($"{Character.AutoHuntNoExpSeconds} 秒没有经验，换个地方找怪。", MessageType.System);
-            return false;
         }
 
         /// <summary>P6-10: a step away from the monster that keeps it within casting range; false when there is none.</summary>
@@ -299,6 +356,21 @@ namespace Server.Models
         /// <summary>One step towards the point: straight or 45° either side, else along a path.</summary>
         private bool AutoHuntStepTowards(Point destination)
         {
+            // A path already worked out to this place is followed to the end (going straight again at every cell made
+            // the hunter step in and out of a dead end for ever).
+            // A monster that moved a cell or two keeps the path (re-planning at every step of a moving monster oscillated too).
+            if (AutoHuntPath != null && AutoHuntPath.Count >= 2 && AutoHuntPath[0] == CurrentLocation && Functions.Distance(AutoHuntPath[^1], destination) <= 2)
+            {
+                Point along = AutoHuntPath[1];
+                if (Functions.Distance(CurrentLocation, along) == 1 && AutoHuntCanStep(along))
+                {
+                    AutoHuntPath.RemoveAt(0);
+                    Move(Functions.DirectionFromPoint(CurrentLocation, along), 1);
+                    return true;
+                }
+                AutoHuntPath = null;
+            }
+
             MirDirection direct = Functions.DirectionFromPoint(CurrentLocation, destination);
             foreach (MirDirection dir in new[] { direct, Functions.ShiftDirection(direct, 1), Functions.ShiftDirection(direct, -1) })
             {
@@ -317,7 +389,15 @@ namespace Server.Models
             if (AutoHuntPath == null || AutoHuntPath.Count < 2) return false;
 
             Point step = AutoHuntPath[1];
-            if (Functions.Distance(CurrentLocation, step) != 1 || !AutoHuntCanStep(step)) { AutoHuntPath = null; return false; }
+            if (Functions.Distance(CurrentLocation, step) != 1 || !AutoHuntCanStep(step))
+            {
+                // Someone stands on the first cell: one fresh path around them before giving up.
+                AutoHuntPath = AutoPathService.Instance.TryBuildCurrentPath(this, destination, true, out List<Point> again) ? again : null;
+                if (AutoHuntPath != null && AutoHuntPath.Count > 0 && AutoHuntPath[0] != CurrentLocation) AutoHuntPath.Insert(0, CurrentLocation);
+                if (AutoHuntPath == null || AutoHuntPath.Count < 2) { AutoHuntPath = null; return false; }
+                step = AutoHuntPath[1];
+                if (Functions.Distance(CurrentLocation, step) != 1 || !AutoHuntCanStep(step)) { AutoHuntPath = null; return false; }
+            }
             AutoHuntPath.RemoveAt(0);
             Move(Functions.DirectionFromPoint(CurrentLocation, step), 1);
             return true;
@@ -352,19 +432,36 @@ namespace Server.Models
             if (SEnvir.Now < AutoHuntNextStep || PacketWaiting || SEnvir.Now < ActionTime || AutoPath != null) return;
             AutoHuntNextStep = SEnvir.Now.AddMilliseconds(100);
 
-            if (Character.AutoHuntNoExpSeconds > 0 && SEnvir.Now - AutoHuntLastExp >= TimeSpan.FromSeconds(Character.AutoHuntNoExpSeconds) && AutoHuntMoveOn()) return;
+            // A random scroll can land in a safe zone, where the hunter may not step: try another, else stop.
+            if (InSafeZone && !(Character.AutoHuntRange <= 0 && AutoHuntRandomScroll() && !InSafeZone)) { StopAutoHunt("到了安全区，挂机已停止。"); return; }
 
-            // P6-10: a chosen centre far away: walk there first.
-            if (!InAutoHuntArea(CurrentLocation))
+            // Taking the target below the lowest health it has had counts as progress: a monster that takes long to kill is not
+            // "no experience", but one that heals as fast as it is hurt is.
+            if (AutoHuntTarget != null && AutoHuntTargetValid(AutoHuntTarget))
             {
-                if (!CanMove) return;
-                if (AutoHuntStepTowards(AutoHuntCenter)) { AutoHuntCentreMisses = 0; return; }
-                AutoHuntPath = null;
-                if (++AutoHuntCentreMisses >= 50) StopAutoHunt($"走不到挂机地点 ({AutoHuntCenter.X},{AutoHuntCenter.Y})，挂机已停止。");
-                return;
+                if (AutoHuntTargetHp >= 0 && AutoHuntTarget.CurrentHP < AutoHuntTargetHp) AutoHuntLastExp = SEnvir.Now;
+                if (AutoHuntTargetHp < 0 || AutoHuntTarget.CurrentHP < AutoHuntTargetHp) AutoHuntTargetHp = AutoHuntTarget.CurrentHP;
             }
 
-            if (!AutoHuntTargetValid(AutoHuntTarget)) { AutoHuntTarget = FindAutoHuntTarget(); AutoHuntPath = null; }
+            // Walking to a far hunting spot is not "no experience" (the walk resets the clock below).
+            if (InAutoHuntArea(CurrentLocation) && Character.AutoHuntNoExpSeconds > 0 && SEnvir.Now - AutoHuntLastExp >= TimeSpan.FromSeconds(Character.AutoHuntNoExpSeconds) && AutoHuntMoveOn()) return;
+
+            // P6-10: a chosen centre far away: walk there first; 30 seconds without getting anywhere stops the hunt.
+            if (!InAutoHuntArea(CurrentLocation))
+            {
+                AutoHuntLastExp = SEnvir.Now;
+                if (!CanMove) { AutoHuntCentreProgress = AutoHuntCentreProgress.AddMilliseconds(100); return; } // held: the clock waits
+                AutoHuntStepTowards(AutoHuntCenter);
+                int distance = Functions.Distance(CurrentLocation, AutoHuntCenter);
+                if (distance < AutoHuntCentreBest) { AutoHuntCentreBest = distance; AutoHuntCentreProgress = SEnvir.Now; } // a new closest point
+                if (SEnvir.Now - AutoHuntCentreProgress > TimeSpan.FromSeconds(30)) StopAutoHunt($"30 秒走不近挂机地点 ({AutoHuntCenter.X},{AutoHuntCenter.Y})，挂机已停止。");
+                return;
+            }
+            AutoHuntCentreProgress = SEnvir.Now;
+            AutoHuntCentreBest = int.MaxValue;
+
+            // The path is kept: AutoHuntStepTowards works one out again only when it leads somewhere else.
+            if (!AutoHuntTargetValid(AutoHuntTarget)) { AutoHuntTarget = FindAutoHuntTarget(); AutoHuntTargetHp = AutoHuntTarget?.CurrentHP ?? -1; AutoHuntSteppedBack = false; }
 
             MonsterObject target = AutoHuntTarget;
             // P6-10: items first while no monster is next to the player.
@@ -373,12 +470,14 @@ namespace Server.Models
             if (target != null)
             {
                 MagicType skill = Character.AutoHuntSkill;
-                if (Character.AutoHuntKeepDistance && skill != MagicType.None && CanMove && Functions.InRange(CurrentLocation, target.CurrentLocation, 1)
-                    && GetMagic(skill, out MagicObject ranged) && ranged.CheckCost() && AutoHuntStepAway(target.CurrentLocation)) return;
+                // One step back per cast, so a monster as fast as the player cannot keep it backing off without casting.
+                if (Character.AutoHuntKeepDistance && !AutoHuntSteppedBack && skill != MagicType.None && CanMove && Functions.InRange(CurrentLocation, target.CurrentLocation, 1)
+                    && GetMagic(skill, out MagicObject ranged) && ranged.CheckCost() && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
                 if (skill != MagicType.None && CanCast && GetMagic(skill, out MagicObject magic) && SEnvir.Now >= magic.Magic.Cooldown && magic.CheckCost()
                     && Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange))
                 {
                     Magic(new C.Magic { Type = skill, Action = MirAction.Spell, Target = target.ObjectID, Location = target.CurrentLocation, Direction = Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation) });
+                    AutoHuntSteppedBack = false;
                     return;
                 }
 
@@ -393,29 +492,18 @@ namespace Server.Models
                     && GetMagic(skill, out MagicObject waiting) && waiting.CheckCost()) return;
 
                 if (CanMove && !AutoHuntStepTowards(target.CurrentLocation))
-                    AutoHuntTarget = null; // cannot reach it: pick another next time
+                {
+                    AutoHuntSkipped[target.ObjectID] = SEnvir.Now.AddSeconds(30); // cannot reach it: another one, not this again
+                    AutoHuntTarget = null;
+                    AutoHuntTargetHp = -1;
+                }
                 return;
             }
 
             // Nothing in reach: walk to a random point (inside the area, or near the player).
             if (!CanMove) return;
-            if (AutoHuntPath == null || AutoHuntPath.Count < 2 || SEnvir.Now >= AutoHuntNextWander)
-            {
-                AutoHuntNextWander = SEnvir.Now.AddSeconds(8);
-                Point origin = Character.AutoHuntRange > 0 ? AutoHuntCenter : CurrentLocation;
-                int reach = Character.AutoHuntRange > 0 ? Character.AutoHuntRange : 15;
-                for (int attempt = 0; attempt < 10; attempt++)
-                {
-                    Point p = new(origin.X + SEnvir.Random.Next(-reach, reach + 1), origin.Y + SEnvir.Random.Next(-reach, reach + 1));
-                    if (p == CurrentLocation || !CurrentMap.IsWalkable(p.X, p.Y) || !AutoHuntCanStep(p)) continue;
-                    if (AutoPathService.Instance.TryBuildCurrentPath(this, p, false, out List<Point> path) && path.Count >= 2)
-                    {
-                        if (path[0] != CurrentLocation) path.Insert(0, CurrentLocation);
-                        AutoHuntPath = path;
-                        break;
-                    }
-                }
-            }
+            // A path left over from a monster or an item leads somewhere else: wander anew.
+            if (AutoHuntPath == null || AutoHuntPath.Count < 2 || AutoHuntPath[^1] != AutoHuntWanderGoal || SEnvir.Now >= AutoHuntNextWander) AutoHuntWanderNow();
             if (AutoHuntPath == null || AutoHuntPath.Count < 2) return;
             Point next = AutoHuntPath[1];
             if (Functions.Distance(CurrentLocation, next) != 1 || !AutoHuntCanStep(next)) { AutoHuntPath = null; return; }

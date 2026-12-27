@@ -447,7 +447,7 @@ namespace Client.Envir
                 MagicType.DarkConversion };
 
         private static DateTime NextSkill, NextTimed, NextSwap, NextPractice;
-        private static MagicType PracticeDoneTold = MagicType.None;
+        private static MagicType PracticeDoneTold = MagicType.None, PracticeTargetTold = MagicType.None;
 
         /// <summary>P6-11: the highest level a spell reaches by use (books and items give the levels above).</summary>
         public const int PracticeMaxLevel = 3;
@@ -457,7 +457,28 @@ namespace Client.Envir
         {
             MagicType.Swordsmanship, MagicType.SpiritSword, MagicType.VineTreeDance, MagicType.WillowDance,
             MagicType.Thrusting, MagicType.HalfMoon, MagicType.DestructiveSurge, MagicType.FlameSplash,
+            // spells that move the player (or pull others): practising them would walk it out of a hunt
+            MagicType.ShoulderDash, MagicType.Interchange, MagicType.Beckon, MagicType.MassBeckon, MagicType.Teleportation, MagicType.GeoManipulation,
+            MagicType.DanceOfSwallow,
         };
+
+        /// <summary>P6-11: spells that train when cast on oneself; every other spell trains only when it hits, so it is cast at
+        /// the selected monster and waits while none is selected.</summary>
+        public static bool PractisedOnSelf(MagicType type) => Array.IndexOf(TimedChoices, type) >= 0 || SelfBuffs.ContainsKey(type) || type == MagicType.Heal
+            || type is MagicType.SummonSkeleton or MagicType.SummonShinsu or MagicType.SummonJinSkeleton or MagicType.SummonDemonicCreature or MagicType.SummonDead;
+
+        /// <summary>A wild monster: no owner (the server sends no owner as an empty name, never null) and not a companion.</summary>
+        public static bool WildMonster(string petOwner, bool companion) => string.IsNullOrEmpty(petOwner) && !companion;
+
+        /// <summary>P6-11: the selected live monster within spell range to practise on, or null.</summary>
+        private static MapObject PracticeTarget(UserObject user)
+        {
+            foreach (MapObject ob in new[] { MapObject.MagicObject, MapObject.TargetObject })
+                if (ob is MonsterObject mon && !mon.Dead && WildMonster(mon.PetOwner, mon.CompanionObject != null)
+                    && Functions.InRange(user.CurrentLocation, mon.CurrentLocation, Globals.MagicRange))
+                    return mon;
+            return null;
+        }
 
         /// <summary>P6-11: the character level the spell's next training level needs (as the server's LevelMagic).</summary>
         public static int PracticeNeedLevel(ClientUserMagic magic) => PracticeNeedLevel(magic.Level, magic.Info.NeedLevel1, magic.Info.NeedLevel2, magic.Info.NeedLevel3);
@@ -637,9 +658,20 @@ namespace Client.Envir
                     }
                     return;
                 }
+                MapObject at = PractisedOnSelf(Settings.PracticeSkill) ? null : PracticeTarget(user);
+                if (at == null && !PractisedOnSelf(Settings.PracticeSkill))
+                {
+                    if (PracticeTargetTold != Settings.PracticeSkill) // once for each skill chosen, not after every kill
+                    {
+                        PracticeTargetTold = Settings.PracticeSkill;
+                        GameScene.Game.ReceiveChat(Text($"{magic.Info.Name} 要打中怪才涨经验：选中身边的一只怪，自动练技能就朝它放。",
+                            $"{magic.Info.Name} trains only when it hits: select a monster nearby and practice casts at it."), MessageType.System);
+                    }
+                    return;
+                }
                 PracticeDoneTold = MagicType.None;
                 if (!CanCast(Settings.PracticeSkill) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) return;
-                GameScene.Game.CastMagic(magic);
+                GameScene.Game.CastMagic(magic, at);
                 NextPractice = CEnvir.Now.AddSeconds(Math.Clamp(Settings.PracticeSeconds, 1, 3600));
                 NextSkill = CEnvir.Now.AddMilliseconds(500);
             }

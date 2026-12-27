@@ -989,6 +989,20 @@ namespace Server.DBModels
         }
         private int _AutoHuntCenterY;
 
+        /// <summary>P6-10: the index of the map the hunting spot was set on (0: none).</summary>
+        public int AutoHuntCenterMap
+        {
+            get { return _AutoHuntCenterMap; }
+            set
+            {
+                if (_AutoHuntCenterMap == value) return;
+                var oldValue = _AutoHuntCenterMap;
+                _AutoHuntCenterMap = value;
+                OnChanged(oldValue, value, "AutoHuntCenterMap");
+            }
+        }
+        private int _AutoHuntCenterMap;
+
         /// <summary>P6-10: no experience for this many seconds moves the hunter elsewhere (random scroll, or another part of the area); 0: never.</summary>
         public int AutoHuntNoExpSeconds
         {

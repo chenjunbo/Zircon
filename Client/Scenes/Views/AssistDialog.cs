@@ -434,7 +434,7 @@ namespace Client.Scenes.Views
             };
             PracticeLevelLabel = Text(tab, "", left + 380, y + 1, Color.LightGreen);
             y += 24;
-            Text(tab, Assist.Text("像自己按键一样放（法力、冷却等照旧）；buff 等你停手再放；练到 3 级自动停；", "Cast as their keys would; buffs wait until you stop; practice stops at level 3;"), left, y, Color.Gray);
+            Text(tab, Assist.Text("像按键一样放；buff 等你停手再放；练攻击技能要选中一只怪，练到 3 级停；", "Cast as their keys would; attack spells practise on the selected monster, up to level 3;"), left, y, Color.Gray);
             y += 16;
             Text(tab, Assist.Text("打怪的技能要选中身边的怪；定时技能只能选对自己放的。", "fight skills need a selected monster next to you."), left, y, Color.Gray);
             y += 24;

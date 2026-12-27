@@ -613,8 +613,15 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     bool passive = !Client.Envir.Assist.CanPractise(Library.MagicType.Swordsmanship, Library.MagicSchool.Passive, 0)
                    && !Client.Envir.Assist.CanPractise(Library.MagicType.HalfMoon, Library.MagicSchool.Passive, 0)
                    && !Client.Envir.Assist.CanPractise(Library.MagicType.FireBall, Library.MagicSchool.Horse, 0)
-                   && !Client.Envir.Assist.CanPractise((Library.ClientUserMagic)null);
-    Check(can && next && top && passive, $"practising skills: a spell trains until level 3, each level needs its character level, passive skills, switches and horse skills are left out ({can} {next} {top} {passive})");
+                   && !Client.Envir.Assist.CanPractise((Library.ClientUserMagic)null)
+                   && !Client.Envir.Assist.CanPractise(Library.MagicType.ShoulderDash, Library.MagicSchool.Active, 0)
+                   && !Client.Envir.Assist.CanPractise(Library.MagicType.Teleportation, Library.MagicSchool.Active, 0);
+    bool wild = Client.Envir.Assist.WildMonster("", false) && Client.Envir.Assist.WildMonster(null, false)
+                && !Client.Envir.Assist.WildMonster("Someone", false) && !Client.Envir.Assist.WildMonster("", true);
+    bool self = wild && Client.Envir.Assist.PractisedOnSelf(Library.MagicType.Heal) && Client.Envir.Assist.PractisedOnSelf(Library.MagicType.SummonSkeleton)
+                && !Client.Envir.Assist.CanPractise(Library.MagicType.DanceOfSwallow, Library.MagicSchool.Active, 0) && Client.Envir.Assist.PractisedOnSelf(Library.MagicType.MagicShield)
+                && !Client.Envir.Assist.PractisedOnSelf(Library.MagicType.FireBall);
+    Check(can && next && top && passive && self, $"practising skills: a spell trains until level 3, each level needs its character level, passive, switch, horse and moving skills are left out, attack spells wait for a selected monster ({can} {next} {top} {passive} {self})");
 }
 
 // P6-13 系统消息记录: system lines, hints and announcements only, the last 300, newest first; switched off keeps nothing new.

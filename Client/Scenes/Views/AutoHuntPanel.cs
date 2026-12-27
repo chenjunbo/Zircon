@@ -70,7 +70,7 @@ namespace Client.Scenes.Views
             RangeBox = Number(box, y, 50);
             y += 26;
 
-            Text(Assist.Text("挂机地点 X / Y（都是 0 = 开始挂机的位置）：", "Hunting spot X / Y (both 0: where you start):"), left, y + 2);
+            Text(Assist.Text("挂机地点 X / Y（都是 0 = 开始的位置；范围大于 0 才用）：", "Hunting spot X / Y (0: where you start; needs an area):"), left, y + 2);
             y += 22;
             Text("X", left + 16, y + 2);
             CenterXBox = Number(left + 32, y, 2000);

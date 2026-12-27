@@ -1592,6 +1592,7 @@ namespace Library.Network.ServerPackets
     /// Named to sort after every older packet.</summary>
     public sealed class ZZZZZMonsterKilled : Packet
     {
+        public ZZZZZMonsterKilled() { ObserverPacket = false; } // an observer's own counter must not count the player's kills
         public int MonsterIndex { get; set; }
     }
     /// <summary>P6-1 大补帖: which assist groups the server allows (on entering the game and when the [Assist] settings change).
