@@ -152,6 +152,11 @@ namespace Server.Envir
 
         [ConfigSection("Monsters")]
         public static TimeSpan DeadDuration { get; set; } = TimeSpan.FromMinutes(1);
+        /// <summary>How many monsters every spawn keeps alive, in percent (100 = as the spawn rows say; 200 = twice as
+        /// many). Each map can have its own percent on top (web admin map page, MapSpawns).</summary>
+        public static int MonsterSpawnPercent { get; set; } = 100;
+        /// <summary>Whether the spawn percents also apply to bosses (off: bosses stay as their rows say).</summary>
+        public static bool MonsterSpawnPercentBosses { get; set; } = false;
         /// <summary>P2-17 ① (fork 大BOSS暴击): critical hit chance (%) of bosses from <see cref="BigBossMinLevel"/> up; other
         /// monsters stay at 1%. 1: as upstream (the fork used 5). @大BOSS暴击 changes it in game.</summary>
         public static int BigBossCriticalChance { get; set; } = 1;

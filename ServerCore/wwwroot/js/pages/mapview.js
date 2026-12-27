@@ -189,6 +189,13 @@
       else if (p) brush(p, drag.on);
     });
     canvas.addEventListener('mouseleave', () => { hover.textContent = ''; });
+    // Without a region to paint, a click puts the cell into "spawn once" below the map.
+    canvas.addEventListener('click', e => {
+      if (cells) return;
+      const p = cellAt(e); if (!p) return;
+      const once = root.querySelector('.map-spawns .once-at');
+      if (once) { once.querySelector('[aria-label=X]').value = p.x; once.querySelector('[aria-label=Y]').value = p.y; }
+    });
 
     btnRevert.addEventListener('click', () => {
       cells = saved.slice(); dirty = false; warned = false; paintAll(); updateCount(); say('');
@@ -210,6 +217,7 @@
       try { g = await Api.get('api/mapview/' + mapIndex); }
       catch (err) { say(Api.errorText(err) + (err.code === 'map_file_missing' || err.code === 'map_file_invalid' ? ' ' + err.body.message : ''), 'error'); return; }
       W = g.width; H = g.height; walk = fromBase64(g.walkable);
+      MapSpawnsPanel(root, mapIndex); // the map's monsters, under the map
       if (g.art == null) artSel.hidden = false;
       else artNote.textContent = t('mv.artOff.' + g.art);
       let artUrl = null;

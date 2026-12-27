@@ -3347,6 +3347,81 @@ async Task RunGameChecks(TestServer server)
             await Post($"api/guilds/{other.Body.GetProperty("index").GetInt32()}/disband", new { });
         }
     }
+    // The monsters of a map (map page, 地图刷怪): its spawn rate, its spawn rows with a count range, spawning some once.
+    {
+        int spawnMap = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("mapIndex").GetInt32();
+        var ms = await ItemCall(HttpMethod.Get, $"api/mapspawns/{spawnMap}");
+        Check(ms.Status == HttpStatusCode.OK && ms.Body.GetProperty("percent").GetInt32() == 100 && ms.Body.GetProperty("rows").ValueKind == JsonValueKind.Array,
+            $"map monsters: the bot's map lists its spawn rows and areas, rate 100% ({ms.Status})");
+        var pct = await ItemCall(HttpMethod.Put, $"api/mapspawns/{spawnMap}", new { percent = 300 });
+        var badPct = await ItemCall(HttpMethod.Put, $"api/mapspawns/{spawnMap}", new { percent = 5000 });
+        Check(pct.Status == HttpStatusCode.OK && pct.Body.GetProperty("percent").GetInt32() == 300 && badPct.Status == HttpStatusCode.BadRequest
+              && (await ItemCall(HttpMethod.Get, $"api/mapspawns/{spawnMap}")).Body.GetProperty("percent").GetInt32() == 300,
+            "map monsters: the map's spawn rate is saved (300%); 5000% refused");
+        await ItemCall(HttpMethod.Put, $"api/mapspawns/{spawnMap}", new { percent = 100 });
+
+        var chicken = (await ReadJson(await Get(http, "api/db/MonsterInfo/lookup?q=Chicken", token))).EnumerateArray().FirstOrDefault();
+        if (chicken.ValueKind != JsonValueKind.Object) Console.WriteLine("  skip map monster spawning: no Chicken in this data");
+        else
+        {
+            int chickenIdx = chicken.GetProperty("index").GetInt32();
+            async Task<int> Chickens(int? spawn = null) => (await ItemCall(HttpMethod.Get, $"api/mapview/{spawnMap}/live")).Body.GetProperty("monsters").EnumerateArray()
+                .Count(x => x.GetProperty("name").GetString() == "Chicken" && (spawn == null || (x.GetProperty("spawn").ValueKind == JsonValueKind.Number && x.GetProperty("spawn").GetInt32() == spawn)));
+            int before = await Chickens();
+            var once = await ItemCall(HttpMethod.Post, $"api/mapspawns/{spawnMap}/spawn", new { monster = chickenIdx, count = 3 });
+            Check(once.Status == HttpStatusCode.OK && once.Body.GetProperty("made").GetInt32() == 3 && await Chickens() == before + 3,
+                $"map monsters: three chickens spawned once anywhere on the map ({before} → {await Chickens()})");
+            Check((await ItemCall(HttpMethod.Post, $"api/mapspawns/{spawnMap}/spawn", new { monster = chickenIdx, count = 0 })).Status == HttpStatusCode.BadRequest
+                  && (await ItemCall(HttpMethod.Post, $"api/mapspawns/{spawnMap}/spawn", new { monster = 999999, count = 1 })).Status == HttpStatusCode.NotFound,
+                "map monsters: no count or an unknown monster refused");
+
+            var regions = ms.Body.GetProperty("regions").EnumerateArray().Where(r => r.GetProperty("size").GetInt32() >= 20).ToList();
+            if (regions.Count == 0) Console.WriteLine("  skip map spawn rows: the bot's map has no area");
+            else
+            {
+                int region = regions[0].GetProperty("index").GetInt32();
+                var added = await ItemCall(HttpMethod.Post, $"api/mapspawns/{spawnMap}/rows", new { monster = chickenIdx, region, count = 2, countMax = 4, delay = 1 });
+                int row = added.Status == HttpStatusCode.OK ? added.Body.GetProperty("row").GetInt32() : -1;
+                int alive = 0;
+                bool spawned = row > 0 && await WaitUntil(async () => (alive = await Chickens(row)) >= 2, TimeSpan.FromSeconds(10));
+                var listed = (await ItemCall(HttpMethod.Get, $"api/mapspawns/{spawnMap}")).Body.GetProperty("rows").EnumerateArray().FirstOrDefault(r => r.GetProperty("index").GetInt32() == row);
+                Check(spawned && alive <= 4 && listed.ValueKind == JsonValueKind.Object && listed.GetProperty("count").GetInt32() == 2 && listed.GetProperty("countMax").GetInt32() == 4,
+                    $"map monsters: a new spawn row (chickens, 2 to 4) is saved and spawns at once in the game ({added.Status}, {alive} alive)");
+                Check((await ItemCall(HttpMethod.Post, $"api/mapspawns/{spawnMap}/rows", new { monster = chickenIdx, region, count = 5, countMax = 3 })).Status == HttpStatusCode.BadRequest
+                      && (await ItemCall(HttpMethod.Post, $"api/mapspawns/{spawnMap}/rows", new { monster = chickenIdx, count = 1 })).Status == HttpStatusCode.BadRequest,
+                    "map monsters: most below least, or a new row without an area, refused");
+                var stop = await ItemCall(HttpMethod.Put, $"api/mapspawns/{spawnMap}/rows/{row}", new { count = 0, countMax = 0 });
+                var stopped = (await ItemCall(HttpMethod.Get, $"api/mapspawns/{spawnMap}")).Body.GetProperty("rows").EnumerateArray().First(r => r.GetProperty("index").GetInt32() == row);
+                Check(stop.Status == HttpStatusCode.OK && stopped.GetProperty("count").GetInt32() == 0 && stopped.GetProperty("countMax").GetInt32() == 0,
+                    "map monsters: stopping a spawn row sets it to none");
+            }
+        }
+    }
+    {
+        // The spawn numbers (MapSpawns), as the spawns use them.
+        string file = Path.Combine(Path.GetTempPath(), "MapSpawns-" + Guid.NewGuid().ToString("N") + ".json");
+        Server.Envir.MapSpawns.FilePath = file; Server.Envir.MapSpawns.Reload();
+        int savedPct = Server.Envir.Config.MonsterSpawnPercent; bool savedBoss = Server.Envir.Config.MonsterSpawnPercentBosses;
+        Server.Envir.Config.MonsterSpawnPercent = 100; Server.Envir.Config.MonsterSpawnPercentBosses = false;
+        bool asSet = Server.Envir.MapSpawns.Target(10, false, 1M, 7) == 10 && Server.Envir.MapSpawns.Target(10, false, 1.5M, 7) == 15;
+        Server.Envir.Config.MonsterSpawnPercent = 200;
+        Server.Envir.MapSpawns.SetMapPercent(7, 150);
+        bool rated = Server.Envir.MapSpawns.Target(10, false, 1M, 7) == 30 && Server.Envir.MapSpawns.Target(10, false, 1M, 8) == 20 && Server.Envir.MapSpawns.Target(10, true, 1M, 7) == 10;
+        Server.Envir.Config.MonsterSpawnPercentBosses = true;
+        bool bosses = Server.Envir.MapSpawns.Target(1, true, 1M, 7) == 3;
+        Server.Envir.MapSpawns.SetMapPercent(7, 0);
+        bool none = Server.Envir.MapSpawns.Target(10, false, 1M, 7) == 0;
+        var seen = new HashSet<int>();
+        bool plain = Server.Envir.MapSpawns.Roll(41, 2) == 2;
+        Server.Envir.MapSpawns.SetCountMax(41, 4);
+        for (int i = 0; i < 300; i++) seen.Add(Server.Envir.MapSpawns.Roll(41, 2));
+        Server.Envir.MapSpawns.Reload();
+        bool kept = Server.Envir.MapSpawns.MapPercent(7) == 0 && Server.Envir.MapSpawns.CountMax(41, 2) == 4; // read back from the file
+        Server.Envir.Config.MonsterSpawnPercent = savedPct; Server.Envir.Config.MonsterSpawnPercentBosses = savedBoss;
+        File.Delete(file);
+        Check(asSet && rated && bosses && none && plain && seen.SetEquals(new[] { 2, 3, 4 }) && kept,
+            $"spawn numbers: as set at 100%; server × map rate (200% × 150% = 3×), bosses only when allowed; 0% = none; a range gives every count from least to most; kept in the file ({asSet} {rated} {bosses} {none} {plain} [{string.Join(",", seen.OrderBy(x => x))}] {kept})");
+    }
     Check((await Post($"api/players/{idx}/message", new { text = new string('x', 201) })).Status == HttpStatusCode.BadRequest && (await Post("api/players/announce", new { text = "  " })).Status == HttpStatusCode.BadRequest, "empty or over-long text is rejected");
     Check((await Post("api/players/999999/message", new { text = "x" })).Status == HttpStatusCode.NotFound, "message to an offline character returns 404");
 

@@ -432,3 +432,9 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 .conquest-rules .day-boxes { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 12px 24px; }
 .conquest-rules .field { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .conquest-rules .field .input { width: 80px; }
+
+/* Map page: the map's monsters */
+.map-spawns .input.num { width: 72px; }
+.map-spawns .nowrap { white-space: nowrap; }
+.map-spawns .field { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.map-spawns .toolbar { flex-wrap: wrap; gap: 8px; align-items: center; }

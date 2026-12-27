@@ -157,6 +157,7 @@ namespace Server.WebAdmin
             StatsHistory.Map(app);
             SyncEndpoints.Map(app);
             MapViewEndpoints.Map(app);
+            MapSpawnEndpoints.Map(app);
             ItemEndpoints.Map(app);
             ClientDataEndpoints.Map(app);
             PatchEndpoints.Map(app);

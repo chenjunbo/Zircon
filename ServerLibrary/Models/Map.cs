@@ -467,6 +467,9 @@ namespace Server.Models
 
         public DateTime LastCheck;
 
+        /// <summary>The count picked at the last refill, from the row's Count to its upper count (MapSpawns); -1 before.</summary>
+        public int RolledCount = -1;
+
         public SpawnInfo(RespawnInfo info, InstanceInfo instance, byte index)
         {
             Info = info;
@@ -474,11 +477,12 @@ namespace Server.Models
             LastCheck = SEnvir.Now;
         }
 
-        /// <summary>How many monsters this spawn keeps alive (the dungeon multiplier applies to non-bosses).</summary>
+        /// <summary>How many monsters this spawn keeps alive: the count picked for this refill (a range set in the web admin)
+        /// times the dungeon multiplier (non-bosses) and the server's and the map's spawn percents (MapSpawns).</summary>
         public int TargetCount()
         {
-            if (Info.Monster.IsBoss || CurrentMap.Info.Dungeon == null) return Info.Count;
-            return (int)Math.Ceiling(Math.Clamp(Info.Count * CurrentMap.Info.Dungeon.SpawnMultiplier, 0M, int.MaxValue));
+            int count = RolledCount >= 0 ? RolledCount : Info.Count;
+            return MapSpawns.Target(count, Info.Monster.IsBoss, CurrentMap.Info.Dungeon?.SpawnMultiplier ?? 1M, CurrentMap.Info.Index);
         }
 
         /// <summary>
@@ -522,6 +526,8 @@ namespace Server.Models
                 }
             }
 
+            // A new count from the row's range each time the spawn refills (as many as the row says when none is set).
+            RolledCount = MapSpawns.Roll(Info);
             int spawnCount = TargetCount();
 
             for (int i = AliveCount; i < spawnCount; i++)
