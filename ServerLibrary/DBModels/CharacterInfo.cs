@@ -1003,6 +1003,104 @@ namespace Server.DBModels
         }
         private int _AutoHuntCenterMap;
 
+        /// <summary>P6-14: the spell auto-hunt casts when AutoHuntAoeCount or more monsters stand around the target (None: off).</summary>
+        public MagicType AutoHuntAoeSkill
+        {
+            get { return _AutoHuntAoeSkill; }
+            set
+            {
+                if (_AutoHuntAoeSkill == value) return;
+                var oldValue = _AutoHuntAoeSkill;
+                _AutoHuntAoeSkill = value;
+                OnChanged(oldValue, value, "AutoHuntAoeSkill");
+            }
+        }
+        private MagicType _AutoHuntAoeSkill;
+
+        /// <summary>P6-14: how many monsters around the target (within 2 cells, the target included) make it use the group spell.</summary>
+        public int AutoHuntAoeCount
+        {
+            get { return _AutoHuntAoeCount; }
+            set
+            {
+                if (_AutoHuntAoeCount == value) return;
+                var oldValue = _AutoHuntAoeCount;
+                _AutoHuntAoeCount = value;
+                OnChanged(oldValue, value, "AutoHuntAoeCount");
+            }
+        }
+        private int _AutoHuntAoeCount = 3;
+
+        /// <summary>P6-14: support spells cast on oneself: a buff when it is missing, a heal at low health, a summon with no pet, anything else every 30 s.</summary>
+        public MagicType AutoHuntSupport1
+        {
+            get { return _AutoHuntSupport1; }
+            set
+            {
+                if (_AutoHuntSupport1 == value) return;
+                var oldValue = _AutoHuntSupport1;
+                _AutoHuntSupport1 = value;
+                OnChanged(oldValue, value, "AutoHuntSupport1");
+            }
+        }
+        private MagicType _AutoHuntSupport1;
+
+        /// <summary>P6-14: see AutoHuntSupport1.</summary>
+        public MagicType AutoHuntSupport2
+        {
+            get { return _AutoHuntSupport2; }
+            set
+            {
+                if (_AutoHuntSupport2 == value) return;
+                var oldValue = _AutoHuntSupport2;
+                _AutoHuntSupport2 = value;
+                OnChanged(oldValue, value, "AutoHuntSupport2");
+            }
+        }
+        private MagicType _AutoHuntSupport2;
+
+        /// <summary>P6-14: see AutoHuntSupport1.</summary>
+        public MagicType AutoHuntSupport3
+        {
+            get { return _AutoHuntSupport3; }
+            set
+            {
+                if (_AutoHuntSupport3 == value) return;
+                var oldValue = _AutoHuntSupport3;
+                _AutoHuntSupport3 = value;
+                OnChanged(oldValue, value, "AutoHuntSupport3");
+            }
+        }
+        private MagicType _AutoHuntSupport3;
+
+        /// <summary>P6-14: patrol points "x,y;x,y" (at most 8) walked in turn while no monster is in reach.</summary>
+        public string AutoHuntPatrol
+        {
+            get { return _AutoHuntPatrol; }
+            set
+            {
+                if (_AutoHuntPatrol == value) return;
+                var oldValue = _AutoHuntPatrol;
+                _AutoHuntPatrol = value;
+                OnChanged(oldValue, value, "AutoHuntPatrol");
+            }
+        }
+        private string _AutoHuntPatrol;
+
+        /// <summary>P6-14: the index of the map the patrol points were set on.</summary>
+        public int AutoHuntPatrolMap
+        {
+            get { return _AutoHuntPatrolMap; }
+            set
+            {
+                if (_AutoHuntPatrolMap == value) return;
+                var oldValue = _AutoHuntPatrolMap;
+                _AutoHuntPatrolMap = value;
+                OnChanged(oldValue, value, "AutoHuntPatrolMap");
+            }
+        }
+        private int _AutoHuntPatrolMap;
+
         /// <summary>P6-10: no experience for this many seconds moves the hunter elsewhere (random scroll, or another part of the area); 0: never.</summary>
         public int AutoHuntNoExpSeconds
         {

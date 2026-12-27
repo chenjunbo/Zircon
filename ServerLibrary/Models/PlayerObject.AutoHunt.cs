@@ -31,7 +31,48 @@ namespace Server.Models
             MagicType.FlameSplash, MagicType.FullBloom, MagicType.WhiteLotus, MagicType.RedLotus, MagicType.SweetBrier, MagicType.Karma,
         };
 
-        public const int AutoHuntMaxRange = 50;
+        public const int AutoHuntMaxRange = 50, AutoHuntMaxPatrolPoints = 8;
+
+        /// <summary>P6-14: spells never used as support: passive ones, switches and ones that move the player or others.</summary>
+        public static readonly HashSet<MagicType> AutoHuntNoSupport = new()
+        {
+            MagicType.Swordsmanship, MagicType.SpiritSword, MagicType.WillowDance, MagicType.VineTreeDance,
+            MagicType.Thrusting, MagicType.HalfMoon, MagicType.DestructiveSurge, MagicType.FlameSplash,
+            MagicType.ShoulderDash, MagicType.Interchange, MagicType.Beckon, MagicType.MassBeckon, MagicType.Teleportation,
+            MagicType.GeoManipulation, MagicType.DanceOfSwallow,
+        };
+
+        /// <summary>P6-14: patrol points from "x,y;x,y": inside the map (when its size is given), at most 8, repeats next to each other dropped.</summary>
+        public static List<Point> ParsePatrol(string text, int width = int.MaxValue, int height = int.MaxValue)
+        {
+            var points = new List<Point>();
+            if (string.IsNullOrWhiteSpace(text)) return points;
+            foreach (string part in text.Split(';'))
+            {
+                string[] xy = part.Split(',');
+                if (xy.Length != 2 || !int.TryParse(xy[0].Trim(), out int x) || !int.TryParse(xy[1].Trim(), out int y)) continue;
+                if (x <= 0 || y <= 0 || x >= width || y >= height) continue;
+                Point p = new(x, y);
+                if (points.Count > 0 && points[^1] == p) continue;
+                points.Add(p);
+                if (points.Count == AutoHuntMaxPatrolPoints) break;
+            }
+            return points;
+        }
+
+        public static string PatrolText(IEnumerable<Point> points) => string.Join(";", points.Select(p => $"{p.X},{p.Y}"));
+
+        private List<Point> AutoHuntPatrolPoints = new();
+        private int AutoHuntPatrolIndex;
+        private DateTime AutoHuntPatrolProgress;
+        private int AutoHuntPatrolBest = int.MaxValue;
+        private readonly Dictionary<MagicType, DateTime> AutoHuntSupportNext = new();
+        private DateTime AutoHuntSupportCheck;
+        private bool AutoHuntPatrolling => AutoHuntPatrolPoints.Count > 0;
+        /// <summary>Walking between patrol points: the area does not hold the hunter back (the points may lie far apart).</summary>
+        private bool AutoHuntPatrolWalk;
+        private readonly Dictionary<MagicType, int> AutoHuntSupportFails = new();
+        private readonly Dictionary<MagicType, DateTime> AutoHuntSupportCast = new();
 
         public bool AutoHunting { get; private set; }
         private Point AutoHuntCenter;
@@ -69,7 +110,21 @@ namespace Server.Models
             Pickup = Character.AutoHuntPickup,
             TimeLimited = Config.AutoHuntTimeLimited,
             TimeLeft = Character.Account?.AutoTime ?? 0,
+            AoeSkill = Character.AutoHuntAoeSkill,
+            AoeCount = Character.AutoHuntAoeCount,
+            Support1 = Character.AutoHuntSupport1,
+            Support2 = Character.AutoHuntSupport2,
+            Support3 = Character.AutoHuntSupport3,
+            Patrol = Character.AutoHuntPatrol ?? "",
         };
+
+        /// <summary>P6-14: a spell the player knows that may be used for this job, else None.</summary>
+        private MagicType AutoHuntSpell(MagicType type, bool support)
+        {
+            if (type == MagicType.None || !Enum.IsDefined(type) || !MagicObjects.ContainsKey(type)) return MagicType.None;
+            if (support ? AutoHuntNoSupport.Contains(type) : AutoHuntNonAttackSkills.Contains(type)) return MagicType.None;
+            return type;
+        }
 
         public const int AutoHuntMaxNoExpSeconds = 3600;
 
@@ -129,12 +184,27 @@ namespace Server.Models
             return false;
         }
 
+        private void SetAutoHuntP614(C.ZZAutoHuntSet p)
+        {
+            Character.AutoHuntAoeSkill = AutoHuntSpell(p.AoeSkill, false);
+            Character.AutoHuntAoeCount = Math.Clamp(p.AoeCount <= 0 ? 3 : p.AoeCount, 2, 10);
+            Character.AutoHuntSupport1 = AutoHuntSpell(p.Support1, true);
+            Character.AutoHuntSupport2 = AutoHuntSpell(p.Support2, true);
+            Character.AutoHuntSupport3 = AutoHuntSpell(p.Support3, true);
+            // The same points sent back unchanged keep their map (they may be another map's, and are not cut to this one's size).
+            string sent = PatrolText(ParsePatrol(p.Patrol));
+            if (sent == (Character.AutoHuntPatrol ?? "") && Character.AutoHuntPatrolMap != 0) return;
+            // Changed points are this map's, like the hunting spot.
+            string patrol = PatrolText(ParsePatrol(p.Patrol, CurrentMap?.Width ?? int.MaxValue, CurrentMap?.Height ?? int.MaxValue));
+            Character.AutoHuntPatrolMap = patrol.Length > 0 ? CurrentMap?.Info?.Index ?? 0 : 0;
+            Character.AutoHuntPatrol = patrol;
+        }
+
         public void SetAutoHunt(C.ZZAutoHuntSet p)
         {
-            MagicType skill = p.Skill;
-            if (skill != MagicType.None && (!Enum.IsDefined(skill) || AutoHuntNonAttackSkills.Contains(skill) || !MagicObjects.ContainsKey(skill)))
-                skill = MagicType.None;
-            Character.AutoHuntSkill = skill;
+            Character.AutoHuntSkill = AutoHuntSpell(p.Skill, false);
+            // A client from before P6-14 sends no patrol at all (a new one always sends a string): keep the P6-14 settings.
+            if (p.Patrol != null) SetAutoHuntP614(p);
             Character.AutoHuntRange = Math.Clamp(p.Range, 0, AutoHuntMaxRange);
             Character.AutoHuntStopHp = Math.Clamp(p.StopHpPercent, 0, 90);
             int centreX = Math.Max(0, p.CenterX), centreY = Math.Max(0, p.CenterY);
@@ -173,6 +243,28 @@ namespace Server.Models
                 else if (cell != null && CurrentMap.IsWalkable(chosen.X, chosen.Y) && cell.SafeZone == null) AutoHuntCenter = chosen;
                 else centreNote = $"({chosen.X},{chosen.Y}) 在这张地图上走不到，改用你现在的位置。";
             }
+            AutoHuntPatrolPoints = new List<Point>();
+            if (!string.IsNullOrEmpty(Character.AutoHuntPatrol))
+            {
+                if (Character.AutoHuntPatrolMap != 0 && Character.AutoHuntPatrolMap != CurrentMap.Info.Index)
+                    centreNote += "巡逻点是在别的地图上设的，这次不巡逻（要在这张图巡逻，重新加巡逻点）。";
+                else
+                {
+                    AutoHuntPatrolPoints = ParsePatrol(Character.AutoHuntPatrol, CurrentMap.Width, CurrentMap.Height).Where(pt => CurrentMap.IsWalkable(pt.X, pt.Y) && CurrentMap.GetCell(pt)?.SafeZone == null).ToList();
+                    if (AutoHuntPatrolPoints.Count > 0)
+                    {
+                        // Start at the nearest point; the hunting spot is not used while patrolling.
+                        AutoHuntPatrolIndex = AutoHuntPatrolPoints.Select((pt, i) => (pt, i)).OrderBy(x => Functions.Distance(CurrentLocation, x.pt)).First().i;
+                        AutoHuntCenter = AutoHuntPatrolPoints[AutoHuntPatrolIndex];
+                        centreNote = $"巡逻 {AutoHuntPatrolPoints.Count} 个点" + (Character.AutoHuntRange > 0 ? $"，只打巡逻点 {Character.AutoHuntRange} 格内的怪。" : "。");
+                    }
+                }
+            }
+            AutoHuntPatrolProgress = SEnvir.Now;
+            AutoHuntPatrolBest = int.MaxValue;
+            AutoHuntSupportNext.Clear();
+            AutoHuntSupportFails.Clear();
+            AutoHuntSupportCast.Clear();
             AutoHuntMap = CurrentMap;
             AutoHuntTarget = null;
             AutoHuntPath = null;
@@ -187,7 +279,7 @@ namespace Server.Models
             AutoHuntTimeTick = SEnvir.Now;
             AutoHuntLastExp = SEnvir.Now;
             string left = Config.AutoHuntTimeLimited ? $"剩余挂机时间 {AutoHuntTimeText(Character.Account.AutoTime)}。" : "";
-            Enqueue(AutoHuntPacket(centreNote + (Character.AutoHuntRange > 0 ? $"开始挂机：在 ({AutoHuntCenter.X},{AutoHuntCenter.Y}) 周围 {Character.AutoHuntRange} 格内。" : "开始挂机。") + left));
+            Enqueue(AutoHuntPacket(centreNote + (AutoHuntPatrolling ? "开始挂机。" : Character.AutoHuntRange > 0 ? $"开始挂机：在 ({AutoHuntCenter.X},{AutoHuntCenter.Y}) 周围 {Character.AutoHuntRange} 格内。" : "开始挂机。") + left));
         }
 
         /// <summary>Stops auto-hunt (when running) and tells the client why.</summary>
@@ -202,7 +294,8 @@ namespace Server.Models
             if (was || message != null) Enqueue(AutoHuntPacket(message));
         }
 
-        private bool InAutoHuntArea(Point p) => Character.AutoHuntRange <= 0 || Functions.InRange(AutoHuntCenter, p, Character.AutoHuntRange);
+        private bool InAutoHuntArea(Point p) => Character.AutoHuntRange <= 0
+            || (AutoHuntPatrolling ? AutoHuntPatrolPoints.Any(pt => Functions.InRange(pt, p, Character.AutoHuntRange)) : Functions.InRange(AutoHuntCenter, p, Character.AutoHuntRange));
 
         private bool AutoHuntTargetValid(MonsterObject mob) =>
             mob != null && mob.Node != null && !mob.Dead && mob.CurrentMap == CurrentMap && mob.PetOwner == null && CanAttackTarget(mob)
@@ -233,7 +326,7 @@ namespace Server.Models
             Cell cell = CurrentMap.GetCell(p);
             // P6-10: outside the area (a chosen centre far away) any step is fine, so the hunter can walk there.
             return cell != null && !cell.IsBlocking(this, true) && cell.SafeZone == null && (cell.Movements == null || cell.Movements.Count == 0)
-                   && (InAutoHuntArea(p) || !InAutoHuntArea(CurrentLocation));
+                   && (AutoHuntPatrolWalk || InAutoHuntArea(p) || !InAutoHuntArea(CurrentLocation));
         }
 
         /// <summary>P6-10: the nearest item on the ground the hunter wants and may pick up, inside the area and the search range.</summary>
@@ -289,6 +382,15 @@ namespace Server.Models
             AutoHuntTarget = null;
             AutoHuntTargetHp = -1;
             AutoHuntPath = null;
+            if (AutoHuntPatrolling) // the next patrol point is "somewhere else"
+            {
+                AutoHuntPatrolIndex = (AutoHuntPatrolIndex + 1) % AutoHuntPatrolPoints.Count;
+                AutoHuntCenter = AutoHuntPatrolPoints[AutoHuntPatrolIndex];
+                AutoHuntPatrolProgress = SEnvir.Now;
+                AutoHuntPatrolBest = int.MaxValue;
+                Connection.ReceiveChat($"{Character.AutoHuntNoExpSeconds} 秒没有经验，去下一个巡逻点 ({AutoHuntCenter.X},{AutoHuntCenter.Y})。", MessageType.System);
+                return true;
+            }
             if (Character.AutoHuntRange <= 0 && AutoHuntRandomScroll())
             {
                 AutoHuntCenter = CurrentLocation;
@@ -403,6 +505,91 @@ namespace Server.Models
             return true;
         }
 
+        /// <summary>P6-14: monsters auto-hunt may attack within 2 cells of the point.</summary>
+        private int AutoHuntMonstersAround(Point at)
+        {
+            int count = 0;
+            foreach (MapObject ob in VisibleObjects)
+                if (ob is MonsterObject mob && Functions.InRange(at, mob.CurrentLocation, 2) && AutoHuntTargetValid(mob))
+                    count++;
+            return count;
+        }
+
+        /// <summary>P6-14: a self buff that is not on: buffs that replace or block each other count as on.</summary>
+        private bool AutoHuntBuffMissing(MagicType type, BuffType buff)
+        {
+            if (Buffs.Any(b => b.Type == buff)) return false;
+            // Might and Defiance take each other off: either one is enough, or the two would be swapped for ever.
+            if ((buff == BuffType.Might || buff == BuffType.Defiance) && Buffs.Any(b => b.Type == BuffType.Might || b.Type == BuffType.Defiance)) return false;
+            // Magic Shield does nothing under the superior shield.
+            if (buff == BuffType.MagicShield && Buffs.Any(b => b.Type == BuffType.SuperiorMagicShield)) return false;
+            return true;
+        }
+
+        /// <summary>P6-14: casts one support spell that is due on oneself; true when it cast.</summary>
+        private bool AutoHuntSupportStep()
+        {
+            if (SEnvir.Now < AutoHuntSupportCheck || !CanCast) return false;
+            AutoHuntSupportCheck = SEnvir.Now.AddMilliseconds(500);
+            foreach (MagicType type in new[] { Character.AutoHuntSupport1, Character.AutoHuntSupport2, Character.AutoHuntSupport3 })
+            {
+                if (type == MagicType.None) continue;
+
+                bool due, checks = true;
+                TimeSpan again;
+                if (AssistSpells.SelfBuffs.TryGetValue(type, out BuffType buff)) { due = AutoHuntBuffMissing(type, buff); again = TimeSpan.FromSeconds(3); }
+                // A heal over time already running: another one does nothing but costs mana.
+                else if (AssistSpells.Heals.Contains(type)) { due = Stats[Stat.Health] > 0 && CurrentHP * 10L < Stats[Stat.Health] * 7L && Buffs.All(b => b.Type != BuffType.Heal); again = TimeSpan.FromSeconds(1); checks = false; }
+                else if (AssistSpells.Summons.Contains(type)) { due = Pets.All(p => p == null || p.Dead || p.Node == null); again = TimeSpan.FromSeconds(10); }
+                else { due = true; again = TimeSpan.FromSeconds(30); checks = false; }
+
+                // Did the last cast work? Looked at once, 1.5 s after it: the buff on or a pet out is a success (the count
+                // starts again), still missing a failure (no amulets, no poison, refused). A buff that runs out later, or a
+                // pet killed later, is not a failure.
+                if (checks && AutoHuntSupportCast.TryGetValue(type, out DateTime cast) && SEnvir.Now >= cast.AddMilliseconds(1500))
+                {
+                    AutoHuntSupportCast.Remove(type);
+                    // Looked at too late (held, walking back): the buff may have run out or the pet died since: no verdict.
+                    if (!due) AutoHuntSupportFails.Remove(type);
+                    else if (SEnvir.Now <= cast.AddSeconds(3)) AutoHuntSupportFails[type] = AutoHuntSupportFails.GetValueOrDefault(type) + 1;
+                }
+                if (!due) continue;
+                if (AutoHuntSupportNext.TryGetValue(type, out DateTime next) && SEnvir.Now < next) continue;
+                if (!GetMagic(type, out MagicObject magic) || SEnvir.Now < magic.Magic.Cooldown || !magic.CheckCost()) continue;
+
+                // Failing again and again: wait longer each time, up to 2 minutes, so a spell that cannot work does not use
+                // up the mana and the time for fighting.
+                int fails = AutoHuntSupportFails.GetValueOrDefault(type);
+                if (fails > 0) again = TimeSpan.FromSeconds(Math.Min(120, again.TotalSeconds * (1 << Math.Min(6, fails))));
+                AutoHuntSupportNext[type] = SEnvir.Now + again;
+                if (checks) AutoHuntSupportCast[type] = SEnvir.Now;
+                Magic(new C.Magic { Type = type, Action = MirAction.Spell, Target = ObjectID, Location = CurrentLocation, Direction = Direction });
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>P6-14: one step along the patrol: to the current point, the next one once there (or after 20 s without getting closer).</summary>
+        private void AutoHuntPatrolStep()
+        {
+            Point goal = AutoHuntPatrolPoints[AutoHuntPatrolIndex % AutoHuntPatrolPoints.Count];
+            int distance = Functions.Distance(CurrentLocation, goal);
+            if (distance <= 2 || SEnvir.Now - AutoHuntPatrolProgress > TimeSpan.FromSeconds(20))
+            {
+                AutoHuntPatrolIndex = (AutoHuntPatrolIndex + 1) % AutoHuntPatrolPoints.Count;
+                AutoHuntCenter = AutoHuntPatrolPoints[AutoHuntPatrolIndex];
+                AutoHuntPatrolProgress = SEnvir.Now;
+                AutoHuntPatrolBest = int.MaxValue;
+                AutoHuntPath = null;
+                return;
+            }
+            if (distance < AutoHuntPatrolBest) { AutoHuntPatrolBest = distance; AutoHuntPatrolProgress = SEnvir.Now; }
+            AutoHuntLastExp = SEnvir.Now; // walking to the next point is not "no experience"
+            AutoHuntPatrolWalk = true;
+            try { AutoHuntStepTowards(goal); }
+            finally { AutoHuntPatrolWalk = false; }
+        }
+
         private void ProcessAutoHunt()
         {
             if (!AutoHunting) return;
@@ -447,7 +634,8 @@ namespace Server.Models
             if (InAutoHuntArea(CurrentLocation) && Character.AutoHuntNoExpSeconds > 0 && SEnvir.Now - AutoHuntLastExp >= TimeSpan.FromSeconds(Character.AutoHuntNoExpSeconds) && AutoHuntMoveOn()) return;
 
             // P6-10: a chosen centre far away: walk there first; 30 seconds without getting anywhere stops the hunt.
-            if (!InAutoHuntArea(CurrentLocation))
+            // (A patrol walks between its points instead, below.)
+            if (!AutoHuntPatrolling && !InAutoHuntArea(CurrentLocation))
             {
                 AutoHuntLastExp = SEnvir.Now;
                 if (!CanMove) { AutoHuntCentreProgress = AutoHuntCentreProgress.AddMilliseconds(100); return; } // held: the clock waits
@@ -464,6 +652,10 @@ namespace Server.Models
             if (!AutoHuntTargetValid(AutoHuntTarget)) { AutoHuntTarget = FindAutoHuntTarget(); AutoHuntTargetHp = AutoHuntTarget?.CurrentHP ?? -1; AutoHuntSteppedBack = false; }
 
             MonsterObject target = AutoHuntTarget;
+            // Fighting or picking up is not "stuck on the way to the patrol point": its 20 seconds start again afterwards.
+            if (target != null || AutoHuntItem != null) { AutoHuntPatrolProgress = SEnvir.Now; AutoHuntPatrolBest = int.MaxValue; }
+            // P6-14: support spells (buffs, heal, summons) before anything else.
+            if (AutoHuntSupportStep()) return;
             // P6-10: items first while no monster is next to the player.
             if (Character.AutoHuntPickup && (target == null || !Functions.InRange(CurrentLocation, target.CurrentLocation, 1)) && AutoHuntPickupStep()) return;
 
@@ -471,8 +663,19 @@ namespace Server.Models
             {
                 MagicType skill = Character.AutoHuntSkill;
                 // One step back per cast, so a monster as fast as the player cannot keep it backing off without casting.
-                if (Character.AutoHuntKeepDistance && !AutoHuntSteppedBack && skill != MagicType.None && CanMove && Functions.InRange(CurrentLocation, target.CurrentLocation, 1)
-                    && GetMagic(skill, out MagicObject ranged) && ranged.CheckCost() && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
+                MagicType rangedSpell = skill != MagicType.None ? skill : Character.AutoHuntAoeSkill; // the group spell is a ranged spell too
+                if (Character.AutoHuntKeepDistance && !AutoHuntSteppedBack && rangedSpell != MagicType.None && CanMove && Functions.InRange(CurrentLocation, target.CurrentLocation, 1)
+                    && GetMagic(rangedSpell, out MagicObject ranged) && ranged.CheckCost() && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
+                // P6-14: the group spell when enough monsters stand around the target.
+                MagicType group = Character.AutoHuntAoeSkill;
+                if (group != MagicType.None && CanCast && Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange)
+                    && GetMagic(group, out MagicObject aoe) && SEnvir.Now >= aoe.Magic.Cooldown && aoe.CheckCost()
+                    && AutoHuntMonstersAround(target.CurrentLocation) >= Math.Max(2, Character.AutoHuntAoeCount))
+                {
+                    Magic(new C.Magic { Type = group, Action = MirAction.Spell, Target = target.ObjectID, Location = target.CurrentLocation, Direction = Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation) });
+                    AutoHuntSteppedBack = false;
+                    return;
+                }
                 if (skill != MagicType.None && CanCast && GetMagic(skill, out MagicObject magic) && SEnvir.Now >= magic.Magic.Cooldown && magic.CheckCost()
                     && Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange))
                 {
@@ -500,8 +703,9 @@ namespace Server.Models
                 return;
             }
 
-            // Nothing in reach: walk to a random point (inside the area, or near the player).
+            // Nothing in reach: patrol, or walk to a random point (inside the area, or near the player).
             if (!CanMove) return;
+            if (AutoHuntPatrolling) { AutoHuntPatrolStep(); return; }
             // A path left over from a monster or an item leads somewhere else: wander anew.
             if (AutoHuntPath == null || AutoHuntPath.Count < 2 || AutoHuntPath[^1] != AutoHuntWanderGoal || SEnvir.Now >= AutoHuntNextWander) AutoHuntWanderNow();
             if (AutoHuntPath == null || AutoHuntPath.Count < 2) return;

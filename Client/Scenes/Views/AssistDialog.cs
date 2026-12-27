@@ -21,7 +21,7 @@ namespace Client.Scenes.Views
         public override bool CustomSize => false;
         public override bool AutomaticVisibility => false;
 
-        private const int Width = 540, Height = 400;
+        private const int Width = 560, Height = 430;
 
         private readonly DXTabControl Tabs;
         private readonly DXTab CommonTab, DisplayTab, ProtectTab, ItemsTab, ClassTab, HuntTab, ChatTab, CommandTab;

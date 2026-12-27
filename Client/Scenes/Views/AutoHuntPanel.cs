@@ -2,6 +2,7 @@
 using Client.Envir;
 using Library;
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using C = Library.Network.ClientPackets;
@@ -10,28 +11,41 @@ using S = Library.Network.ServerPackets;
 namespace Client.Scenes.Views
 {
     /// <summary>
-    /// Decision 18 + P6-10: the auto-hunt settings and the start button, shown both in the 大补帖 挂机 page and in the
-    /// old auto-hunt window. It only sends the switch and the settings (C.ZZAutoHuntSet); the server does the hunting and
-    /// answers with its state (S.ZZAutoHunt).
+    /// Decision 18 + P6-10 + P6-14: the auto-hunt settings and the start button, shown both in the 大补帖 挂机 page and in
+    /// the old auto-hunt window. It only sends the switch and the settings (C.ZZAutoHuntSet); the server does the hunting
+    /// and answers with its state (S.ZZAutoHunt).
+    /// Left: the spells (one monster, a group, up to three support spells). Right: where (area, spot, patrol) and when.
     /// </summary>
     public sealed class AutoHuntPanel : DXControl
     {
-        public const int PanelWidth = 440, PanelHeight = 330;
+        public const int PanelWidth = 524, PanelHeight = 360;
+        public const int MaxPatrolPoints = 8;
 
-        public readonly DXLabel StateLabel, TimeLabel;
-        public readonly DXComboBox SkillBox;
-        public readonly DXNumberBox RangeBox, StopHpBox, CenterXBox, CenterYBox, NoExpBox;
+        public readonly DXLabel StateLabel, TimeLabel, PatrolLabel;
+        public readonly DXComboBox SkillBox, AoeBox, Support1Box, Support2Box, Support3Box;
+        public readonly DXNumberBox AoeCountBox, RangeBox, StopHpBox, CenterXBox, CenterYBox, NoExpBox;
         public readonly DXCheckBox KeepDistanceBox, PickupBox;
-        public readonly DXButton HereButton, StartButton;
+        public readonly DXButton HereButton, StartButton, PatrolAddButton, PatrolClearButton;
         public bool Active { get; private set; }
         public bool Allowed { get; private set; }
-        private MagicType SavedSkill;
+        /// <summary>The patrol points as they will be sent (the server checks them against the map).</summary>
+        public readonly List<Point> PatrolPoints = new();
+        private MagicType SavedSkill, SavedAoe, SavedSupport1, SavedSupport2, SavedSupport3;
         /// <summary>The panel's own controls (for the layout check).</summary>
-        public System.Collections.Generic.IReadOnlyList<DXControl> Parts => Controls.ToList();
+        public IReadOnlyList<DXControl> Parts => Controls.ToList();
         private bool TimeLimited;
         private long TimeLeft;
         private DateTime TimeLeftAt;
         private DateTime NextTimeText;
+
+        /// <summary>Spells that are never support spells (the server refuses them too): passive, switches, moving ones.</summary>
+        private static readonly HashSet<MagicType> NoSupport = new()
+        {
+            MagicType.Swordsmanship, MagicType.SpiritSword, MagicType.WillowDance, MagicType.VineTreeDance,
+            MagicType.Thrusting, MagicType.HalfMoon, MagicType.DestructiveSurge, MagicType.FlameSplash,
+            MagicType.ShoulderDash, MagicType.Interchange, MagicType.Beckon, MagicType.MassBeckon, MagicType.Teleportation,
+            MagicType.GeoManipulation, MagicType.DanceOfSwallow,
+        };
 
         private DXLabel Text(string text, int x, int y, Color? colour = null) => new DXLabel
         {
@@ -39,11 +53,13 @@ namespace Client.Scenes.Views
             ForeColour = colour ?? Color.AntiqueWhite, Text = text, Location = new Point(x, y),
         };
 
-        private DXNumberBox Number(int x, int y, long max) => new DXNumberBox
+        private DXNumberBox Number(int x, int y, long min, long max) => new DXNumberBox
         {
             Parent = this, Location = new Point(x, y), Size = new Size(80, 20),
-            ValueTextBox = { Size = new Size(40, 18) }, MaxValue = max, MinValue = 0, UpButton = { Location = new Point(63, 1) },
+            ValueTextBox = { Size = new Size(40, 18) }, MaxValue = max, MinValue = min, UpButton = { Location = new Point(63, 1) },
         };
+
+        private DXComboBox Combo(int x, int y) => new DXComboBox { Parent = this, Location = new Point(x, y), Size = new Size(170, DXComboBox.DefaultNormalHeight) };
 
         private DXCheckBox Option(string name, string hint, int x, int y)
         {
@@ -53,34 +69,63 @@ namespace Client.Scenes.Views
             return box;
         }
 
+        private DXButton Button(string text, int x, int y, int width) => new DXButton
+        {
+            Parent = this, Label = { Text = text }, ButtonType = ButtonType.SmallButton, Size = new Size(width, DXWindow.SmallButtonHeight), Location = new Point(x, y),
+        };
+
         public AutoHuntPanel()
         {
             Size = new Size(PanelWidth, PanelHeight);
-            const int left = 12, box = 300;
-            int y = 4;
+            const int left = 8, combo = 84, right = 272, number = 436;
 
-            StateLabel = Text("", left, y, Color.Orange);
-            y += 26;
+            StateLabel = Text("", left, 4, Color.Orange);
 
-            Text(CEnvir.Language.AutoHuntSkill, left, y + 1);
-            SkillBox = new DXComboBox { Parent = this, Location = new Point(110, y), Size = new Size(200, DXComboBox.DefaultNormalHeight) };
-            y += 28;
-
-            Text(CEnvir.Language.AutoHuntRange, left, y + 2);
-            RangeBox = Number(box, y, 50);
-            y += 26;
-
-            Text(Assist.Text("挂机地点 X / Y（都是 0 = 开始的位置；范围大于 0 才用）：", "Hunting spot X / Y (0: where you start; needs an area):"), left, y + 2);
+            // Left: spells
+            int y = 28;
+            Text(Assist.Text("技能", "Spells"), left, y, Color.Goldenrod);
             y += 22;
-            Text("X", left + 16, y + 2);
-            CenterXBox = Number(left + 32, y, 2000);
-            Text("Y", left + 128, y + 2);
-            CenterYBox = Number(left + 144, y, 2000);
-            HereButton = new DXButton
-            {
-                Parent = this, Label = { Text = Assist.Text("用现在的位置", "Use where I am") },
-                ButtonType = ButtonType.SmallButton, Size = new Size(96, DXWindow.SmallButtonHeight), Location = new Point(left + 240, y),
-            };
+            Text(Assist.Text("单怪技能", "One monster"), left, y + 1);
+            SkillBox = Combo(combo, y);
+            SkillBox.Hint = Assist.Text("一只怪时放；不选就普通攻击", "Cast at a lone monster; none: hit only");
+            y += 26;
+            Text(Assist.Text("群怪技能", "Group"), left, y + 1);
+            AoeBox = Combo(combo, y);
+            AoeBox.Hint = Assist.Text("目标身边 2 格内的怪够数量时改放这个", "Cast instead when enough monsters stand within 2 cells of the target");
+            y += 26;
+            Text(Assist.Text("怪数达到", "From monsters"), left, y + 2);
+            AoeCountBox = Number(combo, y, 2, 10);
+            AoeCountBox.Value = 3;
+            y += 30;
+            Text(Assist.Text("辅助技能", "Support"), left, y, Color.Goldenrod);
+            y += 22;
+            Support1Box = Combo(combo, y);
+            Text("1", left + 60, y + 1);
+            y += 26;
+            Support2Box = Combo(combo, y);
+            Text("2", left + 60, y + 1);
+            y += 26;
+            Support3Box = Combo(combo, y);
+            Text("3", left + 60, y + 1);
+            y += 26;
+            Text(Assist.Text("buff 身上没有就放；治愈术血低于七成放；", "Buffs when missing; heal below 70% health;"), left, y, Color.Gray);
+            y += 16;
+            Text(Assist.Text("召唤没宝宝时放；其他每 30 秒一次", "summons with no pet; others every 30 s"), left, y, Color.Gray);
+
+            // Right: where and when
+            y = 28;
+            Text(Assist.Text("范围和巡逻", "Area and patrol"), right, y, Color.Goldenrod);
+            y += 22;
+            Text(Assist.Text("范围（格，0 = 不限）", "Area (cells, 0: any)"), right, y + 2);
+            RangeBox = Number(number, y, 0, 50);
+            y += 26;
+            Text(Assist.Text("挂机地点 X / Y（0 = 开始的位置）", "Spot X / Y (0: where you start)"), right, y + 2);
+            y += 20;
+            Text("X", right, y + 2);
+            CenterXBox = Number(right + 12, y, 0, 2000);
+            Text("Y", right + 98, y + 2);
+            CenterYBox = Number(right + 110, y, 0, 2000);
+            HereButton = Button(Assist.Text("现在位置", "Here"), right + 196, y, 56);
             HereButton.MouseClick += (o, e) =>
             {
                 if (GameScene.Game?.User == null) return;
@@ -88,28 +133,42 @@ namespace Client.Scenes.Views
                 CenterYBox.Value = GameScene.Game.User.CurrentLocation.Y;
             };
             y += 28;
-
-            Text(CEnvir.Language.AutoHuntStopHp, left, y + 2);
-            StopHpBox = Number(box, y, 90);
+            Text(Assist.Text("巡逻点", "Patrol"), right, y + 1);
+            PatrolAddButton = Button(Assist.Text("加现在位置", "Add here"), right + 56, y, 80);
+            PatrolAddButton.Hint = Assist.Text($"最多 {MaxPatrolPoints} 个；没怪时按顺序走这些点，循环巡逻；有巡逻点时不用挂机地点", $"Up to {MaxPatrolPoints}; walked in turn while no monster is in reach");
+            PatrolAddButton.MouseClick += (o, e) =>
+            {
+                if (GameScene.Game?.User == null || PatrolPoints.Count >= MaxPatrolPoints) return;
+                Point here = GameScene.Game.User.CurrentLocation;
+                if (PatrolPoints.Count > 0 && PatrolPoints[^1] == here) return;
+                PatrolPoints.Add(here);
+                PaintPatrol();
+            };
+            PatrolClearButton = Button(Assist.Text("清空", "Clear"), right + 142, y, 50);
+            PatrolClearButton.MouseClick += (o, e) => { PatrolPoints.Clear(); PaintPatrol(); };
+            y += 24;
+            PatrolLabel = new DXLabel
+            {
+                Parent = this, Outline = true, OutlineColour = Color.Black, IsControl = false, ForeColour = Color.LightSkyBlue,
+                AutoSize = false, Location = new Point(right, y), Size = new Size(PanelWidth - right - 4, 32),
+            };
+            y += 36;
+            Text(Assist.Text("生命低于 % 停止", "Stop below health %"), right, y + 2);
+            StopHpBox = Number(number, y, 0, 90);
             StopHpBox.Value = 30;
             y += 26;
-
-            Text(Assist.Text("多少秒没经验就换地方（0 = 不换）：", "Move on after this many seconds without experience (0: never):"), left, y + 2);
-            NoExpBox = Number(box, y, 3600);
-            y += 28;
-
-            KeepDistanceBox = Option(Assist.Text("远程：怪贴身时退一步再放技能（法师、道士）", "Ranged: step back from monsters next to you, then cast"),
-                Assist.Text("要选了技能、蓝够时才退；退不开就照常打", "Only with a skill and enough mana; hits when it cannot step back"), left, y);
-            y += 22;
-            PickupBox = Option(Assist.Text("挂机时捡东西（按「拾取设置」里捡哪些）", "Pick up items while hunting (as the pickup settings say)"),
-                Assist.Text("身边没有贴身的怪时走过去捡；捡不起来的（包满、太重、别人的）不再去", "Walks to items when no monster is next to you; skips ones it cannot pick up"), left, y);
+            Text(Assist.Text("没经验多少秒换地方", "Move on after s without XP"), right, y + 2);
+            NoExpBox = Number(number, y, 0, 3600);
+            NoExpBox.Hint = Assist.Text("0 = 不换。巡逻时去下一个点；没限定范围时用随机卷；限定了就在范围里换个地方", "0: never. Patrol: next point; no area: random scroll; else elsewhere in the area");
             y += 26;
+            KeepDistanceBox = Option(Assist.Text("远程：怪贴身先退一步再放", "Ranged: step back, then cast"),
+                Assist.Text("要选了技能、蓝够时才退，每放一次技能最多退一步", "Only with a spell and enough mana; one step back per cast"), right, y);
+            y += 22;
+            PickupBox = Option(Assist.Text("挂机时捡东西（按拾取设置）", "Pick up items (pickup settings)"),
+                Assist.Text("身边没有贴身的怪时走过去捡；捡不起来的（包满、太重、别人的）不再去", "Walks to items when no monster is next to you"), right, y);
 
-            TimeLabel = Text("", left, y, Color.LightGreen);
-            y += 20;
-            Text(CEnvir.Language.AutoHuntHint, left, y, Color.Gray);
-            y += 16;
-            Text(Assist.Text("没有限定范围时，没经验会用背包里的随机卷；限定了范围就在范围里换个地方。", "Without an area it uses a random scroll; with one it walks elsewhere in it."), left, y, Color.Gray);
+            TimeLabel = Text("", left, PanelHeight - 48, Color.LightGreen);
+            Text(CEnvir.Language.AutoHuntHint, left, PanelHeight - 30, Color.Gray);
 
             StartButton = new DXButton
             {
@@ -118,29 +177,46 @@ namespace Client.Scenes.Views
                 ButtonType = ButtonType.SmallButton,
                 Size = new Size(90, DXWindow.SmallButtonHeight),
             };
-            StartButton.Location = new Point((PanelWidth - StartButton.Size.Width) / 2, PanelHeight - StartButton.Size.Height - 4);
+            StartButton.Location = new Point(PanelWidth - StartButton.Size.Width - 8, PanelHeight - StartButton.Size.Height - 8);
             StartButton.MouseClick += (o, e) => Send(!Active);
 
             VisibleChanged += (o, e) => { if (IsVisible) FillSkills(); };
+            PaintPatrol();
             Paint();
         }
 
-        /// <summary>The user's skills (the server refuses the ones that only switch a state).</summary>
+        private void PaintPatrol() =>
+            PatrolLabel.Text = PatrolPoints.Count == 0 ? Assist.Text("（没有巡逻点）", "(no patrol points)")
+                : string.Join(" → ", PatrolPoints.Select(p => $"{p.X},{p.Y}"));
+
+        private static void Fill(DXComboBox box, IEnumerable<Library.SystemModels.MagicInfo> magics, string none, MagicType saved)
+        {
+            foreach (DXControl item in box.ListBox.Controls.ToList()) if (item is DXListBoxItem) item.Dispose();
+            new DXListBoxItem { Parent = box.ListBox, Label = { Text = none }, Item = MagicType.None };
+            foreach (var magic in magics)
+                new DXListBoxItem { Parent = box.ListBox, Label = { Text = magic.Name }, Item = magic.Magic };
+            box.ListBox.SelectItem(saved);
+            if (box.SelectedItem == null) box.ListBox.SelectItem(MagicType.None);
+        }
+
+        /// <summary>The user's skills (the server refuses the ones that do not fit a box).</summary>
         public void FillSkills()
         {
-            foreach (DXControl item in SkillBox.ListBox.Controls.ToList()) if (item is DXListBoxItem) item.Dispose();
-            new DXListBoxItem { Parent = SkillBox.ListBox, Label = { Text = CEnvir.Language.AutoHuntNoSkill }, Item = MagicType.None };
-            if (GameScene.Game?.User != null)
-                foreach (var magic in GameScene.Game.User.Magics.Keys.OrderBy(m => m.Name))
-                    new DXListBoxItem { Parent = SkillBox.ListBox, Label = { Text = magic.Name }, Item = magic.Magic };
-            SkillBox.ListBox.SelectItem(SavedSkill);
-            if (SkillBox.SelectedItem == null) SkillBox.ListBox.SelectItem(MagicType.None);
+            var magics = GameScene.Game?.User?.Magics.Keys.OrderBy(m => m.Name).ToList() ?? new List<Library.SystemModels.MagicInfo>();
+            Fill(SkillBox, magics, CEnvir.Language.AutoHuntNoSkill, SavedSkill);
+            Fill(AoeBox, magics, Assist.Text("（不用）", "(none)"), SavedAoe);
+            var support = magics.Where(m => !NoSupport.Contains(m.Magic)).ToList();
+            Fill(Support1Box, support, Assist.Text("（不用）", "(none)"), SavedSupport1);
+            Fill(Support2Box, support, Assist.Text("（不用）", "(none)"), SavedSupport2);
+            Fill(Support3Box, support, Assist.Text("（不用）", "(none)"), SavedSupport3);
         }
+
+        private static MagicType Chosen(DXComboBox box) => box.SelectedItem is MagicType type ? type : MagicType.None;
 
         public C.ZZAutoHuntSet Settings(bool active) => new C.ZZAutoHuntSet
         {
             Active = active,
-            Skill = SkillBox.SelectedItem is MagicType type ? type : MagicType.None,
+            Skill = Chosen(SkillBox),
             Range = (int)RangeBox.Value,
             StopHpPercent = (int)StopHpBox.Value,
             CenterX = (int)CenterXBox.Value,
@@ -148,6 +224,12 @@ namespace Client.Scenes.Views
             NoExpSeconds = (int)NoExpBox.Value,
             KeepDistance = KeepDistanceBox.Checked,
             Pickup = PickupBox.Checked,
+            AoeSkill = Chosen(AoeBox),
+            AoeCount = (int)AoeCountBox.Value,
+            Support1 = Chosen(Support1Box),
+            Support2 = Chosen(Support2Box),
+            Support3 = Chosen(Support3Box),
+            Patrol = string.Join(";", PatrolPoints.Select(p => $"{p.X},{p.Y}")),
         };
 
         private void Send(bool active) => CEnvir.Enqueue(Settings(active));
@@ -157,13 +239,25 @@ namespace Client.Scenes.Views
             Active = p.Active;
             Allowed = p.Allowed;
             SavedSkill = p.Skill;
+            SavedAoe = p.AoeSkill;
+            SavedSupport1 = p.Support1;
+            SavedSupport2 = p.Support2;
+            SavedSupport3 = p.Support3;
             RangeBox.Value = p.Range;
             StopHpBox.Value = p.StopHpPercent;
             CenterXBox.Value = p.CenterX;
             CenterYBox.Value = p.CenterY;
             NoExpBox.Value = p.NoExpSeconds;
+            AoeCountBox.Value = Math.Clamp(p.AoeCount <= 0 ? 3 : p.AoeCount, 2, 10);
             KeepDistanceBox.Checked = p.KeepDistance;
             PickupBox.Checked = p.Pickup;
+            PatrolPoints.Clear();
+            foreach (string part in (p.Patrol ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] xy = part.Split(',');
+                if (xy.Length == 2 && int.TryParse(xy[0], out int x) && int.TryParse(xy[1], out int y) && PatrolPoints.Count < MaxPatrolPoints) PatrolPoints.Add(new Point(x, y));
+            }
+            PaintPatrol();
             TimeLimited = p.TimeLimited;
             TimeLeft = p.TimeLeft;
             TimeLeftAt = CEnvir.Now;

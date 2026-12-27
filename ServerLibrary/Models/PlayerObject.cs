@@ -8988,7 +8988,8 @@ namespace Server.Models
             S.ItemStatsChanged result = new S.ItemStatsChanged { GridType = GridType.Equipment, Slot = (int)EquipmentSlot.Weapon, NewStats = new Stats() };
             Enqueue(result);
 
-            if (luck > Config.MaxCurse && SEnvir.Random.Next(Config.CurseRate) == 0)
+            int outcome = BlessingOilOutcome(luck, SEnvir.Random.Next);
+            if (outcome < 0)
             {
                 weapon.AddStat(Stat.Luck, -1, StatSource.Enhancement);
                 weapon.StatsChanged();
@@ -8996,7 +8997,7 @@ namespace Server.Models
 
                 Stats[Stat.Luck]--;
             }
-            else if (luck <= 0 || SEnvir.Random.Next(luck * Config.LuckRate) == 0)
+            else if (outcome > 0)
             {
                 weapon.AddStat(Stat.Luck, 1, StatSource.Enhancement);
                 weapon.StatsChanged();
@@ -9007,6 +9008,35 @@ namespace Server.Models
 
             return true;
         }
+        /// <summary>A "100,50,30" list of percentages (0–100); bad parts are skipped.</summary>
+        public static List<int> ParseChances(string text)
+        {
+            var list = new List<int>();
+            if (string.IsNullOrWhiteSpace(text)) return list;
+            foreach (string part in text.Split(',', '，', ';', ' '))
+                if (int.TryParse(part.Trim().TrimEnd('%'), out int v)) list.Add(Math.Clamp(v, 0, 100));
+            return list;
+        }
+
+        /// <summary>The % for this level from a list (negative uses the first, past the end the last), or -1 with no list.</summary>
+        public static int ChanceAt(List<int> list, int level) => list.Count == 0 ? -1 : list[Math.Clamp(level, 0, list.Count - 1)];
+
+        /// <summary>
+        /// One blessing oil on a weapon with this luck: -1 a curse, +1 a point of luck, 0 nothing. next(n) gives 0…n-1.
+        /// The curse is tried first (from CurseFromLuck up, never below MaxCurse), then the luck.
+        /// </summary>
+        public static int BlessingOilOutcome(int luck, Func<int, int> next)
+        {
+            if (luck > Config.MaxCurse && luck >= Config.CurseFromLuck)
+            {
+                int curse = ChanceAt(ParseChances(Config.CurseChances), luck);
+                if (curse >= 0 ? next(100) < curse : next(Config.CurseRate) == 0) return -1;
+            }
+            int lucky = ChanceAt(ParseChances(Config.LuckChances), luck);
+            if (lucky >= 0) return next(100) < lucky ? 1 : 0;
+            return luck <= 0 || next(luck * Config.LuckRate) == 0 ? 1 : 0;
+        }
+
         public bool UseOilOfConservation()
         {
             UserItem weapon = Equipment[(int)EquipmentSlot.Weapon];
@@ -9023,7 +9053,7 @@ namespace Server.Models
                 strength += stat.Amount;
             }
 
-            if (strength >= Config.MaxLuck) return false;
+            if (strength >= (Config.StrengthUsesMaxStrength ? Config.MaxStrength : Config.MaxLuck)) return false;
 
 
 

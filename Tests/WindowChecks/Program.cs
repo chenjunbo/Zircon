@@ -706,7 +706,8 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
             var panel = new Client.Scenes.Views.AutoHuntPanel();
             var controls = panel.Parts.Where(c => c.IsVisible).ToList();
             bool inside = controls.All(c => c.Location.X >= 0 && c.Location.Y >= 0 && c.Location.X + c.Size.Width <= panel.Size.Width && c.Location.Y + c.Size.Height <= panel.Size.Height);
-            var boxes = new Client.Controls.DXControl[] { panel.RangeBox, panel.StopHpBox, panel.NoExpBox };
+            var boxes = new Client.Controls.DXControl[] { panel.RangeBox, panel.StopHpBox, panel.NoExpBox, panel.AoeCountBox,
+                panel.SkillBox, panel.AoeBox, panel.Support1Box, panel.Support2Box, panel.Support3Box };
             var labels = controls.OfType<Client.Controls.DXLabel>().ToList();
             bool clear = boxes.All(b => labels.Where(l => Math.Abs(l.Location.Y - b.Location.Y) <= 4).All(l => l.Location.X + l.Size.Width <= b.Location.X));
             var bad = controls.Where(c => c.Location.X + c.Size.Width > panel.Size.Width || c.Location.Y + c.Size.Height > panel.Size.Height).Select(c => $"{c.GetType().Name} {c.Location}/{c.Size}");
@@ -725,7 +726,7 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
             try { assist.Dispose(); panel.Dispose(); } catch (NullReferenceException) { }
         }
         catch (Exception ex) { why = ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
-        Check(ok, $"assist window: the auto-hunt page, the practice row and three stats lines fit, and all eight tabs fit ({why})");
+        Check(ok, $"assist window: the auto-hunt page (single, group and support spells, patrol), the practice row and three stats lines fit, and all eight tabs fit ({why})");
     }
 
     // Combat words (Miss, Block, Critical) are English art; in Chinese they are drawn as Chinese text.

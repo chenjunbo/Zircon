@@ -933,6 +933,13 @@ namespace Library.Network.ClientPackets
         public int NoExpSeconds { get; set; }
         public bool KeepDistance { get; set; }
         public bool Pickup { get; set; }
+        /// <summary>P6-14 (at the end, so older peers still read the packet).</summary>
+        public MagicType AoeSkill { get; set; }
+        public int AoeCount { get; set; }
+        public MagicType Support1 { get; set; }
+        public MagicType Support2 { get; set; }
+        public MagicType Support3 { get; set; }
+        public string Patrol { get; set; }
     }
     /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
     public sealed class ZClientDataRequest : Packet

@@ -1587,6 +1587,13 @@ namespace Library.Network.ServerPackets
         /// <summary>Hunting time is limited on this server; TimeLeft is the account's seconds left when this was sent.</summary>
         public bool TimeLimited { get; set; }
         public long TimeLeft { get; set; }
+        /// <summary>P6-14 (at the end, so older peers still read the packet).</summary>
+        public MagicType AoeSkill { get; set; }
+        public int AoeCount { get; set; }
+        public MagicType Support1 { get; set; }
+        public MagicType Support2 { get; set; }
+        public MagicType Support3 { get; set; }
+        public string Patrol { get; set; }
     }
     /// <summary>P6-12 大补帖统计: the player was credited with a monster kill (experience from it, alone or in a group).
     /// Named to sort after every older packet.</summary>

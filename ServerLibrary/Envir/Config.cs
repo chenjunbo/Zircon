@@ -243,9 +243,21 @@ namespace Server.Envir
         public static int MaxCurse { get; set; } = -10;
         public static int CurseRate { get; set; } = 20;
         public static int LuckRate { get; set; } = 10;
+        /// <summary>Blessing oil by level: the % chance of +1 luck when the weapon has 0, 1, 2… luck now ("100,50,30,20,10,5,2").
+        /// Empty: the old formula (luck 0 always, then 1 in luck × LuckRate). A level past the end uses the last value.</summary>
+        public static string LuckChances { get; set; } = "";
+        /// <summary>Blessing oil by level: the % chance of a curse (−1 luck) when the weapon has 0, 1, 2… luck now (negative
+        /// luck uses the first value). Empty: the old 1 in CurseRate at every level.</summary>
+        public static string CurseChances { get; set; } = "";
+        /// <summary>Blessing oil never curses a weapon whose luck is below this (3: luck 0 to 2 is never cursed).
+        /// -100 (the default): curses can happen at any luck, as before; MaxCurse is still the lowest a curse goes.</summary>
+        public static int CurseFromLuck { get; set; } = -100;
         public static int MaxStrength { get; set; } = 5;
         public static int StrengthAddRate { get; set; } = 10;
         public static int StrengthLossRate { get; set; } = 20;
+        /// <summary>Upstream capped Oil of Conservation with MaxLuck, so MaxStrength did nothing. On: MaxStrength is the cap.
+        /// Off (the default, as upstream): MaxLuck.</summary>
+        public static bool StrengthUsesMaxStrength { get; set; } = false;
         public static bool DropVisibleOtherPlayers { get; set; } = false;
         public static bool EnableFortune { get; set; } = true;
         public static bool AdminStartInGamemasterMode { get; set; } = true;

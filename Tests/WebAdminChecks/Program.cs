@@ -614,6 +614,36 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         await PutConfig(token, new Dictionary<string, object> { ["DropCommonPoisonsAmuletsTorches"] = true, ["BossDropRateLevel"] = 0, ["BossDropRate"] = 0 });
         {
             // What the filters cover (the same code Drop uses).
+        {
+            // Blessing oil: per-level success and curse tables, and no curse below a luck level; empty tables keep the old formula.
+            string oldLuck = Server.Envir.Config.LuckChances, oldCurse = Server.Envir.Config.CurseChances; int oldFrom = Server.Envir.Config.CurseFromLuck;
+            try
+            {
+                Func<int, int> low = n => 0, high = n => n - 1; // always the luckiest / unluckiest roll
+                bool old = Server.Models.PlayerObject.BlessingOilOutcome(0, high) == 1 && Server.Models.PlayerObject.BlessingOilOutcome(3, low) == -1
+                           && Server.Models.PlayerObject.BlessingOilOutcome(3, high) == 0;
+                Server.Envir.Config.LuckChances = "100, 50,30%,x,10";
+                Server.Envir.Config.CurseChances = "0,0,0,5";
+                Server.Envir.Config.CurseFromLuck = 2;
+                var table = Server.Models.PlayerObject.ParseChances(Server.Envir.Config.LuckChances);
+                Func<int, int> roll49 = n => n == 100 ? 49 : 0, roll29 = n => n == 100 ? 29 : 0, roll4 = n => n == 100 ? 4 : 99;
+                bool levels = table.Count == 4 && Server.Models.PlayerObject.BlessingOilOutcome(1, roll49) == 1 && Server.Models.PlayerObject.BlessingOilOutcome(2, roll29) == 1
+                              && Server.Models.PlayerObject.BlessingOilOutcome(2, n => n == 100 ? 30 : 0) == 0
+                              && Server.Models.PlayerObject.BlessingOilOutcome(9, n => 9) == 1;  // past the end: the last value (10%)
+                bool curse = Server.Models.PlayerObject.BlessingOilOutcome(1, low) == 1      // below CurseFromLuck: never cursed
+                             && Server.Models.PlayerObject.BlessingOilOutcome(2, low) != -1   // level 2: 0% curse
+                             && Server.Models.PlayerObject.BlessingOilOutcome(3, roll4) == -1 // level 3: 5% curse, a 4 is a curse
+                             && Server.Models.PlayerObject.BlessingOilOutcome(-10, low) != -1; // at MaxCurse: no lower
+                Check(old && levels && curse, $"blessing oil: the old formula without tables; per-level success and curse %, no curse below the set luck ({old} {levels} {curse})");
+            }
+            finally { Server.Envir.Config.LuckChances = oldLuck; Server.Envir.Config.CurseChances = oldCurse; Server.Envir.Config.CurseFromLuck = oldFrom; }
+
+            // P6-14: patrol points: at most eight, bad and outside-the-map points and repeats next to each other dropped.
+            var pts = Server.Models.PlayerObject.ParsePatrol("10,10;10,10; 20 , 30;x,5;0,4;999,5;1,2;3,4;5,6;7,8;9,9;11,11;13,13", 500, 500);
+            Check(pts.Count == 8 && pts[0] == new System.Drawing.Point(10, 10) && pts[1] == new System.Drawing.Point(20, 30) && pts[2] == new System.Drawing.Point(1, 2)
+                  && Server.Models.PlayerObject.PatrolText(pts).StartsWith("10,10;20,30;1,2") && Server.Models.PlayerObject.ParsePatrol(null).Count == 0,
+                  $"auto-hunt patrol points are read safely ({Server.Models.PlayerObject.PatrolText(pts)})");
+        }
             bool Common(ItemType t) => Server.Models.MonsterObject.IsCommonPoisonAmuletTorch(t, Rarity.Common);
             bool covers = Common(ItemType.Poison) && Common(ItemType.Amulet) && Common(ItemType.Torch) && !Common(ItemType.Weapon) && !Common(ItemType.Consumable)
                 && !Server.Models.MonsterObject.IsCommonPoisonAmuletTorch(ItemType.Amulet, Rarity.Superior);
@@ -3717,6 +3747,37 @@ async Task RunGameChecks(TestServer server)
                 S.Chat? moveOn = null;
                 try { moveOn = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("没有经验"), TimeSpan.FromSeconds(20)); } catch (TimeoutException) { }
                 Check(moveOn != null, $"no experience for the set seconds: auto-hunt moves on ({moveOn?.Text ?? "no message in 20 s"})");
+                // P6-14: patrol between two points by the bot; spells the bot cannot use in a box are refused.
+                bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 50 });
+                await bot.WaitAsync<S.ZZAutoHunt>(h => !h.Active, TimeSpan.FromSeconds(5));
+                var here = spot.Center;
+                bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50, Range = 20, NoExpSeconds = 1, Patrol = $"{here.X},{here.Y};{here.X + 1},{here.Y + 1}",
+                    AoeSkill = MagicType.FireBall, AoeCount = 99, Support1 = MagicType.HalfMoon, Support2 = MagicType.ShoulderDash });
+                var patrol = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+                Check(patrol.Active && patrol.Message.Contains("巡逻") && patrol.Patrol == $"{here.X},{here.Y};{here.X + 1},{here.Y + 1}" && patrol.AoeCount == 10
+                      && patrol.AoeSkill == MagicType.None && patrol.Support1 == MagicType.None && patrol.Support2 == MagicType.None,
+                      $"auto-hunt patrols the saved points; a group spell not learned and passive or moving support spells are refused ({patrol.Message} | {patrol.Patrol} | {patrol.AoeSkill} {patrol.AoeCount} {patrol.Support1} {patrol.Support2})");
+                S.Chat? nextPoint = null;
+                try { nextPoint = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("下一个巡逻点"), TimeSpan.FromSeconds(20)); } catch (TimeoutException) { }
+                Check(nextPoint != null, $"no experience while patrolling: on to the next patrol point ({nextPoint?.Text ?? "no message in 20 s"})");
+                // A client from before P6-14 sends no patrol: the patrol and spell settings are kept.
+                // The bytes of a pre-P6-14 packet: the full one cut before its first new field (found by reading it back).
+                var full = new C.ZZAutoHuntSet { Active = false, StopHpPercent = 50, Pickup = true, AoeSkill = MagicType.FireBall, AoeCount = 5, Patrol = "1,1" }.GetPacketBytes();
+                byte[]? old = null;
+                for (int cut = 1; cut < full.Length - 6 && old == null; cut++)
+                {
+                    byte[] b = full.Take(full.Length - cut).ToArray();
+                    BitConverter.GetBytes(b.Length).CopyTo(b, 0);
+                    try { if (Library.Network.Packet.ReceivePacket(b, out _) is C.ZZAutoHuntSet r && r.Pickup && r.AoeSkill == MagicType.None && r.Patrol == null) old = b; }
+                    catch (Exception) { } // cut inside a field
+                }
+                Check(old != null, "an auto-hunt packet from an older client reads with the new fields missing");
+                if (old != null) bot.SendRaw(old);
+                var oldClient = await bot.WaitAsync<S.ZZAutoHunt>(h => !h.Active, TimeSpan.FromSeconds(5));
+                Check(oldClient.Patrol == $"{here.X},{here.Y};{here.X + 1},{here.Y + 1}" && oldClient.AoeCount == 10,
+                      $"an older client saving auto-hunt keeps the patrol and spell settings ({oldClient.Patrol} {oldClient.AoeCount})");
+                bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 50, Patrol = "" });
+                await bot.WaitAsync<S.ZZAutoHunt>(h => !h.Active && string.IsNullOrEmpty(h.Patrol), TimeSpan.FromSeconds(5));
                 bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 50 });
                 await bot.WaitAsync<S.ZZAutoHunt>(h => !h.Active, TimeSpan.FromSeconds(5));
                 bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50 });
