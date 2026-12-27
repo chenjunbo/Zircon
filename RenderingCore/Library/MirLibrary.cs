@@ -89,6 +89,11 @@ namespace Shared.Rendering
             RenderTexture texture = hd.GetRenderTexture(hdImage, type, out _);
             if (!texture.IsValid) return default;
             RenderingPipelineManager.SetTexelScale(texture, scale);
+            // Draw paths refresh only the original's expiry; keep the HD picture alive as long as it is drawn.
+            hdImage.ExpireTime = GetNow() + GetCacheDuration();
+            // Mouse hits and drop-shadow bounds read the original's pixels: load them too (1/scale² of the HD memory).
+            if (type == ImageType.Image && !image.ImageValid && _BReader != null)
+                image.CreateImage(_BReader, ReadCompressedPayload);
             return texture;
         }
 
@@ -309,7 +314,8 @@ namespace Shared.Rendering
 
             MirImage image = Images[index];
 
-            RenderTexture texture = GetRenderTexture(image, type);
+            // Callers draw image.Image themselves, which is always the original: do not make an HD texture here.
+            RenderTexture texture = GetRenderTexture(image, type, out _, allowHd: false);
 
             if (!texture.IsValid)
             {
@@ -350,11 +356,11 @@ namespace Shared.Rendering
             return GetRenderTexture(image, type, out _);
         }
 
-        private RenderTexture GetRenderTexture(MirImage image, ImageType type, out Rectangle? sourceRectangle)
+        private RenderTexture GetRenderTexture(MirImage image, ImageType type, out Rectangle? sourceRectangle, bool allowHd = true)
         {
             sourceRectangle = null;
 
-            RenderTexture hdTexture = HdTexture(image, type);
+            RenderTexture hdTexture = allowHd ? HdTexture(image, type) : default;
             if (hdTexture.IsValid)
             {
                 // In the original picture's units: the renderer maps them onto the bigger texture.
@@ -1064,6 +1070,7 @@ namespace Shared.Rendering
         public void DisposeTextures()
         {
             Fallback?.DisposeTextures();
+            Hd?.DisposeTextures();
 
             if (Images != null)
             {
@@ -1088,6 +1095,8 @@ namespace Shared.Rendering
 
                 Fallback?.Dispose();
                 Fallback = null;
+                Hd?.Dispose();
+                Hd = null;
 
                 Images = null;
                 AtlasPages = null;

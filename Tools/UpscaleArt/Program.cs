@@ -8,10 +8,13 @@
 //   wil  <in.wil> <out.Zl> <model.onnx> <2|4>              1.45 library -> HD .Zl
 //   data <model.onnx> <client Data folder> [names...]      the interface libraries (or the named ones) into <Data>/HD/,
 //                                                          interface 4x, anything else named 2x; finished ones are skipped
-// Add --cpu to run the model on the CPU.
+// Add --cpu to run the model on the CPU; --out <folder> writes the data mode's HD files there instead of <Data>/HD.
 using SkiaSharp;
 
 bool cpu = args.Contains("--cpu");
+string? outRoot = null;
+int outAt = Array.IndexOf(args, "--out");
+if (outAt >= 0 && outAt + 1 < args.Length) { outRoot = args[outAt + 1]; args = args.Where((_, i) => i != outAt && i != outAt + 1).ToArray(); }
 args = args.Where(a => a != "--cpu").ToArray();
 
 try
@@ -52,7 +55,7 @@ try
         case "data" when args.Length >= 3:
         {
             using var up = new Upscaler(args[1], cpu);
-            string data = args[2], hd = Path.Combine(data, "HD");
+            string data = args[2], hd = outRoot ?? Path.Combine(data, "HD");
             var names = args.Length > 3 ? args.Skip(3).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             foreach (string file in Directory.GetFiles(data, "*.Zl").OrderBy(f => new FileInfo(f).Length))
             {

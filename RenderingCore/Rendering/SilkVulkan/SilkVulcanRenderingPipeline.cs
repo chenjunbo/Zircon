@@ -3009,7 +3009,7 @@ namespace Shared.Rendering.SilkVulkan
 
         private void BindTexture(SilkVulkanTextureResource resource, bool forcePointSampling = false)
         {
-            DescriptorSet set = GetAppliedTextureFilter(forcePointSampling) == TextureFilterMode.Linear
+            DescriptorSet set = GetAppliedTextureFilter(forcePointSampling) == TextureFilterMode.Linear || (!forcePointSampling && RenderingPipelineManager.HasTexelScale(resource))
                 ? resource.LinearDescriptorSet
                 : resource.DescriptorSet;
             if (_boundDescriptorSet.Handle == set.Handle)

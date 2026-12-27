@@ -72,7 +72,9 @@ namespace Client
             MirLibrary.GetCacheDuration = () => Config.CacheDuration;
             MirLibrary.GetUseZlAtlasPages = () => Config.UseZlAtlasPages;
             MirLibrary.DrawCounted = () => CEnvir.DPSCounter++;
-            MirLibrary.GetUseHd = () => Config.HdArt;
+            // HD art only where the picture is shown at least ~2x bigger than its pixels (4K, UI scale 2): shrinking a 4x
+            // copy to near 1x would only lose detail. Below that the original is drawn (with the chosen upscale filter).
+            MirLibrary.GetUseHd = () => Config.HdArt && (CEnvir.Target?.TextRasterScale ?? 1F) >= 1.75F;
 
             foreach (KeyValuePair<LibraryFile, string> pair in Libraries.LibraryList)
             {

@@ -926,6 +926,9 @@ namespace Shared.Rendering
             if (scale != 1) _texelScales.AddOrUpdate(texture.NativeHandle, new System.Runtime.CompilerServices.StrongBox<int>(scale));
         }
 
+        /// <summary>A texture with more texels than its drawn size (HD art): drawn with linear sampling so it shrinks smoothly.</summary>
+        public static bool HasTexelScale(object nativeHandle) => nativeHandle != null && _texelScales.TryGetValue(nativeHandle, out _);
+
         public static int GetTexelScale(RenderTexture texture) =>
             texture.IsValid && _texelScales.TryGetValue(texture.NativeHandle, out var box) ? box.Value : 1;
 

@@ -1922,7 +1922,7 @@ namespace Shared.Rendering.SilkD3D11
                 BlendRate = blendRate;
                 Effect = effect;
                 ForcePointSampling = RenderingPipelineManager.ForcePointSampling;
-                UseLinearSampling = RenderingPipelineManager.UsesFractionalUIScale;
+                UseLinearSampling = RenderingPipelineManager.UsesFractionalUIScale || RenderingPipelineManager.HasTexelScale(texture);
             }
         }
 

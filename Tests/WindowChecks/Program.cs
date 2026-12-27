@@ -223,7 +223,7 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                 string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zircon-hd-" + Guid.NewGuid().ToString("N"));
                 System.IO.Directory.CreateDirectory(dir);
                 string sd = System.IO.Path.Combine(dir, "Test.Zl"), hdFile = System.IO.Path.Combine(dir, "HD-Test.Zl");
-                HdArt.WriteSolidZl(sd, 8, 8, (x, y) => (255, 0, 0));
+                HdArt.WriteSolidZl(sd, 8, 8, (x, y) => y < 4 || x < 4 ? (255, 0, 0) : (-1, 0, 0)); // bottom-right block transparent
                 HdArt.WriteSolidZl(hdFile, 32, 32, (x, y) => x < 16 ? (0, 255, 0) : (0, 0, 255));
                 // Window = game size, so screen pixels are game pixels.
                 vkWindow.ClientSize = new Size(1024, 768);
@@ -265,8 +265,15 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                 });
                 Check(Is(ui, 102, 105, 0, 255, 0) && Is(ui, 113, 105, 0, 0, 255) && Is(ui, 117, 105, 0, 0, 0),
                     $"HD art at UI scale 2: the 8x8 picture covers 16x16 screen pixels from the HD copy (left {Px(ui, 102, 105)}, right {Px(ui, 113, 105)}, past it {Px(ui, 117, 105)})");
+                bool hits = lib.VisiblePixel(0, new Point(1, 6)) && !lib.VisiblePixel(0, new Point(6, 6)) && lib.VisiblePixel(0, new Point(6, 1));
+                Check(hits, "HD art: mouse hits still follow the original's transparent pixels (not the whole rectangle)");
+                MirImage hdPicture = lib.Hd.Images[0], original = lib.Images[0];
+                hdPicture.ExpireTime = DateTime.MinValue;
+                Frame(() => lib.Draw(0, 100, 100, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image));
+                Check(original.ExpireTime > DateTime.MinValue && Math.Abs((hdPicture.ExpireTime - original.ExpireTime).TotalSeconds) < 5,
+                    "HD art: drawing keeps the HD picture's cache time in step with the original (not released while on screen)");
                 MirLibrary.GetUseHd = () => false;
-                lib.Hd.Dispose(); lib.Dispose();
+                lib.Dispose();
                 try { System.IO.Directory.Delete(dir, true); } catch (System.IO.IOException) { }
             }
         }
@@ -494,6 +501,7 @@ static class HdArt
             for (int bx = 0; bx < w; bx += 4)
             {
                 var (r, g, b) = colour(bx, by);
+                if (r < 0) { data.Write(new byte[4]); data.Write(new byte[] { 255, 255, 255, 255 }); continue; } // transparent block
                 ushort c = (ushort)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
                 data.Write(BitConverter.GetBytes(c)); data.Write(BitConverter.GetBytes(c)); data.Write(new byte[4]);
             }
