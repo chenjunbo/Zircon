@@ -399,6 +399,12 @@ namespace Client.Envir.Translations
 
         public override string AutoPotionTitle { get; set; } = "自动喝药";
         public override string AutoPotionEnabledLabel { get; set; } = "开启";
+        public override string AutoPotionQuickPercent { get; set; } = "比例 %";
+        public override string AutoPotionQuickSet { get; set; } = "快速设置";
+        public override string AutoPotionQuickNone { get; set; } = "背包里没有能用的生命或魔法药水，快速设置没有改动。";
+        public override string AutoPotionQuickDone { get; set; } = "快速设置：低于 {0}% 时自动喝药。生命 {1}；魔法 {2}（第 1、2 行，按比例，升级或状态改变时跟着变）。";
+        public override string AutoPotionFollow { get; set; } = "按比例";
+        public override string AutoPotionFollowHint { get; set; } = "按最大生命/魔法的比例：升级、状态改变（如凝血离魂）后数值自动跟着变；手动改数值会变成新的比例";
 
         public override string CharacterCharacterTabLabel { get; set; } = "角色";
         public override string CharacterHermitTabLabel { get; set; } = "隐士";

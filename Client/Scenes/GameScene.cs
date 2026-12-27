@@ -1318,6 +1318,7 @@ namespace Client.Scenes
             base.Process();
 
             Assist.Process(); // P6 大补帖: protection and the other automatic parts
+            AutoPotionBox?.FollowMaximum(); // auto potion rows by percent follow the maximum health / mana
 
             if (CEnvir.Now >= MoveTime)
             {

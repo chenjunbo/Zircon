@@ -575,5 +575,19 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         $"resolutions on a portrait monitor are landscape sizes that fit ({string.Join(", ", portrait.Select(x => $"{x.Width}x{x.Height}"))})");
 }
 
+// Auto potions by percent: 70% of the maximum, following it, and the potion that best fills the rest.
+{
+    bool math = Client.Envir.PotionPlan.Threshold(1000, 70) == 700 && Client.Envir.PotionPlan.Threshold(600, 70) == 420 // 凝血离魂 lowered the maximum
+        && Client.Envir.PotionPlan.Threshold(1000, 0) == 0 && Client.Envir.PotionPlan.Threshold(1000, 100) == 990
+        && Client.Envir.PotionPlan.PercentOf(450, 1000) == 45 && Client.Envir.PotionPlan.PercentOf(0, 1000) == 0;
+    var potions = new[] { ("small", 50), ("medium", 150), ("big", 400), ("none", 0) };
+    string forBig = Client.Envir.PotionPlan.Pick(potions, 1000, 700);   // 300 missing: the medium (the big one would waste 100)
+    string forSmall = Client.Envir.PotionPlan.Pick(potions, 200, 140);  // 60 missing: the small one
+    string tie = Client.Envir.PotionPlan.Pick(new[] { ("a", 100), ("b", 300) }, 400, 200); // 200 missing: the one that fits
+    Check(math && forBig == "medium" && forSmall == "small" && tie == "a" && Client.Envir.PotionPlan.Pick(new[] { ("none", 0) }, 100, 70) == null
+          && Client.Envir.PotionPlan.Pick(new[] { ("big", 400), ("huge", 900) }, 1000, 900) == "big", // all heal more than 100: the smallest
+        $"auto potions by percent: 70% of the maximum follows it; a typed number becomes a percent; the biggest potion that wastes nothing (else the smallest) ({math} {forBig} {forSmall} {tie})");
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

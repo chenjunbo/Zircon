@@ -1,5 +1,6 @@
 using Client.Controls;
 using Client.Envir;
+using Client.Models;
 using Client.UserModels;
 using Library;
 using Library.SystemModels;
@@ -65,6 +66,102 @@ namespace Client.Scenes.Views
                 row.MouseWheel += ScrollBar.DoMouseWheel;
             }
             ScrollBar.ValueChanged += (o, e) => UpdateLocations();
+
+            // 快速设置: health and mana rows at a percent of the maximum, with the potion that best fills the rest.
+            QuickPercentBox = new DXNumberBox
+            {
+                Parent = this,
+                Size = new Size(80, 20),
+                ValueTextBox = { Size = new Size(40, 18) },
+                MaxValue = 99,
+                MinValue = 1,
+                Value = Math.Clamp(Assist.Settings.PotionQuickPercent, 1, 99),
+                UpButton = { Location = new Point(63, 1) },
+            };
+            QuickPercentBox.Location = new Point(ClientArea.Left + 50, Size.Height - 38);
+            DXLabel quickLabel = new DXLabel { Parent = this, IsControl = false, Text = CEnvir.Language.AutoPotionQuickPercent };
+            quickLabel.Location = new Point(QuickPercentBox.Location.X - quickLabel.Size.Width, QuickPercentBox.Location.Y + 2);
+            QuickButton = new DXButton
+            {
+                Parent = this,
+                ButtonType = ButtonType.SmallButton,
+                Label = { Text = CEnvir.Language.AutoPotionQuickSet },
+                Size = new Size(80, DefaultHeight),
+            };
+            QuickButton.Location = new Point(QuickPercentBox.Location.X + QuickPercentBox.Size.Width + 8, QuickPercentBox.Location.Y);
+            QuickButton.MouseClick += (o, e) => QuickSet((int)QuickPercentBox.Value);
+        }
+
+        public DXNumberBox QuickPercentBox;
+        public DXButton QuickButton;
+
+        /// <summary>Row 1 for health and row 2 for mana: the percent of the maximum, the potion from the bag (or the
+        /// companion's) that best fills what is missing, on and following the maximum from now on.</summary>
+        public void QuickSet(int percent)
+        {
+            UserObject user = GameScene.Game?.User;
+            if (user == null || GameScene.Game.Observer) return;
+            percent = Math.Clamp(percent, 1, 99);
+            Assist.Settings.PotionQuickPercent = percent;
+
+            var bag = (GameScene.Game.Inventory ?? []).Concat(GameScene.Game.Companion?.InventoryArray ?? [])
+                .Where(i => i?.Info != null && i.Info.ItemType == ItemType.Consumable
+                            && (i.Info.RequiredType != RequiredType.Level || i.Info.RequiredAmount <= user.Level))
+                .Select(i => i.Info).Distinct().ToList();
+            int maxHp = user.Stats[Stat.Health], maxMp = user.Stats[Stat.Mana];
+            int hpAt = PotionPlan.Threshold(maxHp, percent), mpAt = PotionPlan.Threshold(maxMp, percent);
+            ItemInfo hp = PotionPlan.Pick(bag.Where(i => i.Stats[Stat.Mana] == 0 || i.Stats[Stat.Health] > 0).Select(i => (i, i.Stats[Stat.Health])), maxHp, hpAt);
+            ItemInfo mp = PotionPlan.Pick(bag.Where(i => i.Stats[Stat.Health] == 0).Select(i => (i, i.Stats[Stat.Mana])), maxMp, mpAt);
+            if (hp == null && mp == null)
+            {
+                GameScene.Game.ReceiveChat(CEnvir.Language.AutoPotionQuickNone, MessageType.System);
+                return;
+            }
+
+            void Set(int slot, ItemInfo item, int health, int mana)
+            {
+                AutoPotionRow row = Rows[slot];
+                Updating = true;
+                row.ItemCell.QuickInfo = item;
+                row.HealthTargetBox.Value = health;
+                row.ManaTargetBox.Value = mana;
+                row.EnabledCheckBox.Checked = true;
+                row.FollowCheckBox.Checked = true;
+                Updating = false;
+                if (health > 0) Assist.Settings.PotionHealthPercent[slot] = percent; else Assist.Settings.PotionHealthPercent.Remove(slot);
+                if (mana > 0) Assist.Settings.PotionManaPercent[slot] = percent; else Assist.Settings.PotionManaPercent.Remove(slot);
+                row.SendUpdate();
+            }
+            if (hp != null) Set(0, hp, hpAt, 0);
+            if (mp != null) Set(1, mp, 0, mpAt);
+            Assist.Save();
+            GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.AutoPotionQuickDone, percent,
+                hp == null ? "-" : $"{hpAt} {hp.ItemName}",
+                mp == null ? "-" : $"{mpAt} {mp.ItemName}"), MessageType.System);
+        }
+
+        private int _lastMaxHp, _lastMaxMp;
+
+        /// <summary>Rows set by percent follow the maximum: a level up, or a buff that raises or lowers it (凝血离魂).</summary>
+        public void FollowMaximum()
+        {
+            UserObject user = GameScene.Game?.User;
+            if (user == null || GameScene.Game.Observer) return;
+            int maxHp = user.Stats[Stat.Health], maxMp = user.Stats[Stat.Mana];
+            if (maxHp == _lastMaxHp && maxMp == _lastMaxMp) return;
+            _lastMaxHp = maxHp; _lastMaxMp = maxMp;
+            for (int slot = 0; slot < Rows.Length; slot++)
+            {
+                AutoPotionRow row = Rows[slot];
+                int health = Assist.Settings.PotionHealthPercent.TryGetValue(slot, out int hp) ? PotionPlan.Threshold(maxHp, hp) : (int)row.HealthTargetBox.Value;
+                int mana = Assist.Settings.PotionManaPercent.TryGetValue(slot, out int mp) ? PotionPlan.Threshold(maxMp, mp) : (int)row.ManaTargetBox.Value;
+                if (health == row.HealthTargetBox.Value && mana == row.ManaTargetBox.Value) continue;
+                Updating = true;
+                row.HealthTargetBox.Value = health;
+                row.ManaTargetBox.Value = mana;
+                Updating = false;
+                row.SendUpdate();
+            }
         }
 
         #region Methods
@@ -90,7 +187,10 @@ namespace Client.Scenes.Views
                 Rows[link.Slot].ManaTargetBox.Value = link.Mana;
                 Rows[link.Slot].EnabledCheckBox.Checked = link.Enabled;
             }
+            foreach (AutoPotionRow row in Rows)
+                row.FollowCheckBox.Checked = Assist.Settings.PotionHealthPercent.ContainsKey(row.Index) || Assist.Settings.PotionManaPercent.ContainsKey(row.Index);
             Updating = false;
+            _lastMaxHp = _lastMaxMp = -1; // numbers from the server: bring the percent rows up to date
         }
 
         #endregion
@@ -197,7 +297,7 @@ namespace Client.Scenes.Views
         public DXLabel IndexLabel, HealthLabel, ManaLabel;
         public DXItemCell ItemCell;
         public DXNumberBox HealthTargetBox, ManaTargetBox;
-        public DXCheckBox EnabledCheckBox;
+        public DXCheckBox EnabledCheckBox, FollowCheckBox;
         public DXButton UpButton, DownButton;
 
         #endregion
@@ -304,7 +404,7 @@ namespace Client.Scenes.Views
                 MinValue = 0,
                 UpButton = { Location = new Point(63, 1) }
             };
-            HealthTargetBox.ValueTextBox.ValueChanged += (o, e) => SendUpdate();
+            HealthTargetBox.ValueTextBox.ValueChanged += (o, e) => { TypedByHand(); SendUpdate(); };
 
             ManaTargetBox = new DXNumberBox
             {
@@ -316,7 +416,7 @@ namespace Client.Scenes.Views
                 MinValue = 0,
                 UpButton = { Location = new Point(63, 1) }
             };
-            ManaTargetBox.ValueTextBox.ValueChanged += (o, e) => SendUpdate();
+            ManaTargetBox.ValueTextBox.ValueChanged += (o, e) => { TypedByHand(); SendUpdate(); };
 
             HealthLabel = new DXLabel
             {
@@ -343,6 +443,34 @@ namespace Client.Scenes.Views
             EnabledCheckBox.CheckedChanged += (o, e) => SendUpdate();
 
             EnabledCheckBox.SetRightAlignedLocation(Size.Width - 5, 5);
+
+            // 按比例: the numbers follow the maximum (PotionPlan); a number typed by hand becomes the new percent.
+            FollowCheckBox = new DXCheckBox
+            {
+                Label = { Text = CEnvir.Language.AutoPotionFollow },
+                Parent = this,
+                Hint = CEnvir.Language.AutoPotionFollowHint,
+            };
+            FollowCheckBox.SetRightAlignedLocation(Size.Width - 5, 25);
+            FollowCheckBox.CheckedChanged += (o, e) =>
+            {
+                if (GameScene.Game?.AutoPotionBox == null || GameScene.Game.AutoPotionBox.Updating) return;
+                if (FollowCheckBox.Checked) TypedByHand(force: true);
+                else { Assist.Settings.PotionHealthPercent.Remove(Index); Assist.Settings.PotionManaPercent.Remove(Index); }
+                Assist.Save();
+            };
+        }
+
+        /// <summary>With 按比例 on, the numbers in the boxes become the row's percents of the current maximum.</summary>
+        private void TypedByHand(bool force = false)
+        {
+            if (GameScene.Game?.AutoPotionBox == null || GameScene.Game.AutoPotionBox.Updating || GameScene.Game.User == null) return;
+            if (!force && FollowCheckBox?.Checked != true) return;
+            int hp = PotionPlan.PercentOf((int)HealthTargetBox.Value, GameScene.Game.User.Stats[Stat.Health]);
+            int mp = PotionPlan.PercentOf((int)ManaTargetBox.Value, GameScene.Game.User.Stats[Stat.Mana]);
+            if (hp > 0) Assist.Settings.PotionHealthPercent[Index] = hp; else Assist.Settings.PotionHealthPercent.Remove(Index);
+            if (mp > 0) Assist.Settings.PotionManaPercent[Index] = mp; else Assist.Settings.PotionManaPercent.Remove(Index);
+            Assist.Save();
         }
 
         #region Methods

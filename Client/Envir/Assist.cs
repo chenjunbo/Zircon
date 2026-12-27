@@ -58,6 +58,10 @@ namespace Client.Envir
         public bool LockPlayers { get; set; }
         public bool AutoGroupOff { get; set; }
         public bool Dodge { get; set; }
+        /// <summary>Auto potion rows by percent (PotionPlan): slot → percent of maximum health / mana; missing = a fixed number.</summary>
+        public Dictionary<int, int> PotionHealthPercent { get; set; } = new();
+        public Dictionary<int, int> PotionManaPercent { get; set; } = new();
+        public int PotionQuickPercent { get; set; } = PotionPlan.DefaultPercent;
         /// <summary>Every automatic part stops (protection, skills, items, replies and shouts); the settings stay.</summary>
         public bool PauseAll { get; set; }
 

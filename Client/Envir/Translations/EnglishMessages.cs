@@ -400,6 +400,12 @@ namespace Client.Envir.Translations
 
         public override string AutoPotionTitle { get; set; } = "Auto Potion";
         public override string AutoPotionEnabledLabel { get; set; } = "Enabled";
+        public override string AutoPotionQuickPercent { get; set; } = "Percent";
+        public override string AutoPotionQuickSet { get; set; } = "Quick Set";
+        public override string AutoPotionQuickNone { get; set; } = "No usable health or mana potion in the bag; nothing changed.";
+        public override string AutoPotionQuickDone { get; set; } = "Quick set: potions below {0}%. Health {1}; mana {2} (rows 1 and 2, by percent: they follow level ups and buffs).";
+        public override string AutoPotionFollow { get; set; } = "By %";
+        public override string AutoPotionFollowHint { get; set; } = "A percent of maximum health / mana: the numbers follow level ups and buffs (such as Blood Sacrifice); a number typed by hand becomes the new percent";
 
         public override string CharacterCharacterTabLabel { get; set; } = "Character";
         public override string CharacterHermitTabLabel { get; set; } = "Hermit";
