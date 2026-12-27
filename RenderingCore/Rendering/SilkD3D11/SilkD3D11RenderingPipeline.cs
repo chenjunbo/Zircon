@@ -218,13 +218,17 @@ namespace Shared.Rendering.SilkD3D11
 
         public void SetResolution(Size size)
         {
+            // Borderless: the window stays the monitor's size whatever the game size (see ApplyWindowBounds).
+            bool borderless = RenderingPipelineManager.HostSettings.Borderless && !RenderingPipelineManager.HostSettings.FullScreen;
+            if (borderless && RenderingPipelineManager.HostSettings.GameSize == size && _backBufferSize == GetTargetSize())
+                return;
             Size physicalSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(size, RenderingPipelineManager.GetSelectedScreen());
             bool targetAlreadySized = _context.Window == null || _context.Window.ClientSize == physicalSize || RenderingPipelineManager.HostSettings.FullScreen;
             if (targetAlreadySized && _backBufferSize == physicalSize && RenderingPipelineManager.HostSettings.GameSize == size)
                 return;
 
             RenderingPipelineManager.HostSettings.GameSize = size;
-            if (!RenderingPipelineManager.HostSettings.FullScreen && _context.Window != null && _context.Window.ClientSize != physicalSize)
+            if (!RenderingPipelineManager.HostSettings.FullScreen && !borderless && _context.Window != null && _context.Window.ClientSize != physicalSize)
                 _context.Window.ClientSize = physicalSize;
 
             ApplyWindowStyle();
@@ -1779,6 +1783,15 @@ namespace Shared.Rendering.SilkD3D11
             }
 
             _displayMode.Restore();
+
+            // Borderless: the window covers the whole selected monitor at the desktop's own resolution (the display mode is
+            // not changed) and the game is scaled to it, so a big screen shows the game big (and the HD art) without a mode switch.
+            if (RenderingPipelineManager.HostSettings.Borderless)
+            {
+                DisplayScreen monitor = RenderingPipelineManager.GetSelectedScreen();
+                form.Bounds = RenderingPipelineManager.GetMonitorDisplayBounds(monitor.DeviceName, monitor.Bounds);
+                return;
+            }
 
             DisplayScreen selectedScreen = RenderingPipelineManager.GetSelectedScreen();
             form.ClientSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(RenderingPipelineManager.HostSettings.GameSize, selectedScreen);

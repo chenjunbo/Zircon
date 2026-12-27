@@ -276,11 +276,30 @@ namespace Client.Envir
             Guarded(ProcessClientData);
             Guarded(UpdateSimulation);
             Guarded(RenderGame);
+            Guarded(LogMemory);
 
             if (Config.LimitFPS)
                 LimitFrameRate();
             else
                 _nextLimitedFrameTicks = 0;
+        }
+
+        private static DateTime _nextMemoryLog;
+
+        /// <summary>P8-5: once a minute, the client's memory and what holds it (a player reported 20 GB with HD art and 4K).</summary>
+        private static void LogMemory()
+        {
+            DateTime now = DateTime.UtcNow;
+            if (now < _nextMemoryLog) return;
+            bool first = _nextMemoryLog == DateTime.MinValue;
+            _nextMemoryLog = now.AddMinutes(1);
+            if (first) return;
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            const long MB = 1024 * 1024;
+            ClientLog.Write($"Memory: {process.PrivateMemorySize64 / MB:#,##0} MB private, {GC.GetTotalMemory(false) / MB:#,##0} MB managed; " +
+                $"HD {MirLibrary.HdBytes / MB:#,##0} MB in {MirLibrary.HdPictures:#,##0} pictures (shown {MirLibrary.GetUseHd()}); " +
+                $"game {Config.GameSize.Width}x{Config.GameSize.Height}, window {Target?.ClientSize.Width}x{Target?.ClientSize.Height}, " +
+                $"full screen {Config.FullScreen}, borderless {Config.Borderless}, minimized {Target?.Minimized}");
         }
 
         private static DateTime _nextLoopErrorLog;

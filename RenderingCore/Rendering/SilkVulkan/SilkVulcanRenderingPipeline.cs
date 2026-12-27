@@ -399,7 +399,9 @@ namespace Shared.Rendering.SilkVulkan
         public void SetResolution(Size size)
         {
             Size physicalSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(size, RenderingPipelineManager.GetSelectedScreen());
-            bool needsResize = _context.Window.ClientSize != physicalSize;
+            // Borderless: the window stays the monitor's size whatever the game size (see ApplyWindowBounds).
+            bool borderless = RenderingPipelineManager.HostSettings.Borderless && !RenderingPipelineManager.HostSettings.FullScreen;
+            bool needsResize = !borderless && _context.Window.ClientSize != physicalSize;
             if (!needsResize && size == RenderingPipelineManager.HostSettings.GameSize)
                 return;
 
@@ -3416,6 +3418,16 @@ namespace Shared.Rendering.SilkVulkan
             }
 
             _displayMode.Restore();
+
+            // Borderless: the window covers the whole selected monitor at the desktop's own resolution (the display mode is
+            // not changed) and the game is scaled to it.
+            if (RenderingPipelineManager.HostSettings.Borderless && _context.Window is { IsTopLevel: true } borderlessForm)
+            {
+                DisplayScreen monitor = GetSelectedScreen();
+                Rectangle bounds = RenderingPipelineManager.GetMonitorDisplayBounds(monitor.DeviceName, monitor.Bounds);
+                if (borderlessForm.Bounds != bounds) borderlessForm.Bounds = bounds;
+                return true;
+            }
 
             DisplayScreen selectedScreen = GetSelectedScreen();
             Size physicalWindowSize = RenderingPipelineManager.HostSettings.ScaleToPhysical(RenderingPipelineManager.HostSettings.GameSize, selectedScreen);

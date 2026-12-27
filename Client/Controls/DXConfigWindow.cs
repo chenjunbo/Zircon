@@ -361,7 +361,7 @@ namespace Client.Controls
                 {
                     RenderingPipelineManager.ToggleFullScreen();
 
-                    if (!Config.FullScreen)
+                    if (!Config.FullScreen && !Config.Borderless) // borderless keeps the whole monitor
                     {
                         Client.Platform.PlatformServices.Window.SetLogicalClientSize(Config.GameSize);
                         RenderingPipelineManager.CenterOnSelectedMonitor();

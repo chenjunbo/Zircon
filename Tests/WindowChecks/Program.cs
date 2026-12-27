@@ -61,6 +61,7 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
         // A game resolution (the pipelines snap other sizes to the nearest one the game supports).
         window.ClientSize = new Size(1024, 768);
         R.PipelineSession session;
+        bool borderless = false;
         try
         {
             session = R.CreateSession(pipeline, new RenderingPipelineContext(window, new RenderingHostSettings
@@ -68,6 +69,7 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 GameSize = new Size(1024, 768),
                 GetActiveSceneSize = () => new Size(1024, 768),
                 GetMonitorScale = _ => 1F, // the pipelines scale the window to the display DPI; keep 1:1 here
+                GetBorderless = () => borderless,
                 VSync = false,
                 SaveException = ex => throw new Exception("Render failed", ex),
             }));
@@ -96,6 +98,25 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 Check(R.GetBackBufferSize() == window.ClientSize, $"{pipeline}: the swap chain has the window's size ({R.GetBackBufferSize()})");
                 Check(!window.CanCreateVulkanSurface && Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.SurfaceSource == "Win32",
                     $"a window made without Vulkan support: the surface comes from its Win32 handle ({Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.SurfaceSource})");
+            }
+            // P8-5 borderless: the window covers the whole monitor (no display mode change) and keeps it when the game size is
+            // set again; switched off it is the game size again.
+            {
+                Rectangle monitor = R.GetMonitorDisplayBounds(R.GetSelectedScreen());
+                borderless = true;
+                R.ResetDevice();
+                for (int f = 0; f < 3; f++) { window.PumpEvents(); R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0)); }
+                Rectangle filled = window.Bounds;
+                R.SetResolution(new Size(1024, 768));
+                for (int f = 0; f < 3; f++) { window.PumpEvents(); R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0)); }
+                Rectangle afterResolution = window.Bounds;
+                Size backBuffer = R.GetBackBufferSize();
+                borderless = false;
+                R.ResetDevice();
+                for (int f = 0; f < 3; f++) { window.PumpEvents(); R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0)); }
+                Check(filled == monitor && afterResolution == monitor && backBuffer == monitor.Size,
+                    $"{pipeline}: borderless covers the monitor {monitor} ({filled}; after setting the game size {afterResolution}; back buffer {backBuffer})");
+                Check(window.ClientSize == new Size(1024, 768), $"{pipeline}: borderless off: the window is the game size again ({window.ClientSize})");
             }
             if (pipeline == RenderingPipelineIds.SilkDXD3D11)
             {
