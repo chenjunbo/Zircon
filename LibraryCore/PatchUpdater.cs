@@ -36,6 +36,16 @@ namespace Library
         public string RemovalSkipped { get; set; }
         /// <summary>Files that were in use (the running launcher's own files) were replaced: start the launcher again.</summary>
         public bool RestartNeeded { get; set; }
+
+        /// <summary>One of the launcher's own files: Launcher.* beside the game (Windows), or anything in Launcher.app (macOS).</summary>
+        public static bool IsLauncherFile(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            string n = name.Replace('\\', '/');
+            if (n.StartsWith("Launcher.app/", StringComparison.OrdinalIgnoreCase)) return true;
+            return !n.Contains('/') && n.StartsWith("Launcher.", StringComparison.OrdinalIgnoreCase)
+                   && !n.EndsWith(".ini", StringComparison.OrdinalIgnoreCase); // the player's settings are not the program
+        }
     }
 
     /// <summary>
@@ -266,6 +276,9 @@ namespace Library
                         result.RestartNeeded = true;
                     }
                     result.Updated.Add(file.FileName);
+                    // The launcher updates itself: on macOS a running file is simply replaced (no .old), so ask for the
+                    // restart here too, or the old launcher would keep running until it is opened again.
+                    if (PatchUpdateResult.IsLauncherFile(file.FileName)) result.RestartNeeded = true;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
                 {

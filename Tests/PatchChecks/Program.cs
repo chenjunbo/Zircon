@@ -284,6 +284,26 @@ async Task LauncherChecks()
     Check(!File.Exists(Path.Combine(game, "Zircon.exe.old")) && !File.Exists(Path.Combine(game, PatchUpdater.OldFilesList)) && (!inUse.RestartNeeded || cleaned == 1),
           "the next start removes the .old files");
 
+    // The launcher updates itself: its own files ask for a restart even when nothing was in use (macOS replaces a running
+    // file without an .old), and the game's files or the player's Launcher.ini do not.
+    Check(PatchUpdateResult.IsLauncherFile("Launcher.exe") && PatchUpdateResult.IsLauncherFile("Launcher.dll") && PatchUpdateResult.IsLauncherFile("Launcher.app/Contents/MacOS/Launcher")
+          && PatchUpdateResult.IsLauncherFile("Launcher.app\\Contents\\Info.plist") && !PatchUpdateResult.IsLauncherFile("Launcher.ini") && !PatchUpdateResult.IsLauncherFile("Zircon.exe")
+          && !PatchUpdateResult.IsLauncherFile("Data\\Launcher.txt") && !PatchUpdateResult.IsLauncherFile("Zircon.app/Contents/MacOS/Zircon"), "the launcher's own files are told apart (Launcher.* and Launcher.app, not Launcher.ini or the game)");
+    Directory.CreateDirectory(Path.Combine(src, "Launcher.app", "Contents", "MacOS"));
+    File.WriteAllText(Path.Combine(src, "Launcher.app", "Contents", "MacOS", "Launcher"), "launcher v2");
+    PatchBuilder.Build(src, site);
+    r = await New().RunAsync(false);
+    Check(r.Ok && r.Updated.Any(n => n.Replace('\\', '/') == "Launcher.app/Contents/MacOS/Launcher") && r.RestartNeeded && Same(Path.Combine("Launcher.app", "Contents", "MacOS", "Launcher")),
+          $"a patch with a new launcher installs it and asks the launcher to start again (restart {r.RestartNeeded})");
+    File.WriteAllText(Path.Combine(src, "Data", "Small.txt"), "small v4");
+    PatchBuilder.Build(src, site);
+    r = await New().RunAsync(false);
+    Check(r.Ok && r.Updated.SequenceEqual(new[] { "Data\\Small.txt" }) && !r.RestartNeeded, "a patch of game files only does not restart the launcher");
+    Directory.Delete(Path.Combine(src, "Launcher.app"), true); // the later checks use a patch without it
+    Directory.Delete(Path.Combine(game, "Launcher.app"), true);
+    PatchBuilder.Build(src, site);
+    await New().RunAsync(false);
+
     // A list entry that leaves the client folder is refused.
     var evil = PatchBuilder.ReadList(Path.Combine(site, "PList.Bin"));
     evil.Add(new PatchFile { FileName = "..\\outside.txt", CompressedLength = 1, CheckSum = new byte[16] });

@@ -9,6 +9,8 @@
 # Zircon-<rid>.tar.gz holds Zircon.app and Launcher.app (the Launcher updates the client from the server's patch).
 # With -Server and -PatchPort it also holds a Launcher.ini whose MacHost is http://server:PatchPort/patch/<rid>/
 # (the server's [Patch] PatchHttpPort and PatchPlatformFolders, with <rid>=artifacts/mac/<rid> as the platform folder).
+# artifacts/mac/<rid> holds Zircon.app and a copy of Launcher.app, so the server's patch updates the Launcher too: it
+# replaces its own files and starts again (Launcher.ini is the player's and is never in the patch).
 #
 # The game's data is not inside the app: Data, Map, Sound and Zircon.ini sit in the folder that holds Zircon.app
 # (the client and the Launcher both use that folder; updating them does not break the app's signature).
@@ -219,7 +221,7 @@ function New-MacApp([string]$project, [string]$rid, [string]$appPath, [string]$e
 foreach ($rid in $Runtimes) {
     Write-Host "== $rid"
     if (-not $LauncherOnly) {
-    # Zircon.app alone in artifacts/mac/<rid>/ (that folder is the server's patch platform folder); the Launcher beside it.
+    # Zircon.app in artifacts/mac/<rid>/ (that folder is the server's patch platform folder); the Launcher is copied there below.
     $app = Join-Path $Output "$rid/Zircon.app"
     New-MacApp (Join-Path $root "Client/Client.csproj") $rid $app "Zircon" "Legend of Mir 3" "org.zircon.client" @"
 
@@ -235,6 +237,11 @@ foreach ($rid in $Runtimes) {
     <key>NSLocalNetworkUsageDescription</key>
     <string>Downloads game updates from the server on your local network.</string>
 "@
+    # A copy in the patch platform folder beside Zircon.app: the server's patch then updates the Launcher as well.
+    $patchLauncher = Join-Path $Output "$rid/Launcher.app"
+    if (Test-Path $patchLauncher) { Remove-Item -Recurse -Force $patchLauncher }
+    New-Item -ItemType Directory -Force (Join-Path $Output $rid) | Out-Null
+    Copy-Item -Recurse $launcherApp $patchLauncher
     $launcherTar = Join-Path $Output "Launcher-$rid.tar.gz"
     Write-Tar $launcherTar ([System.IO.Compression.CompressionLevel]::Optimal) {
         param($tar)
