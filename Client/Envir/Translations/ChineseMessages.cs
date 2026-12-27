@@ -408,6 +408,9 @@ namespace Client.Envir.Translations
         public override string AutoPotionQuickMissing { get; set; } = "按缺血量";
         public override string AutoPotionQuickMissingHint { get; set; } = "缺多少喝什么：背包里每种药一行，大药在上面；缺的血不少于这瓶药加的量时才喝，一点不浪费。升级、状态改变后跟着变";
         public override string AutoPotionQuickMissingDone { get; set; } = "快速设置（缺多少喝什么）：生命 {0}；魔法 {1}。升级或状态改变时跟着变";
+        public override string DamageMiss { get; set; } = "闪避";
+        public override string DamageBlock { get; set; } = "格挡";
+        public override string DamageCritical { get; set; } = "暴击";
         public override string AutoPotionMissingItem { get; set; } = "缺 {0} 喝{1}";
         public override string AutoPotionListSeparator { get; set; } = "，";
         public override string AutoPotionModeFixed { get; set; } = "固定";

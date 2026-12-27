@@ -409,6 +409,9 @@ namespace Client.Envir.Translations
         public override string AutoPotionQuickMissing { get; set; } = "By Missing";
         public override string AutoPotionQuickMissingHint { get; set; } = "One row per potion, the biggest first: drink it when at least what it heals is missing, so nothing is wasted. Follows level ups and buffs";
         public override string AutoPotionQuickMissingDone { get; set; } = "Quick set (by missing): health {0}; mana {1}. Follows level ups and buffs";
+        public override string DamageMiss { get; set; } = "Miss";
+        public override string DamageBlock { get; set; } = "Block";
+        public override string DamageCritical { get; set; } = "Critical";
         public override string AutoPotionMissingItem { get; set; } = "{1} when {0} missing";
         public override string AutoPotionListSeparator { get; set; } = ", ";
         public override string AutoPotionModeFixed { get; set; } = "Fixed";

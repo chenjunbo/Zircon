@@ -1,4 +1,4 @@
-// T-WIN (ROADMAP P4-5): the SDL game window (Silk.NET.SDL): its size, place and frame, the displays SDL reports, the Silk
+﻿// T-WIN (ROADMAP P4-5): the SDL game window (Silk.NET.SDL): its size, place and frame, the displays SDL reports, the Silk
 // pipelines drawing into it (read back from the back buffer), and its event loop (closing, queued calls, events).
 using System;
 using System.IO;
@@ -690,10 +690,32 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
                          && dialog.MissingButton.Location.X >= dialog.QuickButton.Location.X + dialog.QuickButton.Size.Width;
             fits = right <= dialog.Size.Width - 4 && apart && rowFits && footer.All(c => c.Location.Y + c.Size.Height <= dialog.Size.Height);
             why = $"footer right {right} of {dialog.Size.Width}, apart {apart}, row mode box {row.ModeBox.Location}/{row.ModeBox.Size} in {row.Size}";
-            try { dialog.Dispose(); } catch (NullReferenceException) { } // its dispose expects a running game scene            try { dialog.Dispose(); } catch (NullReferenceException) { } // its dispose expects a running game scene
+            try { dialog.Dispose(); } catch (NullReferenceException) { } // its dispose expects a running game scene
         }
         catch (Exception ex) { why = ex.GetType().Name + ": " + ex.Message; }
         Check(fits, $"auto potion window: quick set buttons and the row mode boxes fit inside ({why})");
+    }
+
+    // Combat words (Miss, Block, Critical) are English art; in Chinese they are drawn as Chinese text.
+    {
+        var before = Client.Envir.CEnvir.Language;
+        string why;
+        bool ok;
+        try
+        {
+            Client.Envir.CEnvir.Language = new Client.Envir.Translations.EnglishMessages();
+            bool englishArt = Client.Models.DamageInfo.WordLabel(Client.Envir.CEnvir.Language.DamageMiss, Client.Models.DamageInfo.MissColour) == null;
+            Client.Envir.CEnvir.Language = new Client.Envir.Translations.ChineseMessages();
+            var miss = Client.Models.DamageInfo.WordLabel(Client.Envir.CEnvir.Language.DamageMiss, Client.Models.DamageInfo.MissColour);
+            var block = Client.Models.DamageInfo.WordLabel(Client.Envir.CEnvir.Language.DamageBlock, Client.Models.DamageInfo.BlockColour);
+            var critical = Client.Models.DamageInfo.WordLabel(Client.Envir.CEnvir.Language.DamageCritical, Client.Models.DamageInfo.CriticalColour);
+            ok = englishArt && miss?.Text == "闪避" && block?.Text == "格挡" && critical?.Text == "暴击"
+                 && miss.Size.Width > 0 && miss.Size.Height > 0 && ReferenceEquals(miss, Client.Models.DamageInfo.WordLabel("闪避", Client.Models.DamageInfo.MissColour));
+            why = $"english art {englishArt}, {miss?.Text}/{block?.Text}/{critical?.Text}, miss size {miss?.Size}";
+        }
+        catch (Exception ex) { ok = false; why = ex.GetType().Name + ": " + ex.Message; }
+        finally { Client.Envir.CEnvir.Language = before; }
+        Check(ok, $"combat words: English keeps the art, Chinese draws 闪避 / 格挡 / 暴击 as text, one label each ({why})");
     }
 
     // Clipboard through SDL (the user's clipboard is put back afterwards).

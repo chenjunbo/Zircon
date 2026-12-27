@@ -407,6 +407,9 @@ namespace Client.Envir.Translations
         public abstract string AutoPotionQuickMissing { get; set; }
         public abstract string AutoPotionQuickMissingHint { get; set; }
         public abstract string AutoPotionQuickMissingDone { get; set; }
+        public abstract string DamageMiss { get; set; }
+        public abstract string DamageBlock { get; set; }
+        public abstract string DamageCritical { get; set; }
         public abstract string AutoPotionMissingItem { get; set; }
         public abstract string AutoPotionListSeparator { get; set; }
         public abstract string AutoPotionModeFixed { get; set; }

@@ -1,4 +1,5 @@
 ﻿using Client.Envir;
+using Client.Controls;
 using Client.Scenes;
 using Library;
 using System;
@@ -210,6 +211,41 @@ namespace Client.Models
             CEnvir.LibraryList.TryGetValue(LibraryFile.Interface, out Library);
         }
 
+        // Miss, Block and Critical are English words painted into the game's interface art (images 76, 77, 78).
+        // In any language but English they are drawn as text in the player's language instead.
+        public static readonly Color MissColour = Color.FromArgb(230, 230, 230), BlockColour = Color.FromArgb(120, 190, 255), CriticalColour = Color.FromArgb(255, 150, 40);
+        private static readonly System.Collections.Generic.Dictionary<string, DXLabel> WordLabels = new System.Collections.Generic.Dictionary<string, DXLabel>();
+
+        /// <summary>The label to draw for a combat word, or null to draw the original English art.</summary>
+        public static DXLabel WordLabel(string word, Color colour)
+        {
+            if (CEnvir.Language == null || CEnvir.Language is Client.Envir.Translations.EnglishMessages || string.IsNullOrEmpty(word)) return null;
+
+            string key = word + "|" + colour.ToArgb();
+            if (WordLabels.TryGetValue(key, out DXLabel label) && !label.IsDisposed) return label;
+
+            label = new DXLabel
+            {
+                BackColour = Color.Empty,
+                ForeColour = colour,
+                Outline = true,
+                OutlineColour = Color.Black,
+                Font = new System.Drawing.Font(Config.FontName, CEnvir.FontSize(11F), System.Drawing.FontStyle.Bold),
+                Text = word,
+                IsControl = false,
+                IsVisible = true,
+            };
+            WordLabels[key] = label;
+            return label;
+        }
+
+        private void DrawWord(DXLabel label, int x, int y)
+        {
+            label.Opacity = Math.Clamp(Opacity, 0F, 1F);
+            label.Location = new Point(x, y);
+            label.Draw();
+        }
+
         public int DrawHeight = 80;
         public int DrawY { get; set; }
 
@@ -280,18 +316,28 @@ namespace Client.Models
             {
                 if (Miss)
                 {
-                    size = Library.GetSize(76);
-                    drawX -= size.Width / 2;
+                    if (WordLabel(CEnvir.Language.DamageMiss, MissColour) is DXLabel missLabel)
+                        DrawWord(missLabel, drawX - missLabel.Size.Width / 2, drawY);
+                    else
+                    {
+                        size = Library.GetSize(76);
+                        drawX -= size.Width / 2;
 
-                    Library.Draw(76, drawX, drawY, Color.White, false, Opacity, ImageType.Image);
+                        Library.Draw(76, drawX, drawY, Color.White, false, Opacity, ImageType.Image);
+                    }
                 }
                 else
                 if (Block)
                 {
-                    size = Library.GetSize(77);
-                    drawX -= size.Width / 2;
+                    if (WordLabel(CEnvir.Language.DamageBlock, BlockColour) is DXLabel blockLabel)
+                        DrawWord(blockLabel, drawX - blockLabel.Size.Width / 2, drawY);
+                    else
+                    {
+                        size = Library.GetSize(77);
+                        drawX -= size.Width / 2;
 
-                    Library.Draw(77, drawX, drawY, Color.White, false, Opacity, ImageType.Image);
+                        Library.Draw(77, drawX, drawY, Color.White, false, Opacity, ImageType.Image);
+                    }
                 }
 
                 //Block
@@ -338,11 +384,20 @@ namespace Client.Models
 
                 if (Critical && Value < 0)
                 {
-                    size = Library.GetSize(78);
-                    drawX -= size.Width / 2;
+                    if (WordLabel(CEnvir.Language.DamageCritical, CriticalColour) is DXLabel criticalLabel)
+                    {
+                        drawX -= criticalLabel.Size.Width / 2;
+                        DrawWord(criticalLabel, drawX, drawY);
+                        drawX += criticalLabel.Size.Width + 3;
+                    }
+                    else
+                    {
+                        size = Library.GetSize(78);
+                        drawX -= size.Width / 2;
 
-                    Library.Draw(78, drawX, drawY, Color.White, false, Opacity, ImageType.Image);
-                    drawX += size.Width + 5;
+                        Library.Draw(78, drawX, drawY, Color.White, false, Opacity, ImageType.Image);
+                        drawX += size.Width + 5;
+                    }
                 }
 
                 size = Library.GetSize(index);
