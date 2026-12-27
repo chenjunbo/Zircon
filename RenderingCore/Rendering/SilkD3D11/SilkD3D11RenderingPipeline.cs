@@ -1795,7 +1795,8 @@ namespace Shared.Rendering.SilkD3D11
                 return;
             }
 
-            _displayMode.Restore();
+            // Leaving full screen: the monitors' desktop positions changed with the mode, so the window is placed again.
+            if (_displayMode.Restore()) forceCenter = true;
 
             // Borderless: the window covers the whole selected monitor at the desktop's own resolution (the display mode is
             // not changed) and the game is scaled to it, so a big screen shows the game big (and the HD art) without a mode switch.
@@ -1817,10 +1818,12 @@ namespace Shared.Rendering.SilkD3D11
                 return;
 
             DisplayScreen screen = RenderingPipelineManager.GetSelectedScreen();
-            if (!force && !RenderingPipelineManager.HostSettings.FullScreen && !RenderingPipelineManager.HostSettings.Borderless && screen.Bounds.Contains(form.Bounds))
+            // The monitor's live position: WinForms' screen list is cached and lags a display mode change (going back from
+            // full screen, the stale list put the window on the other monitor or half off the screen).
+            Rectangle bounds = RenderingPipelineManager.GetMonitorDisplayBounds(screen.DeviceName, screen.Bounds);
+            if (!force && !RenderingPipelineManager.HostSettings.FullScreen && !RenderingPipelineManager.HostSettings.Borderless && bounds.Contains(form.Bounds))
                 return;
 
-            Rectangle bounds = screen.Bounds;
             form.Location = new Point(bounds.X + (bounds.Width - form.Width) / 2, bounds.Y + (bounds.Height - form.Height) / 2);
         }
 

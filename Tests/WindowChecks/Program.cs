@@ -61,7 +61,7 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
         // A game resolution (the pipelines snap other sizes to the nearest one the game supports).
         window.ClientSize = new Size(1024, 768);
         R.PipelineSession session;
-        bool borderless = false;
+        bool borderless = false, fullScreen = false;
         try
         {
             session = R.CreateSession(pipeline, new RenderingPipelineContext(window, new RenderingHostSettings
@@ -70,6 +70,7 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 GetActiveSceneSize = () => new Size(1024, 768),
                 GetMonitorScale = _ => 1F, // the pipelines scale the window to the display DPI; keep 1:1 here
                 GetBorderless = () => borderless,
+                GetFullScreen = () => fullScreen,
                 VSync = false,
                 SaveException = ex => throw new Exception("Render failed", ex),
             }));
@@ -117,6 +118,27 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 Check(filled == monitor && afterResolution == monitor && backBuffer == monitor.Size,
                     $"{pipeline}: borderless covers the monitor {monitor} ({filled}; after setting the game size {afterResolution}; back buffer {backBuffer})");
                 Check(window.ClientSize == new Size(1024, 768), $"{pipeline}: borderless off: the window is the game size again ({window.ClientSize})");
+            }
+            // Full screen and back (opt in: it changes the primary display's mode for a moment). The window must come back on
+            // the selected monitor, inside it, with the desktop mode restored: the monitors' positions move with the mode.
+            if (Environment.GetEnvironmentVariable("ZIRCON_FULLSCREEN_TOGGLE") == "1")
+            {
+                void Settle() { for (int f = 0; f < 10; f++) { window.PumpEvents(); R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0)); System.Threading.Thread.Sleep(50); } }
+                DisplayScreen selected = R.GetSelectedScreen();
+                Rectangle desktop = R.GetMonitorDisplayBounds(selected);
+                fullScreen = true;
+                R.ResetDevice();
+                Settle();
+                Rectangle inFullScreen = window.Bounds, modeBounds = R.GetMonitorDisplayBounds(selected);
+                fullScreen = false;
+                R.ResetDevice();
+                Settle();
+                Rectangle back = window.Bounds, after = R.GetMonitorDisplayBounds(selected);
+                Point centre = new Point(back.X + back.Width / 2, back.Y + back.Height / 2);
+                Console.WriteLine($"    full screen toggle on {selected.DeviceName}: desktop {desktop}, in full screen {inFullScreen} (mode {modeBounds}), back {back} (monitor {after})");
+                Check(inFullScreen == modeBounds, $"{pipeline}: full screen covers the selected monitor in its new mode ({inFullScreen} / {modeBounds})");
+                Check(after == desktop && after.Contains(back) && after.Contains(centre),
+                    $"{pipeline}: back from full screen the window is inside the same monitor ({back} in {after}; desktop was {desktop})");
             }
             if (pipeline == RenderingPipelineIds.SilkDXD3D11)
             {

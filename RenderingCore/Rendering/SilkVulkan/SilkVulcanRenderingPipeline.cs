@@ -440,7 +440,8 @@ namespace Shared.Rendering.SilkVulkan
             if (!RenderingPipelineManager.HostSettings.FullScreen && renderForm.ClientSize != physicalSize)
                 renderForm.ClientSize = physicalSize;
 
-            Rectangle bounds = selectedScreen.Bounds;
+            // The monitor's live position: WinForms' screen list is cached and lags a display mode change.
+            Rectangle bounds = RenderingPipelineManager.GetMonitorDisplayBounds(selectedScreen.DeviceName, selectedScreen.Bounds);
 
             int x = bounds.X + (bounds.Width - renderForm.Width) / 2;
             int y = bounds.Y + (bounds.Height - renderForm.Height) / 2;
@@ -3419,7 +3420,8 @@ namespace Shared.Rendering.SilkVulkan
                 return true;
             }
 
-            _displayMode.Restore();
+            // Leaving full screen: the monitors' desktop positions changed with the mode, so the window is placed again.
+            if (_displayMode.Restore()) forceCenter = true;
 
             // Borderless: the window covers the whole selected monitor at the desktop's own resolution (the display mode is
             // not changed) and the game is scaled to it.

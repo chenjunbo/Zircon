@@ -58,15 +58,17 @@ namespace Shared.Rendering
             return true;
         }
 
-        public void Restore()
+        /// <summary>Puts the display back in its desktop mode; true when a mode had been changed (the monitors moved).</summary>
+        public bool Restore()
         {
             if (!_changed || !OperatingSystem.IsWindows())
-                return;
+                return false;
 
             ChangeDisplaySettingsEx(_deviceName, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
             _changed = false;
             _deviceName = null;
             _size = Size.Empty;
+            return true;
         }
 
         public static Rectangle GetBounds(DisplayScreen screen)
