@@ -5106,6 +5106,14 @@ namespace Server.Models
                 return;
             }
 
+            // The web admin may allow handing in only on some days (ConquestRules); checked before the item is taken.
+            if (!ConquestRules.CanRegister(SEnvir.Now))
+            {
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.GuildConquestClosedDay,
+                    ConquestRules.DayNames(ConquestRules.RegisterDays, con.Language.GuildConquestDayNames, "、")), MessageType.System);
+                return;
+            }
+
             if (castle.Item != null)
             {
                 if (GetItemCount(castle.Item) == 0)
@@ -5117,11 +5125,8 @@ namespace Server.Models
                 TakeItem(castle.Item, 1);
             }
 
-            DateTime now = SEnvir.Now;
-            DateTime date = new DateTime(now.Ticks - now.TimeOfDay.Ticks + TimeSpan.TicksPerDay * 2);
-
-            if (now.TimeOfDay.Ticks >= castle.StartTime.Ticks)
-                date = date.AddTicks(TimeSpan.TicksPerDay);
+            // Two days later as before, or the next fixed siege day the web admin set (ConquestRules).
+            DateTime date = ConquestRules.WarDate(SEnvir.Now, castle.StartTime);
 
             UserConquest conquest = SEnvir.UserConquestList.CreateNewObject();
             conquest.Guild = Character.Account.GuildMember.Guild;
@@ -5147,6 +5152,7 @@ namespace Server.Models
                 if (member.Account.Connection?.Player == null) continue; //Offline
 
                 member.Account.Connection.ReceiveChat(string.Format(member.Account.Connection.Language.GuildConquestDate, castle.Name), MessageType.System);
+                member.Account.Connection.ReceiveChat(string.Format(member.Account.Connection.Language.GuildConquestWhen, (date + castle.StartTime).ToString("yyyy-MM-dd HH:mm")), MessageType.System);
                 member.Account.Connection.Enqueue(new S.GuildConquestDate { Index = castle.Index, WarTime = (date + castle.StartTime) - SEnvir.Now, ObserverPacket = false });
             }
         }

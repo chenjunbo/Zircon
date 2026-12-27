@@ -426,3 +426,9 @@ dialog.modal > .detail > .toolbar:not(.search-bar):last-child { position: sticky
 .auto-potions td { vertical-align: middle; }
 .auto-potions td:nth-child(2) .filter { width: 200px; }
 .auto-potions td:nth-child(3) .filter, .auto-potions td:nth-child(4) .filter { width: 80px; }
+
+/* Castles: how guilds sign up for sieges */
+.conquest-rules > label.check { display: flex; gap: 8px; margin: 8px 0; color: var(--text); }
+.conquest-rules .day-boxes { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 12px 24px; }
+.conquest-rules .field { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.conquest-rules .field .input { width: 80px; }

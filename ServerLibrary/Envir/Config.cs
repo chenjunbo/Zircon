@@ -258,6 +258,16 @@ namespace Server.Envir
         public static int FishPointFailureRewardMin { get; set; } = 0;
         public static int FishPointFailureRewardMax { get; set; } = 5;
 
+        [ConfigSection("Conquest")]
+        /// <summary>Castle sieges (ConquestRules): the days sieges are fought, 1 = Monday ... 7 = Sunday, e.g. "6" or "6,7".
+        /// Empty (default, as before): each guild's siege is the lead days after it hands in the item.</summary>
+        public static string ConquestWarDays { get; set; } = "";
+        /// <summary>The days the item can be handed in (same numbers); empty = any day.</summary>
+        public static string ConquestRegisterDays { get; set; } = "";
+        /// <summary>At least this many days between handing in and the siege (2 as before; one more once today's siege
+        /// time has passed).</summary>
+        public static int ConquestLeadDays { get; set; } = 2;
+
         [ConfigSection("Assist")]
         /// <summary>P6-1 大补帖 ① 常用: players may use the assist's display options (health numbers, buff times, always light,
         /// hiding companion chatter, boss and drop alerts, running without the first walking step). Sent to clients at once.</summary>

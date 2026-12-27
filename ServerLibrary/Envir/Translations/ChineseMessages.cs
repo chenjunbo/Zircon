@@ -210,6 +210,9 @@ namespace Server.Envir.Translations
         public override string GuildConquestExists { get; set; } = "你已经申请攻城战";
         public override string GuildConquestBadCastle { get; set; } = "攻城失败";
         public override string GuildConquestProgress { get; set; } = "攻城战期间无法提交申请攻城战";
+        public override string GuildConquestClosedDay { get; set; } = "今天不能提交攻城申请，可以提交的日子：{0}";
+        public override string GuildConquestDayNames { get; set; } = "周一,周二,周三,周四,周五,周六,周日";
+        public override string GuildConquestWhen { get; set; } = "攻城时间：{0}";
         public override string GuildConquestNeedItem { get; set; } = "你需要{0}来提交申请{1}攻城战";
         public override string GuildConquestSuccess { get; set; } = "一个行会提交了对你所占领城堡的攻城战";
         public override string GuildConquestDate { get; set; } = "你的行会提交了对{0}的攻城战申请";

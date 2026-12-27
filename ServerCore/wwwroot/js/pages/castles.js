@@ -9,8 +9,73 @@
     root.appendChild(el('p', 'muted', t('cst.intro')));
     const result = el('p', 'action-result');
     root.appendChild(result);
+    const rules = el('section', 'panel conquest-rules');
+    root.appendChild(rules);
     const list = el('div', 'castle-list');
     root.appendChild(list);
+
+    // How guilds sign up for a siege (Server.ini [Conquest], ConquestRules): any day with the siege some days later
+    // (as before), or fixed siege days everyone fights on; optionally only some days to hand the item in.
+    const dayNames = t('cst.dayNames').split(',');
+    function dayBoxes(name, selected) {
+      const wrap = el('div', 'day-boxes');
+      const boxes = [];
+      for (let d = 1; d <= 7; d++) {
+        const label = el('label', 'check');
+        const box = el('input');
+        box.type = 'checkbox'; box.value = String(d); box.name = name; box.checked = selected.includes(d);
+        label.append(box, ' ' + dayNames[d - 1]);
+        wrap.appendChild(label);
+        boxes.push(box);
+      }
+      return { wrap, value: () => boxes.filter(b => b.checked).map(b => b.value).join(',') };
+    }
+    const days = text => String(text || '').split(',').map(Number).filter(n => n >= 1 && n <= 7);
+    async function loadRules() {
+      rules.textContent = '';
+      rules.appendChild(el('h2', null, t('cst.rules')));
+      let fields;
+      try {
+        const config = await Api.get('api/config');
+        fields = Object.fromEntries((config.sections.find(s => s.name === 'Conquest') || { fields: [] }).fields.map(f => [f.name, f.value]));
+      } catch (err) { rules.appendChild(el('p', 'action-result error', Api.errorText(err))); return; }
+      const war = days(fields.ConquestWarDays);
+      const modeName = 'conquest-mode';
+      const radio = (value, text) => {
+        const label = el('label', 'check');
+        const r = el('input'); r.type = 'radio'; r.name = modeName; r.value = value;
+        r.checked = (value === 'fixed') === (war.length > 0);
+        label.append(r, ' ' + text);
+        return { label, r };
+      };
+      const any = radio('any', t('cst.modeAny'));
+      const fixed = radio('fixed', t('cst.modeFixed'));
+      const warDays = dayBoxes('war-days', war);
+      const lead = el('input', 'input');
+      lead.type = 'number'; lead.min = '0'; lead.max = '14'; lead.value = String(fields.ConquestLeadDays ?? 2);
+      lead.setAttribute('aria-label', t('cst.leadDays'));
+      const regDays = dayBoxes('register-days', days(fields.ConquestRegisterDays));
+      const showDays = () => { warDays.wrap.hidden = !fixed.r.checked; };
+      any.r.addEventListener('change', showDays); fixed.r.addEventListener('change', showDays); showDays();
+      const leadRow = el('label', 'field');
+      leadRow.append(t('cst.leadDays') + ' ', lead);
+      const save = button(t('cst.saveRules'), 'btn btn-primary');
+      const saved = el('span', 'action-result');
+      save.addEventListener('click', async () => {
+        saved.classList.remove('error');
+        const warValue = fixed.r.checked ? warDays.value() : '';
+        if (fixed.r.checked && !warValue) { saved.classList.add('error'); saved.textContent = t('cst.pickWarDay'); return; }
+        try {
+          await Api.put('api/config', { values: { ConquestWarDays: warValue, ConquestRegisterDays: regDays.value(), ConquestLeadDays: Number(lead.value) } });
+          saved.textContent = t('cst.rulesSaved');
+        } catch (err) { saved.classList.add('error'); saved.textContent = Api.errorText(err); }
+      });
+      rules.append(el('p', 'muted', t('cst.rulesIntro')), any.label, fixed.label, warDays.wrap, leadRow,
+        el('h3', null, t('cst.registerDays')), el('p', 'muted small', t('cst.registerDaysHint')), regDays.wrap,
+        el('div', 'actions', null));
+      rules.lastChild.append(save, saved);
+    }
+    loadRules();
 
     async function call(path, payload, okText) {
       result.classList.remove('error');

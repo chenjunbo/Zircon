@@ -215,6 +215,9 @@ namespace Server.Envir
         public abstract string GuildConquestExists { get; set; }
         public abstract string GuildConquestBadCastle { get; set; }
         public abstract string GuildConquestProgress { get; set; }
+        public abstract string GuildConquestClosedDay { get; set; }
+        public abstract string GuildConquestDayNames { get; set; }
+        public abstract string GuildConquestWhen { get; set; }
         public abstract string GuildConquestNeedItem { get; set; }
         public abstract string GuildConquestSuccess { get; set; }
         public abstract string GuildConquestDate { get; set; }

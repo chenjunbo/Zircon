@@ -502,7 +502,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             .SelectMany(sec => sec.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("name").GetString() == name);
         int sectionCount = cfg.GetProperty("sections").GetArrayLength();
         int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
-        Check(sectionCount == 15 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        Check(sectionCount == 16 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
         {
             // The settings page shows each section and field by its Chinese name (ClientData and Patch once showed in English).
             string i18nJs = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "i18n.js"));
@@ -1121,6 +1121,26 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
                         $"game names: the game's dictionary uses the fork's names, as the admin does ({compared} compared; Oma = 半兽人){(differ.Count > 0 ? " — " + string.Join("; ", differ.Take(10)) : "")}");
                 }
                 else Console.WriteLine("  skip game names agreement: LibraryCore/Localization/zh-CN.json not found");
+            }
+            {
+                // Siege days (ConquestRules), as the NPC uses them. 2027-01-04 is a Monday.
+                string w = Server.Envir.Config.ConquestWarDays, r = Server.Envir.Config.ConquestRegisterDays; int l = Server.Envir.Config.ConquestLeadDays;
+                var start = TimeSpan.FromHours(20);
+                var mondayMorning = new DateTime(2027, 1, 4, 10, 0, 0); var mondayNight = new DateTime(2027, 1, 4, 21, 0, 0);
+                Server.Envir.Config.ConquestWarDays = ""; Server.Envir.Config.ConquestLeadDays = 2; Server.Envir.Config.ConquestRegisterDays = "";
+                bool asBefore = Server.Envir.ConquestRules.WarDate(mondayMorning, start) == new DateTime(2027, 1, 6) && Server.Envir.ConquestRules.WarDate(mondayNight, start) == new DateTime(2027, 1, 7)
+                    && Server.Envir.ConquestRules.CanRegister(mondayMorning);
+                Server.Envir.Config.ConquestWarDays = "6";
+                bool saturday = Server.Envir.ConquestRules.WarDate(mondayMorning, start) == new DateTime(2027, 1, 9) && Server.Envir.ConquestRules.WarDate(new DateTime(2027, 1, 8, 9, 0, 0), start) == new DateTime(2027, 1, 16);
+                Server.Envir.Config.ConquestWarDays = "3,7"; Server.Envir.Config.ConquestLeadDays = 0;
+                bool sameDay = Server.Envir.ConquestRules.WarDate(new DateTime(2027, 1, 6, 9, 0, 0), start) == new DateTime(2027, 1, 6) && Server.Envir.ConquestRules.WarDate(new DateTime(2027, 1, 6, 21, 0, 0), start) == new DateTime(2027, 1, 10);
+                Server.Envir.Config.ConquestRegisterDays = "5";
+                bool closedDays = !Server.Envir.ConquestRules.CanRegister(mondayMorning) && Server.Envir.ConquestRules.CanRegister(new DateTime(2027, 1, 8, 9, 0, 0))
+                    && Server.Envir.ConquestRules.ParseDays("8") == null && Server.Envir.ConquestRules.ParseDays("6，7")!.Count == 2
+                    && Server.Envir.ConquestRules.DayNames(Server.Envir.ConquestRules.ParseDays("7,6")!, "一,二,三,四,五,六,日", "、") == "六、日";
+                Server.Envir.Config.ConquestWarDays = w; Server.Envir.Config.ConquestRegisterDays = r; Server.Envir.Config.ConquestLeadDays = l;
+                Check(asBefore && saturday && sameDay && closedDays,
+                    $"siege days: two days later as before (one more after the siege time); fixed days give the next one at least the lead away; closed sign-up days ({asBefore} {saturday} {sameDay} {closedDays})");
             }
             // Monster looks were keyed by number from the fork's enum (Guard = 1 there, 36 here), so upstream's Guard showed
             // 八角虫. Now by name; checked against the monsters that use each look in the official database (225 of 241 agree).
@@ -3304,6 +3324,25 @@ async Task RunGameChecks(TestServer server)
                   && (await Post($"api/castles/{ci}/end", new { })).Status == HttpStatusCode.Conflict, "end the siege now; ending again is refused");
             var release = await Post($"api/castles/{ci}/owner", new { guild = (int?)null });
             Check(release.Status == HttpStatusCode.OK && release.Body.GetProperty("owner").ValueKind == JsonValueKind.Null, "release the castle: no owner");
+            // How guilds sign up (Server.ini [Conquest], set on the castles page): fixed siege days, days the item can be
+            // handed in. The bot leads OtherGuild, which now holds no castle and has not signed up.
+            {
+                int Day(DayOfWeek d) => d == DayOfWeek.Sunday ? 7 : (int)d;
+                async Task<(HttpStatusCode Status, JsonElement Body)> PutJ(string path, object body) { var r = await ItemCall(HttpMethod.Put, path, body); return (r.Status, r.Body); }
+                int closed = Day(DateTime.Now.AddDays(3).DayOfWeek); // far from today in any time zone
+                var bad = await PutJ("api/config", new { values = new Dictionary<string, object> { ["ConquestWarDays"] = "8" } });
+                var bad2 = await PutJ("api/config", new { values = new Dictionary<string, object> { ["ConquestLeadDays"] = -1 } });
+                var set = await PutJ("api/config", new { values = new Dictionary<string, object> { ["ConquestRegisterDays"] = closed.ToString(), ["ConquestWarDays"] = "6,7" } });
+                Check(bad.Status == HttpStatusCode.BadRequest && bad2.Status == HttpStatusCode.BadRequest && set.Status == HttpStatusCode.OK,
+                    $"siege sign-up settings: bad days and negative lead refused, days saved ({bad.Status} {bad2.Status} {set.Status})");
+                bot.Drain<S.Chat>();
+                bot.Send(new C.GuildRequestConquest { Index = ci });
+                var refused = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("今天不能") || c.Text.Contains("cannot be submitted today"), TimeSpan.FromSeconds(5));
+                var rowAfter = (await ReadJson(await Get(http, "api/castles", token))).EnumerateArray().First(c => c.GetProperty("index").GetInt32() == ci);
+                Check(refused != null && rowAfter.GetProperty("registrations").GetArrayLength() == 0,
+                    $"on a day sign-ups are closed the NPC refuses and says which days are open; nothing is registered ({refused?.Text})");
+                await PutJ("api/config", new { values = new Dictionary<string, object> { ["ConquestRegisterDays"] = "", ["ConquestWarDays"] = "", ["ConquestLeadDays"] = 2 } });
+            }
             await Post($"api/guilds/{cgi}/disband", new { });
             await Post($"api/guilds/{other.Body.GetProperty("index").GetInt32()}/disband", new { });
         }

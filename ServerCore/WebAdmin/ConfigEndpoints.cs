@@ -355,6 +355,9 @@ namespace Server.WebAdmin
                 if ((int)After(name) < 0) errors[name] = "must not be negative (0 turns it off)";
             foreach (string name in new[] { nameof(Config.MaxViewRange), nameof(Config.MaxActionRange) })
                 if ((int)After(name) < 1) errors[name] = "must be at least 1 cell";
+            foreach (string name in new[] { nameof(Config.ConquestWarDays), nameof(Config.ConquestRegisterDays) })
+                if (ConquestRules.ParseDays((string)After(name)) == null) errors[name] = "must be days 1 (Monday) to 7 (Sunday) separated by commas, or empty";
+            if ((int)After(nameof(Config.ConquestLeadDays)) < 0 || (int)After(nameof(Config.ConquestLeadDays)) > 14) errors[nameof(Config.ConquestLeadDays)] = "must be 0 to 14 days";
             if ((int)After(nameof(Config.BossDropRate)) < -100) errors[nameof(Config.BossDropRate)] = "must not be below -100 (no drops)";
         }
     }

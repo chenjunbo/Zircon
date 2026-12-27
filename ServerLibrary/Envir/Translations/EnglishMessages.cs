@@ -197,6 +197,9 @@ namespace Server.Envir.Translations
         public override string GuildConquestExists { get; set; } = "You already have a scheduled conquest.";
         public override string GuildConquestBadCastle { get; set; } = "Invalid Castle.";
         public override string GuildConquestProgress { get; set; } = "You cannot submit whilst a conquest is in process.";
+        public override string GuildConquestClosedDay { get; set; } = "Conquests cannot be submitted today. Submissions are open on: {0}";
+        public override string GuildConquestDayNames { get; set; } = "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday";
+        public override string GuildConquestWhen { get; set; } = "The conquest starts at {0}.";
         public override string GuildConquestNeedItem { get; set; } = "You need {0} to request a {1} conquest.";
         public override string GuildConquestSuccess { get; set; } = "A guild has submitted a conquest war for your castle.";
         public override string GuildConquestDate { get; set; } = "Your guild has submitted a conquest war for {0}.";
