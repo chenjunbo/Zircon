@@ -68,7 +68,7 @@ namespace Client.Scenes.Views
         {
             get
             {
-                return Inspect ? _inspectStats : MapObject.User.Stats;
+                return Inspect ? _inspectStats : MapObject.User.ShownStats ?? MapObject.User.Stats; // without hidden stats
             }
         }
         public Stats HermitStats

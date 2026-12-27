@@ -27,6 +27,9 @@ namespace Client.Models
 
         #region Hermit Stats
 
+        /// <summary>The stats the character panel shows: <see cref="MapObject.Stats"/> without the hidden stats of the equipment.</summary>
+        public Stats ShownStats;
+
         public Stats HermitStats
         {
             get { return _HermitStats; }

@@ -1218,7 +1218,7 @@ namespace Server.Models
                 con.Enqueue(new S.RefineList { List = refines });
 
 
-            con.Enqueue(new S.StatsUpdate { Stats = Stats, HermitStats = Config.EnableHermit ? Character.HermitStats : new Stats(), HermitPoints = Math.Max(0, Level - 39 - Character.SpentPoints) });
+            con.Enqueue(new S.StatsUpdate { Stats = Stats, HermitStats = Config.EnableHermit ? Character.HermitStats : new Stats(), HermitPoints = Math.Max(0, Level - 39 - Character.SpentPoints), HiddenStats = HiddenStats });
 
             con.Enqueue(new S.WeightUpdate { BagWeight = BagWeight, WearWeight = WearWeight, HandWeight = HandWeight });
 
@@ -2135,6 +2135,9 @@ namespace Server.Models
                 Enqueue(new S.WeightUpdate { BagWeight = BagWeight, WearWeight = WearWeight, HandWeight = HandWeight });
             }
         }
+        /// <summary>The equipment's hidden stats (StatSource.Hidden): in <see cref="MapObject.Stats"/>, not shown to the player.</summary>
+        public Stats HiddenStats = new Stats();
+
         public override void RefreshStats()
         {
             int tracking = Stats[Stat.BossTracker] + Stats[Stat.PlayerTracker];
@@ -2142,6 +2145,7 @@ namespace Server.Models
             RefreshEquipmentGemBuffs();
 
             Stats.Clear();
+            HiddenStats = new Stats();
 
             AddBaseStats();
 
@@ -2209,6 +2213,7 @@ namespace Server.Models
 
                 Stats.Add(item.Info.Stats, item.Info.ItemType != ItemType.Weapon);
                 Stats.Add(item.Stats, item.Info.ItemType != ItemType.Weapon);
+                HiddenStats.Add(item.HiddenStats, item.Info.ItemType != ItemType.Weapon);
 
                 foreach (UserItemSocket socket in item.Sockets)
                 {
@@ -2441,7 +2446,8 @@ namespace Server.Models
             {
                 Stats = Stats,
                 HermitStats = Config.EnableHermit ? Character.HermitStats : new Stats(),
-                HermitPoints = Math.Max(0, Level - 39 - Character.SpentPoints)
+                HermitPoints = Math.Max(0, Level - 39 - Character.SpentPoints),
+                HiddenStats = HiddenStats,
             });
 
             S.DataObjectMaxHealthMana p = new S.DataObjectMaxHealthMana { ObjectID = ObjectID, MaxHealth = Stats[Stat.Health], MaxMana = Stats[Stat.Mana] };
@@ -7072,7 +7078,7 @@ namespace Server.Models
                             item.StatsChanged();
                             weapon.StatsChanged();
 
-                            Enqueue(new S.ItemStatsRefreshed { Slot = (int)EquipmentSlot.Weapon, GridType = GridType.Equipment, NewStats = new Stats(weapon.Stats) });
+                            Enqueue(new S.ItemStatsRefreshed { Slot = (int)EquipmentSlot.Weapon, GridType = GridType.Equipment, NewStats = weapon.ShownStats });
                             RefreshStats();
                             break;
                         case 21: //Stat Extractor [From Weapon] (Refine Only)
@@ -7145,7 +7151,7 @@ namespace Server.Models
                             gainItem.StatsChanged();
                             weapon.StatsChanged();
 
-                            Enqueue(new S.ItemStatsRefreshed { GridType = GridType.Equipment, Slot = (int)EquipmentSlot.Weapon, NewStats = new Stats(weapon.Stats) });
+                            Enqueue(new S.ItemStatsRefreshed { GridType = GridType.Equipment, Slot = (int)EquipmentSlot.Weapon, NewStats = weapon.ShownStats });
 
                             RefreshStats();
 
@@ -7190,7 +7196,7 @@ namespace Server.Models
                             weapon.StatsChanged();
                             weapon.ResetCoolDown = SEnvir.Now + Config.WeaponResetCoolDown;
 
-                            Enqueue(new S.ItemStatsRefreshed { Slot = (int)EquipmentSlot.Weapon, GridType = GridType.Equipment, NewStats = new Stats(weapon.Stats) });
+                            Enqueue(new S.ItemStatsRefreshed { Slot = (int)EquipmentSlot.Weapon, GridType = GridType.Equipment, NewStats = weapon.ShownStats });
                             RefreshStats();
                             break;
                         case 29: // P2-17 ⑩ (fork): auto-hunt time card, Durability = seconds
@@ -11162,7 +11168,7 @@ namespace Server.Models
 
             targetItem.StatsChanged();
 
-            result.NewStats = new Stats(targetItem.Stats);
+            result.NewStats = targetItem.ShownStats;
 
             RefreshStats();
 
@@ -13478,7 +13484,7 @@ namespace Server.Models
             SendShapeUpdate();
             RefreshStats();
 
-            Enqueue(new S.ItemStatsRefreshed { GridType = GridType.Equipment, Slot = (int)EquipmentSlot.Weapon, NewStats = new Stats(weapon.Stats) });
+            Enqueue(new S.ItemStatsRefreshed { GridType = GridType.Equipment, Slot = (int)EquipmentSlot.Weapon, NewStats = weapon.ShownStats });
         }
 
         public void NPCSpecialRefine(Stat stat, int amount)
@@ -13498,7 +13504,7 @@ namespace Server.Models
             SendShapeUpdate();
             RefreshStats();
 
-            Enqueue(new S.ItemStatsRefreshed { GridType = GridType.Equipment, Slot = (int)EquipmentSlot.Weapon, NewStats = new Stats(weapon.Stats) });
+            Enqueue(new S.ItemStatsRefreshed { GridType = GridType.Equipment, Slot = (int)EquipmentSlot.Weapon, NewStats = weapon.ShownStats });
         }
 
         public void NPCMasterRefineEvaluate(C.NPCMasterRefineEvaluate p)
@@ -17702,7 +17708,7 @@ namespace Server.Models
             {
                 GridType = GridType.Inventory,
                 Slot = p.Slot,
-                NewStats = new Stats(item.Stats, true)
+                NewStats = new Stats(item.ShownStats, true)
             });
 
             LootBoxUpdate(item, p.Slot);
@@ -17729,7 +17735,7 @@ namespace Server.Models
             {
                 GridType = GridType.Inventory,
                 Slot = p.Slot,
-                NewStats = new Stats(item.Stats, true)
+                NewStats = new Stats(item.ShownStats, true)
             });
 
             LootBoxUpdate(item, p.Slot);

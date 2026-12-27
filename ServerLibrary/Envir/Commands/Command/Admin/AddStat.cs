@@ -30,7 +30,7 @@ namespace Server.Envir.Commands.Command.Admin
                 player.SendShapeUpdate();
                 player.RefreshStats();
 
-                player.Enqueue(new S.ItemStatsRefreshed { GridType = GridType.Equipment, Slot = (int)tslot, NewStats = new Stats(player.Equipment[(int)tslot].Stats) });
+                player.Enqueue(new S.ItemStatsRefreshed { GridType = GridType.Equipment, Slot = (int)tslot, NewStats = player.Equipment[(int)tslot].ShownStats });
                 player.Connection.ReceiveChat(string.Format("{0} added {1} + {2}", player.Equipment[(int)tslot].Info.ItemName, tstat, tamount), MessageType.System);
             }
         }

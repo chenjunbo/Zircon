@@ -39,6 +39,16 @@ namespace Library
         public Stats()
         { }
 
+        /// <summary>These stats minus others (what the character panel shows without the hidden stats).</summary>
+        public Stats Without(Stats other)
+        {
+            Stats result = new Stats(this);
+            if (other != null)
+                foreach (KeyValuePair<Stat, int> pair in other.Values)
+                    result[pair.Key] -= pair.Value;
+            return result;
+        }
+
         public Stats(Stats stats, bool client = false)
         {
             foreach (KeyValuePair<Stat, int> pair in stats.Values)
@@ -929,6 +939,9 @@ namespace Library
         Refine,
         Enhancement, //Temporary Buff!?
         Other,
+        /// <summary>Counts like any other, but the player never sees it: not on the item, not in the character's stats
+        /// (set in the web admin; the server leaves it out of the item it sends and tells the client the hidden total).</summary>
+        Hidden,
     }
 
     public enum StatType

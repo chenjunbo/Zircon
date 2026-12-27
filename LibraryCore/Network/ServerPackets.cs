@@ -502,6 +502,8 @@ namespace Library.Network.ServerPackets
         public Stats Stats { get; set; }
         public Stats HermitStats { get; set; }
         public int HermitPoints { get; set; }
+        /// <summary>The hidden stats of the equipment (StatSource.Hidden): counted in Stats, left out of what is shown.</summary>
+        public Stats HiddenStats { get; set; }
     }
     public sealed class HealthChanged : Packet
     {

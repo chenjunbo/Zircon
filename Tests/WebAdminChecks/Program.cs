@@ -3818,6 +3818,31 @@ async Task RunGameChecks(TestServer server)
         statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
         Check(statsUpdate.Stats[Stat.MaxAC] == acWith - 50, "online, equipped: removing the stat lowers the character stats again");
 
+        // Hidden stats (StatSource.Hidden): they count, but the player sees them neither on the item nor in the character's stats.
+        {
+            int acBefore = statsUpdate.Stats[Stat.MaxAC];
+            bot.Drain<S.StatsUpdate>(); bot.Drain<S.ItemStatsRefreshed>();
+            var hidden = await ItemCall(HttpMethod.Post, $"api/items/{wornIdx}/stats", new { stat = "MaxAC", amount = 33, source = "Hidden" });
+            var hiddenItem = await bot.WaitAsync<S.ItemStatsRefreshed>(p => p.GridType == GridType.Equipment, TimeSpan.FromSeconds(5));
+            var hiddenStats = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
+            var listed = hidden.Status == HttpStatusCode.OK ? hidden.Body.GetProperty("stats").EnumerateArray().FirstOrDefault(x => x.GetProperty("source").GetString() == "Hidden") : default;
+            bool itemHides = hiddenItem.NewStats[Stat.MaxAC] == wornPacket.NewStats[Stat.MaxAC] - 50; // as before the hidden 33: the 50 was removed
+            bool counts = hiddenStats.Stats[Stat.MaxAC] == acBefore + 33 && hiddenStats.HiddenStats != null && hiddenStats.HiddenStats[Stat.MaxAC] == 33;
+            bool shown = hiddenStats.Stats.Without(hiddenStats.HiddenStats)[Stat.MaxAC] == acBefore;
+            Check(listed.ValueKind == JsonValueKind.Object && listed.GetProperty("amount").GetInt32() == 33 && itemHides && counts && shown,
+                $"hidden stat: the admin lists it; the item the client gets does not have it; the character's stats count it (MaxAC {acBefore} → {hiddenStats.Stats[Stat.MaxAC]}) and the client is told the hidden 33 to leave out of what it shows ({itemHides} {counts} {shown})");
+            // A fresh copy of the item (as on login, trade, inspect) leaves it out too.
+            var meta2 = await ItemCall(HttpMethod.Get, "api/items/meta");
+            Check(meta2.Body.GetProperty("sources").EnumerateArray().Any(x => x.GetString() == "Hidden"), "the item editor offers the source Hidden");
+            if (listed.ValueKind == JsonValueKind.Object)
+            {
+                bot.Drain<S.StatsUpdate>();
+                await ItemCall(HttpMethod.Delete, $"api/items/{wornIdx}/stats/{listed.GetProperty("index").GetInt32()}");
+                statsUpdate = await bot.WaitAsync<S.StatsUpdate>(null, TimeSpan.FromSeconds(5));
+                Check(statsUpdate.Stats[Stat.MaxAC] == acBefore && statsUpdate.HiddenStats[Stat.MaxAC] == 0, "hidden stat removed: the character's stats are as before");
+            }
+        }
+
         // P1-24: a stat added to the worn weapon's item type in the content editor reaches the online player without a restart.
         int acBase = statsUpdate.Stats[Stat.MaxAC];
         int weaponInfoIdx = (await ItemCall(HttpMethod.Get, $"api/items/{wornIdx}")).Body.GetProperty("info").GetProperty("index").GetInt32();

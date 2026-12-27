@@ -350,6 +350,10 @@ namespace Server.DBModels
         }
 
         public Stats Stats = new Stats();
+        /// <summary>The part of <see cref="Stats"/> the player does not see (StatSource.Hidden).</summary>
+        public Stats HiddenStats = new Stats();
+        /// <summary>What the player may see of <see cref="Stats"/>: everything but the hidden stats. Send this, never Stats.</summary>
+        public Stats ShownStats => Stats.Without(HiddenStats);
 
         protected override void OnChanged(object oldValue, object newValue, string propertyName)
         {
@@ -500,9 +504,13 @@ namespace Server.DBModels
         public void StatsChanged()
         {
             Stats.Clear();
+            HiddenStats.Clear();
 
             foreach (UserItemStat stat in AddedStats)
+            {
                 Stats[stat.Stat] += stat.Amount;
+                if (stat.StatSource == StatSource.Hidden) HiddenStats[stat.Stat] += stat.Amount;
+            }
         }
         public void SetTemporary(bool temporary)
         {
@@ -561,7 +569,7 @@ namespace Server.DBModels
                 SpecialRepairCoolDown = SpecialRepairCoolDown > SEnvir.Now ? SpecialRepairCoolDown - SEnvir.Now : TimeSpan.Zero,
                 ResetCoolDown = ResetCoolDown > SEnvir.Now ? ResetCoolDown - SEnvir.Now : TimeSpan.Zero,
 
-                AddedStats = new Stats(Stats, true),
+                AddedStats = new Stats(Stats.Without(HiddenStats), true), // hidden stats never reach the player
 
                 Flags = Flags,
 

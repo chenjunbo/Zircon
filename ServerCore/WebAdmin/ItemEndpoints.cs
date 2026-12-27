@@ -264,7 +264,7 @@ namespace Server.WebAdmin
             item.StatsChanged();
             if (live != null)
             {
-                live.Player.Enqueue(new S.ItemStatsRefreshed { GridType = live.Grid, Slot = live.Slot, NewStats = new Stats(item.Stats, true) });
+                live.Player.Enqueue(new S.ItemStatsRefreshed { GridType = live.Grid, Slot = live.Slot, NewStats = new Stats(item.ShownStats, true) });
                 Refresh(live);
             }
             SEnvir.Log($"[Web Admin] Item #{item.Index} {item.Info?.ItemName} ({Owner(item)}): {what}{(live != null ? " (online)" : "")}; by {GameThread.Who(c)}");

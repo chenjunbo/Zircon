@@ -9,7 +9,7 @@
   // Enums the web admin shows outside the data editor (item editor, buffs). Buff types that are skills use the skill's name.
   const EXTRA = {
     UserItemFlags: { None: '无', Locked: '锁定', Bound: '绑定', Worthless: '无价值', Refinable: '可精炼', Expirable: '限时', QuestItem: '任务物品', GameMaster: 'GM 物品', Marriage: '婚戒', NonRefinable: '不可精炼' },
-    StatSource: { None: '无', Added: '附加', Refine: '精炼', Enhancement: '强化', Other: '其他' },
+    StatSource: { None: '无', Added: '附加', Refine: '精炼', Enhancement: '强化', Other: '其他', Hidden: '隐藏（生效，玩家看不到）' },
     BuffType: { None: '无', Server: '服务器加成', HuntGold: '赏金', Observable: '可被观看', Brown: '灰名', PKPoint: 'PK 值', PvPCurse: 'PK 诅咒', Redemption: '救赎',
       Companion: '伙伴', Castle: '城堡', ItemBuff: '物品效果', ItemBuffPermanent: '永久物品效果', Ranking: '排行榜', Developer: '开发者', Veteran: '老玩家',
       MapEffect: '地图效果', InstanceEffect: '副本效果', Guild: '行会', DeathDrops: '死亡掉落', Fame: '声望', RedGem: '红宝石', BlueGem: '蓝宝石', CursedGem: '诅咒宝石',
