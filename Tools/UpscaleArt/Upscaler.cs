@@ -73,7 +73,9 @@ sealed class Upscaler : IDisposable
             passes.Add((job.Colour!, w, h, o => { job.BigColour = o; Done(); }));
             if (job.Alpha != null) passes.Add((job.Alpha, w, h, o => { job.BigAlpha = o; Done(); }));
         }
-        RunPacked(passes.OrderByDescending(p => p.h).ThenByDescending(p => p.w).ToList());
+        var sorted = passes.OrderByDescending(p => p.h).ThenByDescending(p => p.w).ToList();
+        passes.Clear(); // only the sorted list holds the inputs now, so RunPacked can let each go once it is done
+        RunPacked(sorted);
         return results;
     }
 
