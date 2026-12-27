@@ -720,6 +720,9 @@ namespace Client.Envir.Translations
         public abstract string MainPanelBeltButtonHint { get; set; }
         public abstract string MainPanelGroupButtonHint { get; set; }
         public abstract string MainPanelMenuButtonHint { get; set; }
+        public abstract string MainPanelAttackModeButtonHint { get; set; }
+        public abstract string MainPanelPetModeButtonHint { get; set; }
+        public abstract string MainPanelMountButtonHint { get; set; }
         public abstract string MainPanelCashShopButtonHint { get; set; }
         public abstract string MainPanelClassLabel { get; set; }
         public abstract string MainPanelClassHint { get; set; }

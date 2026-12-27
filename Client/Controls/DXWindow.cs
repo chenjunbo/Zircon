@@ -581,9 +581,10 @@ namespace Client.Controls
                 RenderingPipelineManager.DrawTexture(texture, new Rectangle(full.X + sx, full.Y + sy, sw, sh), new RectangleF(dx, dy, sw, sh), Color.White);
             }
 
-            for (int y = ch; y < h - ch; y += midH)
-                for (int x = cw; x < w - cw; x += midW)
-                    Part(c, c, Math.Min(midW, w - cw - x), Math.Min(midH, h - ch - y), x, y);
+            if (ClassicFrameFillsInside)
+                for (int y = ch; y < h - ch; y += midH)
+                    for (int x = cw; x < w - cw; x += midW)
+                        Part(c, c, Math.Min(midW, w - cw - x), Math.Min(midH, h - ch - y), x, y);
             for (int x = cw; x < w - cw; x += midW)
             {
                 int n = Math.Min(midW, w - cw - x);
@@ -602,6 +603,12 @@ namespace Client.Controls
             Part(W - cw, H - ch, cw, ch, w - cw, h - ch);
             return true;
         }
+
+        /// <summary>
+        /// The 1.45 frame's wood fills the inside too. A window that draws its frame over its contents (the minimap) only
+        /// takes the edges: the wood hid the whole map.
+        /// </summary>
+        protected virtual bool ClassicFrameFillsInside => true;
 
         private static bool ClassicFrameAvailable => Config.UITheme == 1
             && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library) && library.HasImage(ClassicFrameIndex) && library.HasImage(1211);

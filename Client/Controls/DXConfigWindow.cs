@@ -1972,18 +1972,13 @@ namespace Client.Controls
         {
             base.OnMouseWheel(e);
 
-            var changed = e.Delta / Client.Platform.PlatformServices.WheelDelta * 10;
-
-            var tempValue = ScrollOffsetY + changed;
-
-            var totalHeight = Sections.Sum(x => x.Size.Height) + 10;
-
-            var currentBottom = -tempValue + totalHeight;
-
-            if (currentBottom <= Size.Height || tempValue < 0)
-            {
-                return;
-            }
+            // About three rows a notch (it was 10 pixels, a third of a row), in the direction every other list scrolls
+            // (wheel down shows what is below), and up to the very end instead of stopping a step short of it.
+            const int Step = 90;
+            int totalHeight = Sections.Sum(x => x.Size.Height) + 10;
+            int maxOffset = Math.Max(0, totalHeight - Size.Height);
+            int tempValue = Math.Clamp(ScrollOffsetY - e.Delta * Step / Client.Platform.PlatformServices.WheelDelta, 0, maxOffset);
+            if (tempValue == ScrollOffsetY) return;
 
             ScrollOffsetY = tempValue;
 

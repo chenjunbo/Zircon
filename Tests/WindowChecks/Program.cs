@@ -1,6 +1,7 @@
 // T-WIN (ROADMAP P4-5): the SDL game window (Silk.NET.SDL): its size, place and frame, the displays SDL reports, the Silk
 // pipelines drawing into it (read back from the back buffer), and its event loop (closing, queued calls, events).
 using System;
+using System.IO;
 using System.Drawing;
 using System.Collections.Generic;
 using System.Linq;
@@ -150,6 +151,7 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 byte[] D3DFrame(Action draw) { byte[] got = null; R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); draw(); got = ReadBackBuffer().Pixels; }); return got; }
                 foreach (var (ok, message) in HdWorld.Check(hdDir, D3DFrame, size.Width)) Check(ok, $"{pipeline}: " + message);
                 foreach (var (ok, message) in HdBudget.Check(hdDir, D3DFrame)) Check(ok, $"{pipeline}: " + message);
+                foreach (var (ok, message) in AtlasBudget.Check(D3DFrame)) Check(ok, $"{pipeline}: " + message);
                 // P8-5: D3D11 keeps a texture's CPU copy only during a lock (every picture kept one for life: 2x memory).
                 {
                     RenderTexture t = R.CreateTexture(new Size(4, 4), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed);
@@ -368,8 +370,8 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     panel.ApplyTheme();
                     var classicLayer = (Client.Controls.DXControl)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicLayer", flags).GetValue(panel);
                     int buttons = ((System.Collections.Generic.List<Client.Controls.DXControl>)typeof(Client.Controls.DXControl).GetProperty("Controls", flags).GetValue(classicLayer)).Count(c => !string.IsNullOrEmpty(c.Hint) && c.Size.Width < 60);
-                    Check(panel.Size == new Size(800, 152) && !zirconLayer.Visible && classicLayer.Visible && buttons == 12,
-                        $"1.45 theme on: the 800x134 bar with the chat box 18 above it (800x152), the Zircon bar hidden, 12 buttons with hints ({panel.Size}, {buttons})");
+                    Check(panel.Size == new Size(800, 152) && !zirconLayer.Visible && classicLayer.Visible && buttons == 14,
+                        $"1.45 theme on: the 800x134 bar with the chat box 18 above it (800x152), the Zircon bar hidden, 14 buttons with hints (with the horse, attack and pet mode) ({panel.Size}, {buttons})");
                     {
                         // 1024x768: the Zircon bar's top is 700, the 1.45 bar's 634 (shift -66).
                         Point beltNow = Client.Scenes.GameScene.FollowBar(new Rectangle(700, 660, 300, 40), 700, -66);
@@ -402,8 +404,8 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     int BarLum(int x, int y) => barShot == null ? -1 : barShot[(y * bw + x) * 4] + barShot[(y * bw + x) * 4 + 1] + barShot[(y * bw + x) * 4 + 2];
                     // The left end's carving, the oval, the chat box's top ornament; its black log; its open pane stays clear.
                     Check(BarLum(100 + 20, 500 + 78) > 60 && BarLum(100 + 720, 500 + 68) > 60 && BarLum(100 + 392, 500 + 20) > 60
-                          && BarLum(100 + 300, 500 + 80) is > 0 and < 90 && BarLum(100 + 570, 500 + 80) == 0,
-                        $"1.45 bar drawn: ends, chat box and its dark log show, its open pane is clear (left {BarLum(120, 578)}, oval {BarLum(820, 568)}, ornament {BarLum(492, 520)}, log {BarLum(400, 580)}, pane {BarLum(670, 580)})");
+                          && BarLum(100 + 300, 500 + 80) is > 0 and < 90 && BarLum(100 + 570, 500 + 80) is > 0 and < 90,
+                        $"1.45 bar drawn: ends, chat box and its dark log show, its right pane is dark too (the map showed through it) (left {BarLum(120, 578)}, oval {BarLum(820, 568)}, ornament {BarLum(492, 520)}, log {BarLum(400, 580)}, pane {BarLum(670, 580)})");
 
                     // P7: windows are framed with 1.45 art under the classic style.
                     string interfaceData = @"D:\code\ZirconTestData\client-latest\Data\Interface.Zl";
@@ -434,6 +436,15 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     Shot();
                     bool closeClassic = window.CloseButton.LibraryFile == Library.LibraryFile.Classic145GameInter && window.CloseButton.Index == 1211;
                     Check(closeClassic, $"1.45 style: the window's close button is the 1.45 round one ({window.CloseButton.LibraryFile} {window.CloseButton.Index})");
+                    // The minimap draws its frame over the map: the 1.45 wood must stay out of the inside (it hid the map).
+                    window.FillsInside = false;
+                    Client.Controls.DXWindow.InvalidateFrames();
+                    var noWood = Px(Shot(), 300 + 150, 100 + 100);
+                    var keptCorner = Px(Shot(), 300 + 10, 100 + 6);
+                    window.FillsInside = true;
+                    Client.Controls.DXWindow.InvalidateFrames();
+                    Check(noWood != wood && noWood.r < 40 && keptCorner.r > 120,
+                        $"1.45 style: a window drawn over its contents (the minimap) takes the frame's edges only (inside {noWood}, with the wood {wood}; corner {keptCorner})");
                     Check(wood.r > wood.b + 8 && wood.r < 120 && corner.r > 120 && corner.g > 100 && corner.b < corner.r && zircon != corner,
                         $"1.45 style: a window is framed with 1.45 art (wood inside {wood}, gold corner {corner}; Zircon frame there {zircon})");
                     if (Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string shots)
@@ -637,6 +648,31 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
     Check(box.UsesOwnEditor && keptFocus && Client.Controls.DXTextBox.ActiveTextBox == box, $"a click gives the game's own text box focus and the mouse-up does not take it away (own editor {box.UsesOwnEditor})");
     Client.Controls.DXTextBox.ActiveTextBox = null;
     box.Dispose();
+
+    // The settings page scrolls about three rows a notch (it moved 10 pixels), wheel down shows what is below, and it
+    // reaches both ends exactly.
+    {
+        var tab = new Client.Controls.DXConfigTab { Size = new Size(360, 300) };
+        for (int i = 0; i < 3; i++)
+        {
+            var section = new Client.Controls.DXConfigSection("s" + i) { Parent = tab };
+            section.Size = new Size(348, 250);
+            tab.AddSection(section);
+        }
+        int notch = Client.Platform.PlatformServices.WheelDelta;
+        var down = new Client.Platform.MirMouseEventArgs(Client.Platform.MirMouseButtons.None, 0, 10, 10, -notch);
+        var up = new Client.Platform.MirMouseEventArgs(Client.Platform.MirMouseButtons.None, 0, 10, 10, notch);
+        tab.OnMouseWheel(down);
+        int one = tab.ScrollOffsetY;
+        for (int i = 0; i < 20; i++) tab.OnMouseWheel(down);
+        int bottom = tab.ScrollOffsetY;
+        tab.OnMouseWheel(up);
+        int back = tab.ScrollOffsetY;
+        for (int i = 0; i < 20; i++) tab.OnMouseWheel(up);
+        Check(one >= 60 && bottom == 3 * 250 + 10 - 300 && back == bottom - one && tab.ScrollOffsetY == 0 && tab.Sections[0].Location.Y == 0,
+            $"settings page: a wheel notch scrolls about three rows down ({one} px), to the very bottom ({bottom} of {3 * 250 + 10 - 300}) and back to the top ({tab.ScrollOffsetY})");
+        tab.Dispose();
+    }
 
     // Clipboard through SDL (the user's clipboard is put back afterwards).
     string saved = game.GetText();
@@ -872,7 +908,70 @@ static class HdArt
 /// <summary>P7: the smallest window, to see its frame.</summary>
 sealed class FrameTestWindow : Client.Controls.DXWindow
 {
+    public bool FillsInside = true;
+    protected override bool ClassicFrameFillsInside => FillsInside;
     public override Client.UserModels.WindowType Type => Client.UserModels.WindowType.None;
     public override bool CustomSize => false;
     public override bool AutomaticVisibility => false;
+}
+
+/// <summary>
+/// Atlas pages (the newer client's libraries pack pictures into big pages) count in the texture budget and are released:
+/// they were made once and kept forever, 20 GB in minutes with the HD art off. Needs a client library that has atlas
+/// pages (ZIRCON_ATLAS_DATA or D:/code/ZirconTestData/client-latest/Data); skipped without one.
+/// </summary>
+static class AtlasBudget
+{
+    public static (bool, string)[] Check(Func<Action, byte[]> frame)
+    {
+        string dir = Environment.GetEnvironmentVariable("ZIRCON_ATLAS_DATA") ?? "D:/code/ZirconTestData/client-latest/Data";
+        if (!Directory.Exists(dir)) { Console.WriteLine("  skip atlas pages: no client data"); return Array.Empty<(bool, string)>(); }
+        Func<bool> useAtlas = MirLibrary.GetUseZlAtlasPages;
+        Func<long> budget = MirLibrary.GetTextureMemoryBudget;
+        MirLibrary.GetUseZlAtlasPages = () => true;
+        MirLibrary? lib = null;
+        try
+        {
+            foreach (string file in Directory.GetFiles(dir, "*.Zl", SearchOption.AllDirectories).OrderBy(f => new FileInfo(f).Length))
+            {
+                var candidate = new MirLibrary(file);
+                candidate.ReadLibrary();
+                if (candidate.AtlasPages != null && candidate.AtlasPages.Count(p => p != null) >= 2) { lib = candidate; break; }
+                candidate.Dispose();
+            }
+            if (lib == null) { Console.WriteLine($"  skip atlas pages: no library with atlas pages in {dir}"); return Array.Empty<(bool, string)>(); }
+            MirLibrary.ReleaseTextures(hdOnly: false);
+            long before = MirLibrary.TextureBytes;
+            // Draw a picture from each of the first pages.
+            var pages = new List<MirAtlasPage>();
+            for (int i = 0; i < lib.Images.Length && pages.Count < 3; i++)
+            {
+                MirImage? img = lib.Images[i];
+                if (img == null || img.Width <= 0) continue;
+                int at = img.GetAtlasPage(Shared.Envir.ImageType.Image);
+                if (at < 0 || at >= lib.AtlasPages.Length || lib.AtlasPages[at] == null || pages.Contains(lib.AtlasPages[at])) continue;
+                int n = i;
+                frame(() => lib.Draw(n, 10, 10, Color.White, false, 1F, Shared.Envir.ImageType.Image));
+                if (lib.AtlasPages[at].TextureValid) pages.Add(lib.AtlasPages[at]);
+            }
+            long counted = MirLibrary.TextureBytes - before;
+            bool expires = pages.Count > 0 && pages.All(p => p.ExpireTime > MirLibrary.GetNow());
+            var results = new List<(bool, string)>
+            {
+                (pages.Count >= 2 && counted > 0 && expires,
+                    $"Atlas pages: drawn pages count in the texture memory ({pages.Count} pages, {counted / 1024:#,##0} KB) and expire like pictures ({Path.GetFileName(lib.FileName)})"),
+            };
+            MirLibrary.GetTextureMemoryBudget = () => 1; // anything over: everything not just drawn goes
+            MirLibrary.TrimTextures((MirImage)null!);
+            results.Add((pages.All(p => !p.TextureValid) && MirLibrary.TextureBytes == 0,
+                $"Atlas pages: past the budget the pages are released too ({pages.Count(p => p.TextureValid)} kept, {MirLibrary.TextureBytes} bytes left)"));
+            return results.ToArray();
+        }
+        finally
+        {
+            lib?.Dispose();
+            MirLibrary.GetUseZlAtlasPages = useAtlas;
+            MirLibrary.GetTextureMemoryBudget = budget;
+        }
+    }
 }

@@ -6,6 +6,7 @@
 //   zl   <model.onnx> <2|4> <in.Zl> <out.Zl>              a whole library
 //   wil  <in.wil> <out.Zl>                                 1.45 library -> .Zl, same size (no model)
 //   wil  <in.wil> <out.Zl> <model.onnx> <2|4>              1.45 library -> HD .Zl
+//   export <in.Zl> <out folder> <index...>             pictures as PNG files (to look at them)
 //   batchcheck <model.onnx> <in.Zl> <count>               packed upscaling against one picture at a time (differences)
 //   data <model.onnx> <client Data folder> [names...]      the interface libraries (or the named ones) into <Data>/HD/,
 //                                                          interface 4x, anything else named 2x; finished ones are skipped
@@ -24,6 +25,20 @@ try
 {
     switch (args.FirstOrDefault())
     {
+        case "export" when args.Length >= 4:
+        {
+            var pictures = ZlReader.Read(args[1]);
+            Directory.CreateDirectory(args[2]);
+            foreach (string index in args.Skip(3))
+                if (pictures.TryGetValue(int.Parse(index), out Art? art))
+                {
+                    string file = Path.Combine(args[2], $"{Path.GetFileNameWithoutExtension(args[1])}-{index}.png");
+                    Png.Save(file, art.Rgba, art.Width, art.Height);
+                    Console.WriteLine($"{index}: {art.Width}x{art.Height} at {art.OffSetX},{art.OffSetY} -> {file}");
+                }
+                else Console.WriteLine($"{index}: none");
+            break;
+        }
         case "png" when args.Length == 5:
         {
             using var up = new Upscaler(args[1], cpu);

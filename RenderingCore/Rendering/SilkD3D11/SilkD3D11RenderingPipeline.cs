@@ -1300,6 +1300,7 @@ namespace Shared.Rendering.SilkD3D11
             ComPtr<ID3D11Texture2D> staging = default;
             Check(_device.CreateTexture2D(ref desc, null, ref staging), "create D3D11 staging texture");
             resource.StagingTexture = staging;
+            resource.CountStaging();
         }
 
         private void CreateShadersAndState()
@@ -2014,6 +2015,23 @@ namespace Shared.Rendering.SilkD3D11
                 ShaderResourceView = shaderResourceView;
                 RenderTargetView = renderTargetView;
                 _data = data;
+                _bytes = (long)Math.Max(1, size.Width) * Math.Max(1, size.Height) * 4;
+                if (format is RenderTextureFormat.Dxt1) _bytes /= 8;
+                else if (format is RenderTextureFormat.Dxt5 or RenderTextureFormat.Bc7) _bytes /= 4;
+                _target = renderTargetView.Handle != null;
+                RenderingStats.Texture(_bytes, _target, 1);
+            }
+
+            private readonly long _bytes;
+            private readonly bool _target;
+            private bool _disposed, _stagingCounted;
+
+            /// <summary>Counts the read-back copy once it exists (made by a read lock, kept with the texture).</summary>
+            public void CountStaging()
+            {
+                if (_stagingCounted || StagingTexture.Handle == null) return;
+                _stagingCounted = true;
+                RenderingStats.StagingCopy(_bytes, 1);
             }
 
             // P8-5: the CPU copy is made only while a lock needs it and dropped after (see LockTexture): every game picture
@@ -2033,6 +2051,12 @@ namespace Shared.Rendering.SilkD3D11
 
             public void Dispose()
             {
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    RenderingStats.Texture(_bytes, _target, -1);
+                    if (_stagingCounted) RenderingStats.StagingCopy(_bytes, -1);
+                }
                 RenderTargetView.Dispose();
                 ShaderResourceView.Dispose();
                 StagingTexture.Dispose();

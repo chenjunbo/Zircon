@@ -298,6 +298,7 @@ namespace Client.Envir
             const long MB = 1024 * 1024;
             ClientLog.Write($"Memory: {process.PrivateMemorySize64 / MB:#,##0} MB private, {GC.GetTotalMemory(false) / MB:#,##0} MB managed; " +
                 $"pictures {MirLibrary.TextureBytes / MB:#,##0} MB of {MirLibrary.GetTextureMemoryBudget() / MB:#,##0} in {MirLibrary.LoadedPictures:#,##0}, HD {MirLibrary.HdBytes / MB:#,##0} MB (shown {MirLibrary.GetUseHd()}); " +
+                $"{Shared.Rendering.RenderingStats.Describe()}; " +
                 $"game {Config.GameSize.Width}x{Config.GameSize.Height}, window {Target?.ClientSize.Width}x{Target?.ClientSize.Height}, " +
                 $"full screen {Config.FullScreen}, borderless {Config.Borderless}, minimized {Target?.Minimized}");
         }

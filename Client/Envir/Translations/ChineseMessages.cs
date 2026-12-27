@@ -719,6 +719,9 @@ namespace Client.Envir.Translations
         public override string MainPanelBeltButtonHint { get; set; } = "腰带 [{0}]";
         public override string MainPanelGroupButtonHint { get; set; } = "编组 [{0}]";
         public override string MainPanelMenuButtonHint { get; set; } = "菜单 [{0}]";
+        public override string MainPanelAttackModeButtonHint { get; set; } = "攻击模式 [{0}]";
+        public override string MainPanelPetModeButtonHint { get; set; } = "宠物模式 [{0}]";
+        public override string MainPanelMountButtonHint { get; set; } = "骑马 [{0}]";
         public override string MainPanelCashShopButtonHint { get; set; } = "商铺 [{0}]";
         public override string MainPanelClassLabel { get; set; } = "职";
         public override string MainPanelClassHint { get; set; } = "职业";

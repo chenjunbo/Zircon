@@ -655,6 +655,9 @@ namespace Client.Scenes.Views
             MapInfoObjects.Remove(ob);
         }
 
+        /// <summary>The frame is drawn over the map (see <see cref="Draw"/>): the 1.45 frame's wood must not cover it.</summary>
+        protected override bool ClassicFrameFillsInside => false;
+
         public override void Draw()
         {
             if (!IsVisible || Size.Width == 0 || Size.Height == 0) return;

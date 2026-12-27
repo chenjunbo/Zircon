@@ -527,7 +527,7 @@ namespace Client.Scenes.Views
         private DXControl ZirconLayer, ClassicLayer;
         private static UserObject ClassicUser => GameScene.Game?.User;
         private DXLabel ClassicVitalsLabel, ClassicACLabel, ClassicDCLabel, ClassicModeLabel;
-        private DXControl ClassicMailButton, ClassicQuestButton, ClassicChatFrame;
+        private DXControl ClassicMailButton, ClassicQuestButton, ClassicChatFrame, ClassicPaneFill;
         /// <summary>How far the 1.45 chat box rises above the bar (1161 is 152 high, the bar 134).</summary>
         public const int ClassicChatRise = 18;
 
@@ -626,6 +626,7 @@ namespace Client.Scenes.Views
             {
                 ClassicLayer.Visible = classic;
                 ClassicChatFrame.Visible = classic;
+                ClassicPaneFill.Visible = classic;
             }
 
             if (classic && GameScene.Game?.ChatTextBox != null && _chatBoxBefore == null)
@@ -643,6 +644,13 @@ namespace Client.Scenes.Views
         private void CreateClassicLayer()
         {
             CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library);
+            // The chat box's right pane is see-through in the art (the map showed through it): dark under it, like the log (made first: under the bar's mode text).
+            ClassicPaneFill = new DXControl
+            {
+                Parent = this, Location = new Point(172 + 354, 30), Size = new Size(86, 108), BackColour = Color.FromArgb(12, 10, 8),
+                DrawTexture = true, PassThrough = true, IsControl = false, Visible = false,
+            };
+
             ClassicLayer = new DXControl { Parent = this, Location = new Point(0, ClassicChatRise), Size = new Size(800, 134), PassThrough = true, Visible = false, CacheChildControls = true };
             ClassicLayer.BeforeDraw += (o, e) =>
             {
@@ -675,12 +683,20 @@ namespace Client.Scenes.Views
             ClassicQuestButton = ClassicButton(library, 1186, new Point(742, 11), QuestButton);
             ClassicButton(library, 1192, new Point(674, 61), null, () => GameScene.Game.CompanionBox.Visible = !GameScene.Game.CompanionBox.Visible,
                 string.Format(CEnvir.Language.MainPanelCompanionButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.CompanionWindow)));
-            ClassicButton(library, 1188, new Point(706, 72), MenuButton);
+            // The horse: on or off the mount (the menu is the swirl, 1170).
+            ClassicButton(library, 1188, new Point(706, 72), null, () => GameScene.Game.ToggleMount(),
+                string.Format(CEnvir.Language.MainPanelMountButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.MountToggle)));
             ClassicMailButton = ClassicButton(library, 1190, new Point(742, 61), MailButton);
-            ClassicButton(library, 1170, new Point(637, 7), BeltButton);
+            ClassicButton(library, 1170, new Point(637, 7), MenuButton);
             ClassicButton(library, 1172, new Point(637, 39), null, () => GameScene.Game.BigMapBox.Visible = !GameScene.Game.BigMapBox.Visible,
                 string.Format(CEnvir.Language.MainPanelBigMapButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.MapBigWindow)));
             ClassicButton(library, 1174, new Point(637, 74), CashShopButton);
+
+            // The two round buttons beside the globe: attack mode (left) and pet mode (right), as in 1.45.
+            ClassicButton(library, 1176, new Point(7, 72), null, () => GameScene.Game.NextAttackMode(),
+                string.Format(CEnvir.Language.MainPanelAttackModeButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.ChangeAttackMode)));
+            ClassicButton(library, 1178, new Point(107, 72), null, () => GameScene.Game.NextPetMode(),
+                string.Format(CEnvir.Language.MainPanelPetModeButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.ChangePetMode)));
 
             // The chat box (GameInter 1161) over the bar's opening: the chat log goes into its black area (DockClassicChat).
             ClassicChatFrame = new DXControl { Parent = this, Location = new Point(172, 0), Size = new Size(456, 152), PassThrough = true, Visible = false };

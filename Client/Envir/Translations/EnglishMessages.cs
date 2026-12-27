@@ -720,6 +720,9 @@ namespace Client.Envir.Translations
         public override string MainPanelBeltButtonHint { get; set; } = "Belt [{0}]";
         public override string MainPanelGroupButtonHint { get; set; } = "Group [{0}]";
         public override string MainPanelMenuButtonHint { get; set; } = "Menu [{0}]";
+        public override string MainPanelAttackModeButtonHint { get; set; } = "Attack Mode [{0}]";
+        public override string MainPanelPetModeButtonHint { get; set; } = "Pet Mode [{0}]";
+        public override string MainPanelMountButtonHint { get; set; } = "Ride [{0}]";
         public override string MainPanelCashShopButtonHint { get; set; } = "Cash Shop [{0}]";
         public override string MainPanelClassLabel { get; set; } = "Cl";
         public override string MainPanelClassHint { get; set; } = "Class";

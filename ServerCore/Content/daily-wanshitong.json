@@ -3,7 +3,7 @@
   "title": "Daily Know-It-All",
   "titleZh": "每日万事通",
   "intro": "Puts the Daily Know-It-All next to the teleport stone of Bichon Town, with 20 daily jobs in five level bands (one to five stars) as the pool. It stays off until it is switched on below.",
-  "introZh": "在比奇城传送石旁放一个每日万事通，带 20 件按等级分五段、一到五星的每日任务作为任务池。装好后默认关闭，在下面打开。",
+  "introZh": "在比奇县传送石旁放一个每日万事通，带 20 件按等级分五段、一到五星的每日任务作为任务池。装好后默认关闭，在下面打开。",
   "daily": true,
   "npc": {
     "name": "Daily Know-It-All",
@@ -31,7 +31,7 @@
           "maxLevel": 15,
           "stars": 1,
           "accept": "[PLAYERNAME], scarecrows and claw cats are back in the fields. Thin them out.",
-          "acceptZh": "[PLAYERNAME]，稻草人和利爪猫又回田里了。去收拾掉一些。",
+          "acceptZh": "[PLAYERNAME]，稻草人和钉耙猫又回田里了。去收拾掉一些。",
           "tasks": [
             {
               "kill": [
@@ -94,13 +94,13 @@
         },
         {
           "name": "Daily Know-It-All: Oma and Snakes",
-          "nameZh": "每日万事通：沃玛与虎蛇",
+          "nameZh": "每日万事通：半兽人与虎蛇",
           "type": "Daily",
           "minLevel": 10,
           "maxLevel": 15,
           "stars": 3,
           "accept": "[PLAYERNAME], Oma warriors and tiger snakes are attacking travellers. Stop them.",
-          "acceptZh": "[PLAYERNAME]，沃玛战士和虎蛇在袭击过路人。去制止它们。",
+          "acceptZh": "[PLAYERNAME]，半兽战士和虎蛇在袭击过路人。去制止它们。",
           "tasks": [
             {
               "kill": [
@@ -390,13 +390,13 @@
         },
         {
           "name": "Daily Know-It-All: Boars of the Tomb",
-          "nameZh": "每日万事通：石墓野猪",
+          "nameZh": "每日万事通：石阁庙野猪",
           "type": "Daily",
           "minLevel": 28,
           "maxLevel": 34,
           "stars": 4,
           "accept": "[PLAYERNAME], the boars of the carved stone tomb are breeding again. Hunt them down.",
-          "acceptZh": "[PLAYERNAME]，石墓的野猪又繁殖起来了。去猎杀它们。",
+          "acceptZh": "[PLAYERNAME]，石阁庙的野猪又繁殖起来了。去猎杀它们。",
           "tasks": [
             {
               "kill": [
@@ -510,7 +510,7 @@
           "maxLevel": 44,
           "stars": 5,
           "accept": "[PLAYERNAME], the guardians of the Red Moon Valley are the hardest job I have. Bring me their claws.",
-          "acceptZh": "[PLAYERNAME]，赤月峡谷的守护者是我这儿最难的活儿。把它们的指甲带回来。",
+          "acceptZh": "[PLAYERNAME]，赤月山谷的守护者是我这儿最难的活儿。把它们的指甲带回来。",
           "tasks": [
             {
               "collect": "Claw",
@@ -578,13 +578,13 @@
         },
         {
           "name": "Daily Know-It-All: Minotaur Gems",
-          "nameZh": "每日万事通：牛魔夜明珠",
+          "nameZh": "每日万事通：潘夜战士的夜明珠",
           "type": "Daily",
           "minLevel": 45,
           "maxLevel": 67,
           "stars": 3,
           "accept": "[PLAYERNAME], take the dark gem stones from the minotaurs of the Banya temple.",
-          "acceptZh": "[PLAYERNAME]，去夺潘夜神殿牛魔身上的夜明珠。",
+          "acceptZh": "[PLAYERNAME]，去夺潘夜神殿潘夜战士身上的夜明珠。",
           "tasks": [
             {
               "collect": "Dark Banya Gem Stone",
@@ -739,7 +739,7 @@
           "maxLevel": 0,
           "stars": 5,
           "accept": "[PLAYERNAME], the icy spirits of the frost dungeon are the hardest job I have. Break their ranks.",
-          "acceptZh": "[PLAYERNAME]，冰霜地牢的冰魄大军是我这儿最难的活儿。去冲散它们。",
+          "acceptZh": "[PLAYERNAME]，火影地牢7层的冰魄大军是我这儿最难的活儿。去冲散它们。",
           "tasks": [
             {
               "kill": [

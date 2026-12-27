@@ -149,6 +149,28 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             // cfg.* / cfgs.* / slot.* are Chinese-only: English shows the raw setting name.
             var missingZh = used.Where(k => !zhKeys.Contains(k)).ToList();
             var missingEn = used.Where(k => !enKeys.Contains(k) && !k.StartsWith("cfg.") && !k.StartsWith("cfgs.") && !k.StartsWith("slot.")).ToList();
+            // Every script parses (one stray quote in i18n.js stopped the whole admin: sign-in did nothing). Needs Node.js.
+            {
+                var bad = new List<string>();
+                int parsed = 0;
+                foreach (string file in Directory.GetFiles(Path.Combine(www, "js"), "*.js", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        var start = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+                        start.ArgumentList.Add("--check");
+                        start.ArgumentList.Add(file);
+                        using var checker = System.Diagnostics.Process.Start(start)!;
+                        string error = checker.StandardError.ReadToEnd();
+                        checker.WaitForExit();
+                        parsed++;
+                        if (checker.ExitCode != 0) bad.Add(Path.GetFileName(file) + ": " + error.Split('\n').FirstOrDefault(l => l.Contains("SyntaxError")));
+                    }
+                    catch (System.ComponentModel.Win32Exception) { break; } // no Node.js here
+                }
+                if (parsed == 0) Console.WriteLine("  skip script syntax: Node.js not found");
+                else Check(bad.Count == 0, $"all {parsed} admin scripts parse{(bad.Count > 0 ? " — " + string.Join("; ", bad) : "")}");
+            }
             Check(used.Count > 300 && missingZh.Count == 0 && missingEn.Count == 0,
                 $"all {used.Count} interface keys exist in Chinese and English{(missingZh.Count + missingEn.Count > 0 ? " — zh missing: " + string.Join(", ", missingZh.Take(15)) + "; en missing: " + string.Join(", ", missingEn.Take(15)) : "")}");
             string src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "ServerCore", "WebAdmin"));
@@ -1076,6 +1098,30 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
                   && new[] { "item", "map", "monster", "npc", "magic", "quest", "castle", "instance" }.All(k => gameNames.RootElement.TryGetProperty(k, out var kv) && kv.ValueKind == JsonValueKind.Object)
                   && gameNames.RootElement.GetProperty("item").GetProperty("Wood Sword").GetString() == "木剑",
                 "game data names: data/names-zh.json is served with every kind (Wood Sword = 木剑)");
+            {
+                // The game's own dictionary (client and server) and the admin's names agree: the client called 半兽人 (Oma) 沃玛.
+                string? repo = new DirectoryInfo(AppContext.BaseDirectory).FullName;
+                while (repo != null && !File.Exists(Path.Combine(repo, "Zircon Server.sln"))) repo = Path.GetDirectoryName(repo);
+                string dictPath = Path.Combine(repo ?? "", "LibraryCore", "Localization", "zh-CN.json");
+                if (File.Exists(dictPath))
+                {
+                    using var dict = JsonDocument.Parse(File.ReadAllText(dictPath));
+                    // Section by section (the same English word can be an item and a skill).
+                    var pairs = new[] { ("items", "item"), ("magics", "magic"), ("maps", "map"), ("monsters", "monster"), ("npcs", "npc"), ("quests", "quest") };
+                    var differ = new List<string>();
+                    int compared = 0;
+                    foreach (var (game, web) in pairs)
+                        foreach (var e in dict.RootElement.GetProperty(game).EnumerateObject())
+                            if (e.Value.ValueKind == JsonValueKind.String && gameNames.RootElement.GetProperty(web).TryGetProperty(e.Name, out var w) && w.ValueKind == JsonValueKind.String)
+                            {
+                                compared++;
+                                if (w.GetString() != e.Value.GetString()) differ.Add($"{game} {e.Name}: {e.Value.GetString()} / {w.GetString()}");
+                            }
+                    Check(compared > 1500 && differ.Count == 0 && dict.RootElement.GetProperty("monsters").GetProperty("Oma").GetString() == "半兽人",
+                        $"game names: the game's dictionary uses the fork's names, as the admin does ({compared} compared; Oma = 半兽人){(differ.Count > 0 ? " — " + string.Join("; ", differ.Take(10)) : "")}");
+                }
+                else Console.WriteLine("  skip game names agreement: LibraryCore/Localization/zh-CN.json not found");
+            }
             // Monster looks were keyed by number from the fork's enum (Guard = 1 there, 36 here), so upstream's Guard showed
             // 八角虫. Now by name; checked against the monsters that use each look in the official database (225 of 241 agree).
             var looks = enumNames.GetProperty("MonsterImage");

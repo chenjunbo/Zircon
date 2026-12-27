@@ -66,7 +66,7 @@ namespace Shared.Rendering
         public static TimeSpan HdIdleTime { get; set; } = TimeSpan.FromMinutes(3);
 
         private static long _textureBytes, _hdBytes;
-        private static readonly HashSet<MirImage> LoadedImages = new();
+        private static readonly HashSet<IBudgetedTexture> LoadedImages = new();
         private static readonly object LoadedLock = new();
 
         /// <summary>Bytes of picture textures loaded now, and the HD part of them.</summary>
@@ -74,7 +74,7 @@ namespace Shared.Rendering
         public static long HdBytes => Interlocked.Read(ref _hdBytes);
         public static int LoadedPictures { get { lock (LoadedLock) return LoadedImages.Count; } }
 
-        internal static void BytesAdded(MirImage image, long bytes)
+        internal static void BytesAdded(IBudgetedTexture image, long bytes)
         {
             lock (LoadedLock)
             {
@@ -84,7 +84,7 @@ namespace Shared.Rendering
             }
         }
 
-        internal static void BytesRemoved(MirImage image, long bytes)
+        internal static void BytesRemoved(IBudgetedTexture image, long bytes)
         {
             lock (LoadedLock)
             {
@@ -95,19 +95,21 @@ namespace Shared.Rendering
         }
 
         /// <summary>Over the budget: releases the pictures drawn longest ago down to 3/4 of it (never <paramref name="keep"/>).</summary>
-        public static void TrimTextures(MirImage keep)
+        public static void TrimTextures(MirImage keep) => TrimTextures((IBudgetedTexture)keep);
+
+        internal static void TrimTextures(IBudgetedTexture keep)
         {
             long budget = GetTextureMemoryBudget();
             if (budget <= 0 || TextureBytes <= budget) return;
-            MirImage[] oldest;
+            IBudgetedTexture[] oldest;
             lock (LoadedLock)
             {
-                oldest = new MirImage[LoadedImages.Count];
+                oldest = new IBudgetedTexture[LoadedImages.Count];
                 LoadedImages.CopyTo(oldest);
             }
             // By when each was last drawn: HD pictures expire sooner (HdIdleTime) than originals (the cache time).
             TimeSpan cache = GetCacheDuration(), hdIdle = HdIdleTime < cache ? HdIdleTime : cache;
-            DateTime LastDrawn(MirImage image)
+            DateTime LastDrawn(IBudgetedTexture image)
             {
                 TimeSpan keep = image.IsHd ? hdIdle : cache;
                 return image.ExpireTime - DateTime.MinValue < keep ? DateTime.MinValue : image.ExpireTime - keep; // never drawn: oldest
@@ -115,7 +117,7 @@ namespace Shared.Rendering
             Array.Sort(oldest, (a, b) => LastDrawn(a).CompareTo(LastDrawn(b)));
             long target = budget / 4 * 3;
             RenderingPipelineManager.FlushSprite(); // queued sprites may still use the textures about to go
-            foreach (MirImage image in oldest)
+            foreach (IBudgetedTexture image in oldest)
             {
                 if (TextureBytes <= target) break;
                 if (image == keep) continue;
@@ -162,14 +164,14 @@ namespace Shared.Rendering
         /// <summary>Releases loaded picture textures: only the HD ones, or all (read again when drawn).</summary>
         public static void ReleaseTextures(bool hdOnly)
         {
-            MirImage[] loaded;
+            IBudgetedTexture[] loaded;
             lock (LoadedLock)
             {
-                loaded = new MirImage[LoadedImages.Count];
+                loaded = new IBudgetedTexture[LoadedImages.Count];
                 LoadedImages.CopyTo(loaded);
             }
             RenderingPipelineManager.FlushSprite();
-            foreach (MirImage image in loaded)
+            foreach (IBudgetedTexture image in loaded)
                 if (!hdOnly || image.IsHd) image.DisposeTexture();
         }
 
@@ -581,6 +583,7 @@ namespace Shared.Rendering
 
             if (!page.TextureValid)
                 page.CreateTexture(_BReader, ReadCompressedPayload);
+            page.ExpireTime = GetNow() + GetCacheDuration(); // drawn now: kept for the cache time, then released
 
             if (!page.Texture.IsValid)
             {
@@ -1256,8 +1259,21 @@ namespace Shared.Rendering
 
     }
 
-    public sealed class MirAtlasPage : IDisposable
+    /// <summary>A picture or atlas page texture counted in the texture budget (<see cref="MirLibrary.GetTextureMemoryBudget"/>).</summary>
+    internal interface IBudgetedTexture : ITextureCacheItem
     {
+        bool IsHd { get; }
+    }
+
+    public sealed class MirAtlasPage : IDisposable, IBudgetedTexture
+    {
+        /// <summary>
+        /// P8-5: pages were made once and never released, nor counted: a PNG page is unpacked to 4 bytes a pixel (tens of MB),
+        /// and with the HD art off every monster's pages were read, 20 GB in minutes. Now they expire like pictures and count.
+        /// </summary>
+        public DateTime ExpireTime { get; set; }
+        public bool IsHd => false;
+        private long _bytes;
         public int Id;
         public int Position;
         public short Width;
@@ -1328,6 +1344,22 @@ namespace Shared.Rendering
             }
 
             TextureValid = true;
+            ExpireTime = MirLibrary.GetNow() + MirLibrary.GetCacheDuration();
+            RenderingPipelineManager.RegisterTextureCache(this);
+            _bytes = buffer.Length;
+            MirLibrary.BytesAdded(this, _bytes);
+            MirLibrary.TrimTextures(this);
+        }
+
+        /// <summary>Releases the page's texture (read again when a picture on it is drawn).</summary>
+        public void DisposeTexture()
+        {
+            if (!TextureValid && !Texture.IsValid) return;
+            RenderingPipelineManager.ReleaseTexture(Texture);
+            Texture = default;
+            TextureValid = false;
+            if (_bytes > 0) MirLibrary.BytesRemoved(this, _bytes);
+            _bytes = 0;
         }
 
         private static byte[] ReadPayloadSegment(byte[] payload, int offset, int count)
@@ -1446,15 +1478,10 @@ namespace Shared.Rendering
             return result;
         }
 
-        public void Dispose()
-        {
-            RenderingPipelineManager.ReleaseTexture(Texture);
-            Texture = default;
-            TextureValid = false;
-        }
+        public void Dispose() => DisposeTexture();
     }
 
-    public sealed class MirImage : IDisposable, ITextureCacheItem
+    public sealed class MirImage : IDisposable, IBudgetedTexture
     {
         public int Version;
         public int Position;
@@ -1763,7 +1790,7 @@ namespace Shared.Rendering
         /// the original's), and its texture bytes count towards <see cref="MirLibrary.GetTextureMemoryBudget"/>.
         /// </summary>
         public bool KeepData = true;
-        public bool IsHd;
+        public bool IsHd { get; set; }
         /// <summary>Bytes uploaded for this picture's image, shadow and overlay textures.</summary>
         public long TextureBytes;
 

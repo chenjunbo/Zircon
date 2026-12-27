@@ -2951,7 +2951,7 @@
       'cfgs.WebHook': 'Webhook notifications', 'cfgs.ClientData': 'Client data', 'cfgs.Patch': 'Patch download',
       'cfgs.Assist': 'Assist (built-in helper)',
       'cfg.AssistDisplay': 'Assist ① common: health numbers, monster bars always, buff time left, always daylight, hiding companion chatter, boss and good drop alerts, running at once (online players get it at once)',
-      'cfg.AssistProtect': 'Assist ② protection: town/random scrolls when health drops below the player's percent (off by default)',
+      'cfg.AssistProtect': 'Assist ② protection: town/random scrolls when health drops below the player\'s percent (off by default)',
       'cfg.AssistClassSkills': 'Assist ③ class help: casting buffs and skills such as magic shield or flaming sword (off by default)',
       'cfg.AssistAutoReply': 'Assist ④ chat: automatic whisper replies and shouts (off by default)',
       'cfg.AssistItems': 'Assist ⑥ items: reading new skill books, reviving in town after death (off by default)',

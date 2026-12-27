@@ -1439,6 +1439,34 @@ namespace Client.Scenes
             }
         }
 
+        /// <summary>The next attack mode (key or the 1.45 bar's button).</summary>
+        public void NextAttackMode()
+        {
+            if (Observer || User == null) return;
+            User.AttackMode = (AttackMode)(((int)User.AttackMode + 1) % 5);
+            CEnvir.Enqueue(new C.ChangeAttackMode { Mode = User.AttackMode });
+        }
+
+        /// <summary>The next pet mode (key or the 1.45 bar's button).</summary>
+        public void NextPetMode()
+        {
+            if (Observer || User == null) return;
+            User.PetMode = (PetMode)(((int)User.PetMode + 1) % 5);
+            CEnvir.Enqueue(new C.ChangePetMode { Mode = User.PetMode });
+        }
+
+        /// <summary>Gets on or off the horse (key or the 1.45 bar's button); false while the character is busy.</summary>
+        public bool ToggleMount()
+        {
+            if (Observer || User == null) return false;
+            if (CEnvir.Now < User.NextActionTime || User.ActionQueue.Count > 0) return false;
+            if (CEnvir.Now < User.ServerTime) return false; //Next Server response Time.
+
+            User.ServerTime = CEnvir.Now.AddSeconds(5);
+            CEnvir.Enqueue(new C.Mount());
+            return true;
+        }
+
         public override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -1582,14 +1610,11 @@ namespace Client.Scenes
                         break;
                     case KeyBindAction.ChangeAttackMode:
                         if (Observer) continue;
-                        User.AttackMode = (AttackMode)(((int)User.AttackMode + 1) % 5);
-                        CEnvir.Enqueue(new C.ChangeAttackMode { Mode = User.AttackMode });
+                        NextAttackMode();
                         break;
                     case KeyBindAction.ChangePetMode:
                         if (Observer) continue;
-
-                        User.PetMode = (PetMode)(((int)User.PetMode + 1) % 5);
-                        CEnvir.Enqueue(new C.ChangePetMode { Mode = User.PetMode });
+                        NextPetMode();
                         break;
                     case KeyBindAction.GroupAllowSwitch:
                         if (Observer) continue;
@@ -1632,12 +1657,7 @@ namespace Client.Scenes
                         break;
                     case KeyBindAction.MountToggle:
                         if (Observer) continue;
-
-                        if (CEnvir.Now < User.NextActionTime || User.ActionQueue.Count > 0) return;
-                        if (CEnvir.Now < User.ServerTime) return; //Next Server response Time.
-
-                        User.ServerTime = CEnvir.Now.AddSeconds(5);
-                        CEnvir.Enqueue(new C.Mount());
+                        if (!ToggleMount()) return;
                         break;
                     case KeyBindAction.AutoRunToggle:
                         if (Observer) continue;

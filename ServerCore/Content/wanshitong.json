@@ -71,7 +71,7 @@
           "type": "General",
           "minLevel": 5,
           "accept": "[PLAYERNAME], the farmers say the scarecrows have come alive, and the claw cats keep raiding their barns. Thin them out for me.",
-          "acceptZh": "[PLAYERNAME]，农夫们说稻草人成了精，利爪猫也三天两头偷粮仓。替我收拾一下它们。",
+          "acceptZh": "[PLAYERNAME]，农夫们说稻草人成了精，钉耙猫也三天两头偷粮仓。替我收拾一下它们。",
           "tasks": [
             {
               "kill": [
@@ -240,11 +240,11 @@
         },
         {
           "name": "Know-It-All: The Oma Raiders",
-          "nameZh": "万事通：沃玛劫掠者",
+          "nameZh": "万事通：半兽人劫掠者",
           "type": "General",
           "minLevel": 10,
           "accept": "[PLAYERNAME], Oma raiders are robbing travellers on the road to the village. Drive them off.",
-          "acceptZh": "[PLAYERNAME]，沃玛在进村的路上打劫过路人。把它们赶走。",
+          "acceptZh": "[PLAYERNAME]，半兽人在进村的路上打劫过路人。把它们赶走。",
           "tasks": [
             {
               "kill": [
@@ -329,7 +329,7 @@
           "type": "General",
           "minLevel": 20,
           "accept": "[PLAYERNAME], the tanner wants mutant flea husks for his leather. You will find the fleas in their cave.",
-          "acceptZh": "[PLAYERNAME]，皮匠要变异跳蚤的皮来做皮革。跳蚤洞里有的是。",
+          "acceptZh": "[PLAYERNAME]，皮匠要多脚虫的皮来做皮革。跳蚤洞里有的是。",
           "tasks": [
             {
               "collect": "Flea Husk",
@@ -501,11 +501,11 @@
         },
         {
           "name": "Know-It-All: The Carved Stone Tomb",
-          "nameZh": "万事通：石墓",
+          "nameZh": "万事通：石阁庙",
           "type": "General",
           "minLevel": 28,
           "accept": "[PLAYERNAME], boars and serpents have taken over the carved stone tomb. Hunt them down and bring me the serpents' teeth.",
-          "acceptZh": "[PLAYERNAME]，石墓被野猪和利爪蛇占了。去猎杀它们，把利爪蛇的牙齿带回来。",
+          "acceptZh": "[PLAYERNAME]，石阁庙被野猪和蝎蛇占了。去猎杀它们，把蝎蛇的牙齿带回来。",
           "tasks": [
             {
               "kill": [
@@ -560,7 +560,7 @@
           "type": "Repeatable",
           "minLevel": 1,
           "accept": "[PLAYERNAME], the Numa village could use some mutton. The sheep graze just outside.",
-          "acceptZh": "[PLAYERNAME]，诺玛村缺羊肉。羊就在村外吃草。",
+          "acceptZh": "[PLAYERNAME]，诺玛村落缺羊肉。羊就在村外吃草。",
           "tasks": [
             {
               "collect": "Mutton",
@@ -633,7 +633,7 @@
           "type": "General",
           "minLevel": 35,
           "accept": "[PLAYERNAME], the Numa tribes in the desert carry old jewels. The village elder wants them back.",
-          "acceptZh": "[PLAYERNAME]，沙漠里的诺玛部落身上带着古老的宝玉。村长想把它们要回来。",
+          "acceptZh": "[PLAYERNAME]，沙漠里的诺玛部落身上带着古老的宝玉。诺玛部落长老想把它们要回来。",
           "tasks": [
             {
               "collect": "Jewel",
@@ -678,7 +678,7 @@
           "type": "General",
           "minLevel": 40,
           "accept": "[PLAYERNAME], the monkeys and fanatics in the forest stole the temple's prayer beads. Get them back.",
-          "acceptZh": "[PLAYERNAME]，林子里的猴子和邪恶狂徒偷走了道观的念珠。把它们夺回来。",
+          "acceptZh": "[PLAYERNAME]，林子里的猿猴战士和邪恶狂徒偷走了道观的念珠。把它们夺回来。",
           "tasks": [
             {
               "collect": "Sanyum Bead",
@@ -713,7 +713,7 @@
           "type": "General",
           "minLevel": 45,
           "accept": "[PLAYERNAME], evil elephants and cannibal fanatics are closing in on the temple. Stop them.",
-          "acceptZh": "[PLAYERNAME]，邪恶巨象和食人狂徒正向道观逼近。挡住它们。",
+          "acceptZh": "[PLAYERNAME]，巨象兽和西魔神怪正向道观逼近。挡住它们。",
           "tasks": [
             {
               "kill": [
@@ -861,11 +861,11 @@
         },
         {
           "name": "Know-It-All: The Minotaurs' Gems",
-          "nameZh": "万事通：牛魔的夜明珠",
+          "nameZh": "万事通：潘夜战士的夜明珠",
           "type": "General",
           "minLevel": 45,
           "accept": "[PLAYERNAME], the minotaurs of the Banya temple hoard dark gem stones. Take them.",
-          "acceptZh": "[PLAYERNAME]，潘夜神殿的牛魔藏着夜明珠。去把它们抢过来。",
+          "acceptZh": "[PLAYERNAME]，潘夜神殿的潘夜战士藏着夜明珠。去把它们抢过来。",
           "tasks": [
             {
               "collect": "Dark Banya Gem Stone",
@@ -948,7 +948,7 @@
           "type": "General",
           "minLevel": 35,
           "accept": "[PLAYERNAME], the tailors pay in gold for spider web thread. The spiders of the Phantom Forest spin plenty of it.",
-          "acceptZh": "[PLAYERNAME]，裁缝们用金子收蜘蛛线。幻影森林的蜘蛛吐的线多得很。",
+          "acceptZh": "[PLAYERNAME]，裁缝们用金子收蜘蛛线。灌木林的蜘蛛吐的线多得很。",
           "tasks": [
             {
               "collect": "Spider Web Thread",
@@ -983,7 +983,7 @@
           "type": "General",
           "minLevel": 40,
           "accept": "[PLAYERNAME], the guardians of the Red Moon Valley grow claws as hard as iron. Bring me some.",
-          "acceptZh": "[PLAYERNAME]，赤月峡谷的守护者长着铁一样硬的指甲。给我弄些来。",
+          "acceptZh": "[PLAYERNAME]，赤月山谷的守护者长着铁一样硬的指甲。给我弄些来。",
           "tasks": [
             {
               "collect": "Claw",
@@ -1023,7 +1023,7 @@
           "type": "General",
           "minLevel": 35,
           "accept": "[PLAYERNAME], caravans no longer dare to cross the desert. Clear the sand sharks, golems and cacti from the road.",
-          "acceptZh": "[PLAYERNAME]，商队都不敢穿越沙漠了。把路上的沙鲨、石魔和诅咒仙人掌清干净。",
+          "acceptZh": "[PLAYERNAME]，商队都不敢穿越沙漠了。把路上的沙漠鱼魔、石魔和诅咒仙人掌清干净。",
           "tasks": [
             {
               "kill": [
@@ -1144,7 +1144,7 @@
           "type": "General",
           "minLevel": 50,
           "accept": "[PLAYERNAME], the goddesses and griffins of the Black Palace carry runed emblems. The castle wants them destroyed.",
-          "acceptZh": "[PLAYERNAME]，黑度宫的女神和石狮鹫身上带着震天魔印。城堡要把它们统统销毁。",
+          "acceptZh": "[PLAYERNAME]，黑度宫的女神和石希腊狮鹫身上带着震天魔印。城堡要把它们统统销毁。",
           "tasks": [
             {
               "collect": "Runed Emblem",
@@ -1224,7 +1224,7 @@
           "type": "General",
           "minLevel": 75,
           "accept": "[PLAYERNAME], werewolves, whitefangs and wild boars keep the villagers indoors. Hunt them.",
-          "acceptZh": "[PLAYERNAME]，狼人、白牙和野猪闹得村民不敢出门。去猎杀它们。",
+          "acceptZh": "[PLAYERNAME]，狼人、雪狼和野猪闹得村民不敢出门。去猎杀它们。",
           "tasks": [
             {
               "kill": [
@@ -1267,7 +1267,7 @@
           "type": "General",
           "minLevel": 80,
           "accept": "[PLAYERNAME], the icy spirits of the frost dungeon are on the march. Break their ranks and pick a reward fit for your class.",
-          "acceptZh": "[PLAYERNAME]，冰霜地牢的冰魄大军开始出动了。冲散它们，然后挑一件适合你职业的报酬。",
+          "acceptZh": "[PLAYERNAME]，火影地牢7层的冰魄大军开始出动了。冲散它们，然后挑一件适合你职业的报酬。",
           "tasks": [
             {
               "kill": [
