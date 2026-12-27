@@ -1970,6 +1970,7 @@ namespace Client.Scenes.Views
 
                 foreach (MirEffect ob in map.Effects)
                 {
+                    if (!EffectLightOn(ob)) continue;
                     float frameLight = ob.FrameLight;
                     if (ob is LootEffect && !LootLightVisible(ob, frameLight, lightSize)) continue;
 
@@ -2033,8 +2034,11 @@ namespace Client.Scenes.Views
 
             private static bool ShouldDrawObjectLight(MapObject ob, UserObject user)
             {
+                if (ob.Race == ObjectType.Spell && !EffectQuality.LastingLight) return false; // settings 技能光效
                 return ob.Light > 0 && (!ob.Dead || ob == user || ob.Race == ObjectType.Spell);
             }
+
+            private static bool EffectLightOn(MirEffect effect) => effect is LootEffect || EffectQuality.CastLight;
 
             private static bool LootLightVisible(MirEffect effect, float frameLight, Size lightSize)
             {
@@ -2140,6 +2144,7 @@ namespace Client.Scenes.Views
 
                     foreach (MirEffect effect in map.Effects)
                     {
+                        if (!EffectLightOn(effect)) continue;
                         float frameLight = effect.FrameLight;
                         if (frameLight <= 0)
                             continue;

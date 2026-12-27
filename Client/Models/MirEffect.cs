@@ -235,7 +235,7 @@ namespace Client.Models
             if (DrawFrame < 0 || CEnvir.Now < StartTime || Library == null) return;
 
             if (Blend)
-                Library.DrawBlend(DrawFrame, DrawX, DrawY, DrawColour, UseOffSet, BlendRate, ImageType.Image);
+                Library.DrawBlend(DrawFrame, DrawX, DrawY, DrawColour, UseOffSet, this is LootEffect ? BlendRate : EffectQuality.CastRate(BlendRate), ImageType.Image);
             else
                 Library.Draw(DrawFrame, DrawX, DrawY, DrawColour, UseOffSet, Opacity, ImageType.Image);
         }

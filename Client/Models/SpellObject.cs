@@ -191,7 +191,11 @@ namespace Client.Models
         public override void Draw()
         {
             if (Blended)
-                BodyLibrary.DrawBlend(DrawFrame, DrawX, DrawY, DrawColour, true, BlendRate, ImageType.Image);
+            {
+                // Settings 技能光效: fainter, and still at the least level (EffectQuality).
+                int frame = EffectQuality.LastingAnimated ? DrawFrame : CurrentFrame.StartIndex + CurrentFrame.OffSet * (int)Direction;
+                BodyLibrary.DrawBlend(frame, DrawX, DrawY, DrawColour, true, EffectQuality.LastingRate(BlendRate), ImageType.Image);
+            }
             else
                 BodyLibrary.Draw(DrawFrame, DrawX, DrawY, DrawColour, true, 1F, ImageType.Image);
         }

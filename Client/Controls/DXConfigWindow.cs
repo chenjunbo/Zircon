@@ -528,6 +528,11 @@ namespace Client.Controls
                     Config.TextureMemoryLimit = index;
                     MirLibrary.TrimTextures(null);
                 });
+            // Skill effects: fire walls, tempests and the like fainter (and still at the least level), fewer lights.
+            AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffects,
+                [CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffectsFull, CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffectsFaint,
+                 CEnvir.Language.CommonControlConfigWindowGraphicsTabSpellEffectsLeast],
+                Math.Clamp(Config.SpellEffectLevel, 0, 2), index => Config.SpellEffectLevel = index);
             DXCheckBox AddWorldHd(string label, bool value, Action<bool> set)
             {
                 DXCheckBox box = new() { Label = { Text = label }, Checked = value };

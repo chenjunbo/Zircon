@@ -542,5 +542,20 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     }
 }
 
+// Settings 技能光效: lasting spells (fire wall, tempest) fainter, without light, and still at the least level.
+{
+    int saved = Client.Envir.Config.SpellEffectLevel;
+    Client.Envir.Config.SpellEffectLevel = 0;
+    bool full = Client.Models.EffectQuality.LastingRate(0.55F) == 0.55F && Client.Models.EffectQuality.LastingLight && Client.Models.EffectQuality.LastingAnimated && Client.Models.EffectQuality.CastLight;
+    Client.Envir.Config.SpellEffectLevel = 1;
+    bool faint = Client.Models.EffectQuality.LastingRate(0.55F) < 0.3F && !Client.Models.EffectQuality.LastingLight && Client.Models.EffectQuality.LastingAnimated && Client.Models.EffectQuality.CastLight;
+    Client.Envir.Config.SpellEffectLevel = 2;
+    bool least = Client.Models.EffectQuality.LastingRate(0.55F) < 0.2F && Client.Models.EffectQuality.LastingRate(0.55F) > 0F && !Client.Models.EffectQuality.LastingAnimated && !Client.Models.EffectQuality.CastLight && Client.Models.EffectQuality.CastRate(0.7F) == 0.35F;
+    Client.Envir.Config.SpellEffectLevel = 9;
+    bool clamped = Client.Models.EffectQuality.Level == 2;
+    Client.Envir.Config.SpellEffectLevel = saved;
+    Check(full && faint && least && clamped, $"skill effects setting: full as before; faint halves lasting spells and drops their light; least keeps them visible but still, without effect lights ({full} {faint} {least} {clamped})");
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

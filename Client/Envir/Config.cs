@@ -67,6 +67,8 @@ namespace Client.Envir
         public static bool HdMap { get; set; } = true;
         /// <summary>P8-5: most memory for picture textures: 0 automatic, 1 512 MB, 2 1 GB, 3 2 GB, 4 4 GB.</summary>
         public static int TextureMemoryLimit { get; set; } = 0;
+        // Skill effects (EffectQuality): 0 full, 1 faint, 2 least.
+        public static int SpellEffectLevel { get; set; } = 0;
         /// <summary>P7 interface theme: 0 Zircon, 1 classic 1.45 (needs Data\Classic145, made from the player's own 1.45 client).</summary>
         public static int UITheme { get; set; } = 0;
         public static bool HighQualityFonts { get; set; } = true;

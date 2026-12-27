@@ -228,6 +228,10 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; } = "HD";
         public override string CommonControlConfigWindowGraphicsTabTextureMemory { get; set; } = "Memory for Pictures";
         public override string CommonControlConfigWindowGraphicsTabTextureMemoryAuto { get; set; } = "Auto";
+        public override string CommonControlConfigWindowGraphicsTabSpellEffects { get; set; } = "Skill Effects";
+        public override string CommonControlConfigWindowGraphicsTabSpellEffectsFull { get; set; } = "Full";
+        public override string CommonControlConfigWindowGraphicsTabSpellEffectsFaint { get; set; } = "Faint";
+        public override string CommonControlConfigWindowGraphicsTabSpellEffectsLeast { get; set; } = "Least";
         public override string CommonControlConfigWindowGraphicsTabWorldHd { get; set; } = "World HD:";
         public override string CommonControlConfigWindowGraphicsTabWorldHdCharacters { get; set; } = "Characters";
         public override string CommonControlConfigWindowGraphicsTabWorldHdMagic { get; set; } = "Spells";
