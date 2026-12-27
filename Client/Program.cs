@@ -75,6 +75,15 @@ namespace Client
             // HD art only where the picture is shown at least ~2x bigger than its pixels (4K, UI scale 2): shrinking a 4x
             // copy to near 1x would only lose detail. Below that the original is drawn (with the chosen upscale filter).
             MirLibrary.GetUseHd = () => Config.HdArt && (CEnvir.Target?.TextRasterScale ?? 1F) >= 1.75F;
+            MirLibrary.GetUseHdKind = kind => kind switch
+            {
+                MirLibrary.ArtKind.Character => Config.HdCharacters,
+                MirLibrary.ArtKind.Magic => Config.HdMagic,
+                MirLibrary.ArtKind.Monster => Config.HdMonsters,
+                MirLibrary.ArtKind.Map => Config.HdMap,
+                _ => true,
+            };
+            MirLibrary.GetTextureMemoryBudget = () => TextureMemoryBudget(Config.TextureMemoryLimit);
 
             foreach (KeyValuePair<LibraryFile, string> pair in Libraries.LibraryList)
             {
@@ -229,6 +238,24 @@ namespace Client
         {
             string hdPath = PathUtil.Existing(Path.Combine(Path.GetDirectoryName(libraryPath) ?? ".", "HD", Path.GetFileName(libraryPath)));
             return File.Exists(hdPath) ? new MirLibrary(hdPath) : null;
+        }
+
+        /// <summary>
+        /// The picture texture budget for a <see cref="Config.TextureMemoryLimit"/> choice. Automatic: an eighth of the
+        /// computer's memory, from 512 MB to 2 GB (integrated graphics share that memory).
+        /// </summary>
+        internal static long TextureMemoryBudget(int choice)
+        {
+            const long MB = 1024L * 1024;
+            switch (choice)
+            {
+                case 1: return 512 * MB;
+                case 2: return 1024 * MB;
+                case 3: return 2048 * MB;
+                case 4: return 4096 * MB;
+            }
+            long total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            return Math.Clamp(total / 8, 512 * MB, 2048 * MB);
         }
 
         internal static void InvalidateUiRenderCaches()

@@ -224,6 +224,13 @@ namespace Client.Envir.Translations
         public abstract string CommonControlConfigWindowGraphicsTabUIThemeClassic { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabHdArtNormal { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabTextureMemory { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabTextureMemoryAuto { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabWorldHd { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabWorldHdCharacters { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabWorldHdMagic { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabWorldHdMonsters { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabWorldHdMap { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabFontRendering { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabHighQuality { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabFontFamily { get; set; }

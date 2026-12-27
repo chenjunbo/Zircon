@@ -520,6 +520,32 @@ namespace Client.Controls
                     Config.HdArt = index == 1;
                     Program.InvalidateUiRenderCaches();
                 });
+            // P8-5: the picture memory cap, and which world art is HD (each kind off saves its memory).
+            AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabTextureMemory,
+                [CEnvir.Language.CommonControlConfigWindowGraphicsTabTextureMemoryAuto, "512 MB", "1 GB", "2 GB", "4 GB"],
+                Math.Clamp(Config.TextureMemoryLimit, 0, 4), index =>
+                {
+                    Config.TextureMemoryLimit = index;
+                    MirLibrary.TrimTextures(null);
+                });
+            DXCheckBox AddWorldHd(string label, bool value, Action<bool> set)
+            {
+                DXCheckBox box = new() { Label = { Text = label }, Checked = value };
+                box.CheckedChanged += (_, _) =>
+                {
+                    set(box.Checked);
+                    MirLibrary.ReleaseTextures(hdOnly: true); // the kind switched off frees its HD now
+                };
+                return box;
+            }
+            DXCheckBox hdCharacters = AddWorldHd(CEnvir.Language.CommonControlConfigWindowGraphicsTabWorldHdCharacters, Config.HdCharacters, v => Config.HdCharacters = v);
+            DXCheckBox hdMagic = AddWorldHd(CEnvir.Language.CommonControlConfigWindowGraphicsTabWorldHdMagic, Config.HdMagic, v => Config.HdMagic = v);
+            DXCheckBox hdMonsters = AddWorldHd(CEnvir.Language.CommonControlConfigWindowGraphicsTabWorldHdMonsters, Config.HdMonsters, v => Config.HdMonsters = v);
+            DXCheckBox hdMap = AddWorldHd(CEnvir.Language.CommonControlConfigWindowGraphicsTabWorldHdMap, Config.HdMap, v => Config.HdMap = v);
+            displayGraphicsSection.AddControl(CEnvir.Language.CommonControlConfigWindowGraphicsTabWorldHd, hdCharacters);
+            displayGraphicsSection.AddControl("", hdMagic);
+            displayGraphicsSection.AddControl("", hdMonsters);
+            displayGraphicsSection.AddControl("", hdMap);
             UIThemeComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabUITheme,
                 [CEnvir.Language.CommonControlConfigWindowGraphicsTabUIThemeZircon, CEnvir.Language.CommonControlConfigWindowGraphicsTabUIThemeClassic], Config.UITheme == 1 ? 1 : 0, index =>
                 {

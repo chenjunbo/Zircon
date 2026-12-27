@@ -310,8 +310,8 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                 MirImage hdPicture = lib.Hd.Images[0], original = lib.Images[0];
                 hdPicture.ExpireTime = DateTime.MinValue;
                 Frame(() => lib.Draw(0, 100, 100, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image));
-                Check(original.ExpireTime > DateTime.MinValue && Math.Abs((hdPicture.ExpireTime - original.ExpireTime).TotalSeconds) < 5,
-                    "HD art: drawing keeps the HD picture's cache time in step with the original (not released while on screen)");
+                Check(original.ExpireTime > DateTime.MinValue && Math.Abs((hdPicture.ExpireTime - MirLibrary.GetNow() - MirLibrary.HdIdleTime).TotalSeconds) < 5,
+                    "HD art: drawing refreshes the HD picture's expiry (kept while on screen, released 3 minutes after it was last drawn)");
                 foreach (var (ok, message) in HdWorld.Check(dir, Frame, W)) Check(ok, "Vulkan: " + message);
 
                 MirLibrary.GetUseHd = () => false;
@@ -761,38 +761,58 @@ static class HdBudget
         }
         Func<bool> useHd = MirLibrary.GetUseHd;
         Func<DateTime> now = MirLibrary.GetNow;
-        long budget = MirLibrary.HdMemoryBudget;
+        Func<long> budget = MirLibrary.GetTextureMemoryBudget;
+        Func<MirLibrary.ArtKind, bool> useKind = MirLibrary.GetUseHdKind;
         DateTime clock = DateTime.Now;
         MirLibrary.GetUseHd = () => true;
         MirLibrary.GetNow = () => clock;
-        long before = MirLibrary.HdBytes; // 0 unless an earlier check left HD pictures loaded
+        long before = MirLibrary.TextureBytes, beforeHd = MirLibrary.HdBytes; // 0 unless an earlier check left pictures loaded
         try
         {
-            MirLibrary.HdMemoryBudget = before + 300;
+            // Each picture: a 128-byte HD texture and its 32-byte original (loaded for mouse hits). Budget 400.
+            MirLibrary.GetTextureMemoryBudget = () => before + 400;
             long afterTwo = 0;
             for (int i = 0; i < libs.Length; i++)
             {
                 int n = i;
                 clock = clock.AddSeconds(1);
                 frame(() => libs[n].Draw(0, 10 + n * 20, 10, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image));
-                if (i == 1) afterTwo = MirLibrary.HdBytes - before;
+                if (i == 1) afterTwo = MirLibrary.HdBytes - beforeHd;
             }
             MirImage[] hd = libs.Select(l => l.Hd.Images[0]).ToArray();
-            long after = MirLibrary.HdBytes - before;
-            return new[]
+            long after = MirLibrary.TextureBytes - before;
+            bool hdIdle = hd[3].ExpireTime == clock + MirLibrary.HdIdleTime;
+            var results = new List<(bool, string)>
             {
                 (hd.All(h => h.ImageData == null) && libs[3].Images[0].ImageData != null,
-                    "HD memory: an HD picture keeps no pixel copy after upload (the original keeps its own, for mouse hits)"),
+                    "Picture memory: an HD picture keeps no pixel copy after upload (the original keeps its own, for mouse hits)"),
                 (afterTwo == 128 * 2,
-                    $"HD memory: HD texture bytes are counted ({afterTwo} after two 128-byte pictures, under the budget)"),
-                (after <= 300 && hd[3].ImageValid && !hd[0].ImageValid && libs[0].Images[0].ImageValid,
-                    $"HD memory: past the budget the HD pictures drawn longest ago are released ({after} bytes kept of 300; newest kept {hd[3].ImageValid}, oldest released {!hd[0].ImageValid}, its original kept {libs[0].Images[0].ImageValid})"),
+                    $"Picture memory: HD texture bytes are counted ({afterTwo} after two 128-byte pictures, under the budget)"),
+                (after <= 400 && hd[3].ImageValid && libs[3].Images[0].ImageValid && !hd[0].ImageValid,
+                    $"Picture memory: originals and HD share one budget; past it the pictures drawn longest ago go ({after} bytes kept of 400; newest kept {hd[3].ImageValid}, oldest HD released {!hd[0].ImageValid})"),
+                (hdIdle, $"Picture memory: an HD picture not drawn for {MirLibrary.HdIdleTime.TotalMinutes} minutes expires (originals keep the cache time)"),
             };
+            MirLibrary.ReleaseTextures(hdOnly: true);
+            results.Add((!hd[3].ImageValid && libs[3].Images[0].ImageValid,
+                $"Picture memory: releasing HD keeps the originals (HD {hd[3].ImageValid}, original {libs[3].Images[0].ImageValid})"));
+            MirLibrary.ReleaseTextures(hdOnly: false);
+            results.Add((!libs[3].Images[0].ImageValid && !libs[2].Images[0].ImageValid && MirLibrary.TextureBytes == 0 && MirLibrary.LoadedPictures == 0,
+                $"Picture memory: releasing everything (a minute minimized) frees the originals too ({MirLibrary.TextureBytes} bytes left)"));
+            // A kind switched off draws its original: no HD texture is made.
+            MirLibrary.GetUseHdKind = _ => false;
+            frame(() => libs[1].Draw(0, 10, 10, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image));
+            results.Add((!hd[1].ImageValid && libs[1].Images[0].ImageValid, $"Picture memory: a world kind with HD off draws the original (HD loaded {hd[1].ImageValid})"));
+            results.Add((MirLibrary.KindOf("Data/Mon-12.Zl") == MirLibrary.ArtKind.Monster && MirLibrary.KindOf("Data/MagicEx3.Zl") == MirLibrary.ArtKind.Magic
+                && MirLibrary.KindOf("Data/MonMagicEx2.Zl") == MirLibrary.ArtKind.Magic && MirLibrary.KindOf("Data/Map Data/Tilesc.Zl") == MirLibrary.ArtKind.Map
+                && MirLibrary.KindOf("Data/M-HumEx3.Zl") == MirLibrary.ArtKind.Character && MirLibrary.KindOf("Data/Interface1c.Zl") == MirLibrary.ArtKind.Interface,
+                "Picture memory: libraries are sorted into the HD switches' kinds (monsters, spells, map, characters, interface)"));
+            return results.ToArray();
         }
         finally
         {
             foreach (var l in libs) l.Dispose();
-            MirLibrary.HdMemoryBudget = budget;
+            MirLibrary.GetTextureMemoryBudget = budget;
+            MirLibrary.GetUseHdKind = useKind;
             MirLibrary.GetUseHd = useHd;
             MirLibrary.GetNow = now;
         }

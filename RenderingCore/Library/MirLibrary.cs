@@ -56,46 +56,68 @@ namespace Shared.Rendering
         public static Func<bool> GetUseHd { get; set; } = () => false;
 
         /// <summary>
-        /// P8-5: the most bytes of HD textures kept at once. An HD frame is 4x the original's, and every picture drawn stays
-        /// for the cache time (30 minutes): with the world's HD art (thousands of frames per monster, armour and spell) that
-        /// filled 20 GB in minutes on a shared-memory GPU. Past the budget the HD pictures drawn longest ago are released
-        /// (they are read again when drawn); the originals are untouched.
+        /// P8-5: the most bytes of picture textures kept at once (originals and HD together). Every picture drawn stayed for
+        /// the cache time (30 minutes); an HD frame is 4x an original's, and with the world's HD art (thousands of frames per
+        /// monster, armour and spell) that filled 20 GB in minutes on a shared-memory GPU. Past the budget the pictures drawn
+        /// longest ago are released down to 3/4 of it; they are read again when drawn.
         /// </summary>
-        public static long HdMemoryBudget { get; set; } = 1536L * 1024 * 1024;
-        private static long _hdBytes;
-        private static readonly HashSet<MirImage> HdLoaded = new();
-        private static readonly object HdLock = new();
+        public static Func<long> GetTextureMemoryBudget { get; set; } = () => 2048L * 1024 * 1024;
+        /// <summary>An HD picture not drawn for this long is released (the originals keep the cache duration).</summary>
+        public static TimeSpan HdIdleTime { get; set; } = TimeSpan.FromMinutes(3);
 
-        /// <summary>Bytes of HD textures loaded now.</summary>
+        private static long _textureBytes, _hdBytes;
+        private static readonly HashSet<MirImage> LoadedImages = new();
+        private static readonly object LoadedLock = new();
+
+        /// <summary>Bytes of picture textures loaded now, and the HD part of them.</summary>
+        public static long TextureBytes => Interlocked.Read(ref _textureBytes);
         public static long HdBytes => Interlocked.Read(ref _hdBytes);
-        public static int HdPictures { get { lock (HdLock) return HdLoaded.Count; } }
+        public static int LoadedPictures { get { lock (LoadedLock) return LoadedImages.Count; } }
 
-        internal static void HdBytesAdded(MirImage image, long bytes)
+        internal static void BytesAdded(MirImage image, long bytes)
         {
-            lock (HdLock) { HdLoaded.Add(image); _hdBytes += bytes; }
-        }
-
-        internal static void HdBytesRemoved(MirImage image, long bytes)
-        {
-            lock (HdLock) { HdLoaded.Remove(image); _hdBytes -= bytes; }
-        }
-
-        /// <summary>Over the budget: releases the HD pictures drawn longest ago down to 3/4 of it (never <paramref name="keep"/>).</summary>
-        private static void TrimHd(MirImage keep)
-        {
-            if (HdBytes <= HdMemoryBudget) return;
-            MirImage[] oldest;
-            lock (HdLock)
+            lock (LoadedLock)
             {
-                oldest = new MirImage[HdLoaded.Count];
-                HdLoaded.CopyTo(oldest);
+                LoadedImages.Add(image);
+                _textureBytes += bytes;
+                if (image.IsHd) _hdBytes += bytes;
             }
-            Array.Sort(oldest, (a, b) => a.ExpireTime.CompareTo(b.ExpireTime));
-            long target = HdMemoryBudget / 4 * 3;
+        }
+
+        internal static void BytesRemoved(MirImage image, long bytes)
+        {
+            lock (LoadedLock)
+            {
+                LoadedImages.Remove(image);
+                _textureBytes -= bytes;
+                if (image.IsHd) _hdBytes -= bytes;
+            }
+        }
+
+        /// <summary>Over the budget: releases the pictures drawn longest ago down to 3/4 of it (never <paramref name="keep"/>).</summary>
+        public static void TrimTextures(MirImage keep)
+        {
+            long budget = GetTextureMemoryBudget();
+            if (budget <= 0 || TextureBytes <= budget) return;
+            MirImage[] oldest;
+            lock (LoadedLock)
+            {
+                oldest = new MirImage[LoadedImages.Count];
+                LoadedImages.CopyTo(oldest);
+            }
+            // By when each was last drawn: HD pictures expire sooner (HdIdleTime) than originals (the cache time).
+            TimeSpan cache = GetCacheDuration(), hdIdle = HdIdleTime < cache ? HdIdleTime : cache;
+            DateTime LastDrawn(MirImage image)
+            {
+                TimeSpan keep = image.IsHd ? hdIdle : cache;
+                return image.ExpireTime - DateTime.MinValue < keep ? DateTime.MinValue : image.ExpireTime - keep; // never drawn: oldest
+            }
+            Array.Sort(oldest, (a, b) => LastDrawn(a).CompareTo(LastDrawn(b)));
+            long target = budget / 4 * 3;
             RenderingPipelineManager.FlushSprite(); // queued sprites may still use the textures about to go
             foreach (MirImage image in oldest)
             {
-                if (HdBytes <= target) break;
+                if (TextureBytes <= target) break;
                 if (image == keep) continue;
                 image.DisposeTexture();
             }
@@ -112,11 +134,50 @@ namespace Shared.Rendering
                 || n is "inventory" or "equip" or "cbicons" or "help" or "micon" or "storeitem" or "npcface" || n.StartsWith("equipeffect-ui");
         }
 
+        /// <summary>What a library's pictures show, for the per-kind HD switches.</summary>
+        public enum ArtKind { Interface, Character, Magic, Monster, Map }
+
+        /// <summary>The kind of art in a library, from its file name (and folder: map tiles live in Map Data).</summary>
+        public static ArtKind KindOf(string path)
+        {
+            string name = Path.GetFileNameWithoutExtension(path ?? "");
+            if (IsInterfaceArt(name)) return ArtKind.Interface;
+            string folder = (Path.GetDirectoryName(path ?? "") ?? "").Replace('\\', '/').ToLowerInvariant();
+            string n = name.ToLowerInvariant();
+            if (folder.EndsWith("map data") || folder.Contains("map data/") || n.StartsWith("tiles") || n.StartsWith("smtiles") || n.StartsWith("object")
+                || n is "minimap" or "fmmap" or "ground" or "background")
+                return ArtKind.Map;
+            if (n.StartsWith("magic") || n.StartsWith("monmagic")) return ArtKind.Magic;
+            if (n.StartsWith("mon-") || n is "monimg" or "npc" or "santa" or "flag") return ArtKind.Monster;
+            return ArtKind.Character;
+        }
+
+        /// <summary>The kind of this library's art (see <see cref="KindOf"/>).</summary>
+        public ArtKind Kind => _kind ??= KindOf(FileName);
+        private ArtKind? _kind;
+
+        /// <summary>P8-5: whether HD is wanted for a kind of art (the player's switches); the interface is always on.</summary>
+        public static Func<ArtKind, bool> GetUseHdKind { get; set; } = _ => true;
+
+        /// <summary>Releases loaded picture textures: only the HD ones, or all (read again when drawn).</summary>
+        public static void ReleaseTextures(bool hdOnly)
+        {
+            MirImage[] loaded;
+            lock (LoadedLock)
+            {
+                loaded = new MirImage[LoadedImages.Count];
+                LoadedImages.CopyTo(loaded);
+            }
+            RenderingPipelineManager.FlushSprite();
+            foreach (MirImage image in loaded)
+                if (!hdOnly || image.IsHd) image.DisposeTexture();
+        }
+
         /// <summary>The HD texture for a picture, or an invalid one (draw the original). Registers its texel scale.</summary>
         private RenderTexture HdTexture(MirImage image, ImageType type)
         {
             MirLibrary hd = Hd;
-            if (hd == null || image == null || !GetUseHd()) return default;
+            if (hd == null || image == null || !GetUseHd() || (Kind != ArtKind.Interface && !GetUseHdKind(Kind))) return default;
             if (!hd.Loaded) { hd.ReadLibrary(); if (!hd.Loaded) return default; }
             if (!hd._hdMarked)
             {
@@ -154,10 +215,10 @@ namespace Shared.Rendering
 
             RenderTexture texture = hd.GetRenderTexture(hdImage, type, out _);
             if (!texture.IsValid) return default;
-            TrimHd(hdImage);
             RenderingPipelineManager.SetTexelScale(texture, scale);
-            // Draw paths refresh only the original's expiry; keep the HD picture alive as long as it is drawn.
-            hdImage.ExpireTime = GetNow() + GetCacheDuration();
+            // Draw paths refresh only the original's expiry; keep the HD picture alive while it is drawn, for a short idle time.
+            TimeSpan keepFor = GetCacheDuration();
+            hdImage.ExpireTime = GetNow() + (HdIdleTime < keepFor ? HdIdleTime : keepFor);
             // Mouse hits and drop-shadow bounds read the original's pixels: load them too (1/scale² of the HD memory).
             if (type == ImageType.Image && !image.ImageValid && _BReader != null)
                 image.CreateImage(_BReader, ReadCompressedPayload);
@@ -1699,7 +1760,7 @@ namespace Shared.Rendering
 
         /// <summary>
         /// P8-5: an HD picture (in a library's Hd copy). Its pixels are not kept after upload (mouse hits and shadow bounds read
-        /// the original's), and its texture bytes count towards <see cref="MirLibrary.HdMemoryBudget"/>.
+        /// the original's), and its texture bytes count towards <see cref="MirLibrary.GetTextureMemoryBudget"/>.
         /// </summary>
         public bool KeepData = true;
         public bool IsHd;
@@ -1709,12 +1770,13 @@ namespace Shared.Rendering
         private void TrackBytes(int bytes)
         {
             TextureBytes += bytes;
-            if (IsHd) MirLibrary.HdBytesAdded(this, bytes);
+            MirLibrary.BytesAdded(this, bytes);
+            MirLibrary.TrimTextures(this);
         }
 
         public void DisposeTexture()
         {
-            if (IsHd && TextureBytes > 0) MirLibrary.HdBytesRemoved(this, TextureBytes);
+            if (TextureBytes > 0) MirLibrary.BytesRemoved(this, TextureBytes);
             TextureBytes = 0;
             RenderingPipelineManager.ReleaseTexture(Image);
             RenderingPipelineManager.ReleaseTexture(Shadow);

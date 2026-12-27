@@ -226,6 +226,13 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowGraphicsTabUIThemeClassic { get; set; } = "Classic 1.45";
         public override string CommonControlConfigWindowGraphicsTabHdArtNormal { get; set; } = "Normal";
         public override string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; } = "HD";
+        public override string CommonControlConfigWindowGraphicsTabTextureMemory { get; set; } = "Memory for Pictures";
+        public override string CommonControlConfigWindowGraphicsTabTextureMemoryAuto { get; set; } = "Auto";
+        public override string CommonControlConfigWindowGraphicsTabWorldHd { get; set; } = "World HD:";
+        public override string CommonControlConfigWindowGraphicsTabWorldHdCharacters { get; set; } = "Characters";
+        public override string CommonControlConfigWindowGraphicsTabWorldHdMagic { get; set; } = "Spells";
+        public override string CommonControlConfigWindowGraphicsTabWorldHdMonsters { get; set; } = "Monsters";
+        public override string CommonControlConfigWindowGraphicsTabWorldHdMap { get; set; } = "Map";
         public override string CommonControlConfigWindowGraphicsTabFontRendering { get; set; } = "Font Rendering";
         public override string CommonControlConfigWindowGraphicsTabHighQuality { get; set; } = "High Quality";
         public override string CommonControlConfigWindowGraphicsTabFontFamily { get; set; } = "Font Family";

@@ -225,6 +225,13 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowGraphicsTabUIThemeClassic { get; set; } = "经典 1.45";
         public override string CommonControlConfigWindowGraphicsTabHdArtNormal { get; set; } = "普通";
         public override string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; } = "高清";
+        public override string CommonControlConfigWindowGraphicsTabTextureMemory { get; set; } = "图片内存上限";
+        public override string CommonControlConfigWindowGraphicsTabTextureMemoryAuto { get; set; } = "自动";
+        public override string CommonControlConfigWindowGraphicsTabWorldHd { get; set; } = "世界高清：";
+        public override string CommonControlConfigWindowGraphicsTabWorldHdCharacters { get; set; } = "人物装备";
+        public override string CommonControlConfigWindowGraphicsTabWorldHdMagic { get; set; } = "技能光效";
+        public override string CommonControlConfigWindowGraphicsTabWorldHdMonsters { get; set; } = "怪物";
+        public override string CommonControlConfigWindowGraphicsTabWorldHdMap { get; set; } = "地图";
         public override string CommonControlConfigWindowGraphicsTabFontRendering { get; set; } = "字体渲染";
         public override string CommonControlConfigWindowGraphicsTabHighQuality { get; set; } = "高质量";
         public override string CommonControlConfigWindowGraphicsTabFontFamily { get; set; } = "字体";

@@ -276,7 +276,7 @@ namespace Client.Envir
             Guarded(ProcessClientData);
             Guarded(UpdateSimulation);
             Guarded(RenderGame);
-            Guarded(LogMemory);
+            Guarded(LogMemory); Guarded(ReleaseWhileMinimized);
 
             if (Config.LimitFPS)
                 LimitFrameRate();
@@ -297,9 +297,30 @@ namespace Client.Envir
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             const long MB = 1024 * 1024;
             ClientLog.Write($"Memory: {process.PrivateMemorySize64 / MB:#,##0} MB private, {GC.GetTotalMemory(false) / MB:#,##0} MB managed; " +
-                $"HD {MirLibrary.HdBytes / MB:#,##0} MB in {MirLibrary.HdPictures:#,##0} pictures (shown {MirLibrary.GetUseHd()}); " +
+                $"pictures {MirLibrary.TextureBytes / MB:#,##0} MB of {MirLibrary.GetTextureMemoryBudget() / MB:#,##0} in {MirLibrary.LoadedPictures:#,##0}, HD {MirLibrary.HdBytes / MB:#,##0} MB (shown {MirLibrary.GetUseHd()}); " +
                 $"game {Config.GameSize.Width}x{Config.GameSize.Height}, window {Target?.ClientSize.Width}x{Target?.ClientSize.Height}, " +
                 $"full screen {Config.FullScreen}, borderless {Config.Borderless}, minimized {Target?.Minimized}");
+        }
+
+        private static DateTime _minimizedSince;
+        private static bool _releasedWhileMinimized;
+
+        /// <summary>P8-5: a minute minimized releases the picture textures (read again when drawn after restoring).</summary>
+        private static void ReleaseWhileMinimized()
+        {
+            if (Target == null || !Target.Minimized)
+            {
+                _minimizedSince = DateTime.MinValue;
+                _releasedWhileMinimized = false;
+                return;
+            }
+            DateTime now = DateTime.UtcNow;
+            if (_minimizedSince == DateTime.MinValue) _minimizedSince = now;
+            if (_releasedWhileMinimized || now - _minimizedSince < TimeSpan.FromMinutes(1)) return;
+            _releasedWhileMinimized = true;
+            long before = MirLibrary.TextureBytes;
+            MirLibrary.ReleaseTextures(hdOnly: false);
+            ClientLog.Write($"Minimized for a minute: released {(before - MirLibrary.TextureBytes) / (1024 * 1024):#,##0} MB of picture textures.");
         }
 
         private static DateTime _nextLoopErrorLog;

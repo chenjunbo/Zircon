@@ -211,7 +211,8 @@ namespace Client.Scenes.Views
         protected override int TextureScale => WorldTextureScale;
 
         /// <summary>The map's and the floor's texels per logical pixel: 2 while the world's HD art is shown, else 1.</summary>
-        public static int WorldTextureScale => WorldHdInstalled && MirLibrary.GetUseHd() ? 2 : 1;
+        public static int WorldTextureScale => WorldHdInstalled && MirLibrary.GetUseHd()
+            && (Config.HdCharacters || Config.HdMagic || Config.HdMonsters || Config.HdMap) ? 2 : 1;
 
         protected override void OnClearTexture()
         {
