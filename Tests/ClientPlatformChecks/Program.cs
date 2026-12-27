@@ -557,5 +557,14 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(full && faint && least && clamped, $"skill effects setting: full as before; faint halves lasting spells and drops their light; least keeps them visible but still, without effect lights ({full} {faint} {least} {clamped})");
 }
 
+// A portrait monitor (1440×2560) lists the usual landscape game sizes that fit on it, not its own 1200×1600-like modes.
+{
+    var portrait = Shared.Rendering.DisplayModeManager.GetSupportedSizes(null, new System.Drawing.Size(1024, 768), new System.Drawing.Size(1440, 2560));
+    var landscape = Shared.Rendering.DisplayModeManager.GetSupportedSizes(null, new System.Drawing.Size(1024, 768), new System.Drawing.Size(2560, 1440));
+    Check(portrait.Count > 3 && portrait.All(x => x.Width > x.Height && x.Width <= 1440 && x.Width >= 1024) && portrait.Contains(new System.Drawing.Size(1440, 900))
+          && landscape.Contains(new System.Drawing.Size(2560, 1440)),
+        $"resolutions on a portrait monitor are landscape sizes that fit ({string.Join(", ", portrait.Select(x => $"{x.Width}x{x.Height}"))})");
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

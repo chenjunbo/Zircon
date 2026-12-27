@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -182,12 +183,32 @@ namespace Shared.Rendering
                 }
             }
 
+            // A portrait (rotated) monitor only has modes taller than wide (1200×1600...), which the game is not made for:
+            // offer the usual landscape game sizes that fit on it instead (full screen then covers the monitor at its
+            // own mode). Only when none fits are its own modes kept.
+            if (configuredSize.Height > configuredSize.Width)
+            {
+                List<Size> landscape = LandscapeSizes
+                    .Where(x => x.Width <= configuredSize.Width && x.Height <= configuredSize.Height && x.Width >= minimumSize.Width && x.Height >= minimumSize.Height)
+                    .ToList();
+                if (landscape.Count > 0)
+                    return landscape;
+            }
+
             if (!sizes.Contains(configuredSize))
                 sizes.Add(configuredSize);
 
             sizes.Sort((s1, s2) => (s1.Width * s1.Height).CompareTo(s2.Width * s2.Height));
             return sizes;
         }
+
+        /// <summary>Usual landscape game sizes, smallest first (for a portrait monitor).</summary>
+        public static readonly Size[] LandscapeSizes =
+        [
+            new(800, 600), new(1024, 768), new(1152, 864), new(1280, 720), new(1280, 800), new(1280, 960), new(1280, 1024),
+            new(1366, 768), new(1440, 900), new(1600, 900), new(1600, 1200), new(1680, 1050), new(1920, 1080), new(1920, 1200),
+            new(2560, 1440), new(2560, 1600), new(3840, 2160),
+        ];
 
         private static bool TryGetMode(string deviceName, Size size, out DevMode displayMode)
         {
