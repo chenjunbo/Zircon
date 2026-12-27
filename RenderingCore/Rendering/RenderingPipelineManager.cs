@@ -905,6 +905,19 @@ namespace Shared.Rendering
                     }
                     points = scaledPoints;
                 }
+                if (IsWorldScaledSurface)
+                {
+                    // P8-5: into the 2x map (a fishing line): points and width are logical, the target holds 2x texels.
+                    int s = _worldScale;
+                    LinePoint[] scaledPoints = new LinePoint[points.Count];
+                    for (int i = 0; i < points.Count; i++)
+                        scaledPoints[i] = new LinePoint(points[i].X * s, points[i].Y * s);
+                    float width = _activePipeline.GetLineWidth();
+                    _activePipeline.SetLineWidth(width * s);
+                    try { _activePipeline.DrawLine(scaledPoints, colour); }
+                    finally { _activePipeline.SetLineWidth(width); }
+                    return;
+                }
                 _activePipeline.DrawLine(points, colour);
             }
         }

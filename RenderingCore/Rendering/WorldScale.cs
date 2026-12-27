@@ -14,6 +14,12 @@ namespace Shared.Rendering
         private static object _worldSurface, _worldScratch;
         private static RenderTexture _worldScratchTexture;
         private static int _worldScale = 1;
+        // Other targets the world is drawn into meanwhile (the see-through player behind tiles: OccludedComposite).
+        private static readonly System.Collections.Generic.List<object> _worldExtra = new();
+
+        /// <summary>While the world is drawn at <see cref="WorldScale"/>, draws into <paramref name="surface"/> are scaled too.</summary>
+        internal static void AddWorldSurface(RenderSurface surface) { if (_worldSurface != null && surface.IsValid) _worldExtra.Add(surface.NativeHandle); }
+        internal static void RemoveWorldSurface(RenderSurface surface) { if (surface.IsValid) _worldExtra.Remove(surface.NativeHandle); }
 
         /// <summary>The scale of the world surfaces while the world is being drawn, otherwise 1.</summary>
         public static int WorldScale => _worldSurface != null ? _worldScale : 1;
@@ -24,7 +30,10 @@ namespace Shared.Rendering
             {
                 if (_worldSurface == null || _activePipeline == null) return false;
                 object current = _activePipeline.GetCurrentSurface().NativeHandle;
-                return ReferenceEquals(current, _worldSurface) || ReferenceEquals(current, _worldScratch);
+                if (ReferenceEquals(current, _worldSurface) || ReferenceEquals(current, _worldScratch)) return true;
+                foreach (object extra in _worldExtra)
+                    if (ReferenceEquals(current, extra)) return true;
+                return false;
             }
         }
 
@@ -56,8 +65,24 @@ namespace Shared.Rendering
                 _worldScratchTexture = default;
                 _worldSurface = null;
                 _worldScratch = null;
+                _worldExtra.Clear();
                 _worldScale = 1;
             }
+        }
+
+        /// <summary>The world scale of the surface being drawn into (1 outside the world or off HD).</summary>
+        internal static int CurrentWorldScale => IsWorldScaledSurface ? _worldScale : 1;
+
+        /// <summary>
+        /// An outline <paramref name="thickness"/> (logical pixels) as the pipelines need it: in the texture's texels (for
+        /// the shader and the UV padding) and in the units of the quad before its transform (the target's pixels for a
+        /// destination-rectangle draw, the source's texels for a transformed one).
+        /// </summary>
+        internal static (float Texels, float Geometry) OutlineThickness(float thickness, object texture, bool transformed)
+        {
+            int texelScale = texture != null && _texelScales.TryGetValue(texture, out var box) ? box.Value : 1;
+            float texels = thickness * texelScale;
+            return (texels, transformed ? texels : thickness * CurrentWorldScale);
         }
 
         private static bool TryMapWorld(ref RectangleF destination)

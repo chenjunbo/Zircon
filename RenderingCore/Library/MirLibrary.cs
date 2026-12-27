@@ -52,6 +52,7 @@ namespace Shared.Rendering
         /// the originals' size and place: positions, sizes and mouse hits still come from the originals.
         /// </summary>
         public MirLibrary Hd { get; set; }
+        private bool _hdMarked;
         public static Func<bool> GetUseHd { get; set; } = () => false;
 
         /// <summary>
@@ -117,6 +118,14 @@ namespace Shared.Rendering
             MirLibrary hd = Hd;
             if (hd == null || image == null || !GetUseHd()) return default;
             if (!hd.Loaded) { hd.ReadLibrary(); if (!hd.Loaded) return default; }
+            if (!hd._hdMarked)
+            {
+                // Every picture of an HD copy is counted and keeps no pixel copy, however it gets uploaded.
+                hd._hdMarked = true;
+                if (hd.Images != null)
+                    foreach (MirImage picture in hd.Images)
+                        if (picture != null) { picture.IsHd = true; picture.KeepData = false; }
+            }
             if (image.HdScale == 0)
             {
                 image.HdScale = -1;
@@ -143,8 +152,6 @@ namespace Shared.Rendering
             };
             if (!sameShape) return default;
 
-            hdImage.IsHd = true;
-            hdImage.KeepData = false;
             RenderTexture texture = hd.GetRenderTexture(hdImage, type, out _);
             if (!texture.IsValid) return default;
             TrimHd(hdImage);

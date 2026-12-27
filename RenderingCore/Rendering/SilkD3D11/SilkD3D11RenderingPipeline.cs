@@ -642,7 +642,8 @@ namespace Shared.Rendering.SilkD3D11
 
             EndSpriteBatch();
 
-            if (mode == TextureLockMode.ReadOnly)
+            // No CPU copy is kept between locks: read the texture back when the caller reads it or keeps part of it.
+            if (mode == TextureLockMode.ReadOnly || (mode == TextureLockMode.None && !resource.HasData))
                 ReadTexture(resource);
 
             byte[] data = resource.Data;
@@ -657,6 +658,7 @@ namespace Shared.Rendering.SilkD3D11
                 finally
                 {
                     handle.Free();
+                    resource.ReleaseData();
                 }
             });
         }
@@ -807,7 +809,9 @@ namespace Shared.Rendering.SilkD3D11
                 {
                     case RenderingPipelineManager.SpriteShaderEffectKind.Outline:
                         EndSpriteBatch();
-                        DrawSprite(CreateSpriteBatchItem(resource, source, destination, transform, request.Value.Outline.Colour, 1F, new SpriteEffect(SpriteEffectMode.Outline, request.Value.Outline.Thickness, resource.Size, ToSourceUv(source, resource.Size), null, request.Value.Outline.Thickness, true), BlendMode.NONE, 1F));
+                        // P8-5: thickness is logical pixels; HD textures and the 2x world change texels and quad units.
+                        (float outlineTexels, float outlineGeometry) = RenderingPipelineManager.OutlineThickness(request.Value.Outline.Thickness, resource, !transform.IsIdentity);
+                        DrawSprite(CreateSpriteBatchItem(resource, source, destination, transform, request.Value.Outline.Colour, 1F, new SpriteEffect(SpriteEffectMode.Outline, outlineTexels, resource.Size, ToSourceUv(source, resource.Size), null, outlineGeometry, true, uvExpand: outlineTexels), BlendMode.NONE, 1F));
                         // Skip the base sprite when drawing the world outline overlay.
                         if (request.Value.Outline.OutlineOnly) return;
                         break;
@@ -1246,8 +1250,7 @@ namespace Shared.Rendering.SilkD3D11
             ID3D11ShaderResourceView* srvPtr = null;
             Check(_device.CreateShaderResourceView(resource, (ShaderResourceViewDesc*)null, &srvPtr), "create D3D11 shader resource view");
             srv = new ComPtr<ID3D11ShaderResourceView>(srvPtr);
-            byte[] data = new byte[GetDataSize(safeSize, format)];
-            return new SilkD3D11TextureResource(safeSize, format, dxFormat, texture, srv, default, data);
+            return new SilkD3D11TextureResource(safeSize, format, dxFormat, texture, srv, default, null);
         }
 
         private void UploadTexture(SilkD3D11TextureResource resource)
@@ -1571,11 +1574,13 @@ namespace Shared.Rendering.SilkD3D11
             _colourPalette = CreateTextureCore(new Size(ColourPaletteHelper.PaletteWidth, ColourPaletteHelper.PaletteHeight), RenderTextureFormat.A8R8G8B8, false);
             Buffer.BlockCopy(_paletteData, 0, _colourPalette.Data, 0, _paletteData.Length);
             UploadTexture(_colourPalette);
+            _colourPalette.ReleaseData();
 
             _lightData ??= LightGenerator.CreateLightData(LightWidth, LightHeight);
             _lightTexture = CreateTextureCore(new Size(LightWidth, LightHeight), RenderTextureFormat.A8R8G8B8, false);
             Buffer.BlockCopy(_lightData, 0, _lightTexture.Data, 0, _lightData.Length);
             UploadTexture(_lightTexture);
+            _lightTexture.ReleaseData();
 
             _poisonTexture = CreateTextureCore(new Size(PoisonSize, PoisonSize), RenderTextureFormat.A8R8G8B8, false);
             for (int y = 0; y < PoisonSize; y++)
@@ -1592,6 +1597,7 @@ namespace Shared.Rendering.SilkD3D11
                 }
             }
             UploadTexture(_poisonTexture);
+            _poisonTexture.ReleaseData();
         }
 
         private void EnsureSolidTexture()
@@ -1615,7 +1621,13 @@ namespace Shared.Rendering.SilkD3D11
                 size = new Size(Math.Max(size.Width, _currentTarget.Size.Width), Math.Max(size.Height, _currentTarget.Size.Height));
             if (_scratchTarget != null && _scratchTarget.Size.Width >= size.Width && _scratchTarget.Size.Height >= size.Height)
                 return;
+            // Drawing into the scratch itself: it cannot be replaced now (it grows on the next request from elsewhere).
+            if (_scratchTarget != null && ReferenceEquals(_currentTarget, _scratchTarget))
+                return;
 
+            // Queued sprites and lines may still read the old scratch (it can now grow mid-frame): draw them first.
+            EndSpriteBatch();
+            FlushLines();
             _scratchTarget?.Dispose();
             _scratchTarget = CreateRenderTargetCore(size);
         }
@@ -1653,10 +1665,11 @@ namespace Shared.Rendering.SilkD3D11
 
                 if (item.Effect.Value.ExpandUvs)
                 {
-                    u1 -= expand / item.Texture.Size.Width;
-                    v1 -= expand / item.Texture.Size.Height;
-                    u2 += expand / item.Texture.Size.Width;
-                    v2 += expand / item.Texture.Size.Height;
+                    float uvExpand = item.Effect.Value.UvExpand ?? expand;
+                    u1 -= uvExpand / item.Texture.Size.Width;
+                    v1 -= uvExpand / item.Texture.Size.Height;
+                    u2 += uvExpand / item.Texture.Size.Width;
+                    v2 += uvExpand / item.Texture.Size.Height;
                 }
             }
 
@@ -1938,7 +1951,9 @@ namespace Shared.Rendering.SilkD3D11
                 BlendRate = blendRate;
                 Effect = effect;
                 ForcePointSampling = RenderingPipelineManager.ForcePointSampling;
-                UseLinearSampling = RenderingPipelineManager.UsesFractionalUIScale || RenderingPipelineManager.HasTexelScale(texture);
+                // An explicit None filter (the skewed player shadow) wins over an HD texture's smooth shrinking.
+                UseLinearSampling = RenderingPipelineManager.UsesFractionalUIScale ||
+                    (RenderingPipelineManager.HasTexelScale(texture) && RenderingPipelineManager.GetTextureFilter() != TextureFilterMode.None);
             }
         }
 
@@ -1952,9 +1967,12 @@ namespace Shared.Rendering.SilkD3D11
             public readonly float GeometryExpand;
             public readonly bool ExpandUvs;
             public readonly Vector4? EffectColour;
+            /// <summary>Texels the UVs grow by, when not the same number as the geometry (HD texture or 2x world).</summary>
+            public readonly float? UvExpand;
 
-            public SpriteEffect(SpriteEffectMode mode, float amount, Size textureSize, Vector4 source, float? extra, float geometryExpand = 0F, bool expandUvs = false, Vector4? effectColour = null)
+            public SpriteEffect(SpriteEffectMode mode, float amount, Size textureSize, Vector4 source, float? extra, float geometryExpand = 0F, bool expandUvs = false, Vector4? effectColour = null, float? uvExpand = null)
             {
+                UvExpand = uvExpand;
                 Mode = mode;
                 Amount = amount;
                 TextureSize = textureSize;
@@ -1992,8 +2010,15 @@ namespace Shared.Rendering.SilkD3D11
                 Texture = texture;
                 ShaderResourceView = shaderResourceView;
                 RenderTargetView = renderTargetView;
-                Data = data ?? new byte[GetDataSize(size, format)];
+                _data = data;
             }
+
+            // P8-5: the CPU copy is made only while a lock needs it and dropped after (see LockTexture): every game picture
+            // kept one for its whole life, doubling texture memory (an HD frame is 4x an original's).
+            private byte[] _data;
+            public byte[] Data => _data ??= new byte[GetDataSize(Size, Format)];
+            public bool HasData => _data != null;
+            public void ReleaseData() => _data = null;
 
             public Size Size { get; }
             public RenderTextureFormat Format { get; }
@@ -2002,7 +2027,6 @@ namespace Shared.Rendering.SilkD3D11
             public ComPtr<ID3D11Texture2D> StagingTexture;
             public ComPtr<ID3D11ShaderResourceView> ShaderResourceView;
             public ComPtr<ID3D11RenderTargetView> RenderTargetView;
-            public byte[] Data { get; }
 
             public void Dispose()
             {

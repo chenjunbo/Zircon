@@ -208,7 +208,10 @@ namespace Client.Scenes.Views
         /// P8-5: with HD art on (and a window big enough for it, see MirLibrary.GetUseHd) the world is drawn at twice its
         /// logical size, so the 2x HD art keeps its detail when the map texture is stretched to the window. Any theme.
         /// </summary>
-        protected override int TextureScale => WorldHdInstalled && MirLibrary.GetUseHd() ? 2 : 1;
+        protected override int TextureScale => WorldTextureScale;
+
+        /// <summary>The map's and the floor's texels per logical pixel: 2 while the world's HD art is shown, else 1.</summary>
+        public static int WorldTextureScale => WorldHdInstalled && MirLibrary.GetUseHd() ? 2 : 1;
 
         protected override void OnClearTexture()
         {
@@ -230,7 +233,8 @@ namespace Client.Scenes.Views
             {
                 RenderTexture floorTexture = FLayer.ControlTexture;
                 Rectangle floorSource = new Rectangle(0, 0, FLayer.TextureSize.Width, FLayer.TextureSize.Height);
-                RectangleF floorDestination = new RectangleF(0F, 0F, FLayer.TextureSize.Width, FLayer.TextureSize.Height);
+                // Logical size: the floor texture may hold 2x texels (HD), and the map's world scale maps it like any draw.
+                RectangleF floorDestination = new RectangleF(0F, 0F, FLayer.DisplayArea.Width, FLayer.DisplayArea.Height);
                 RenderingPipelineManager.DrawTexture(floorTexture, floorSource, floorDestination, Color.White);
             }
 
@@ -479,7 +483,7 @@ namespace Client.Scenes.Views
             try
             {
                 // Preserve wing screen blending as well as the body's rear-layer occlusion.
-                RenderingPipelineManager.DrawOccludedComposite(TextureSize,
+                RenderingPipelineManager.DrawOccludedComposite(DisplayArea.Size, // logical: scaled to the 2x world inside
                     () => User.DrawPlayer(false, false), DrawPlayerOccluders, 0.65F);
             }
             finally
@@ -1748,10 +1752,20 @@ namespace Client.Scenes.Views
                     CreateTexture();
             }
 
+            /// <summary>P8-5: the floor is drawn at the map's scale too, so HD floor tiles keep their detail.</summary>
+            protected override int TextureScale => WorldTextureScale;
+
             protected override void OnClearTexture()
             {
                 base.OnClearTexture();
 
+                int scale = TextureSize.Width > DisplayArea.Width ? TextureSize.Width / Math.Max(1, DisplayArea.Width) : 1;
+                using (RenderingPipelineManager.PushWorldScale(RenderingPipelineManager.GetCurrentSurface(), scale))
+                    DrawTiles();
+            }
+
+            private void DrawTiles()
+            {
                 int minX = Math.Max(0, User.CurrentLocation.X - OffSetX - 4), maxX = Math.Min(GameScene.Game.MapControl.Width - 1, User.CurrentLocation.X + OffSetX + 4);
                 int minY = Math.Max(0, User.CurrentLocation.Y - OffSetY - 4), maxY = Math.Min(GameScene.Game.MapControl.Height - 1, User.CurrentLocation.Y + OffSetY + 4);
 

@@ -128,6 +128,19 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 byte[] D3DFrame(Action draw) { byte[] got = null; R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); draw(); got = ReadBackBuffer().Pixels; }); return got; }
                 foreach (var (ok, message) in HdWorld.Check(hdDir, D3DFrame, size.Width)) Check(ok, $"{pipeline}: " + message);
                 foreach (var (ok, message) in HdBudget.Check(hdDir, D3DFrame)) Check(ok, $"{pipeline}: " + message);
+                // P8-5: D3D11 keeps a texture's CPU copy only during a lock (every picture kept one for life: 2x memory).
+                {
+                    RenderTexture t = R.CreateTexture(new Size(4, 4), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed);
+                    using (TextureLock w = R.LockTexture(t, TextureLockMode.Discard))
+                        for (int i = 0; i < 64; i++) Marshal.WriteByte(w.DataPointer + i, (byte)(i * 3));
+                    bool kept = (bool)t.NativeHandle.GetType().GetProperty("HasData").GetValue(t.NativeHandle);
+                    bool same = true;
+                    using (TextureLock r = R.LockTexture(t, TextureLockMode.ReadOnly))
+                        for (int i = 0; i < 64; i++) same &= Marshal.ReadByte(r.DataPointer + i) == (byte)(i * 3);
+                    bool keptAfterRead = (bool)t.NativeHandle.GetType().GetProperty("HasData").GetValue(t.NativeHandle);
+                    R.ReleaseTexture(t);
+                    Check(!kept && !keptAfterRead && same, $"{pipeline}: a texture keeps no CPU copy after a lock, and reading it back gives what was written (copy kept {kept}/{keptAfterRead}, same {same})");
+                }
                 try { System.IO.Directory.Delete(hdDir, true); } catch (System.IO.IOException) { }
             }
         }
@@ -687,6 +700,26 @@ static class HdWorld
                 R.SetSurface(screen);
                 R.DrawTexture(worldTarget.Texture, new Rectangle(0, 0, 200, 200), new RectangleF(0, 0, 200, 200), Color.White);
             });
+            // A line (fishing line) and the see-through player behind tiles (OccludedComposite) in the 2x world.
+            byte[] more = frame(() =>
+            {
+                RenderSurface screen = R.GetCurrentSurface();
+                R.SetSurface(worldTarget.Surface);
+                R.Clear(RenderClearFlags.Target, Color.Black, 0, 0);
+                using (R.PushWorldScale(worldTarget.Surface, 2))
+                {
+                    R.DrawLine(new[] { new LinePoint(10, 60), new LinePoint(30, 60) }, Color.Red);
+                    R.FlushLines();
+                    R.DrawOccludedComposite(new Size(100, 100),
+                        () => world.Draw(0, 60, 10, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image),
+                        () => world.Draw(0, 60, 10, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image), 1F); // a tile over the whole player
+                }
+                R.SetSurface(screen);
+                R.DrawTexture(worldTarget.Texture, new Rectangle(0, 0, 200, 200), new RectangleF(0, 0, 200, 200), Color.White);
+            });
+            bool lineAt2x = Is(more, 40, 120, 255, 0, 0) && Is(more, 25, 120, 255, 0, 0) && !Is(more, 15, 60, 255, 0, 0);
+            bool ghostColumns = true;
+            for (int x = 120; x < 136; x++) ghostColumns &= Is(more, x, 26, 0, (x - 120) / 4 % 2 == 0 ? 255 : 0, (x - 120) / 4 % 2 == 0 ? 0 : 255);
             bool columns = true, scratchColumns = true;
             for (int x = 20; x < 36; x++) columns &= Is(shot, x, 26, 0, (x - 20) / 4 % 2 == 0 ? 255 : 0, (x - 20) / 4 % 2 == 0 ? 0 : 255);
             for (int x = 80; x < 96; x++) scratchColumns &= Is(shot, x, 26, 0, (x - 80) / 4 % 2 == 0 ? 255 : 0, (x - 80) / 4 % 2 == 0 ? 0 : 255);
@@ -696,6 +729,8 @@ static class HdWorld
                     $"HD world: the map texture at 2x keeps each texel of the 2x art (texels 20-35 in 4-wide columns: {Px(shot, 23, 26)} / {Px(shot, 24, 26)}, past it {Px(shot, 37, 26)})"),
                 (scratchColumns && Is(shot, 97, 26, 0, 0, 0) && scratchScaleAfter == 1 && R.WorldScale == 1,
                     $"HD world: a player built on the scratch surface keeps the texels too ({Px(shot, 83, 26)} / {Px(shot, 84, 26)}), and the scratch is back to 1x afterwards ({scratchScaleAfter})"),
+                (lineAt2x, $"HD world: a line into the 2x map lands at 2x its points (at 40,120: {Px(more, 40, 120)}; not at its logical 15,60: {Px(more, 15, 60)})"),
+                (ghostColumns && Is(more, 137, 26, 0, 0, 0), $"HD world: the see-through player behind tiles is composited at 2x too ({Px(more, 123, 26)} / {Px(more, 124, 26)})"),
             };
         }
         finally

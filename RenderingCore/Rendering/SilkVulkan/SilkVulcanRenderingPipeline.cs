@@ -1241,9 +1241,10 @@ namespace Shared.Rendering.SilkVulkan
                         return;
                     case SpriteShaderEffectKind.Outline:
                         OutlineEffectSettings outline = effect.Value.Outline;
-                        float thickness = Math.Max(0.5F, outline.Thickness);
+                        // P8-5: thickness is logical pixels; HD textures and the 2x world change texels and quad units.
+                        (float thickness, float geometry) = RenderingPipelineManager.OutlineThickness(Math.Max(0.5F, outline.Thickness), resource, !transform.IsIdentity);
                         RectangleF outlineDestination = destinationRectangle;
-                        outlineDestination.Inflate(thickness, thickness);
+                        outlineDestination.Inflate(geometry, geometry);
 
                         Vector2 op0 = Vector2.Transform(new Vector2(outlineDestination.Left, outlineDestination.Top), transform);
                         Vector2 op1 = Vector2.Transform(new Vector2(outlineDestination.Right, outlineDestination.Top), transform);
@@ -3011,7 +3012,8 @@ namespace Shared.Rendering.SilkVulkan
 
         private void BindTexture(SilkVulkanTextureResource resource, bool forcePointSampling = false)
         {
-            DescriptorSet set = GetAppliedTextureFilter(forcePointSampling) == TextureFilterMode.Linear || (!forcePointSampling && RenderingPipelineManager.HasTexelScale(resource))
+            // An explicit None filter (the skewed player shadow) wins over an HD texture's smooth shrinking.
+            DescriptorSet set = GetAppliedTextureFilter(forcePointSampling) == TextureFilterMode.Linear || (!forcePointSampling && _textureFilter != TextureFilterMode.None && RenderingPipelineManager.HasTexelScale(resource))
                 ? resource.LinearDescriptorSet
                 : resource.DescriptorSet;
             if (_boundDescriptorSet.Handle == set.Handle)
