@@ -1,4 +1,4 @@
-using Client.Controls;
+﻿using Client.Controls;
 using Client.Envir;
 using Client.Models;
 using Client.UserModels;
@@ -21,18 +21,36 @@ namespace Client.Scenes.Views
         public override bool CustomSize => false;
         public override bool AutomaticVisibility => false;
 
-        private const int Width = 480, Height = 400;
+        private const int Width = 540, Height = 400;
 
         private readonly DXTabControl Tabs;
-        private readonly DXTab CommonTab, DisplayTab, ProtectTab, ItemsTab, ClassTab, ChatTab, CommandTab;
+        private readonly DXTab CommonTab, DisplayTab, ProtectTab, ItemsTab, ClassTab, HuntTab, ChatTab, CommandTab;
+        /// <summary>P6-10: the auto-hunt page (the same panel as the auto-hunt window).</summary>
+        public AutoHuntPanel HuntPanel { get; private set; }
+        public DXTabControl TabControl => Tabs;
+        public DXTab HuntPage => HuntTab;
+        public DXTab ChatPage => ChatTab;
+        public DXTab DisplayPage => DisplayTab;
+        public DXLabel DisplayOffText => DisplayOffLabel;
+        public DXLabel NotesHeadingText => NotesHeading;
+        public DXCheckBox LogSwitch => LogBox;
+        public DXButton LogToggle => LogButton;
+        public DXLabel StatsText => StatsLabel;
+        public DXTab ClassPage => ClassTab;
+        public DXLabel ClassOffText => ClassOffLabel;
+        public DXTab[] Pages => new[] { CommonTab, DisplayTab, ProtectTab, ItemsTab, ClassTab, HuntTab, ChatTab, CommandTab };
         private DXTextBox NotesBox;
+        private DXLabel NotesHeading;
+        private DXButton LogButton;
+        private DXCheckBox LogBox;
+        public bool ShowingLog { get; private set; }
         private DXButton LeaveGuildButton;
         private DateTime LeaveGuildArmed;
         private DXCheckBox BookBox, DeathBox;
         private DXNumberBox DeathSecondsBox;
         private DXLabel ItemsOffLabel;
         private readonly List<(DXCheckBox Box, Func<bool> Get)> GameBoxes = new();
-        private DXComboBox WeatherBox;
+        private DXComboBox WeatherBox, MiddleBox;
         private DXLabel DisplayOffLabel;
         private DXCheckBox SoundBox, ReplyBox, ShoutBox;
         private DXTextBox ReplyTextBox, ShoutTextBox;
@@ -46,6 +64,10 @@ namespace Client.Scenes.Views
         private DXCheckBox AmuletBox, PoisonBox, AlternateBox, PetBuffBox, LowHpBox;
         private DXComboBox TimedBox;
         private DXNumberBox TimedSecondsBox;
+        private DXComboBox PracticeBox;
+        private DXNumberBox PracticeSecondsBox;
+        private DXLabel PracticeLevelLabel;
+        private string PracticeListKey;
         private DXLabel ProtectOffLabel;
         private DXNumberBox TownBox, RandomBox;
         private DXLabel CommonOffLabel;
@@ -77,6 +99,8 @@ namespace Client.Scenes.Views
             BuildItems();
             ClassTab = NewTab(Assist.Text("职业", "Class"));
             BuildClass();
+            HuntTab = NewTab(Assist.Text("挂机", "Auto-hunt"));
+            HuntPanel = new AutoHuntPanel { Parent = HuntTab, Location = new Point(4, 4) };
             ChatTab = NewTab(Assist.Text("聊天统计", "Chat & stats"));
             BuildChat();
             CommandTab = NewTab(Assist.Text("命令便签", "Commands"));
@@ -157,6 +181,10 @@ namespace Client.Scenes.Views
             y += 22;
             GameOption(tab, left, y, Assist.Text("NPC 名显示", "NPC names"), () => Config.ShowNPCNames, v => Config.ShowNPCNames = v);
             GameOption(tab, right, y, Assist.Text("天气效果", "Weather"), () => Config.DrawWeather, v => { Config.DrawWeather = v; RefreshWeather(); });
+            y += 22;
+            // P6-13: the game's auto run (its own key) and the monster info box.
+            GameOption(tab, left, y, Assist.Text("跑不停（自动跑）", "Auto run"), () => GameScene.Game?.AutoRun ?? false, v => { if (GameScene.Game != null) GameScene.Game.AutoRun = v; });
+            GameOption(tab, right, y, Assist.Text("怪物信息框", "Monster info box"), () => Config.MonsterBoxVisible, v => Config.MonsterBoxVisible = v);
             y += 30;
 
             Heading(tab, Assist.Text("大补帖", "Assist"), y);
@@ -182,6 +210,19 @@ namespace Client.Scenes.Views
                 if (Updating || WeatherBox.SelectedItem is not int value || Assist.Settings.WeatherChoice == value) return;
                 Assist.Set(s => s.WeatherChoice = value);
                 RefreshWeather();
+            };
+            y += 26;
+            // P6-13 鼠标中键
+            Text(tab, Assist.Text("鼠标中键（在地图上按）", "Middle mouse button (on the map)"), left, y + 1);
+            MiddleBox = new DXComboBox { Parent = tab, Location = new Point(left + 170, y), Size = new Size(160, DXComboBox.DefaultNormalHeight) };
+            new DXListBoxItem { Parent = MiddleBox.ListBox, Label = { Text = Assist.Text("不用", "Nothing") }, Item = 0 };
+            new DXListBoxItem { Parent = MiddleBox.ListBox, Label = { Text = Assist.Text("上马 / 下马", "Mount / dismount") }, Item = Assist.MiddleMount };
+            for (int key = 1; key <= Assist.MiddleSpellKeys; key++)
+                new DXListBoxItem { Parent = MiddleBox.ListBox, Label = { Text = Assist.Text($"放技能键 {key} 的技能", $"Cast spell key {key}") }, Item = key };
+            MiddleBox.SelectedItemChanged += (o, e) =>
+            {
+                if (Updating || MiddleBox.SelectedItem is not int value || Assist.Settings.MiddleMouse == value) return;
+                Assist.Set(s => s.MiddleMouse = value);
             };
             y += 30;
             Text(tab, Assist.Text("天气要「效果」和「粒子」都开着才画（画面与按键设置）。", "Weather needs effects and particles on (settings window)."), left, y, Color.Gray);
@@ -371,7 +412,29 @@ namespace Client.Scenes.Views
                 Assist.Set(s => s.TimedSeconds = (int)TimedSecondsBox.Value);
             };
             y += 26;
-            Text(tab, Assist.Text("像自己按键一样放（法力、冷却等照旧）；buff 等你停手再放；", "Cast as their keys would; buffs wait until you stop;"), left, y, Color.Gray);
+            // P6-11 自动练技能
+            Text(tab, Assist.Text("练技能", "Practise"), left, y + 1, Color.Goldenrod);
+            PracticeBox = new DXComboBox { Parent = tab, Location = new Point(left + 56, y), Size = new Size(144, DXComboBox.DefaultNormalHeight) };
+            PracticeBox.SelectedItemChanged += (o, e) =>
+            {
+                if (Updating) return;
+                MagicType type = PracticeBox.SelectedItem is MagicType m ? m : MagicType.None;
+                if (Assist.Settings.PracticeSkill != type) Assist.Set(s => s.PracticeSkill = type);
+            };
+            Text(tab, Assist.Text("每隔（秒）", "every (s)"), left + 215, y + 1);
+            PracticeSecondsBox = new DXNumberBox
+            {
+                Parent = tab, Location = new Point(left + 290, y), Size = new Size(80, 20),
+                ValueTextBox = { Size = new Size(40, 18) }, MaxValue = 3600, MinValue = 1, UpButton = { Location = new Point(63, 1) },
+            };
+            PracticeSecondsBox.ValueTextBox.ValueChanged += (o, e) =>
+            {
+                if (Updating || Assist.Settings.PracticeSeconds == (int)PracticeSecondsBox.Value) return;
+                Assist.Set(s => s.PracticeSeconds = (int)PracticeSecondsBox.Value);
+            };
+            PracticeLevelLabel = Text(tab, "", left + 380, y + 1, Color.LightGreen);
+            y += 24;
+            Text(tab, Assist.Text("像自己按键一样放（法力、冷却等照旧）；buff 等你停手再放；练到 3 级自动停；", "Cast as their keys would; buffs wait until you stop; practice stops at level 3;"), left, y, Color.Gray);
             y += 16;
             Text(tab, Assist.Text("打怪的技能要选中身边的怪；定时技能只能选对自己放的。", "fight skills need a selected monster next to you."), left, y, Color.Gray);
             y += 24;
@@ -442,8 +505,8 @@ namespace Client.Scenes.Views
             TimeSpan time = Assist.StatsSince == DateTime.MinValue ? TimeSpan.Zero : CEnvir.Now - Assist.StatsSince;
             double minutes = Math.Max(1, time.TotalMinutes);
             StatsLabel.Text = Assist.Text(
-                $"{(int)time.TotalHours} 小时 {time.Minutes} 分 | 经验（含道具、任务） {Assist.StatsExperience:#,##0}（每分钟 {Assist.StatsExperience / minutes:#,##0}）\n金币增加 {Assist.StatsGold:#,##0}（每分钟 {Assist.StatsGold / minutes:#,##0}，含交易、邮件、卖出）",
-                $"{(int)time.TotalHours} h {time.Minutes} min | XP {Assist.StatsExperience:#,##0} ({Assist.StatsExperience / minutes:#,##0}/min)\nGold gained {Assist.StatsGold:#,##0} ({Assist.StatsGold / minutes:#,##0}/min, trades, mail and sales included)");
+                $"{(int)time.TotalHours} 小时 {time.Minutes} 分 | 经验（含道具、任务） {Assist.StatsExperience:#,##0}（每分钟 {Assist.StatsExperience / minutes:#,##0}）\n金币增加 {Assist.StatsGold:#,##0}（每分钟 {Assist.StatsGold / minutes:#,##0}，含交易、邮件、卖出）\n杀怪 {Assist.StatsKills:#,##0}（每分钟 {Assist.StatsKills / minutes:#,##0}，组队分到经验的也算） | 赏金 {Assist.StatsHuntGold:#,##0}（每分钟 {Assist.StatsHuntGold / minutes:#,##0}）",
+                $"{(int)time.TotalHours} h {time.Minutes} min | XP {Assist.StatsExperience:#,##0} ({Assist.StatsExperience / minutes:#,##0}/min)\nGold gained {Assist.StatsGold:#,##0} ({Assist.StatsGold / minutes:#,##0}/min, trades, mail and sales included)\nKills {Assist.StatsKills:#,##0} ({Assist.StatsKills / minutes:#,##0}/min, group kills included) | Hunt gold {Assist.StatsHuntGold:#,##0} ({Assist.StatsHuntGold / minutes:#,##0}/min)");
         }
 
         /// <summary>⑨ The server's own player commands, one click each (the server answers in the chat box), and a notepad.</summary>
@@ -510,7 +573,19 @@ namespace Client.Scenes.Views
             }
             y += 32;
 
-            Heading(tab, Assist.Text("便签（只存在这台电脑上，每个角色一份）", "Notes (kept on this computer, one per character)"), y);
+            NotesHeading = Heading(tab, Assist.Text("便签（只存在这台电脑上，每个角色一份）", "Notes (kept on this computer, one per character)"), y);
+            // P6-13: the same box shows the system message log (read-only) at the click of a button.
+            LogButton = new DXButton
+            {
+                Parent = tab, Label = { Text = Assist.Text("系统消息记录", "System messages") }, ButtonType = ButtonType.SmallButton,
+                Size = new Size(96, SmallButtonHeight), Location = new Point(tab.Size.Width - left - 96, y - 2),
+                Hint = Assist.Text("系统提示、公告最近 300 条；全部记录在游戏目录的 System Logs.txt", "The last 300 system messages; all of them in System Logs.txt in the game folder"),
+            };
+            LogButton.MouseClick += (o, e) => ShowLog(!ShowingLog);
+            LogBox = new DXCheckBox { Parent = tab, Location = new Point(tab.Size.Width - left - 96 - 110, y), Hint = Assist.Text("关掉后不再记新的系统消息", "Off: new system messages are not kept") };
+            DXLabel logLabel = new DXLabel { Parent = tab, Outline = true, OutlineColour = Color.Black, ForeColour = Color.White, Text = Assist.Text("记录系统消息", "Keep them"), Location = new Point(LogBox.Location.X + 17, y), Hint = LogBox.Hint };
+            logLabel.MouseClick += (o, e) => LogBox.Checked = !LogBox.Checked;
+            LogBox.CheckedChanged += (o, e) => { if (!Updating) Assist.Set(s => s.LogSystem = LogBox.Checked); };
             y += 20;
             NotesBox = new DXTextBox
             {
@@ -518,7 +593,23 @@ namespace Client.Scenes.Views
                 TextBox = { Multiline = true, AcceptsReturn = true },
                 Location = new Point(left, y), Size = new Size(tab.Size.Width - 2 * left, tab.Size.Height - y - 12), MaxLength = 2000,
             };
-            NotesBox.InputTextChanged += (o, e) => { if (!Updating) Assist.SetQuietly(s => s.Notes = NotesBox.TextBox.Text, shoutText: false); };
+            NotesBox.InputTextChanged += (o, e) => { if (!Updating && !ShowingLog) Assist.SetQuietly(s => s.Notes = NotesBox.TextBox.Text, shoutText: false); };
+        }
+
+        /// <summary>P6-13: the notes box shows either the notes (editable) or the system message log (read-only, newest first).</summary>
+        public void ShowLog(bool log)
+        {
+            ShowingLog = log;
+            Updating = true;
+            try
+            {
+                NotesBox.ReadOnly = log;
+                NotesBox.TextBox.Text = log ? Assist.SystemLogText() : Assist.Settings.Notes ?? "";
+            }
+            finally { Updating = false; }
+            LogButton.Label.Text = log ? Assist.Text("回到便签", "Back to notes") : Assist.Text("系统消息记录", "System messages");
+            NotesHeading.Text = log ? Assist.Text("系统消息记录（最近 300 条，新的在上面，只读）", "System messages (last 300, newest first, read-only)")
+                                    : Assist.Text("便签（只存在这台电脑上，每个角色一份）", "Notes (kept on this computer, one per character)");
         }
 
         private static void Send(string command)
@@ -655,6 +746,22 @@ namespace Client.Scenes.Views
             if (!Equals(TimedBox.SelectedItem, Assist.Settings.TimedSkill)) TimedBox.ListBox.SelectItem(Assist.Settings.TimedSkill);
             TimedSecondsBox.Value = Math.Clamp(Assist.Settings.TimedSeconds, 1, 3600);
 
+            var practice = MapObject.User?.Magics?.Values.Where(m => m?.Info != null && !Assist.NotPractised.Contains(m.Info.Magic) && m.Info.School != MagicSchool.Horse)
+                               .OrderBy(m => m.Info.Name).ToList() ?? new List<ClientUserMagic>();
+            string practiceKey = string.Join(",", practice.Select(m => m.Info.Magic));
+            if (practiceKey != PracticeListKey)
+            {
+                PracticeListKey = practiceKey;
+                foreach (DXControl item in PracticeBox.ListBox.Controls.ToList()) if (item is DXListBoxItem) item.Dispose();
+                new DXListBoxItem { Parent = PracticeBox.ListBox, Label = { Text = Assist.Text("不练", "Off") }, Item = MagicType.None };
+                foreach (var magic in practice)
+                    new DXListBoxItem { Parent = PracticeBox.ListBox, Label = { Text = magic.Info.Name }, Item = magic.Info.Magic };
+            }
+            if (!Equals(PracticeBox.SelectedItem, Assist.Settings.PracticeSkill)) PracticeBox.ListBox.SelectItem(Assist.Settings.PracticeSkill);
+            PracticeSecondsBox.Value = Math.Clamp(Assist.Settings.PracticeSeconds, 1, 3600);
+            var practised = practice.FirstOrDefault(m => m.Info.Magic == Assist.Settings.PracticeSkill);
+            PracticeLevelLabel.Text = practised == null ? "" : Assist.Text($"{practised.Level} 级", $"level {practised.Level}");
+
             AmuletBox.Checked = Assist.Settings.AutoAmulet;
             PoisonBox.Checked = Assist.Settings.AutoPoison;
             AlternateBox.Checked = Assist.Settings.PoisonAlternate;
@@ -663,7 +770,7 @@ namespace Client.Scenes.Views
             DodgeBox.Checked = Assist.Settings.Dodge;
             DodgeBox.ReadOnly = !allowed;
             AmuletBox.ReadOnly = PoisonBox.ReadOnly = AlternateBox.ReadOnly = PetBuffBox.ReadOnly = LowHpBox.ReadOnly = !allowed;
-            TimedBox.Enabled = TimedSecondsBox.Enabled = allowed;
+            TimedBox.Enabled = TimedSecondsBox.Enabled = PracticeBox.Enabled = PracticeSecondsBox.Enabled = allowed;
             ClassOffLabel.Visible = !allowed;
         }
 
@@ -682,7 +789,7 @@ namespace Client.Scenes.Views
         /// <summary>Shows the saved settings and what the server allows.</summary>
         private void Refresh()
         {
-            if (IsDisposed) return;
+            if (IsDisposed || GameScene.Game == null) return; // also built outside a game (layout checks)
             Updating = true;
             try
             {
@@ -714,8 +821,11 @@ namespace Client.Scenes.Views
                 ItemsOffLabel.Visible = !items;
                 if (!Equals(WeatherBox.SelectedItem, Assist.Settings.WeatherChoice)) WeatherBox.ListBox.SelectItem(Assist.Settings.WeatherChoice);
                 WeatherBox.Enabled = Assist.Rules.Display;
+                if (!Equals(MiddleBox.SelectedItem, Assist.Settings.MiddleMouse)) MiddleBox.ListBox.SelectItem(Assist.Settings.MiddleMouse);
+                MiddleBox.Enabled = Assist.Rules.Display;
                 DisplayOffLabel.Visible = !Assist.Rules.Display;
-                if (NotesBox.TextBox.Text != (Assist.Settings.Notes ?? "")) NotesBox.TextBox.Text = Assist.Settings.Notes ?? "";
+                if (!ShowingLog && NotesBox.TextBox.Text != (Assist.Settings.Notes ?? "")) NotesBox.TextBox.Text = Assist.Settings.Notes ?? "";
+                LogBox.Checked = Assist.Settings.LogSystem;
 
                 bool reply = Assist.Rules.AutoReply;
                 SoundBox.Checked = Assist.Settings.WhisperSound;

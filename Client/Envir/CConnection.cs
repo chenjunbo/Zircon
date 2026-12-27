@@ -182,6 +182,8 @@ namespace Client.Envir
             if (GameScene.Game == null) return;
             GameScene.Game.AutoHuntActive = p.Active;
             GameScene.Game.AutoHuntBox?.Update(p);
+            GameScene.Game.AssistBox?.HuntPanel?.Update(p); // P6-10
+            if (!string.IsNullOrEmpty(p.Message)) GameScene.Game.ReceiveChat(p.Message, MessageType.System);
         }
         public void Process(S.ZPickupFilter p)
         {
@@ -2044,6 +2046,8 @@ namespace Client.Envir
             GameScene.Game.ReceiveChat(CEnvir.Language.LevelIncreased, MessageType.System);
         }
 
+        public void Process(S.ZZZZZMonsterKilled p) => Assist.MonsterKilled(); // P6-12
+
         public void Process(S.GainedExperience p)
         {
             MapObject.User.Experience += p.Amount;
@@ -2290,6 +2294,7 @@ namespace Client.Envir
             var currency = GameScene.Game.User.Currencies.First(x => x.Info.Index == p.CurrencyIndex);
 
             if (currency.Info.Type == CurrencyType.Gold) Assist.GoldChanged(currency.Amount, p.Amount); // P6-4
+            if (currency.Info.Type == CurrencyType.HuntGold) Assist.HuntGoldChanged(currency.Amount, p.Amount); // P6-12
             currency.Amount = p.Amount;
 
             GameScene.Game.CurrencyChanged();

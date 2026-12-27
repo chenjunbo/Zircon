@@ -1578,6 +1578,21 @@ namespace Library.Network.ServerPackets
         public int StopHpPercent { get; set; }
         public Point Center { get; set; }
         public string Message { get; set; }
+        /// <summary>P6-10 (at the end, so older clients still read the packet).</summary>
+        public int CenterX { get; set; }
+        public int CenterY { get; set; }
+        public int NoExpSeconds { get; set; }
+        public bool KeepDistance { get; set; }
+        public bool Pickup { get; set; }
+        /// <summary>Hunting time is limited on this server; TimeLeft is the account's seconds left when this was sent.</summary>
+        public bool TimeLimited { get; set; }
+        public long TimeLeft { get; set; }
+    }
+    /// <summary>P6-12 大补帖统计: the player was credited with a monster kill (experience from it, alone or in a group).
+    /// Named to sort after every older packet.</summary>
+    public sealed class ZZZZZMonsterKilled : Packet
+    {
+        public int MonsterIndex { get; set; }
     }
     /// <summary>P6-1 大补帖: which assist groups the server allows (on entering the game and when the [Assist] settings change).
     /// Named to sort after every older packet.</summary>

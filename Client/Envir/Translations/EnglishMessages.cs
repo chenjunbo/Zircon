@@ -565,7 +565,7 @@ namespace Client.Envir.Translations
         public override string AutoHuntNotAllowed { get; set; } = "Auto-hunt is not enabled on this server.";
         public override string AutoHuntSkill { get; set; } = "Skill to cast:";
         public override string AutoHuntNoSkill { get; set; } = "(none: hit only)";
-        public override string AutoHuntRange { get; set; } = "Stay within cells of the start (0 = anywhere):";
+        public override string AutoHuntRange { get; set; } = "Stay within cells of the hunting spot (0 = anywhere):";
         public override string AutoHuntStopHp { get; set; } = "Stop when HP below % (0 = never):";
         public override string AutoHuntStart { get; set; } = "Start";
         public override string AutoHuntStop { get; set; } = "Stop";

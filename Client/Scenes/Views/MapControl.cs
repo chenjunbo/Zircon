@@ -1,4 +1,4 @@
-using Client.Controls;
+﻿using Client.Controls;
 using Client.Envir;
 using Client.Models;
 using Client.Models.Particles;
@@ -828,6 +828,9 @@ namespace Client.Scenes.Views
 
             if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right)
                 GameScene.Game.CancelAutoPath();
+
+            // P6-13 鼠标中键 (大补帖): mount, or a spell key.
+            if (e.Button == MouseButtons.Middle) { Assist.MiddleClick(); return; }
 
             MapButtons |= e.Button;
 

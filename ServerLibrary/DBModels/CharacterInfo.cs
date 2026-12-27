@@ -961,6 +961,76 @@ namespace Server.DBModels
         }
         private int _AutoHuntStopHp = 30;
 
+        /// <summary>P6-10: the centre of the hunting area (with AutoHuntCenterY); both 0: where auto-hunt starts.</summary>
+        public int AutoHuntCenterX
+        {
+            get { return _AutoHuntCenterX; }
+            set
+            {
+                if (_AutoHuntCenterX == value) return;
+                var oldValue = _AutoHuntCenterX;
+                _AutoHuntCenterX = value;
+                OnChanged(oldValue, value, "AutoHuntCenterX");
+            }
+        }
+        private int _AutoHuntCenterX;
+
+        /// <summary>P6-10: the centre of the hunting area (with AutoHuntCenterX); both 0: where auto-hunt starts.</summary>
+        public int AutoHuntCenterY
+        {
+            get { return _AutoHuntCenterY; }
+            set
+            {
+                if (_AutoHuntCenterY == value) return;
+                var oldValue = _AutoHuntCenterY;
+                _AutoHuntCenterY = value;
+                OnChanged(oldValue, value, "AutoHuntCenterY");
+            }
+        }
+        private int _AutoHuntCenterY;
+
+        /// <summary>P6-10: no experience for this many seconds moves the hunter elsewhere (random scroll, or another part of the area); 0: never.</summary>
+        public int AutoHuntNoExpSeconds
+        {
+            get { return _AutoHuntNoExpSeconds; }
+            set
+            {
+                if (_AutoHuntNoExpSeconds == value) return;
+                var oldValue = _AutoHuntNoExpSeconds;
+                _AutoHuntNoExpSeconds = value;
+                OnChanged(oldValue, value, "AutoHuntNoExpSeconds");
+            }
+        }
+        private int _AutoHuntNoExpSeconds;
+
+        /// <summary>P6-10: with a skill, step back from monsters next to the player and cast from a distance.</summary>
+        public bool AutoHuntKeepDistance
+        {
+            get { return _AutoHuntKeepDistance; }
+            set
+            {
+                if (_AutoHuntKeepDistance == value) return;
+                var oldValue = _AutoHuntKeepDistance;
+                _AutoHuntKeepDistance = value;
+                OnChanged(oldValue, value, "AutoHuntKeepDistance");
+            }
+        }
+        private bool _AutoHuntKeepDistance;
+
+        /// <summary>P6-10: pick up the items the pickup filter wants while hunting (walks to them).</summary>
+        public bool AutoHuntPickup
+        {
+            get { return _AutoHuntPickup; }
+            set
+            {
+                if (_AutoHuntPickup == value) return;
+                var oldValue = _AutoHuntPickup;
+                _AutoHuntPickup = value;
+                OnChanged(oldValue, value, "AutoHuntPickup");
+            }
+        }
+        private bool _AutoHuntPickup;
+
         public Dictionary<RequiredClass, int> CurrentRank = new();
         public Dictionary<RequiredClass, int> RankChange = new();
 

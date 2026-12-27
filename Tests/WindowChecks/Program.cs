@@ -696,6 +696,38 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         Check(fits, $"auto potion window: quick set buttons and the row mode boxes fit inside ({why})");
     }
 
+    // P6-10: the 大补帖 has an auto-hunt page; its eight tab buttons fit in the window and the hunt panel fits in its page,
+    // with each label clear of the number box on its row.
+    {
+        string why = "";
+        bool ok = false;
+        try
+        {
+            var panel = new Client.Scenes.Views.AutoHuntPanel();
+            var controls = panel.Parts.Where(c => c.IsVisible).ToList();
+            bool inside = controls.All(c => c.Location.X >= 0 && c.Location.Y >= 0 && c.Location.X + c.Size.Width <= panel.Size.Width && c.Location.Y + c.Size.Height <= panel.Size.Height);
+            var boxes = new Client.Controls.DXControl[] { panel.RangeBox, panel.StopHpBox, panel.NoExpBox };
+            var labels = controls.OfType<Client.Controls.DXLabel>().ToList();
+            bool clear = boxes.All(b => labels.Where(l => Math.Abs(l.Location.Y - b.Location.Y) <= 4).All(l => l.Location.X + l.Size.Width <= b.Location.X));
+            var bad = controls.Where(c => c.Location.X + c.Size.Width > panel.Size.Width || c.Location.Y + c.Size.Height > panel.Size.Height).Select(c => $"{c.GetType().Name} {c.Location}/{c.Size}");
+            var assist = new Client.Scenes.Views.AssistDialog();
+            var buttons = assist.Pages.Select(t => t.TabButton).ToList();
+            int tabsRight = buttons.Max(b => b.Location.X + b.Size.Width);
+            bool page = assist.HuntPanel.Location.X + assist.HuntPanel.Size.Width <= assist.HuntPage.Size.Width && assist.HuntPanel.Location.Y + assist.HuntPanel.Size.Height <= assist.HuntPage.Size.Height;
+            assist.StatsText.Text = "0 小时 5 分 | 经验（含道具、任务） 1,234,567（每分钟 246,913）\n金币增加 12,345（每分钟 2,469，含交易、邮件、卖出）\n杀怪 120（每分钟 24，组队分到经验的也算） | 赏金 30（每分钟 6）";
+            bool stats = assist.StatsText.Location.Y + assist.StatsText.Size.Height <= assist.ChatPage.Size.Height && assist.StatsText.Location.X + assist.StatsText.Size.Width <= assist.ChatPage.Size.Width;
+            bool classFits = assist.ClassOffText.Location.Y + assist.ClassOffText.Size.Height <= assist.ClassPage.Size.Height;
+            bool displayFits = assist.DisplayOffText.Location.Y + assist.DisplayOffText.Size.Height <= assist.DisplayPage.Size.Height;
+            bool logRow = assist.NotesHeadingText.Location.X + assist.NotesHeadingText.Size.Width <= assist.LogSwitch.Location.X
+                          && assist.LogToggle.Location.X + assist.LogToggle.Size.Width <= assist.Pages[7].Size.Width;
+            ok = inside && clear && page && stats && classFits && displayFits && logRow && buttons.Count == 8 && tabsRight <= assist.TabControl.Size.Width;
+            why = $"inside {inside} {string.Join("; ", bad)}, labels clear {clear}, panel in page {page} ({assist.HuntPage.Size}), {buttons.Count} tabs to {tabsRight} of {assist.TabControl.Size.Width}, three stats lines {assist.StatsText.Location}/{assist.StatsText.Size} fit {stats}, class page with practice fits {classFits} ({assist.ClassOffText.Location.Y}), display page {displayFits} ({assist.DisplayOffText.Location.Y}), notes row {logRow}";
+            try { assist.Dispose(); panel.Dispose(); } catch (NullReferenceException) { }
+        }
+        catch (Exception ex) { why = ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
+        Check(ok, $"assist window: the auto-hunt page, the practice row and three stats lines fit, and all eight tabs fit ({why})");
+    }
+
     // Combat words (Miss, Block, Critical) are English art; in Chinese they are drawn as Chinese text.
     {
         var before = Client.Envir.CEnvir.Language;

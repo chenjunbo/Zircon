@@ -3691,12 +3691,29 @@ async Task RunGameChecks(TestServer server)
             S.ZZAutoHunt? stoppedEarly = null;
             try { stoppedEarly = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromMilliseconds(10)); } catch (TimeoutException) { }
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MaxViewRange"] = 40 } });
+            S.ZZZZZMonsterKilled? kill = null;
+            try { kill = await bot.WaitAsync<S.ZZZZZMonsterKilled>(null, TimeSpan.FromSeconds(30)); } catch (TimeoutException) { }
+            Check(kill != null && kill.MonsterIndex > 0, $"a monster the bot kills is reported to it for the assist's kill counter (monster {kill?.MonsterIndex})");
             Check(swing != null && step != null, $"the server walks the character to a monster and attacks it ({(swing != null ? "attacked" : "no attack")}, {(step != null ? "moved" : "did not move")}{(stoppedEarly != null ? ", stopped: " + stoppedEarly.Message : "")})");
             if (stoppedEarly == null)
             {
                 bot.Send(new C.Move { Direction = MirDirection.Up, Distance = 1 });
                 var byHand = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
                 Check(!byHand.Active && byHand.Message.Contains("自己移动"), $"moving by hand stops auto-hunt ({byHand.Message})");
+
+                // P6-10: the new settings come back; a spot that cannot be reached falls back to where the bot is;
+                // no experience for a second moves the hunter on (no random scroll in the bag: another place in reach).
+                bot.Drain<S.ZZAutoHunt>();
+                bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50, CenterX = 1999, CenterY = 1999, NoExpSeconds = 1, KeepDistance = true, Pickup = true });
+                var spot = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+                Check(spot.Active && spot.CenterX == 1999 && spot.CenterY == 1999 && spot.NoExpSeconds == 1 && spot.KeepDistance && spot.Pickup && !spot.TimeLimited
+                      && spot.Message.Contains("走不到") && spot.Center.X < 1999,
+                      $"auto-hunt keeps the spot, no-experience seconds, ranged and pickup settings; an unreachable spot falls back to the bot's place ({spot.Message})");
+                S.Chat? moveOn = null;
+                try { moveOn = await bot.WaitAsync<S.Chat>(c => c.Text.Contains("没有经验"), TimeSpan.FromSeconds(20)); } catch (TimeoutException) { }
+                Check(moveOn != null, $"no experience for the set seconds: auto-hunt moves on ({moveOn?.Text ?? "no message in 20 s"})");
+                bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 50 });
+                await bot.WaitAsync<S.ZZAutoHunt>(h => !h.Active, TimeSpan.FromSeconds(5));
                 bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50 });
                 await bot.WaitAsync<S.ZZAutoHunt>(h => h.Active, TimeSpan.FromSeconds(5));
                 await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoHunt"] = false } });

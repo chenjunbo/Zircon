@@ -605,5 +605,36 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(order && values && limit, $"auto potions by missing amount: a row per potion, biggest first; 'missing 300' stays 300 missing when the maximum changes; a typed number becomes the amount ({order} {values} {limit})");
 }
 
+// P6-11 自动练技能: which spells can be practised, up to level 3, and the character level each training level needs.
+{
+    bool can = Client.Envir.Assist.CanPractise(Library.MagicType.FireBall, Library.MagicSchool.Fire, 0) && Client.Envir.Assist.PracticeNeedLevel(0, 7, 11, 16) == 7;
+    bool next = Client.Envir.Assist.CanPractise(Library.MagicType.FireBall, Library.MagicSchool.Fire, 2) && Client.Envir.Assist.PracticeNeedLevel(2, 7, 11, 16) == 16;
+    bool top = !Client.Envir.Assist.CanPractise(Library.MagicType.FireBall, Library.MagicSchool.Fire, 3);
+    bool passive = !Client.Envir.Assist.CanPractise(Library.MagicType.Swordsmanship, Library.MagicSchool.Passive, 0)
+                   && !Client.Envir.Assist.CanPractise(Library.MagicType.HalfMoon, Library.MagicSchool.Passive, 0)
+                   && !Client.Envir.Assist.CanPractise(Library.MagicType.FireBall, Library.MagicSchool.Horse, 0)
+                   && !Client.Envir.Assist.CanPractise((Library.ClientUserMagic)null);
+    Check(can && next && top && passive, $"practising skills: a spell trains until level 3, each level needs its character level, passive skills, switches and horse skills are left out ({can} {next} {top} {passive})");
+}
+
+// P6-13 系统消息记录: system lines, hints and announcements only, the last 300, newest first; switched off keeps nothing new.
+{
+    var A = Client.Envir.Assist.Settings;
+    bool keep = A.LogSystem;
+    var t = new DateTime(2026, 12, 28, 9, 30, 0);
+    for (int i = 1; i <= 305; i++) Client.Envir.Assist.RecordSystemMessage($"line {i}", Library.MessageType.System, t);
+    Client.Envir.Assist.RecordSystemMessage("whisper", Library.MessageType.WhisperIn, t);
+    Client.Envir.Assist.RecordSystemMessage("hint", Library.MessageType.Hint, t);
+    string text = Client.Envir.Assist.SystemLogText();
+    string[] lines = text.Split("\r\n");
+    bool kept = lines.Length == 300 && lines[0] == "[2026-12-28 09:30:00] hint" && lines[1].EndsWith("line 305") && lines[^1].EndsWith("line 7") && !text.Contains("whisper");
+    A.LogSystem = false;
+    Client.Envir.Assist.RecordSystemMessage("off", Library.MessageType.System, t);
+    bool off = !Client.Envir.Assist.SystemLogText().Contains("off");
+    A.LogSystem = keep;
+    while (Client.Envir.Assist.SystemLogFile.TryDequeue(out _)) { } // not written by this check
+    Check(kept && off, $"system message log: only system lines, hints and announcements, the last 300, newest first; off keeps nothing new ({kept} {off}, {lines.Length} lines)");
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

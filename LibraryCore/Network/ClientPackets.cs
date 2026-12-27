@@ -927,6 +927,12 @@ namespace Library.Network.ClientPackets
         public MagicType Skill { get; set; }
         public int Range { get; set; }
         public int StopHpPercent { get; set; }
+        /// <summary>P6-10 (at the end, so older clients still send a valid packet).</summary>
+        public int CenterX { get; set; }
+        public int CenterY { get; set; }
+        public int NoExpSeconds { get; set; }
+        public bool KeepDistance { get; set; }
+        public bool Pickup { get; set; }
     }
     /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
     public sealed class ZClientDataRequest : Packet

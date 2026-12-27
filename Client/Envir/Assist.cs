@@ -1,4 +1,4 @@
-using Client.Controls;
+﻿using Client.Controls;
 using Client.Models;
 using Client.Scenes;
 using Library;
@@ -46,6 +46,14 @@ namespace Client.Envir
         /// <summary>A spell cast every <see cref="TimedSeconds"/> as its key would (None = off).</summary>
         public MagicType TimedSkill { get; set; } = MagicType.None;
         public int TimedSeconds { get; set; } = 10;
+        /// <summary>P6-11 自动练技能: a learnt spell cast every <see cref="PracticeSeconds"/> as its key would, until it reaches
+        /// the highest level training gives (None = off).</summary>
+        public MagicType PracticeSkill { get; set; } = MagicType.None;
+        public int PracticeSeconds { get; set; } = 3;
+        /// <summary>P6-13 鼠标中键 on the map: 0 nothing, 1–12 cast the spell on that spell key, <see cref="Assist.MiddleMount"/> mount or dismount.</summary>
+        public int MiddleMouse { get; set; }
+        /// <summary>P6-13: keep system messages (in game and in System Logs.txt).</summary>
+        public bool LogSystem { get; set; } = true;
 
         // ⑤ 显示（第二轮）
         public bool HideExpMessages { get; set; }
@@ -151,6 +159,7 @@ namespace Client.Envir
             if (CEnvir.Now < NextCheck) return;
             NextCheck = CEnvir.Now.AddMilliseconds(250);
             if (Dirty && CEnvir.Now >= SaveAt) { Dirty = false; Save(); }
+            if (CEnvir.Now >= NextLogFlush) { NextLogFlush = CEnvir.Now.AddSeconds(5); FlushSystemLog(); }
             GroupOff();
             if (Settings.PauseAll) return; // ⑧ 一键暂停
             Protect();
@@ -258,8 +267,11 @@ namespace Client.Envir
         }
 
         /// <summary>Typing still waiting to be written goes to the file now (the window closes, the game ends).</summary>
+        private static DateTime NextLogFlush;
+
         public static void Flush()
         {
+            FlushSystemLog();
             if (!Dirty) return;
             Dirty = false;
             Save();
@@ -298,10 +310,64 @@ namespace Client.Envir
             CEnvir.Enqueue(new Library.Network.ClientPackets.Chat { Text = "!" + text, LinkedItemIndexes = new List<int>() });
         }
 
+        // P6-13 鼠标中键
+        public const int MiddleSpellKeys = 12, MiddleMount = 100;
+
+        /// <summary>What the middle button does on the map; true when it did something.</summary>
+        public static bool MiddleClick()
+        {
+            if (!Rules.Display || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return false;
+            int choice = Settings.MiddleMouse;
+            if (choice == MiddleMount) return GameScene.Game.ToggleMount();
+            if (choice < 1 || choice > MiddleSpellKeys) return false;
+            GameScene.Game.UseMagic((SpellKey)((int)SpellKey.Spell01 + choice - 1));
+            return true;
+        }
+
+        // P6-13 系统消息记录: system messages, hints and announcements, kept for the in-game view and written to System Logs.txt.
+        public const int SystemLogKeep = 300;
+        public static readonly LinkedList<string> SystemLog = new();
+        public static readonly System.Collections.Concurrent.ConcurrentQueue<string> SystemLogFile = new();
+        public static string SystemLogPath => Library.PathUtil.Native(@".\System Logs.txt");
+
+        /// <summary>Whether a chat line of this kind goes into the system message log.</summary>
+        public static bool IsSystemMessage(MessageType type) => type is MessageType.System or MessageType.Announcement or MessageType.Hint;
+
+        public static void RecordSystemMessage(string message, MessageType type, DateTime now)
+        {
+            if (!Settings.LogSystem || !IsSystemMessage(type) || string.IsNullOrWhiteSpace(message)) return;
+            string line = $"[{now:yyyy-MM-dd HH:mm:ss}] {message}";
+            lock (SystemLog)
+            {
+                SystemLog.AddLast(line);
+                while (SystemLog.Count > SystemLogKeep) SystemLog.RemoveFirst();
+            }
+            SystemLogFile.Enqueue(line);
+        }
+
+        /// <summary>The kept lines, newest first (the box opens at the top).</summary>
+        public static string SystemLogText()
+        {
+            lock (SystemLog) return string.Join("\r\n", SystemLog.Reverse());
+        }
+
+        /// <summary>Appends the queued lines to the file (called every few seconds and on exit).</summary>
+        public static void FlushSystemLog()
+        {
+            if (SystemLogFile.IsEmpty) return;
+            var lines = new List<string>();
+            while (SystemLogFile.TryDequeue(out string line)) lines.Add(line);
+            try { System.IO.File.AppendAllLines(SystemLogPath, lines); }
+            catch (Exception ex) { ClientLog.Write($"System message log not written ({ex.Message})"); }
+        }
+
         // ④ Hunting counters since the start or the last reset (this session only)
         public static DateTime StatsSince { get; private set; } = DateTime.MinValue;
         public static long StatsExperience { get; private set; }
         public static long StatsGold { get; private set; }
+        /// <summary>P6-12: monsters the server credited to the player, and hunt gold (赏金) gained.</summary>
+        public static long StatsKills { get; private set; }
+        public static long StatsHuntGold { get; private set; }
 
         private static bool StatsStarted;
 
@@ -311,6 +377,20 @@ namespace Client.Envir
             StatsSince = CEnvir.Now;
             StatsExperience = 0;
             StatsGold = 0;
+            StatsKills = 0;
+            StatsHuntGold = 0;
+        }
+
+        public static void MonsterKilled()
+        {
+            if (!StatsStarted) ResetStats();
+            StatsKills++;
+        }
+
+        public static void HuntGoldChanged(long before, long after)
+        {
+            if (!StatsStarted) ResetStats();
+            if (after > before) StatsHuntGold += after - before;
         }
 
         public static void GainedExperience(decimal amount)
@@ -366,14 +446,34 @@ namespace Client.Envir
                 MagicType.StrengthOfFaith, MagicType.Evasion, MagicType.RagingWind, MagicType.Invisibility, MagicType.Concentration,
                 MagicType.DarkConversion };
 
-        private static DateTime NextSkill, NextTimed, NextSwap;
+        private static DateTime NextSkill, NextTimed, NextSwap, NextPractice;
+        private static MagicType PracticeDoneTold = MagicType.None;
+
+        /// <summary>P6-11: the highest level a spell reaches by use (books and items give the levels above).</summary>
+        public const int PracticeMaxLevel = 3;
+
+        /// <summary>P6-11: spells that cannot be practised by casting: passive ones and switches.</summary>
+        public static readonly HashSet<MagicType> NotPractised = new()
+        {
+            MagicType.Swordsmanship, MagicType.SpiritSword, MagicType.VineTreeDance, MagicType.WillowDance,
+            MagicType.Thrusting, MagicType.HalfMoon, MagicType.DestructiveSurge, MagicType.FlameSplash,
+        };
+
+        /// <summary>P6-11: the character level the spell's next training level needs (as the server's LevelMagic).</summary>
+        public static int PracticeNeedLevel(ClientUserMagic magic) => PracticeNeedLevel(magic.Level, magic.Info.NeedLevel1, magic.Info.NeedLevel2, magic.Info.NeedLevel3);
+        public static int PracticeNeedLevel(int level, int need1, int need2, int need3) => level switch { 0 => need1, 1 => need2, _ => need3 };
+
+        /// <summary>P6-11: whether this learnt spell can still be practised.</summary>
+        public static bool CanPractise(ClientUserMagic magic) => magic?.Info != null && CanPractise(magic.Info.Magic, magic.Info.School, magic.Level);
+        public static bool CanPractise(MagicType type, MagicSchool school, int level) =>
+            !NotPractised.Contains(type) && school != MagicSchool.Horse && level < PracticeMaxLevel;
         private static readonly Dictionary<MagicType, DateTime> SkillWait = new();
         private static int LastPoisonShape = -1, LastAmuletShape = 0;
 
         /// <summary>Waits start over (another character, or the settings changed).</summary>
         private static void ResetWaits()
         {
-            NextSkill = NextTimed = NextSwap = NextToggle = NextPoisonSwap = DateTime.MinValue;
+            NextSkill = NextTimed = NextSwap = NextToggle = NextPoisonSwap = NextPractice = DateTime.MinValue;
             SkillWait.Clear();
             PetSeen.Clear();
             PetWait.Clear();
@@ -507,6 +607,40 @@ namespace Client.Envir
                 if (magic == null || !CanCast(Settings.TimedSkill) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) return;
                 GameScene.Game.CastMagic(magic);
                 NextTimed = CEnvir.Now.AddSeconds(Math.Clamp(Settings.TimedSeconds, 1, 3600));
+                NextSkill = CEnvir.Now.AddMilliseconds(500);
+                return;
+            }
+
+            // P6-11 自动练技能
+            if (Settings.PracticeSkill != MagicType.None && CEnvir.Now >= NextPractice)
+            {
+                ClientUserMagic magic = Known(Settings.PracticeSkill);
+                if (magic == null) return;
+                if (!CanPractise(magic))
+                {
+                    if (PracticeDoneTold != Settings.PracticeSkill && magic.Level >= PracticeMaxLevel)
+                    {
+                        PracticeDoneTold = Settings.PracticeSkill;
+                        GameScene.Game.ReceiveChat(Text($"{magic.Info.Name} 已经练到 {PracticeMaxLevel} 级（再往上要技能书），自动练技能停了。",
+                            $"{magic.Info.Name} is at level {PracticeMaxLevel} (books give the rest); practice stopped."), MessageType.System);
+                    }
+                    return;
+                }
+                int need = PracticeNeedLevel(magic);
+                if (user.Level < need)
+                {
+                    if (PracticeDoneTold != Settings.PracticeSkill)
+                    {
+                        PracticeDoneTold = Settings.PracticeSkill;
+                        GameScene.Game.ReceiveChat(Text($"{magic.Info.Name} 要角色 {need} 级才能继续练，自动练技能先停着。",
+                            $"{magic.Info.Name} needs character level {need} to train further; practice waits."), MessageType.System);
+                    }
+                    return;
+                }
+                PracticeDoneTold = MagicType.None;
+                if (!CanCast(Settings.PracticeSkill) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) return;
+                GameScene.Game.CastMagic(magic);
+                NextPractice = CEnvir.Now.AddSeconds(Math.Clamp(Settings.PracticeSeconds, 1, 3600));
                 NextSkill = CEnvir.Now.AddMilliseconds(500);
             }
         }
@@ -783,7 +917,7 @@ namespace Client.Envir
         public static void Set(Action<AssistSettings> change)
         {
             change(Settings);
-            NextTimed = DateTime.MinValue; // a shorter interval takes effect at once
+            NextTimed = NextPractice = DateTime.MinValue; // a shorter interval takes effect at once
             PushShout();
             Dirty = false;
             Save();

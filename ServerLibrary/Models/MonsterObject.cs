@@ -2885,6 +2885,7 @@ namespace Server.Models
                     EXPOwner.GainExperience(exp, PlayerTagged, Level);
 
                     EXPOwner.LogMilestone(MilestoneType.MonsterKill, 1, monster: MonsterInfo);
+                    EXPOwner.Enqueue(new S.ZZZZZMonsterKilled { MonsterIndex = MonsterInfo?.Index ?? 0 }); // P6-12
 
                     if (GrowthLevel > 0)
                         EXPOwner.GainDisciplineExperience(GrowthLevel);
@@ -2905,6 +2906,7 @@ namespace Server.Models
                     player.GainExperience(expfinal, PlayerTagged, Level);
 
                     player.LogMilestone(MilestoneType.MonsterKill, 1, monster: MonsterInfo);
+                    player.Enqueue(new S.ZZZZZMonsterKilled { MonsterIndex = MonsterInfo?.Index ?? 0 }); // P6-12
 
                     if (GrowthLevel > 0)
                         player.GainDisciplineExperience(GrowthLevel);

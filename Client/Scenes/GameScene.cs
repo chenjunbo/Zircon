@@ -4417,6 +4417,7 @@ namespace Client.Scenes
         {
             if (Config.LogChat)
                 CEnvir.ChatLog.Enqueue($"[{Time.Now.ToLocalTime():F}]: {message}"); // Time.Now is UTC
+            Assist.RecordSystemMessage(message, type, Time.Now.ToLocalTime()); // P6-13
 
             foreach (ChatTab tab in ChatTab.Tabs)
                 tab.ReceiveChat(message, type, linkedItems);

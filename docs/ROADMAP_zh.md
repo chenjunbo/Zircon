@@ -20,15 +20,15 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6741） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 893，其中 486 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 896，其中 489 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 66）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
-| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 113）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
+| T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 115）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
 | T-FORK | `dotnet run --project Tests/ForkContentChecks` | 输出 `Passed N fork content checks`（当前 45）。分支怪物 AI 和技能的编号、两个分支玩家技能的属性、P2-17 的开关默认值、二手货耐久、封号移出排行榜；有分支库（`D:\code\ZirconTestData\fork-db-2022` 或 `ZIRCON_TEST_DATA`）时再跑转换工具，核对行数、货币、外形改号、原库不动；有分支作者的 2025 库（`fork-server\datas\Database`）时也转换它，核对没有文件的地图音乐变成无音乐、它的每张地图在服务器包里都有 |
 | T-FORKART | `dotnet run --project Tests/ForkArtChecks [官方客户端目录] [分支客户端目录] [补充包目录]` | 输出 `T-FORKART: N passed, 0 failed`（当前 144）。读客户端 `MonsterObject.cs` 里分支怪物那一段：2000+ 的分支外形每个都有绘制代码（没有任何图的火龙除外）、帧表和图库名都存在、分支自己的图库叫 `ForkMon-57/59/60/63`（和官方文件不重名）；新写的龙虾帧表和改用时装的齐天大圣逐帧检查 8 个方向；自己画的月河穿山甲（补充包里的 `ForkMon-31.Zl`）8 个方向每个动画每一帧都有、只含这些帧、不影响其它月河怪物；6 个备用图库（`ForkEquip` 等）里分支独有的图能取到、两边都有的仍用官方的；有两个客户端素材时（默认 `client-latest` 和 `fork-client`）逐个核对每个外形站立帧的图在图库里、而且和分支客户端里的图一致 |
-| T-WIN | `dotnet run --project Tests/WindowChecks` | 输出 `Passed N window checks`（当前 98）。SDL 游戏窗口：窗口句柄、客户区大小、位置、边框、置顶、标题；SDL 报的显示器和 Windows 一致；Silk D3D11 和 Vulkan 两条管线画进 SDL 窗口（D3D11 读回后备缓冲区核对颜色，两条都核对缓冲区尺寸）；事件循环：排队的调用、事件送到客户端、关窗先确认；客户端 `SdlGameWindow` 把 SDL 事件转成游戏输入（按键顺序和字符同 WinForms、键码映射、鼠标按下/点击/双击/抬起、滚轮、失焦松开修饰键、输入法文字进输入框、SDL 剪贴板中文）；可选分辨率一直到显示器原生尺寸（4K 屏上有 3840x2160）；P4-6：Vulkan 从 SDL 窗口拿表面（SDL 报的实例扩展、管线确实走 SDL 表面、5 帧都画出并显示、交换链尺寸、改分辨率后重建），不带 Vulkan 支持的窗口走 Win32 句柄；P8-3：高清图库的贴图画在原图的位置和大小（直接画、按变换画、界面缩放 2 倍）、关掉高清画原图、点中按原图透明区域、高清缓存时间跟原图同步；P7：主栏在默认和 1.45 之间切换（大小、按钮、点穿、实画截屏）、1.45 聊天框（点穿、实画）、窗口换 1.45 边框和关闭按钮（实画取色、切回 Zircon）；P8-5：开高清时地图贴图 2 倍、玩家临时画布 2 倍（两条管线实画取色）、高清图不留内存副本、超过内存上限放最久没画的；无边框盖住整个显示器、关掉回到游戏大小 |
+| T-WIN | `dotnet run --project Tests/WindowChecks` | 输出 `Passed N window checks`（当前 99）。SDL 游戏窗口：窗口句柄、客户区大小、位置、边框、置顶、标题；SDL 报的显示器和 Windows 一致；Silk D3D11 和 Vulkan 两条管线画进 SDL 窗口（D3D11 读回后备缓冲区核对颜色，两条都核对缓冲区尺寸）；事件循环：排队的调用、事件送到客户端、关窗先确认；客户端 `SdlGameWindow` 把 SDL 事件转成游戏输入（按键顺序和字符同 WinForms、键码映射、鼠标按下/点击/双击/抬起、滚轮、失焦松开修饰键、输入法文字进输入框、SDL 剪贴板中文）；可选分辨率一直到显示器原生尺寸（4K 屏上有 3840x2160）；P4-6：Vulkan 从 SDL 窗口拿表面（SDL 报的实例扩展、管线确实走 SDL 表面、5 帧都画出并显示、交换链尺寸、改分辨率后重建），不带 Vulkan 支持的窗口走 Win32 句柄；P8-3：高清图库的贴图画在原图的位置和大小（直接画、按变换画、界面缩放 2 倍）、关掉高清画原图、点中按原图透明区域、高清缓存时间跟原图同步；P7：主栏在默认和 1.45 之间切换（大小、按钮、点穿、实画截屏）、1.45 聊天框（点穿、实画）、窗口换 1.45 边框和关闭按钮（实画取色、切回 Zircon）；P8-5：开高清时地图贴图 2 倍、玩家临时画布 2 倍（两条管线实画取色）、高清图不留内存副本、超过内存上限放最久没画的；无边框盖住整个显示器、关掉回到游戏大小 |
 | T-AUDIO | `dotnet run --project Tests/AudioChecks` | 输出 `Passed N audio checks`（当前 39）。让 OpenAL Soft 把混音写进 wav 文件（不需要声卡），分析录到的声音：音高、时长、音量（-6 dB 正好一半）、静音、循环、停止、叠加播放、失去焦点时静音；游戏声音文件夹里的所有格式（16 位单/双声道、22050/44100、32 位浮点、24 位、8 位、带 bext 块的游戏原文件）经 `DXSound` 播放都对；默认的 DirectSound 也测一遍（静音播放，没有声卡时跳过） |
 | T-EDIT | `dotnet run --project Tests/TextEditChecks` | 输出 `Passed N text edit checks`（当前 65）。第一部分测编辑逻辑（输入、长度上限、单行/多行、选区、按词移动、退格/删除、剪贴板、撤销、密码框、只读、中文和代理对）；第二部分在离屏游戏窗口里建自研 `DXTextBox`，测按键、Tab 切换、鼠标点选/拖选/双击、数字框过滤、多行换行和滚动、密码框，并用 GDI 和 Skia 各画一遍检查字迹和选区，输出 `text-edit-gdi.png` / `text-edit-skia.png` |
 | T-TEXT | `dotnet run --project Tests/TextEngineChecks [输出目录]` | 输出 `Passed N text engine checks`（当前 28）。同样的文字分别用 GDI 和 Skia 测量、绘制，比较尺寸（宽 ±10%、高 ±1 像素）和字迹位置（±2 像素），并输出并排对比图 `text-gdi-vs-skia.png`（左 GDI、右 Skia） |
@@ -608,6 +608,25 @@
   - 文件：`Client/Envir/Assist.cs`、`Client/Scenes/Views/AssistDialog.cs`；钩子在 `MapControl.cs`（尸体、天气、免 Shift、退一步）、`GameScene.cs`（`CastMagic` 指定目标、锁人、阴阳法环）、`CConnection.cs`（经验提示）、`DXConfigWindow.cs`（天气）；服务器 `Config.cs`、`SEnvir.cs`、`ServerPackets.cs`、`i18n.js`。
   - **等你实测**：⑤–⑨ 都要进游戏看。
 
+### 大补帖第三轮（用户 2026-12-28：「大补帖还少了啥」，选了下面四组全做；挂机开关在测试服务器上打开）
+
+- [x] **P6-10 挂机加强**（服务器 `AllowAutoHunt` 管，默认关；测试服务器已按你说的打开）：
+  - 大补帖加「挂机」页（窗口加宽到 540 放下 8 页）；原来藏在「掉落过滤」窗口里的挂机窗口还在，两处是同一个面板。
+  - 挂机地点：填 X / Y（「用现在的位置」按钮），都是 0 就是开始挂机的位置；离得远会先走过去（走 50 次都走不动才停）；地图上走不到的点改用现在的位置并提示。
+  - 多少秒没经验就换地方（0 = 不换）：没限定范围时用背包里的随机卷（地图不让随机就走到别处），限定了范围就在范围里换个点走。
+  - 远程：选了技能、蓝够时，怪贴身就退一步（退的格子还在施法距离内、在范围内），再放技能；退不开照常打。
+  - 挂机时捡东西：身边没有贴身的怪时走到拾取设置要捡的东西那里捡；捡不起来的（包满、太重、别人的）一分钟内不再去。
+  - 挂机时长限定时显示剩余时间（挂机中每秒倒数）。
+  - 文件：服务器 `PlayerObject.AutoHunt.cs`、`CharacterInfo.cs`（5 个新字段）、`PlayerObject.GainExperience`；包 `ZZAutoHuntSet`/`ZZAutoHunt` 末尾加字段（老客户端照常）；客户端新 `AutoHuntPanel.cs`，`AutoHuntDialog.cs` 改成用它，`AssistDialog.cs`。
+- [x] **P6-11 自动练技能**（`AssistClassSkills` 管）：「职业」页「练技能」选一个学会的技能（被动和开关类不列）、每隔几秒像按键一样放一次；练到 3 级（再往上要技能书）或角色等级不够下一级时在聊天框说一次并停着。攻击技能要有目标才涨经验（服务器规则）。
+- [x] **P6-12 杀怪数和赏金**：服务器在给击杀者算击杀时发 `ZZZZZMonsterKilled`（组队分到经验的也算），统计页加「杀怪」和「赏金」（及每分钟）。
+- [x] **P6-13 记录和小项**：
+  - 系统消息记录（默认开，「命令便签」页可关）：系统提示、公告、提示类消息记最近 300 条，「系统消息记录」按钮在便签框里看（新的在上面，只读），全部追加写到游戏目录 `System Logs.txt`（5 秒写一次，关窗口时也写）。
+  - 鼠标中键（`AssistDisplay` 管，「显示」页）：不用 / 上马下马 / 放技能键 1–12 的技能。
+  - 「显示」页快捷开关：跑不停（游戏本来的自动跑）、怪物信息框。
+  - 没做：燃烧的雾、花瓣雨两种天气——分支里这两项本身是注释掉的，游戏素材里也没有这两种效果。
+  - **等你实测**：P6-10 到 P6-13 都要进游戏看。
+
 ## 阶段 7：界面主题切换——传奇三 1.45 经典界面（用户 2026-12-27 要求）
 
 目标：客户端设置里加一个「界面主题」，在现在的 Zircon 界面和传奇三 1.45 版的经典界面之间切换，不用重启游戏。游戏功能不变，只换界面的样子和位置。
@@ -787,6 +806,7 @@
 | 2026-12-27 | 图集页也算进图片内存上限 | 新版图库可以把很多图打包进大图集页，以前读进来就永远不放、也不计数。现在和单张图一样：有过期时间、计入上限、超了就放。（你的客户端图库里其实没有图集页，所以这不是 27 GB 的原因，原因还在查。）另外每分钟的内存日志加上显卡资源计数：贴图、渲染目标、回读副本各有多少个、多大 | 图集检查要用带图集页的图库，你的数据里没有，所以跳过 |
 | 2026-12-27 | 1.45 主题：小地图空白、菜单找不到、几个圆钮没用 | ①小地图是先画地图后画窗框，1.45 窗框的木纹铺满中间把地图盖住了：这类窗口只画四边；②中间那圈按钮里 1188 是一匹马，原来被接成「菜单」：改成骑马/下马，菜单换到左边的漩涡圆钮（1170）；③血球两侧的两个圆钮原来没接功能：左边切换攻击模式、右边切换宠物模式（提示里带快捷键）；④聊天框右边那格在原图里是透明的，地图从里面透出来，看着很怪：垫一层深色底，攻击/宠物模式文字照样显示在上面。图标是放大逐个看过才对上的（UpscaleArt 新增 `export` 模式，把图库里的图导出成 PNG） | T-WIN 95（1.45 底栏按钮数改为 14、右格为深色；新增：小地图这类窗口只取窗框四边） |
 | 2026-12-27 | 半兽人被翻成「沃玛」→ 游戏里的名字统一用分支的 | 查下去发现不止半兽人：游戏用的字典 zh-CN.json（P5-14 时我自己翻的）和网页管理端的名字表（从分支数据库对出来的）有 **660 个名字不一样**：怪物 242/301、地图 146、NPC 91、物品 102、技能 49、任务 30，比如「蚂蚁射手/爆毒蚂蚁」「金刚龟/玄武天王」「秘法师尊严项链/天辉项链」。玩家熟悉的是分支的名字，所以这 6 类全部改成分支的；任务说明、NPC 对话、物品/技能说明和两个万事通任务包里提到旧名字的地方一起改（只在对应英文确实提到这个怪物/地方时才换，避免误伤「沃玛神殿」这类；共 73 处，另手工改 5 处、撤回 1 处误换）。新增检查：两边按类别逐条比较必须一致（1967 条） | T-WEB 877（新增：脚本都能解析；游戏字典与管理端名字按类别一致）；客户端平台 108 |
+| 2026-12-28 | 大补帖第三轮：挂机加强、自动练技能、杀怪和赏金统计、系统消息记录和小项 | 你说大补帖还少东西、问挂机有没有做：挂机早就做了（服务器帮你打），但测试服务器的开关没开、窗口按钮藏在掉落过滤里。对照分支大补帖后你选了四组全做，见 P6-10～P6-13；测试服务器的「允许挂机」已打开 | T-WEB 896（+3：挂机新设置都保存返回、走不到的地点改用现在位置；没经验会换地方；杀怪通知客户端）；客户端平台 115（+2：练技能的范围和等级要求；系统消息只记系统类、最多 300 条、新的在前、可关）；T-WIN 99（+1：挂机页、练技能行、三行统计都放得下，8 个页签放得下） |
 | 2026-12-28 | 攻击飘字中文 | 用户报：攻击时 Block、Miss 等还是英文。这三个字（闪避 Miss、格挡 Block、暴击 Critical）是游戏素材 Interface 库 76/77/78 号图片里画好的英文，界面翻译管不到。现在非英文时改成画文字（闪避浅灰、格挡浅蓝、暴击橙色，粗体黑描边，跟着淡入淡出），英文保留原图；每种字只建一个标签反复用。伤害数字本来就是数字图片，不用改。Windows 和 Mac 是同一份客户端代码 | T-WIN 98（+1：英文用原图、中文画 闪避/格挡/暴击、同一个字只建一个标签） |
 | 2026-12-28 | 重复登录不再改密码；Mac 启动器的高清包地址 | ①用户报：Windows 登录着，再在 Mac 登录同一账号，提示找回密码邮件已发送，之后两边都密码错误。原因是上游的防盗号规则：在线账号从另一个 IP 且另一台设备登录时，踢下线、把密码改成随机的并发邮件（测试服不发邮件，于是谁都不知道新密码）。新开关 设置 → 控制 → 重复登录时改密码（AccountInUseResetsPassword），默认关：第二次登录只把先登录的挤下线，再点一次登录就进，密码不变。②Mac 启动器报「2 个文件失败」：高清包的地址用的是 Host（默认是上游官方补丁站），Mac 只配了 MacHost，于是去官方站下载失败。现在用本系统的补丁地址，服务器在 /patch/<平台>/packs/ 下也提供高清包；服务器没有的高清包（清单 404）在状态里写「这个服务器还没有：…」，不算文件失败 | T-WEB 893（+2：另一台电脑登录在线账号：先登录的被挤下线、再登录成功、密码没变；高清包在平台目录下也能下载）；T-PATCH 66（+1：服务器没有的包标为「没有」，连不上仍是失败） |
 | 2026-12-28 | 启动器自动更新自己 | 更新程序原来就能换掉正在运行的文件（Windows 先改名成 .old，再重启启动器），但补丁里没有启动器：Mac 的补丁目录 artifacts/mac/<平台> 只有 Zircon.app。现在 BuildMacApp.ps1 把 Launcher.app 也复制进去，服务器的补丁就会更新启动器（Launcher.ini 是玩家自己的，不在补丁里）。Mac 上正在运行的文件会被直接覆盖、不产生 .old，原来不会重启，现在只要更新到启动器自己的文件（Windows 上的 Launcher.*，Mac 上 Launcher.app 里的文件）就重启启动器，只更新游戏文件时不重启。Windows：服务器的 PatchClientFolder 里放上 Launcher.* 就会一起更新（测试环境的 patch-client 目前只有 Data/Map/Sound）。旧启动器也会下载新的 Launcher.app，下次打开就是新版本 | T-PATCH 65（+3：分清启动器文件和游戏文件、Launcher.ini；补丁带新启动器时安装并要求重启；只有游戏文件时不重启）；Mac 构建两个平台都通过，补丁每个平台改动 223 个文件 |
