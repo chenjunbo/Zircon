@@ -1035,7 +1035,7 @@ namespace Client.Scenes
 
             foreach (DXControl control in Controls)
             {
-                if (!BarNeighbour(control, uiSize)) continue;
+                if (!BarNeighbour(control, uiSize) || MainPanel.IsDocked(control)) continue;
                 control.Location = FollowBar(new Rectangle(control.Location, control.Size), oldTop, shift);
             }
             KeepWindowsAboveMainPanel();
@@ -1073,7 +1073,7 @@ namespace Client.Scenes
             Rectangle[] solid = SolidParts(bar, MainPanel.PassThrough);
             foreach (DXControl control in Controls)
             {
-                if (!BarNeighbour(control, uiSize)) continue;
+                if (!BarNeighbour(control, uiSize) || MainPanel.IsDocked(control)) continue;
                 control.Location = AboveBar(new Rectangle(control.Location, control.Size), solid, bar.Y);
             }
         }
@@ -1206,8 +1206,10 @@ namespace Client.Scenes
                 ChatTabControlSetting cSetting = controlSettings.CreateNewObject();
 
                 cSetting.Resolution = Config.GameSize;
-                cSetting.Location = tabControl.Location;
-                cSetting.Size = tabControl.Size;
+                // A chat window held in the 1.45 chat box is saved at its own place.
+                Rectangle saved = MainPanel?.SavedBounds(tabControl) ?? new Rectangle(tabControl.Location, tabControl.Size);
+                cSetting.Location = saved.Location;
+                cSetting.Size = saved.Size;
 
                 foreach (DXControl tempC in tabControl.Controls)
                 {

@@ -6,6 +6,7 @@
 //   zl   <model.onnx> <2|4> <in.Zl> <out.Zl>              a whole library
 //   wil  <in.wil> <out.Zl>                                 1.45 library -> .Zl, same size (no model)
 //   wil  <in.wil> <out.Zl> <model.onnx> <2|4>              1.45 library -> HD .Zl
+//   batchcheck <model.onnx> <in.Zl> <count>               packed upscaling against one picture at a time (differences)
 //   data <model.onnx> <client Data folder> [names...]      the interface libraries (or the named ones) into <Data>/HD/,
 //                                                          interface 4x, anything else named 2x; finished ones are skipped
 // Add --world to the data mode for the world's art instead of the interface (characters, skills, monsters, maps; 2x);
@@ -39,6 +40,42 @@ try
         {
             using var up = new Upscaler(args[1], cpu);
             Hd.Library(up, ZlReader.Read(args[3]), int.Parse(args[2]), args[4], Path.GetFileName(args[3]));
+            return 0;
+        }
+        case "batchcheck" when args.Length == 4:
+        {
+            // Packed pictures against pictures upscaled alone: how far apart they come out (0-255 per channel).
+            using var up = new Upscaler(args[1], cpu);
+            var pics = ZlReader.Read(args[2]).Values.Where(a => a.Width > 0 && a.Height > 0).Take(int.Parse(args[3])).ToList();
+            var many = up.UpscaleMany(pics.Select(a => (a.Rgba, a.Width, a.Height)).ToList(), 2);
+            double sum = 0; long count = 0; int max = 0, worse = 0, alphaMax = 0, alphaFlips = 0;
+            for (int i = 0; i < pics.Count; i++)
+            {
+                byte[] alone = up.Upscale(pics[i].Rgba, pics[i].Width, pics[i].Height, 2);
+                int pictureMax = 0;
+                for (int b = 0; b < alone.Length; b += 4)
+                {
+                    int da = Math.Abs(alone[b + 3] - many[i][b + 3]);
+                    alphaMax = Math.Max(alphaMax, da);
+                    if (da > 64) alphaFlips++;
+                    if (alone[b + 3] < 128 || many[i][b + 3] < 128) continue; // colour only where it shows
+                    for (int c = 0; c < 3; c++)
+                    {
+                        int d = Math.Abs(alone[b + c] - many[i][b + c]);
+                        sum += d; count++; pictureMax = Math.Max(pictureMax, d);
+                    }
+                }
+                if (pictureMax > max && Environment.GetEnvironmentVariable("BATCHCHECK_SAVE") is string save)
+                {
+                    int w2 = pics[i].Width * 2, h2 = pics[i].Height * 2;
+                    Png.Save(save + "-alone.png", alone, w2, h2);
+                    Png.Save(save + "-packed.png", many[i], w2, h2);
+                    Png.Save(save + "-source.png", pics[i].Rgba, pics[i].Width, pics[i].Height);
+                }
+                max = Math.Max(max, pictureMax);
+                if (pictureMax > 32) worse++;
+            }
+            Console.WriteLine($"{pics.Count} pictures, visible colour: mean difference {sum / Math.Max(1, count):F2}, largest {max}, pictures over 32: {worse}; alpha: largest {alphaMax}, pixels changed by over 64: {alphaFlips}");
             return 0;
         }
         case "wil" when args.Length == 3:
@@ -118,17 +155,31 @@ static class Hd
         using var slots = new SemaphoreSlim(Math.Max(2, Environment.ProcessorCount));
         long pixels = 0;
         int done = 0;
-        foreach (var (i, a) in art)
+        // Pictures go to the GPU a group at a time, small ones packed together (see Upscaler.UpscaleMany).
+        try
         {
+        foreach (var group in art.Chunk(512))
+        {
+            var layers = new List<(byte[] rgba, int width, int height)>();
+            foreach (var (_, a) in group)
+            {
+                layers.Add((a.Rgba, a.Width, a.Height));
+                if (a.Shadow != null) layers.Add((a.Shadow.Rgba, a.Shadow.Width, a.Shadow.Height));
+                if (a.Overlay != null) layers.Add((a.Overlay.Rgba, a.Overlay.Width, a.Overlay.Height));
+            }
+            byte[][] upscaled = up.UpscaleMany(layers, scale);
+            int k = 0;
+            foreach (var (i, a) in group)
+            {
             var big = new Art
             {
                 Width = a.Width * scale, Height = a.Height * scale, OffSetX = a.OffSetX * scale, OffSetY = a.OffSetY * scale,
-                ShadowType = a.ShadowType, Rgba = up.Upscale(a.Rgba, a.Width, a.Height, scale, out _),
+                ShadowType = a.ShadowType, Rgba = upscaled[k++],
             };
             if (a.Shadow != null)
-                big.Shadow = new Layer { Width = a.Shadow.Width * scale, Height = a.Shadow.Height * scale, OffSetX = a.Shadow.OffSetX * scale, OffSetY = a.Shadow.OffSetY * scale, Rgba = up.Upscale(a.Shadow.Rgba, a.Shadow.Width, a.Shadow.Height, scale, out _) };
+                big.Shadow = new Layer { Width = a.Shadow.Width * scale, Height = a.Shadow.Height * scale, OffSetX = a.Shadow.OffSetX * scale, OffSetY = a.Shadow.OffSetY * scale, Rgba = upscaled[k++] };
             if (a.Overlay != null)
-                big.Overlay = new Layer { Width = a.Overlay.Width * scale, Height = a.Overlay.Height * scale, Rgba = up.Upscale(a.Overlay.Rgba, a.Overlay.Width, a.Overlay.Height, scale, out _) };
+                big.Overlay = new Layer { Width = a.Overlay.Width * scale, Height = a.Overlay.Height * scale, Rgba = upscaled[k++] };
             big.BinaryAlpha = bc1;
             headers[i] = big;
             pixels += (long)a.Width * a.Height;
@@ -146,6 +197,14 @@ static class Hd
                 finally { slots.Release(); }
             }));
             if (++done % 200 == 0) Console.WriteLine($"  {name}: {done}/{art.Count}");
+            }
+        }
+        }
+        catch
+        {
+            // An upscale failed: let the compressions already started finish before their semaphore goes away.
+            try { Task.WaitAll(running.ToArray()); } catch { }
+            throw;
         }
         Task.WaitAll(running.ToArray());
         var upscaleTime = sw.Elapsed;

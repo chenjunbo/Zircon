@@ -526,6 +526,7 @@ namespace Client.Controls
                     if (Config.UITheme == index) return;
                     Config.UITheme = index;
                     GameScene.Game?.MainPanel?.ApplyTheme();
+                    DXWindow.InvalidateFrames(); // also outside the game (log-in, character select)
                 });
             // Needs the 1.45 art (Data\Classic145, made from the player's own 1.45 client).
             UIThemeComboBox.Enabled = Client.Scenes.Views.MainPanel.ClassicInstalled || Config.UITheme == 1;

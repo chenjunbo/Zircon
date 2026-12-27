@@ -154,6 +154,14 @@ namespace Library
         /// <summary>The files of a client folder: name in the client → file.</summary>
         public static Dictionary<string, string> Sources(string clientFolder) => Sources(clientFolder, null);
 
+        /// <summary>
+        /// What an optional pack may carry: art libraries under Data (<c>Data\...\*.Zl</c>: the HD copies and the 1.45 libraries),
+        /// never a program or a setting, so installing or removing a pack cannot touch the game itself.
+        /// </summary>
+        public static bool PackFileAllowed(string name) =>
+            !string.IsNullOrWhiteSpace(name) && name.StartsWith("Data\\", StringComparison.OrdinalIgnoreCase)
+            && name.EndsWith(".Zl", StringComparison.OrdinalIgnoreCase) && !name.Contains("..");
+
         /// <summary>The same; the files <see cref="PatchIgnore"/> leaves out go to <paramref name="ignored"/>.</summary>
         public static Dictionary<string, string> Sources(string clientFolder, List<string> ignored, bool pack = false)
         {
@@ -163,7 +171,7 @@ namespace Library
             foreach (string path in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
             {
                 string name = RelativeName(root, path);
-                if (ignore.Ignores(name)) { ignored?.Add(name); continue; }
+                if (ignore.Ignores(name) || pack && !PackFileAllowed(name)) { ignored?.Add(name); continue; }
                 map[name] = path;
             }
             ignored?.Sort(StringComparer.OrdinalIgnoreCase);

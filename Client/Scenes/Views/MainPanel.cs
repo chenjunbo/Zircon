@@ -532,45 +532,67 @@ namespace Client.Scenes.Views
         public const int ClassicChatRise = 18;
 
         private DXControl _dockedChat;
-        private Rectangle? _chatBefore, _chatBoxBefore;
+        private Rectangle? _chatBefore;
+        private Point? _chatBoxBefore, _chatDockedAt, _chatBoxDockedAt;
+
+        /// <summary>The chat window or typing bar is held in the 1.45 chat box (the bar does not move it, saving keeps its own place).</summary>
+        public bool IsDocked(DXControl control) => control != null && (control == _dockedChat || control == GameScene.Game?.ChatTextBox && _chatBoxDockedAt != null);
+
+        /// <summary>Where a docked chat window really belongs (saved instead of its docked place); its own place otherwise.</summary>
+        public Rectangle SavedBounds(DXControl control) =>
+            control == _dockedChat && _chatBefore is Rectangle before ? before : new Rectangle(control.Location, control.Size);
 
         /// <summary>
         /// 1.45: the chat log (the chat window showing local chat) sits in the chat box's black area and the typing bar just
-        /// above it, as in 1.45. Back on the Zircon bar they go back where they were.
+        /// above it, as in 1.45. Their own places are kept, taken again whenever something else moved them (settings loaded
+        /// after a resolution change, chat windows rebuilt), and given back by <see cref="UndockClassicChat"/>.
         /// </summary>
         public void DockClassicChat()
         {
             GameScene game = GameScene.Game;
-            if (game == null) return;
-            bool classic = ClassicLayer?.Visible == true;
-            if (classic)
+            if (game == null || ClassicLayer?.Visible != true) return;
+
+            DXControl chat = (ChatTab.Tabs.FirstOrDefault(t => t.Panel?.LocalCheckBox.Checked == true) ?? ChatTab.Tabs.FirstOrDefault())?.CurrentTabControl;
+            if (chat != null && !chat.IsDisposed)
             {
-                DXControl chat = (ChatTab.Tabs.FirstOrDefault(t => t.Panel?.LocalCheckBox.Checked == true) ?? ChatTab.Tabs.FirstOrDefault())?.CurrentTabControl;
-                if (chat != null)
-                {
-                    if (_dockedChat != chat) { _chatBefore = new Rectangle(chat.Location, chat.Size); _dockedChat = chat; }
-                    chat.Size = new Size(344, 82);
-                    chat.Location = new Point(Location.X + 172 + 6, Location.Y + 38);
-                }
-                if (game.ChatTextBox != null)
-                {
-                    _chatBoxBefore ??= new Rectangle(game.ChatTextBox.Location, game.ChatTextBox.Size);
-                    game.ChatTextBox.Location = new Point(Location.X + 172 + 6, Location.Y - game.ChatTextBox.Size.Height);
-                }
-                return;
+                if (_dockedChat != chat || _chatBefore == null || _chatDockedAt is Point at && chat.Location != at)
+                    _chatBefore = new Rectangle(chat.Location, chat.Size);
+                _dockedChat = chat;
+                chat.Size = new Size(344, 82);
+                chat.Location = new Point(Location.X + 172 + 6, Location.Y + 38);
+                _chatDockedAt = chat.Location;
             }
+
+            if (game.ChatTextBox != null)
+            {
+                if (_chatBoxBefore == null || _chatBoxDockedAt is Point at && game.ChatTextBox.Location != at)
+                    _chatBoxBefore = game.ChatTextBox.Location;
+                game.ChatTextBox.Movable = false;
+                game.ChatTextBox.Location = new Point(Location.X + 172 + 6, Location.Y - game.ChatTextBox.Size.Height);
+                _chatBoxDockedAt = game.ChatTextBox.Location;
+            }
+        }
+
+        /// <summary>Back on the Zircon bar: the chat window and typing bar go back where they were.</summary>
+        public void UndockClassicChat()
+        {
+            GameScene game = GameScene.Game;
             if (_dockedChat != null && _chatBefore is Rectangle before && !_dockedChat.IsDisposed)
             {
                 _dockedChat.Size = before.Size;
                 _dockedChat.Location = before.Location;
             }
-            if (_chatBoxBefore is Rectangle box && game.ChatTextBox != null) game.ChatTextBox.Location = box.Location;
+            if (game?.ChatTextBox != null && _chatBoxDockedAt != null)
+            {
+                game.ChatTextBox.Movable = true;
+                if (_chatBoxBefore is Point box) game.ChatTextBox.Location = box;
+            }
             _dockedChat = null;
-            _chatBefore = _chatBoxBefore = null;
+            _chatBefore = null;
+            _chatBoxBefore = _chatDockedAt = _chatBoxDockedAt = null;
         }
 
-        /// <summary>The 1.45 interface libraries are installed (made from the player's own 1.45 client by Tools/UpscaleArt).</summary>
-        /// <summary>The 1.45 libraries' files are there (cheap: does not read them).</summary>
+        /// <summary>The 1.45 libraries' files are there (made from the player's own 1.45 client; cheap: does not read them).</summary>
         public static bool ClassicInstalled => CEnvir.LibraryList.ContainsKey(LibraryFile.Classic145GameInter);
 
         public static bool ClassicAvailable =>
@@ -581,6 +603,8 @@ namespace Client.Scenes.Views
         {
             bool classic = Config.UITheme == 1 && ClassicAvailable;
             if (classic && ClassicLayer == null) CreateClassicLayer();
+            // Back to Zircon: the chat goes back to its own place first, so the bar's move below does not shift it twice.
+            if (!classic) UndockClassicChat();
 
             LibraryFile = classic ? LibraryFile.Classic145GameInter : LibraryFile.GameInter;
             // 1.45: the bar (800x134) with the chat box over its opening, 18 higher (drawn by the classic layer): 800x152.
@@ -602,6 +626,13 @@ namespace Client.Scenes.Views
                 ClassicChatFrame.Visible = classic;
             }
 
+            if (classic && GameScene.Game?.ChatTextBox != null && _chatBoxBefore == null)
+            {
+                // Their own places, taken before the bar moves (the typing bar stands on the Zircon bar and would follow it).
+                _chatBoxBefore = GameScene.Game.ChatTextBox.Location;
+                DXControl chat = (ChatTab.Tabs.FirstOrDefault(t => t.Panel?.LocalCheckBox.Checked == true) ?? ChatTab.Tabs.FirstOrDefault())?.CurrentTabControl;
+                if (chat != null) { _dockedChat = chat; _chatBefore = new Rectangle(chat.Location, chat.Size); }
+            }
             GameScene.Game?.PlaceMainPanel();
             DockClassicChat();
             DXWindow.InvalidateFrames(); // windows draw the 1.45 frame or Zircon's

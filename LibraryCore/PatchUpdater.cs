@@ -57,6 +57,11 @@ namespace Library
         /// <summary>A pack's patch site under the game's (packs are the same on every system).</summary>
         public static string PackHost(string host, string pack) => (host.EndsWith("/") ? host : host + "/") + PatchBuilder.PacksFolder + "/" + pack + "/";
 
+        /// <summary>The names the game's own patch installed (Version.bin): a pack never writes or deletes those.</summary>
+        private HashSet<string> GameFiles() =>
+            new HashSet<string>((PatchBuilder.ReadList(Path.Combine(ClientFolder, VersionFileName)) ?? new List<PatchFile>()).Select(f => f.FileName),
+                StringComparer.OrdinalIgnoreCase);
+
         public static bool PackInstalled(string clientFolder, string pack) => File.Exists(Path.Combine(clientFolder, $"Version-{pack}.bin"));
 
         /// <summary>Removes what this pack installed (only the files its own list names) and its list. Returns how many files went.</summary>
@@ -65,15 +70,20 @@ namespace Library
             if (Pack == null) throw new InvalidOperationException("Not a pack.");
             string list = Path.Combine(ClientFolder, InstalledListName);
             List<PatchFile> installed = PatchBuilder.ReadList(list);
+            HashSet<string> game = GameFiles();
             int removed = 0;
+            var left = new List<PatchFile>();
             foreach (PatchFile file in installed ?? new List<PatchFile>())
             {
+                // Only the pack's own art: never a file the game's patch has (or one a pack may not carry).
+                if (!PatchBuilder.PackFileAllowed(file.FileName) || game.Contains(file.FileName)) continue;
                 string local = LocalPath(file.FileName);
                 if (local == null || !File.Exists(local)) continue;
                 try { File.Delete(local); removed++; }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // in use (the game is running): left
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { left.Add(file); } // in use (the game is running): next time
             }
-            if (File.Exists(list)) File.Delete(list);
+            if (left.Count > 0) { using var fs = File.Create(list); PatchBuilder.WriteList(fs, left); }
+            else if (File.Exists(list)) File.Delete(list);
             return removed;
         }
 
@@ -159,6 +169,16 @@ namespace Library
             List<PatchFile> installed = PatchBuilder.ReadList(Path.Combine(ClientFolder, InstalledListName));
             List<PatchFile> current = repair ? null : installed;
             var result = new PatchUpdateResult { Ok = true, Checked = live.Count };
+            if (Pack != null)
+            {
+                // A pack only carries art under Data and never a file the game's patch has.
+                HashSet<string> game = GameFiles();
+                foreach (PatchFile refused in live.Where(f => !PatchBuilder.PackFileAllowed(f.FileName) || game.Contains(f.FileName)).ToList())
+                {
+                    result.Failed.Add(refused.FileName + ": not a file a pack may install");
+                    live.Remove(refused);
+                }
+            }
             var todo = new List<PatchFile>();
             for (int i = 0; i < live.Count; i++)
             {
@@ -257,8 +277,11 @@ namespace Library
             if (installed != null && live.Count > 0)
             {
                 var names = new HashSet<string>(live.Select(f => f.FileName), StringComparer.OrdinalIgnoreCase);
-                var players = new PatchIgnore(PatchIgnore.Defaults);
-                var gone = installed.Select(f => f.FileName).Where(n => !string.IsNullOrWhiteSpace(n) && !names.Contains(n) && !players.Ignores(n))
+                // A pack's files all live where the game's patch leaves files alone (HD\): its own rules, so it can remove them.
+                var players = new PatchIgnore(Pack == null ? PatchIgnore.Defaults : PatchIgnore.PackDefaults);
+                HashSet<string> game = Pack == null ? null : GameFiles();
+                var gone = installed.Select(f => f.FileName).Where(n => !string.IsNullOrWhiteSpace(n) && !names.Contains(n) && !players.Ignores(n)
+                        && (Pack == null || PatchBuilder.PackFileAllowed(n) && !game.Contains(n)))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (gone.Count > 0 && gone.Count * 2 > installed.Count)
                     result.RemovalSkipped = $"the patch no longer has {gone.Count} of the {installed.Count} files installed before; none was deleted";

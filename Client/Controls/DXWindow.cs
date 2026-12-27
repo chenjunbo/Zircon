@@ -283,7 +283,6 @@ namespace Client.Controls
                 Parent = this,
                 Visible = HasTitle,
             };
-            ApplyClassicCloseButton();
         }
 
         #region Methods
@@ -476,7 +475,8 @@ namespace Client.Controls
         }
         protected void DrawWindow()
         {
-            if (InterfaceLibrary == null && !ClassicFrameAvailable) return;
+            if (!WindowValid) ApplyClassicCloseButton();
+            if (InterfaceLibrary == null && !UseClassicFrame) return;
 
             if (!WindowValid)
             {
@@ -517,27 +517,40 @@ namespace Client.Controls
         /// <summary>P7: redraw every window's frame (the interface style changed).</summary>
         public static void InvalidateFrames()
         {
-            foreach (DXWindow window in Windows)
-            {
-                window.WindowValid = false;
-                window.ApplyClassicCloseButton();
-            }
+            foreach (DXWindow window in Windows) window.WindowValid = false;
         }
 
-        private int _closeHover, _closePressed;
+        private LibraryFile _closeLibrary;
+        private int _closeIndex, _closeHover, _closePressed;
+        private bool _closeClassic;
 
-        /// <summary>P7: under the classic style the close button is the 1.45 round one (GameInter 1211, pressed 1212).</summary>
+        /// <summary>
+        /// P7: under the classic style the standard close button becomes the 1.45 round one (GameInter 1211, pressed 1212);
+        /// a window's own close art stays. Done when the frame is redrawn (after the window has set its button up).
+        /// </summary>
         private void ApplyClassicCloseButton()
         {
             if (CloseButton == null || CloseButton.IsDisposed) return;
-            bool classic = ClassicFrameAvailable;
-            if (classic && CloseButton.LibraryFile != LibraryFile.Classic145GameInter && CloseButton.LibraryFile != LibraryFile.Interface) return; // a window's own close art
-            if (!classic && CloseButton.LibraryFile != LibraryFile.Classic145GameInter) return;
-            CloseButton.LibraryFile = classic ? LibraryFile.Classic145GameInter : LibraryFile.Interface;
-            CloseButton.Index = classic ? 1211 : 15;
-            CloseButton.HoverIndex = classic ? 1211 : _closeHover;
-            CloseButton.PressedIndex = classic ? 1212 : _closePressed;
-            CloseButton.Location = new Point(DisplayArea.Width - CloseButton.Size.Width - (classic ? 8 : 3), classic ? 6 : 3);
+            bool classic = UseClassicFrame;
+            if (classic == _closeClassic) return;
+            if (classic)
+            {
+                if (CloseButton.LibraryFile != LibraryFile.Interface || CloseButton.Index != 15) return; // its own close art
+                _closeLibrary = CloseButton.LibraryFile; _closeIndex = CloseButton.Index;
+                _closeHover = CloseButton.HoverIndex; _closePressed = CloseButton.PressedIndex;
+                CloseButton.LibraryFile = LibraryFile.Classic145GameInter;
+                CloseButton.Index = CloseButton.HoverIndex = 1211;
+                CloseButton.PressedIndex = 1212;
+            }
+            else
+            {
+                CloseButton.LibraryFile = _closeLibrary;
+                CloseButton.Index = _closeIndex;
+                CloseButton.HoverIndex = _closeHover;
+                CloseButton.PressedIndex = _closePressed;
+            }
+            _closeClassic = classic;
+            UpdateLocations();
         }
 
         /// <summary>The 1.45 window art (GameInter 1248: stone edges, gold corners, wood inside) the classic style frames windows with.</summary>
@@ -550,7 +563,7 @@ namespace Client.Controls
         /// </summary>
         private bool DrawClassicEdges()
         {
-            if (Config.UITheme != 1 || !CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library)) return false;
+            if (!UseClassicFrame || !CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library)) return false;
             if (!library.TryGetTexture(ClassicFrameIndex, ImageType.Image, out MirImage image, out RenderTexture texture, out Rectangle? source)) return false;
             Rectangle full = source ?? new Rectangle(0, 0, image.Width, image.Height);
             int W = image.Width, H = image.Height, w = Size.Width, h = Size.Height;
@@ -586,7 +599,14 @@ namespace Client.Controls
             return true;
         }
 
-        private static bool ClassicFrameAvailable => Config.UITheme == 1 && CEnvir.LibraryList.ContainsKey(LibraryFile.Classic145GameInter);
+        private static bool ClassicFrameAvailable => Config.UITheme == 1
+            && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library) && library.HasImage(ClassicFrameIndex) && library.HasImage(1211);
+
+        /// <summary>
+        /// Windows with a top border (real windows) take the 1.45 frame; the strips without one (belt, buffs, skill bar,
+        /// typing bar, quest tracker...) keep their own light look.
+        /// </summary>
+        private bool UseClassicFrame => HasTopBorder && ClassicFrameAvailable;
 
         private void DrawEdges()
         {

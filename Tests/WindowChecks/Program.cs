@@ -365,6 +365,7 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     var zircon = Px(zirconShot, 300 + 10, 100 + 6);
                     Client.Envir.Config.UITheme = 1;
                     Client.Controls.DXWindow.InvalidateFrames();
+                    Shot();
                     bool closeClassic = window.CloseButton.LibraryFile == Library.LibraryFile.Classic145GameInter && window.CloseButton.Index == 1211;
                     Check(closeClassic, $"1.45 style: the window's close button is the 1.45 round one ({window.CloseButton.LibraryFile} {window.CloseButton.Index})");
                     Check(wood.r > wood.b + 8 && wood.r < 120 && corner.r > 120 && corner.g > 100 && corner.b < corner.r && zircon != corner,
@@ -378,6 +379,12 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.FromArgb(40, 70, 40), 0, 0); root.Draw(); });
                         if (all != null) System.IO.File.WriteAllBytes(System.IO.Path.Combine(shots, $"classic-{bw}x{all.Length / 4 / bw}.bgra"), all);
                     }
+                    // A strip window (no top border: belt, buffs, typing bar...) keeps its own light look.
+                    window.HasTopBorder = false;
+                    Client.Controls.DXWindow.InvalidateFrames();
+                    var strip = Px(Shot(), 300 + 10, 100 + 6);
+                    Check(strip != corner && window.CloseButton.LibraryFile == Library.LibraryFile.Interface,
+                        $"1.45 style: a window without a top border keeps the Zircon look ({strip}, close {window.CloseButton.LibraryFile})");
                     window.Dispose();
                     typeof(Client.Controls.DXControl).GetField("InterfaceLibrary", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.SetValue(null, null);
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Interface);

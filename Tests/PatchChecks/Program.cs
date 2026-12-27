@@ -174,6 +174,37 @@ async Task PackChecks(string serverCore)
     PatchBuilder.Build(hd, packSite, null, pack: true);
     r = await Pack().RunAsync(false);
     Check(r.Ok && r.Updated.SequenceEqual(new[] { @"Data\HD\Interface.Zl" }) && Read(@"Data\HD\Interface.Zl") == "interface HD v2", "a new pack updates only what changed");
+
+    // A pack carries art under Data only, and its updates remove what it dropped.
+    Write(hd, @"Data\HD\Extra.Zl", "extra HD");
+    Write(hd, "Zircon.exe", "a program in the pack folder");
+    Write(hd, @"Data\HD\Tool.exe", "a program under HD");
+    var built = PatchBuilder.Build(hd, packSite, null, pack: true);
+    var packNames = PatchBuilder.ReadList(Path.Combine(packSite, "PList.Bin")).Select(f => f.FileName).OrderBy(n => n).ToList();
+    Check(packNames.SequenceEqual(new[] { @"Data\Classic145\HD\GameInter.Zl", @"Data\HD\Extra.Zl", @"Data\HD\Interface.Zl" }),
+          $"a pack is built from art libraries under Data only (no programs) ({string.Join(", ", packNames)})");
+    r = await Pack().RunAsync(false);
+    File.Delete(Path.Combine(hd, "Data", "HD", "Extra.Zl"));
+    PatchBuilder.Build(hd, packSite, null, pack: true);
+    r = await Pack().RunAsync(false);
+    Check(r.Ok && r.Removed.SequenceEqual(new[] { @"Data\HD\Extra.Zl" }) && Read(@"Data\HD\Extra.Zl") == null && Read(@"Data\HD\Interface.Zl") == "interface HD v2",
+          $"a file the pack dropped is removed by its next update ({string.Join(", ", r.Removed)})");
+
+    // A pack site that lists game files (built wrongly): the pack does not touch them.
+    string wrong = Path.Combine(work, "pwrong");
+    Write(wrong, "Zircon.exe", "a pack's program");
+    Write(wrong, @"Data\Interface.Zl", "a pack's copy of a game library");
+    Write(wrong, @"Data\HD\Interface.Zl", "interface HD v2");
+    PatchBuilder.Build(wrong, packSite, null, pack: false);
+    r = await Pack().RunAsync(false);
+    Check(Read("Zircon.exe") == "game" && Read(@"Data\Interface.Zl") == "interface" && r.Failed.Count == 2,
+          $"a pack never installs a program or a file of the game's patch ({string.Join("; ", r.Failed)})");
+    int left = Pack().RemovePack();
+    Check(Read("Zircon.exe") == "game" && Read(@"Data\Interface.Zl") == "interface", $"removing that pack leaves the game's files ({left} removed)");
+    File.Delete(Path.Combine(hd, "Zircon.exe"));
+    File.Delete(Path.Combine(hd, "Data", "HD", "Tool.exe"));
+    PatchBuilder.Build(hd, packSite, null, pack: true);
+    r = await Pack().RunAsync(false);
     int removed = Pack().RemovePack();
     Check(removed == 2 && Read(@"Data\HD\Interface.Zl") == null && Read(@"Data\Classic145\HD\GameInter.Zl") == null && !PatchUpdater.PackInstalled(game, "hd-ui")
           && Read(@"Data\Interface.Zl") == "interface" && Read(@"Data\Classic145\GameInter.Zl") == "1.45 bar" && Read("Zircon.exe") == "game",

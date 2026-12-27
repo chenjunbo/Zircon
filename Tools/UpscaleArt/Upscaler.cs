@@ -36,42 +36,137 @@ sealed class Upscaler : IDisposable
     /// </summary>
     public byte[] Upscale(byte[] rgba, int width, int height, int scale, out bool binaryAlpha)
     {
+        var job = Prepare(rgba, width, height, scale);
+        job.BigColour = Run(job.Colour!, width, height);
+        if (job.Alpha != null) job.BigAlpha = Run(job.Alpha, width, height);
+        binaryAlpha = job.Binary;
+        return Finish(job);
+    }
+
+    /// <summary>
+    /// Many pictures at once: small ones are packed together into one tile per model pass (a game library has thousands of
+    /// small pictures, and one pass each is what takes the time), big ones are upscaled as before. Pictures in a tile are
+    /// <see cref="Gap"/> apart with nothing between them, as a picture upscaled alone has nothing around it.
+    /// </summary>
+    public byte[][] UpscaleMany(IReadOnlyList<(byte[] rgba, int width, int height)> pictures, int scale)
+    {
+        var jobs = pictures.Select(p => Prepare(p.rgba, p.width, p.height, scale)).ToArray();
+        var passes = new List<(float[] planes, int w, int h, Action<float[]> done)>();
+        foreach (var job in jobs)
+        {
+            if (job.Width == 0 || job.Height == 0) continue;
+            var j = job;
+            passes.Add((j.Colour!, j.Width, j.Height, o => j.BigColour = o));
+            if (j.Alpha != null) passes.Add((j.Alpha, j.Width, j.Height, o => j.BigAlpha = o));
+        }
+        foreach (var pass in passes.Where(p => p.w > Atlas || p.h > Atlas)) pass.done(Run(pass.planes, pass.w, pass.h));
+        RunPacked(passes.Where(p => p.w <= Atlas && p.h <= Atlas).OrderByDescending(p => p.h).ThenByDescending(p => p.w).ToList());
+        return jobs.Select(Finish).ToArray();
+    }
+
+    /// <summary>
+    /// The packed tile's size (fixed, so the GPU keeps one compiled shape) and the space between pictures.
+    /// Measured (batchcheck): visible colour differs from one picture at a time by about 1 in 255 on average, the most
+    /// at a picture's outer pixels (alone, the model pads every layer with zeros there; packed, it sees empty space);
+    /// gaps of 40 or 100 change nothing, the worst pictures look the same. About 9 times faster on small art.
+    /// </summary>
+    public const int Atlas = 256, Gap = 16;
+
+    void RunPacked(List<(float[] planes, int w, int h, Action<float[]> done)> passes)
+    {
+        int next = 0;
+        while (next < passes.Count)
+        {
+            // Shelves: left to right, then a new row under the tallest of the row.
+            var placed = new List<(int index, int x, int y)>();
+            int x = 0, y = 0, rowH = 0;
+            for (; next < passes.Count; next++)
+            {
+                var p = passes[next];
+                if (x > 0 && x + p.w > Atlas) { x = 0; y += rowH + Gap; rowH = 0; }
+                if (y + p.h > Atlas) break;
+                placed.Add((next, x, y));
+                x += p.w + Gap;
+                rowH = Math.Max(rowH, p.h);
+            }
+            const int n = Atlas * Atlas;
+            float[] tile = new float[3 * n];
+            foreach (var (index, px, py) in placed)
+            {
+                var p = passes[index];
+                int pn = p.w * p.h;
+                for (int c = 0; c < 3; c++)
+                    for (int row = 0; row < p.h; row++)
+                        Array.Copy(p.planes, c * pn + row * p.w, tile, c * n + (py + row) * Atlas + px, p.w);
+            }
+            ModelTime.Start();
+            using var output = _session.Run(new[] { NamedOnnxValue.CreateFromTensor("x", new DenseTensor<float>(tile, new[] { 1, 3, Atlas, Atlas })) });
+            ModelTime.Stop();
+            float[] o = output.First().AsTensor<float>() is DenseTensor<float> dense ? dense.Buffer.ToArray() : output.First().AsTensor<float>().ToArray();
+            const int O = Atlas * Model, ON = O * O;
+            foreach (var (index, px, py) in placed)
+            {
+                var p = passes[index];
+                int W = p.w * Model, H = p.h * Model, N = W * H;
+                float[] big = new float[3 * N];
+                for (int c = 0; c < 3; c++)
+                    for (int row = 0; row < H; row++)
+                        Array.Copy(o, c * ON + (py * Model + row) * O + px * Model, big, c * N + row * W, W);
+                p.done(big);
+            }
+        }
+    }
+
+    sealed class Job
+    {
+        public byte[] Rgba = null!;
+        public int Width, Height, Scale;
+        public bool Opaque, Binary;
+        public float[]? Colour, Alpha, BigColour, BigAlpha;
+        public byte[]? CutAlpha;
+    }
+
+    Job Prepare(byte[] rgba, int width, int height, int scale)
+    {
         if (scale != 2 && scale != 4) throw new ArgumentOutOfRangeException(nameof(scale));
+        var job = new Job { Rgba = rgba, Width = width, Height = height, Scale = scale, Opaque = true, Binary = true };
         int n = width * height;
-        bool opaque = true;
-        binaryAlpha = true;
         for (int i = 0; i < n; i++)
         {
             byte a = rgba[i * 4 + 3];
-            if (a != 255) opaque = false;
-            if (a != 0 && a != 255) binaryAlpha = false;
+            if (a != 255) job.Opaque = false;
+            if (a != 0 && a != 255) job.Binary = false;
         }
 
-        float[] colour = new float[3 * n];
+        job.Colour = new float[3 * n];
         byte[] filled = Bleed(rgba, width, height);
         for (int i = 0; i < n; i++)
-            for (int c = 0; c < 3; c++) colour[c * n + i] = filled[i * 4 + c] / 255F;
-        float[] bigColour = Run(colour, width, height);
+            for (int c = 0; c < 3; c++) job.Colour[c * n + i] = filled[i * 4 + c] / 255F;
 
-        int W = width * Model, H = height * Model, N = W * H;
-        float[]? bigAlpha = null;
-        byte[]? cutAlpha = binaryAlpha && !opaque ? SmoothCut(rgba, width, height, Model) : null;
-        if (!opaque && cutAlpha == null)
+        job.CutAlpha = job.Binary && !job.Opaque ? SmoothCut(rgba, width, height, Model) : null;
+        if (!job.Opaque && job.CutAlpha == null)
         {
-            float[] alpha = new float[3 * n];
-            for (int i = 0; i < n; i++) alpha[i] = alpha[n + i] = alpha[2 * n + i] = rgba[i * 4 + 3] / 255F;
-            bigAlpha = Run(alpha, width, height);
+            job.Alpha = new float[3 * n];
+            for (int i = 0; i < n; i++) job.Alpha[i] = job.Alpha[n + i] = job.Alpha[2 * n + i] = rgba[i * 4 + 3] / 255F;
         }
+        return job;
+    }
 
+    static byte[] Finish(Job job)
+    {
+        int W = job.Width * Model, H = job.Height * Model, N = W * H;
+        if (N == 0) return Array.Empty<byte>();
+        float[] bigColour = job.BigColour!;
+        float[]? bigAlpha = job.BigAlpha;
         byte[] big = new byte[N * 4];
         for (int i = 0; i < N; i++)
         {
             for (int c = 0; c < 3; c++) big[i * 4 + c] = ToByte(bigColour[c * N + i]);
-            big[i * 4 + 3] = cutAlpha != null ? cutAlpha[i] : bigAlpha == null ? (byte)255 : ToByte((bigAlpha[i] + bigAlpha[N + i] + bigAlpha[2 * N + i]) / 3F);
+            big[i * 4 + 3] = job.CutAlpha != null ? job.CutAlpha[i] : bigAlpha == null ? (byte)255 : ToByte((bigAlpha[i] + bigAlpha[N + i] + bigAlpha[2 * N + i]) / 3F);
         }
-        if (scale == 4) return big;
+        if (job.Scale == 4) return big;
         byte[] half = Halve(big, W, H);
-        if (binaryAlpha) for (int i = 3; i < half.Length; i += 4) half[i] = half[i] >= 128 ? (byte)255 : (byte)0;
+        if (job.Binary) for (int i = 3; i < half.Length; i += 4) half[i] = half[i] >= 128 ? (byte)255 : (byte)0;
         return half;
     }
 
