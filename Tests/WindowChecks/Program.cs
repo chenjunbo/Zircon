@@ -102,6 +102,12 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 Check(size == new Size(1024, 768) && size == window.ClientSize, $"{pipeline}: the back buffer has the window's size ({size})");
                 int at = (384 * size.Width + 512) * 4;
                 Check(pixels != null && pixels[at] == 255 && pixels[at + 1] == 144 && pixels[at + 2] == 30, $"{pipeline}: the frame holds what was drawn (B{pixels?[at]} G{pixels?[at + 1]} R{pixels?[at + 2]})");
+                string hdDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zircon-hdw-" + Guid.NewGuid().ToString("N"));
+                System.IO.Directory.CreateDirectory(hdDir);
+                byte[] D3DFrame(Action draw) { byte[] got = null; R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); draw(); got = ReadBackBuffer().Pixels; }); return got; }
+                foreach (var (ok, message) in HdWorld.Check(hdDir, D3DFrame, size.Width)) Check(ok, $"{pipeline}: " + message);
+                foreach (var (ok, message) in HdBudget.Check(hdDir, D3DFrame)) Check(ok, $"{pipeline}: " + message);
+                try { System.IO.Directory.Delete(hdDir, true); } catch (System.IO.IOException) { }
             }
         }
     }
@@ -272,8 +278,12 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                 Frame(() => lib.Draw(0, 100, 100, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image));
                 Check(original.ExpireTime > DateTime.MinValue && Math.Abs((hdPicture.ExpireTime - original.ExpireTime).TotalSeconds) < 5,
                     "HD art: drawing keeps the HD picture's cache time in step with the original (not released while on screen)");
+                foreach (var (ok, message) in HdWorld.Check(dir, Frame, W)) Check(ok, "Vulkan: " + message);
+
                 MirLibrary.GetUseHd = () => false;
                 lib.Dispose();
+                // After the other HD pictures are gone, so only the budget test's count.
+                foreach (var (ok, message) in HdBudget.Check(dir, Frame)) Check(ok, "Vulkan: " + message);
                 try { System.IO.Directory.Delete(dir, true); } catch (System.IO.IOException) { }
             }
 
@@ -613,6 +623,125 @@ sealed class RecordingScene : Client.Controls.DXScene
     public override void OnMouseWheel(Client.Platform.MirMouseEventArgs e) { Log.Add($"wheel {e.Delta} {e.X},{e.Y}"); }
 }
 
+
+/// <summary>
+/// P8-5 the HD world: the map texture is 2x its logical size and draws into it (or into the scratch surface the players
+/// are built on) are scaled to it, so a 2x HD picture keeps every texel. HD copy: 16x16 in 4-texel columns alternating
+/// green/blue (the test writer makes 4x4 blocks); at 2x each column is 4 texels wide on screen, drawn at 1x it would be 2.
+/// </summary>
+static class HdWorld
+{
+    public static (bool, string)[] Check(string dir, Func<Action, byte[]> frame, int width)
+    {
+        bool Is(byte[] f, int x, int y, int r, int g, int b) => f != null && Math.Abs(f[(y * width + x) * 4 + 2] - r) < 40 && Math.Abs(f[(y * width + x) * 4 + 1] - g) < 40 && Math.Abs(f[(y * width + x) * 4] - b) < 40;
+        string Px(byte[] f, int x, int y) => f == null ? "none" : $"{f[(y * width + x) * 4 + 2]},{f[(y * width + x) * 4 + 1]},{f[(y * width + x) * 4]}";
+        string sd = System.IO.Path.Combine(dir, "World.Zl"), hd = System.IO.Path.Combine(dir, "HD-World.Zl");
+        HdArt.WriteSolidZl(sd, 8, 8, (x, y) => (255, 0, 0));
+        HdArt.WriteSolidZl(hd, 16, 16, (x, y) => x / 4 % 2 == 0 ? (0, 255, 0) : (0, 0, 255));
+        var world = new MirLibrary(sd) { Hd = new MirLibrary(hd) };
+        world.ReadLibrary();
+        Func<bool> useHd = MirLibrary.GetUseHd;
+        MirLibrary.GetUseHd = () => true;
+        var worldTarget = R.CreateRenderTarget(new Size(200, 200));
+        int scaleInside = 0, scratchScaleAfter = -1;
+        try
+        {
+            byte[] shot = frame(() =>
+            {
+                RenderSurface screen = R.GetCurrentSurface();
+                R.SetSurface(worldTarget.Surface);
+                R.Clear(RenderClearFlags.Target, Color.Black, 0, 0);
+                using (R.PushWorldScale(worldTarget.Surface, 2))
+                {
+                    scaleInside = R.WorldScale;
+                    world.Draw(0, 10, 10, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image);
+                    // A player: built on the scratch surface in logical pixels, then copied onto the map.
+                    R.SetSurface(R.GetScratchSurface());
+                    R.Clear(RenderClearFlags.Target, Color.FromArgb(0), 0, 0);
+                    world.Draw(0, 40, 10, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image);
+                    R.SetSurface(worldTarget.Surface);
+                    R.DrawTexture(R.GetScratchTexture(), new Rectangle(40, 10, 8, 8), new RectangleF(40, 10, 8, 8), Color.White);
+                }
+                scratchScaleAfter = R.GetTexelScale(R.GetScratchTexture());
+                R.SetSurface(screen);
+                R.DrawTexture(worldTarget.Texture, new Rectangle(0, 0, 200, 200), new RectangleF(0, 0, 200, 200), Color.White);
+            });
+            bool columns = true, scratchColumns = true;
+            for (int x = 20; x < 36; x++) columns &= Is(shot, x, 26, 0, (x - 20) / 4 % 2 == 0 ? 255 : 0, (x - 20) / 4 % 2 == 0 ? 0 : 255);
+            for (int x = 80; x < 96; x++) scratchColumns &= Is(shot, x, 26, 0, (x - 80) / 4 % 2 == 0 ? 255 : 0, (x - 80) / 4 % 2 == 0 ? 0 : 255);
+            return new[]
+            {
+                (scaleInside == 2 && columns && Is(shot, 37, 26, 0, 0, 0) && Is(shot, 19, 26, 0, 0, 0),
+                    $"HD world: the map texture at 2x keeps each texel of the 2x art (texels 20-35 in 4-wide columns: {Px(shot, 23, 26)} / {Px(shot, 24, 26)}, past it {Px(shot, 37, 26)})"),
+                (scratchColumns && Is(shot, 97, 26, 0, 0, 0) && scratchScaleAfter == 1 && R.WorldScale == 1,
+                    $"HD world: a player built on the scratch surface keeps the texels too ({Px(shot, 83, 26)} / {Px(shot, 84, 26)}), and the scratch is back to 1x afterwards ({scratchScaleAfter})"),
+            };
+        }
+        finally
+        {
+            R.ReleaseRenderTarget(worldTarget);
+            world.Dispose();
+            MirLibrary.GetUseHd = useHd;
+        }
+    }
+}
+
+/// <summary>
+/// P8-5 the HD memory budget: HD pictures keep no pixel copy after upload, and past the budget the ones drawn longest ago
+/// are released (the originals stay). Four libraries, one 16x16 BC1 HD picture each (128 bytes); budget 300 bytes.
+/// </summary>
+static class HdBudget
+{
+    public static (bool, string)[] Check(string dir, Func<Action, byte[]> frame)
+    {
+        var libs = new MirLibrary[4];
+        for (int i = 0; i < libs.Length; i++)
+        {
+            string sd = System.IO.Path.Combine(dir, $"B{i}.Zl"), hd = System.IO.Path.Combine(dir, $"HD-B{i}.Zl");
+            HdArt.WriteSolidZl(sd, 8, 8, (x, y) => (255, 0, 0));
+            HdArt.WriteSolidZl(hd, 16, 16, (x, y) => (0, 255, 0));
+            libs[i] = new MirLibrary(sd) { Hd = new MirLibrary(hd) };
+            libs[i].ReadLibrary();
+        }
+        Func<bool> useHd = MirLibrary.GetUseHd;
+        Func<DateTime> now = MirLibrary.GetNow;
+        long budget = MirLibrary.HdMemoryBudget;
+        DateTime clock = DateTime.Now;
+        MirLibrary.GetUseHd = () => true;
+        MirLibrary.GetNow = () => clock;
+        long before = MirLibrary.HdBytes; // 0 unless an earlier check left HD pictures loaded
+        try
+        {
+            MirLibrary.HdMemoryBudget = before + 300;
+            long afterTwo = 0;
+            for (int i = 0; i < libs.Length; i++)
+            {
+                int n = i;
+                clock = clock.AddSeconds(1);
+                frame(() => libs[n].Draw(0, 10 + n * 20, 10, Color.White, new Rectangle(0, 0, 8, 8), 1F, Shared.Envir.ImageType.Image));
+                if (i == 1) afterTwo = MirLibrary.HdBytes - before;
+            }
+            MirImage[] hd = libs.Select(l => l.Hd.Images[0]).ToArray();
+            long after = MirLibrary.HdBytes - before;
+            return new[]
+            {
+                (hd.All(h => h.ImageData == null) && libs[3].Images[0].ImageData != null,
+                    "HD memory: an HD picture keeps no pixel copy after upload (the original keeps its own, for mouse hits)"),
+                (afterTwo == 128 * 2,
+                    $"HD memory: HD texture bytes are counted ({afterTwo} after two 128-byte pictures, under the budget)"),
+                (after <= 300 && hd[3].ImageValid && !hd[0].ImageValid && libs[0].Images[0].ImageValid,
+                    $"HD memory: past the budget the HD pictures drawn longest ago are released ({after} bytes kept of 300; newest kept {hd[3].ImageValid}, oldest released {!hd[0].ImageValid}, its original kept {libs[0].Images[0].ImageValid})"),
+            };
+        }
+        finally
+        {
+            foreach (var l in libs) l.Dispose();
+            MirLibrary.HdMemoryBudget = budget;
+            MirLibrary.GetUseHd = useHd;
+            MirLibrary.GetNow = now;
+        }
+    }
+}
 
 /// <summary>P8-3 test art: a version 0 .Zl (BC1) with one picture made of solid 4x4 blocks.</summary>
 static class HdArt

@@ -126,12 +126,7 @@ static class Hd
     /// <summary>Interface libraries get 4x (they are small and read closely); the world's art gets 2x (decided 2026-12-27).</summary>
     public static int ScaleFor(string name) => IsInterface(name) ? 4 : 2;
 
-    public static bool IsInterface(string name)
-    {
-        string n = name.ToLowerInvariant();
-        return n.StartsWith("interface") || n.StartsWith("gameinter") || n.StartsWith("prog") || n.StartsWith("login")
-            || n is "inventory" or "equip" or "cbicons" or "help" or "micon" or "storeitem" or "npcface" || n.StartsWith("equipeffect-ui");
-    }
+    public static bool IsInterface(string name) => Shared.Rendering.MirLibrary.IsInterfaceArt(name);
 
     private static bool Binary(byte[]? rgba)
     {

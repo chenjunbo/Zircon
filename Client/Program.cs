@@ -94,6 +94,10 @@ namespace Client
                 if (library.Fallback != null) library.Fallback.Hd = OpenHd(forkPath);
 
                 CEnvir.LibraryList[pair.Key] = library;
+
+                // P8-5: the world is drawn at 2x only when some of its art has an HD copy (the optional hd-world pack).
+                if (library.Hd != null && !MirLibrary.IsInterfaceArt(Path.GetFileNameWithoutExtension(libraryPath)))
+                    Client.Scenes.Views.MapControl.WorldHdInstalled = true;
             }
 
             CEnvir.Init(args);

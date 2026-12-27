@@ -1606,7 +1606,10 @@ namespace Shared.Rendering.SilkD3D11
         private void EnsureScratchTargetSize()
         {
             Size size = GetTargetSize();
-            if (_scratchTarget != null && _scratchTarget.Size == size)
+            // P8-5: the HD world's map texture can be bigger than the window; the players built on the scratch must fit.
+            if (_currentTarget != null && !_currentTarget.IsBackBuffer)
+                size = new Size(Math.Max(size.Width, _currentTarget.Size.Width), Math.Max(size.Height, _currentTarget.Size.Height));
+            if (_scratchTarget != null && _scratchTarget.Size.Width >= size.Width && _scratchTarget.Size.Height >= size.Height)
                 return;
 
             _scratchTarget?.Dispose();

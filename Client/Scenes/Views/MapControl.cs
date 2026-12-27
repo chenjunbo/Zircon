@@ -201,6 +201,15 @@ namespace Client.Scenes.Views
 
         #region Methods
 
+        /// <summary>P8-5: set at start-up when the optional hd-world pack (2x art of the world, Data\HD) is installed.</summary>
+        public static bool WorldHdInstalled { get; set; }
+
+        /// <summary>
+        /// P8-5: with HD art on (and a window big enough for it, see MirLibrary.GetUseHd) the world is drawn at twice its
+        /// logical size, so the 2x HD art keeps its detail when the map texture is stretched to the window. Any theme.
+        /// </summary>
+        protected override int TextureScale => WorldHdInstalled && MirLibrary.GetUseHd() ? 2 : 1;
+
         protected override void OnClearTexture()
         {
             worldNamesValid = false;
@@ -208,6 +217,13 @@ namespace Client.Scenes.Views
 
             if (!Visible) return;
 
+            int scale = TextureSize.Width > DisplayArea.Width ? TextureSize.Width / Math.Max(1, DisplayArea.Width) : 1;
+            using (RenderingPipelineManager.PushWorldScale(RenderingPipelineManager.GetCurrentSurface(), scale))
+                DrawWorld();
+        }
+
+        private void DrawWorld()
+        {
             DrawBackground();
 
             if (FLayer.TextureValid)

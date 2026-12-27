@@ -59,6 +59,7 @@ namespace Shared.Rendering
 
         internal static RectangleF MapUICacheDestination(RectangleF destination, Size source)
         {
+            if (TryMapWorld(ref destination)) return destination;
             if (!IsUICacheSurface) return destination;
             destination = AlignTextDestination(destination, GetBackBufferSize(), source);
             destination = AlignBorderBackground(destination, GetBackBufferSize());
@@ -70,6 +71,7 @@ namespace Shared.Rendering
 
         internal static Matrix3x2 MapUICacheTransform(Matrix3x2 transform)
         {
+            if (TryMapWorld(ref transform)) return transform;
             if (!IsUICacheSurface) return transform;
             var context = _uiCacheContext;
             return transform * Matrix3x2.CreateScale(context.ScaleX, context.ScaleY) *

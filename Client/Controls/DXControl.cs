@@ -1143,12 +1143,17 @@ namespace Client.Controls
             ExpireTime = CEnvir.Now + Config.CacheDuration;
         }
 
+        /// <summary>P8-5: how many texels the cached texture has per logical pixel (the HD world's map: 2).</summary>
+        protected virtual int TextureScale => 1;
+
         protected virtual void CreateTexture()
         {
-            if (!_controlRenderTarget.IsValid || !ControlTexture.IsValid || DisplayArea.Size != TextureSize)
+            int textureScale = Math.Max(1, TextureScale);
+            Size textureSize = new Size(DisplayArea.Width * textureScale, DisplayArea.Height * textureScale);
+            if (!_controlRenderTarget.IsValid || !ControlTexture.IsValid || textureSize != TextureSize)
             {
                 DisposeTexture();
-                TextureSize = DisplayArea.Size;
+                TextureSize = textureSize;
                 _controlRenderTarget = RenderingPipelineManager.CreateRenderTarget(TextureSize);
 
                 ControlTexture = _controlRenderTarget.Texture;

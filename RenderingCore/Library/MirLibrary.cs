@@ -54,6 +54,63 @@ namespace Shared.Rendering
         public MirLibrary Hd { get; set; }
         public static Func<bool> GetUseHd { get; set; } = () => false;
 
+        /// <summary>
+        /// P8-5: the most bytes of HD textures kept at once. An HD frame is 4x the original's, and every picture drawn stays
+        /// for the cache time (30 minutes): with the world's HD art (thousands of frames per monster, armour and spell) that
+        /// filled 20 GB in minutes on a shared-memory GPU. Past the budget the HD pictures drawn longest ago are released
+        /// (they are read again when drawn); the originals are untouched.
+        /// </summary>
+        public static long HdMemoryBudget { get; set; } = 1536L * 1024 * 1024;
+        private static long _hdBytes;
+        private static readonly HashSet<MirImage> HdLoaded = new();
+        private static readonly object HdLock = new();
+
+        /// <summary>Bytes of HD textures loaded now.</summary>
+        public static long HdBytes => Interlocked.Read(ref _hdBytes);
+        public static int HdPictures { get { lock (HdLock) return HdLoaded.Count; } }
+
+        internal static void HdBytesAdded(MirImage image, long bytes)
+        {
+            lock (HdLock) { HdLoaded.Add(image); _hdBytes += bytes; }
+        }
+
+        internal static void HdBytesRemoved(MirImage image, long bytes)
+        {
+            lock (HdLock) { HdLoaded.Remove(image); _hdBytes -= bytes; }
+        }
+
+        /// <summary>Over the budget: releases the HD pictures drawn longest ago down to 3/4 of it (never <paramref name="keep"/>).</summary>
+        private static void TrimHd(MirImage keep)
+        {
+            if (HdBytes <= HdMemoryBudget) return;
+            MirImage[] oldest;
+            lock (HdLock)
+            {
+                oldest = new MirImage[HdLoaded.Count];
+                HdLoaded.CopyTo(oldest);
+            }
+            Array.Sort(oldest, (a, b) => a.ExpireTime.CompareTo(b.ExpireTime));
+            long target = HdMemoryBudget / 4 * 3;
+            RenderingPipelineManager.FlushSprite(); // queued sprites may still use the textures about to go
+            foreach (MirImage image in oldest)
+            {
+                if (HdBytes <= target) break;
+                if (image == keep) continue;
+                image.DisposeTexture();
+            }
+        }
+
+        /// <summary>
+        /// P8-5: the interface's libraries (4x HD, the built-in hd-ui pack). Everything else is the world's art (2x HD, the
+        /// optional hd-world pack): characters, monsters, skills, items on the ground. Tools/UpscaleArt and the client share it.
+        /// </summary>
+        public static bool IsInterfaceArt(string name)
+        {
+            string n = name.ToLowerInvariant();
+            return n.StartsWith("interface") || n.StartsWith("gameinter") || n.StartsWith("prog") || n.StartsWith("login")
+                || n is "inventory" or "equip" or "cbicons" or "help" or "micon" or "storeitem" or "npcface" || n.StartsWith("equipeffect-ui");
+        }
+
         /// <summary>The HD texture for a picture, or an invalid one (draw the original). Registers its texel scale.</summary>
         private RenderTexture HdTexture(MirImage image, ImageType type)
         {
@@ -86,8 +143,11 @@ namespace Shared.Rendering
             };
             if (!sameShape) return default;
 
+            hdImage.IsHd = true;
+            hdImage.KeepData = false;
             RenderTexture texture = hd.GetRenderTexture(hdImage, type, out _);
             if (!texture.IsValid) return default;
+            TrimHd(hdImage);
             RenderingPipelineManager.SetTexelScale(texture, scale);
             // Draw paths refresh only the original's expiry; keep the HD picture alive as long as it is drawn.
             hdImage.ExpireTime = GetNow() + GetCacheDuration();
@@ -1630,8 +1690,25 @@ namespace Shared.Rendering
             return (ImageData[index + 4 + y] & 1 << x) >> x != 1 || (ImageData[index + 4 + y] & 1 << x + 1) >> x + 1 != 1;
         }
 
+        /// <summary>
+        /// P8-5: an HD picture (in a library's Hd copy). Its pixels are not kept after upload (mouse hits and shadow bounds read
+        /// the original's), and its texture bytes count towards <see cref="MirLibrary.HdMemoryBudget"/>.
+        /// </summary>
+        public bool KeepData = true;
+        public bool IsHd;
+        /// <summary>Bytes uploaded for this picture's image, shadow and overlay textures.</summary>
+        public long TextureBytes;
+
+        private void TrackBytes(int bytes)
+        {
+            TextureBytes += bytes;
+            if (IsHd) MirLibrary.HdBytesAdded(this, bytes);
+        }
+
         public void DisposeTexture()
         {
+            if (IsHd && TextureBytes > 0) MirLibrary.HdBytesRemoved(this, TextureBytes);
+            TextureBytes = 0;
             RenderingPipelineManager.ReleaseTexture(Image);
             RenderingPipelineManager.ReleaseTexture(Shadow);
             RenderingPipelineManager.ReleaseTexture(Overlay);
@@ -1774,7 +1851,8 @@ namespace Shared.Rendering
             }
             _imageTextureFormat = textureFormat;
 
-            ImageData = buffer;
+            ImageData = KeepData ? buffer : null;
+            TrackBytes(buffer.Length);
 
             Image = RenderingPipelineManager.CreateTexture(textureSize, textureFormat, RenderTextureUsage.None, RenderTexturePool.Managed);
 
@@ -1825,7 +1903,8 @@ namespace Shared.Rendering
             if (textureFormat == RenderTextureFormat.Bgra32)
                 buffer = DecodeBgra(buffer, ShadowCodec, ShadowWidth, ShadowHeight, out textureSize);
 
-            ShadowData = buffer;
+            ShadowData = KeepData ? buffer : null;
+            TrackBytes(buffer.Length);
 
             Shadow = RenderingPipelineManager.CreateTexture(textureSize, textureFormat, RenderTextureUsage.None, RenderTexturePool.Managed);
 
@@ -1875,7 +1954,8 @@ namespace Shared.Rendering
             if (textureFormat == RenderTextureFormat.Bgra32)
                 buffer = DecodeBgra(buffer, OverlayCodec, OverlayWidth, OverlayHeight, out textureSize);
 
-            OverlayData = buffer;
+            OverlayData = KeepData ? buffer : null;
+            TrackBytes(buffer.Length);
 
             Overlay = RenderingPipelineManager.CreateTexture(textureSize, textureFormat, RenderTextureUsage.None, RenderTexturePool.Managed);
 
