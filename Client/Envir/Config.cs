@@ -60,6 +60,8 @@ namespace Client.Envir
         public static int UITextureUpscaling { get; set; } = (int)TextureUpscaleMode.Enhanced;
         /// <summary>P8-3: draw the HD copies of the interface (Data/HD/, from Tools/UpscaleArt) when they are installed.</summary>
         public static bool HdArt { get; set; } = true;
+        /// <summary>P7 interface theme: 0 Zircon, 1 classic 1.45 (needs Data\Classic145, made from the player's own 1.45 client).</summary>
+        public static int UITheme { get; set; } = 0;
         public static bool HighQualityFonts { get; set; } = true;
         public static bool ThinTextOutline { get; set; } = true;
         public static int UIScalePercent { get; set; } = 100;

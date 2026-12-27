@@ -217,6 +217,11 @@ namespace Client.Envir.Translations
         public abstract string CommonControlConfigWindowGraphicsTabDrawWeatherLabel { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabUIUpscaling { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabHdArt { get; set; }
+        public abstract string MainPanelGuildButtonHint { get; set; }
+        public abstract string MainPanelBigMapButtonHint { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabUITheme { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabUIThemeZircon { get; set; }
+        public abstract string CommonControlConfigWindowGraphicsTabUIThemeClassic { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabHdArtNormal { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; }
         public abstract string CommonControlConfigWindowGraphicsTabFontRendering { get; set; }

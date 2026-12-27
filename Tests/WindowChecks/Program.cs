@@ -276,6 +276,59 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                 lib.Dispose();
                 try { System.IO.Directory.Delete(dir, true); } catch (System.IO.IOException) { }
             }
+
+            // P7 theme: the main bar switches between the Zircon bar and the classic 1.45 bar (when its art is installed).
+            {
+                string zirconData = @"D:\code\ZirconTestData\client-latest\Data\GameInter.Zl";
+                string classicData = @"D:\code\ZirconTestData\hd-pack\Data\Classic145\GameInter.Zl";
+                if (!System.IO.File.Exists(zirconData) || !System.IO.File.Exists(classicData))
+                    Console.WriteLine("  skip 1.45 theme checks: test art not found");
+                else
+                {
+                    Library.ConfigReader.ConfigObjects[typeof(Client.Envir.Translations.EnglishMessages)] = new Client.Envir.Translations.EnglishMessages();
+                    Library.ConfigReader.ConfigObjects[typeof(Client.Envir.Translations.ChineseMessages)] = new Client.Envir.Translations.ChineseMessages();
+                    var zirconLib = new MirLibrary(zirconData); zirconLib.ReadLibrary();
+                    var classicLib = new MirLibrary(classicData); classicLib.ReadLibrary();
+                    Client.Envir.CEnvir.LibraryList[Library.LibraryFile.GameInter] = zirconLib;
+                    Client.Envir.CEnvir.LibraryList[Library.LibraryFile.Classic145GameInter] = classicLib;
+                    Client.Envir.Config.UITheme = 0;
+                    var panel = new Client.Scenes.Views.MainPanel();
+                    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                    var zirconLayer = (Client.Controls.DXControl)typeof(Client.Scenes.Views.MainPanel).GetField("ZirconLayer", flags).GetValue(panel);
+                    Size zirconSize = panel.Size;
+                    Check(zirconSize == zirconLib.GetSize(50) && zirconLayer.Visible && !panel.PassThrough,
+                        $"1.45 theme off: the Zircon bar ({zirconSize})");
+                    Client.Envir.Config.UITheme = 1;
+                    panel.ApplyTheme();
+                    var classicLayer = (Client.Controls.DXControl)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicLayer", flags).GetValue(panel);
+                    int buttons = ((System.Collections.Generic.List<Client.Controls.DXControl>)typeof(Client.Controls.DXControl).GetProperty("Controls", flags).GetValue(classicLayer)).Count(c => !string.IsNullOrEmpty(c.Hint) && c.Size.Width < 60);
+                    Check(panel.Size == new Size(800, 134) && !zirconLayer.Visible && classicLayer.Visible && buttons == 12,
+                        $"1.45 theme on: the 800x134 bar, the Zircon bar hidden, 12 buttons with hints ({panel.Size}, {buttons})");
+                    var root = new Client.Controls.DXControl { Size = new Size(1024, 768) };
+                    root.IsVisible = true; // stands in for the scene
+                    panel.Parent = root;
+                    panel.Location = new Point(100, 500);
+                    bool middleOpen = !panel.IsMouseOver(new Point(100 + 400, 500 + 60));
+                    bool endsTaken = panel.IsMouseOver(new Point(100 + 20, 500 + 20)) && panel.IsMouseOver(new Point(100 + 780, 500 + 120));
+                    Check(middleOpen && endsTaken, $"1.45 bar: clicks in its open middle reach the game, its two ends take them (middle open {middleOpen}, ends {endsTaken})");
+                    byte[] barShot = null;
+                    R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                    R.CaptureNextFrame((pixels, size) => barShot = pixels);
+                    R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); root.Draw(); });
+                    int bw = R.GetBackBufferSize().Width;
+                    int BarLum(int x, int y) => barShot == null ? -1 : barShot[(y * bw + x) * 4] + barShot[(y * bw + x) * 4 + 1] + barShot[(y * bw + x) * 4 + 2];
+                    // Through the left end's carving (x 20, y 60), the globe's rim (x 68, y 4) and the oval (x 720, y 50); the middle stays clear.
+                    Check(BarLum(100 + 20, 500 + 60) > 60 && BarLum(100 + 720, 500 + 50) > 60 && BarLum(100 + 400, 500 + 60) == 0,
+                        $"1.45 bar drawn: its two ends show, the middle is clear (left {BarLum(120, 560)}, oval {BarLum(820, 550)}, middle {BarLum(500, 560)})");
+                    Client.Envir.Config.UITheme = 0;
+                    panel.ApplyTheme();
+                    Check(panel.Size == zirconSize && zirconLayer.Visible && !classicLayer.Visible && !panel.PassThrough, "1.45 theme switched back: the Zircon bar again");
+                    root.Dispose();
+                    Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.GameInter);
+                    Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Classic145GameInter);
+                    zirconLib.Dispose(); classicLib.Dispose();
+                }
+            }
         }
         // Lines wider than one pixel where the device has no wide lines (MoltenVK on a Mac): drawn as quads.
         foreach (bool forceQuads in new[] { false, true })

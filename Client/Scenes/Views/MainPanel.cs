@@ -256,7 +256,7 @@ namespace Client.Scenes.Views
             };
             MenuButton.MouseClick += (o, e) => GameScene.Game.MenuBox.Visible = !GameScene.Game.MenuBox.Visible;
 
-            DXButton CashShopButton = new DXButton
+            CashShopButton = new DXButton
             {
                 LibraryFile = LibraryFile.GameInter,
                 Index = 122,
@@ -513,7 +513,156 @@ namespace Client.Scenes.Views
                 PetModeLabel.Location = new Point(FocusBar.Location.X + FocusBar.Size.Width - PetModeLabel.Size.Width, FocusBar.Location.Y + (FocusBar.Size.Height - PetModeLabel.Size.Height) / 2 - 2);
             };
 
+            // P7: everything above is the Zircon bar. It moves onto one layer so a theme can swap the whole bar.
+            ZirconLayer = new DXControl { Parent = this, Size = Size, PassThrough = true };
+            foreach (DXControl control in Controls.ToArray())
+                if (control != ZirconLayer) control.Parent = ZirconLayer;
+
+            ApplyTheme();
         }
+
+        #region P7 themes
+
+        private DXControl ZirconLayer, ClassicLayer;
+        private static UserObject ClassicUser => GameScene.Game?.User;
+        private DXLabel ClassicVitalsLabel, ClassicACLabel, ClassicDCLabel;
+
+        /// <summary>The 1.45 interface libraries are installed (made from the player's own 1.45 client by Tools/UpscaleArt).</summary>
+        public static bool ClassicAvailable =>
+            CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library) && library.HasImage(1160);
+
+        /// <summary>Shows the bar of <see cref="Config.UITheme"/>: 0 Zircon, 1 the classic 1.45 bar (when its art is installed).</summary>
+        public void ApplyTheme()
+        {
+            bool classic = Config.UITheme == 1 && ClassicAvailable;
+            if (classic && ClassicLayer == null) CreateClassicLayer();
+
+            LibraryFile = classic ? LibraryFile.Classic145GameInter : LibraryFile.GameInter;
+            Index = classic ? 1160 : 50;
+            // The 1.45 bar is open in the middle (the game shows through): only its two ends take the mouse.
+            PassThrough = classic;
+
+            ZirconLayer.Visible = !classic;
+            ZirconLayer.Size = Size;
+            if (ClassicLayer != null)
+            {
+                ClassicLayer.Visible = classic;
+                ClassicLayer.Size = Size;
+            }
+
+            GameScene.Game?.PlaceMainPanel();
+        }
+
+        private void CreateClassicLayer()
+        {
+            CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library);
+            ClassicLayer = new DXControl { Parent = this, Size = Size, PassThrough = true, Visible = false };
+
+            // The bar's two solid ends: clicks there must not walk the character.
+            new DXControl { Parent = ClassicLayer, Location = new Point(0, 0), Size = new Size(178, 134) };
+            new DXControl { Parent = ClassicLayer, Location = new Point(614, 0), Size = new Size(186, 134) };
+
+            // Health (left half of the globe) and mana (right half), filled from the bottom.
+            ClassicFill(library, 1163, new Point(33, 8), () => ClassicUser.Stats[Stat.Health] <= 0 ? 0 : ClassicUser.CurrentHP / (float)ClassicUser.Stats[Stat.Health],
+                () => HealthLabel.Text);
+            ClassicFill(library, 1164, new Point(73, 8), () => ClassicUser.Stats[Stat.Mana] <= 0 ? 0 : ClassicUser.CurrentMP / (float)ClassicUser.Stats[Stat.Mana],
+                () => ManaLabel.Text);
+            // Experience and bag weight tubes.
+            ClassicFill(library, 1166, new Point(151, 24), () => ClassicUser.MaxExperience <= 0 ? 0 : (float)(ClassicUser.Experience / ClassicUser.MaxExperience),
+                () => ClassicUser.MaxExperience <= 0 ? null : string.Format("{0:0.##%}", ClassicUser.Experience / ClassicUser.MaxExperience));
+            ClassicFill(library, 1167, new Point(163, 24), () => ClassicUser.Stats[Stat.BagWeight] <= 0 ? 0 : ClassicUser.BagWeight / (float)ClassicUser.Stats[Stat.BagWeight],
+                () => $"{ClassicUser.BagWeight} / {ClassicUser.Stats[Stat.BagWeight]}");
+
+            // The oval of nine and the three round buttons: the bar has their normal look, these are the hover and pressed looks.
+            ClassicButton(library, 1196, new Point(711, 31), CharacterButton);
+            ClassicButton(library, 1194, new Point(682, 33), InventoryButton);
+            ClassicButton(library, 1184, new Point(739, 33), SpellButton);
+            ClassicButton(library, 1182, new Point(674, 11), null, () => GameScene.Game.GuildBox.Visible = !GameScene.Game.GuildBox.Visible,
+                string.Format(CEnvir.Language.MainPanelGuildButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.GuildWindow)));
+            ClassicButton(library, 1180, new Point(706, 8), GroupButton);
+            ClassicButton(library, 1186, new Point(742, 11), QuestButton);
+            ClassicButton(library, 1192, new Point(674, 61), null, () => GameScene.Game.CompanionBox.Visible = !GameScene.Game.CompanionBox.Visible,
+                string.Format(CEnvir.Language.MainPanelCompanionButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.CompanionWindow)));
+            ClassicButton(library, 1188, new Point(706, 72), MenuButton);
+            ClassicButton(library, 1190, new Point(742, 61), MailButton);
+            ClassicButton(library, 1170, new Point(637, 7), BeltButton);
+            ClassicButton(library, 1172, new Point(637, 39), null, () => GameScene.Game.BigMapBox.Visible = !GameScene.Game.BigMapBox.Visible,
+                string.Format(CEnvir.Language.MainPanelBigMapButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.MapBigWindow)));
+            ClassicButton(library, 1174, new Point(637, 74), CashShopButton);
+
+            // Text fields: health and mana under the globe, defence and attack bottom right.
+            ClassicVitalsLabel = ClassicText(new Rectangle(6, 106, 130, 16));
+            ClassicACLabel = ClassicText(new Rectangle(663, 106, 48, 16));
+            ClassicDCLabel = ClassicText(new Rectangle(745, 106, 48, 16));
+            ClassicLayer.BeforeDraw += (o, e) =>
+            {
+                if (ClassicUser == null) return;
+                ClassicVitalsLabel.Text = $"{HealthLabel.Text}   {ManaLabel.Text}";
+                ClassicACLabel.Text = ACLabel.Text;
+                ClassicDCLabel.Text = ClassicUser.Class switch
+                {
+                    MirClass.Wizard => MCLabel.Text,
+                    MirClass.Taoist => SCLabel.Text,
+                    _ => DCLabel.Text,
+                };
+            };
+        }
+
+        private DXLabel ClassicText(Rectangle area) => new DXLabel
+        {
+            Parent = ClassicLayer,
+            AutoSize = false,
+            Location = area.Location,
+            Size = area.Size,
+            ForeColour = Color.FromArgb(230, 210, 160),
+            DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter,
+            IsControl = false,
+        };
+
+        /// <summary>A bar image shown from the bottom up to <paramref name="percent"/> of its height.</summary>
+        private void ClassicFill(MirLibrary library, int index, Point location, Func<float> percent, Func<string> hint)
+        {
+            Size size = library.GetSize(index);
+            DXControl fill = new DXControl { Parent = ClassicLayer, Location = location, Size = size };
+            fill.MouseEnter += (o, e) => { if (ClassicUser != null) fill.Hint = hint(); };
+            fill.BeforeDraw += (o, e) =>
+            {
+                if (ClassicUser == null) return;
+                float p = Math.Clamp(percent(), 0F, 1F);
+                int shown = (int)Math.Round(size.Height * p);
+                if (shown <= 0) return;
+                if (!library.TryGetTexture(index, ImageType.Image, out MirImage image, out var texture, out var source)) return;
+                Rectangle full = source ?? new Rectangle(0, 0, image.Width, image.Height);
+                int top = size.Height - shown;
+                PresentTexture(texture, new Rectangle(full.X, full.Y + top, full.Width, shown), this,
+                    new Rectangle(fill.DisplayArea.X, fill.DisplayArea.Y + top, size.Width, shown), Color.White, fill);
+            };
+        }
+
+        /// <summary>A 1.45 button: draws its hover look (index) and pressed look (index + 1) over the bar; does what the Zircon button does.</summary>
+        private void ClassicButton(MirLibrary library, int index, Point location, DXButton same, Action click = null, string hint = null)
+        {
+            DXControl button = new DXControl { Parent = ClassicLayer, Location = location, Size = library.GetSize(index), Hint = same?.Hint ?? hint };
+            bool pressed = false;
+            button.MouseDown += (o, e) => { if (e.Button == MouseButtons.Left) pressed = true; };
+            button.MouseUp += (o, e) => pressed = false;
+            button.MouseLeave += (o, e) => pressed = false;
+            button.MouseClick += (o, e) =>
+            {
+                DXSoundManager.Play(SoundIndex.ButtonA);
+                if (same != null) same.InvokeMouseClick();
+                else click?.Invoke();
+            };
+            button.BeforeDraw += (o, e) =>
+            {
+                if (MouseControl != button) return;
+                int shown = pressed && library.HasImage(index + 1) ? index + 1 : index;
+                if (!library.TryGetTexture(shown, ImageType.Image, out MirImage image, out var texture, out var source)) return;
+                PresentTexture(texture, source, this, new Rectangle(button.DisplayArea.Location, new Size(image.Width, image.Height)), Color.White, button);
+            };
+        }
+
+        #endregion
 
         #region IDisposable
 

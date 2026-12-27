@@ -1017,6 +1017,16 @@ namespace Client.Scenes
             }
         }
 
+        /// <summary>The main bar at the bottom centre, the belt above its right end (P7: the bar's size changes with the theme).</summary>
+        public void PlaceMainPanel()
+        {
+            if (MainPanel == null) return;
+            Size uiSize = UISize;
+            MainPanel.Location = new Point((uiSize.Width - MainPanel.Size.Width) / 2, uiSize.Height - MainPanel.Size.Height);
+            if (BeltBox != null)
+                BeltBox.Location = new Point(MainPanel.Location.X + MainPanel.Size.Width - BeltBox.Size.Width, MainPanel.Location.Y - BeltBox.Size.Height);
+        }
+
         private void SetDefaultLocations()
         {
             if (ConfigBox == null) return;

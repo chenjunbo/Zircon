@@ -735,7 +735,7 @@ namespace Client.Envir
 
         public static string GetKeyBindLabel(KeyBindAction action)
         {
-            var bind = KeyBinds.Binding.FirstOrDefault(x => x.Action == action);
+            var bind = KeyBinds?.Binding?.FirstOrDefault(x => x.Action == action);
 
             if (bind == null)
             {

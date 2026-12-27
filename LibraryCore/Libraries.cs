@@ -28,6 +28,12 @@ namespace Library
 
             [LibraryFile.CastleFlag] = @"Data\Flag.Zl",
 
+            // P7: the 1.45 interface theme, converted from the player's own 1.45 client by Tools/UpscaleArt (wil mode).
+            [LibraryFile.Classic145GameInter] = @"Data\Classic145\GameInter.Zl",
+            [LibraryFile.Classic145Interface1c] = @"Data\Classic145\Interface1c.Zl",
+            [LibraryFile.Classic145ProgUse] = @"Data\Classic145\ProgUse.Zl",
+            [LibraryFile.Classic145Inventory] = @"Data\Classic145\Inventory.Zl",
+
             [LibraryFile.MiniMapIcon] = @"Data\MiniMapIcon.Zl",
 
             [LibraryFile.Background] = @"Data\Background.Zl",
@@ -838,5 +844,10 @@ namespace Library
         ForkMon_59,
         ForkMon_60,
         ForkMon_63,
+
+        Classic145GameInter,
+        Classic145Interface1c,
+        Classic145ProgUse,
+        Classic145Inventory,
     }
 }

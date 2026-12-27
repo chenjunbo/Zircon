@@ -23,7 +23,7 @@ namespace Client.Controls
         //Graphics
         public DXCheckBox FullScreenCheckBox, BorderlessCheckbox, VSyncCheckBox, LimitFPSCheckBox, ClipMouseCheckBox, DebugLabelCheckBox, SmoothMoveCheckBox;
         private DXComboBox GameSizeComboBox, DefaultMonitorComboBox, LanguageComboBox, RenderingPipelineComboBox, WindowScaleComboBox, UpscalingComboBox;
-        private DXComboBox UIUpscalingComboBox, HdArtComboBox, FontRenderingComboBox, FontFamilyComboBox, TextOutlineComboBox;
+        private DXComboBox UIUpscalingComboBox, HdArtComboBox, UIThemeComboBox, FontRenderingComboBox, FontFamilyComboBox, TextOutlineComboBox;
 
         //Sound
         public DXCheckBox BackgroundSoundBox;
@@ -519,6 +519,13 @@ namespace Client.Controls
                     if (Config.HdArt == (index == 1)) return;
                     Config.HdArt = index == 1;
                     Program.InvalidateUiRenderCaches();
+                });
+            UIThemeComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabUITheme,
+                [CEnvir.Language.CommonControlConfigWindowGraphicsTabUIThemeZircon, CEnvir.Language.CommonControlConfigWindowGraphicsTabUIThemeClassic], Config.UITheme == 1 ? 1 : 0, index =>
+                {
+                    if (Config.UITheme == index) return;
+                    Config.UITheme = index;
+                    GameScene.Game?.MainPanel?.ApplyTheme();
                 });
             FontRenderingComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabFontRendering,
                 [modes[0], CEnvir.Language.CommonControlConfigWindowGraphicsTabHighQuality], Config.HighQualityFonts ? 1 : 0, index =>

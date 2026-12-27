@@ -218,6 +218,11 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowGraphicsTabDrawWeatherLabel { get; set; } = "天气绘制";
         public override string CommonControlConfigWindowGraphicsTabUIUpscaling { get; set; } = "界面纹理放大";
         public override string CommonControlConfigWindowGraphicsTabHdArt { get; set; } = "界面图片";
+        public override string MainPanelGuildButtonHint { get; set; } = "行会 [{0}]";
+        public override string MainPanelBigMapButtonHint { get; set; } = "地图 [{0}]";
+        public override string CommonControlConfigWindowGraphicsTabUITheme { get; set; } = "界面风格";
+        public override string CommonControlConfigWindowGraphicsTabUIThemeZircon { get; set; } = "默认";
+        public override string CommonControlConfigWindowGraphicsTabUIThemeClassic { get; set; } = "经典 1.45";
         public override string CommonControlConfigWindowGraphicsTabHdArtNormal { get; set; } = "普通";
         public override string CommonControlConfigWindowGraphicsTabHdArtSharp { get; set; } = "高清";
         public override string CommonControlConfigWindowGraphicsTabFontRendering { get; set; } = "字体渲染";
