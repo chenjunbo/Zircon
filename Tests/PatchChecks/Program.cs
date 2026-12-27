@@ -197,8 +197,8 @@ async Task PackChecks(string serverCore)
     Write(wrong, @"Data\HD\Interface.Zl", "interface HD v2");
     PatchBuilder.Build(wrong, packSite, null, pack: false);
     r = await Pack().RunAsync(false);
-    Check(Read("Zircon.exe") == "game" && Read(@"Data\Interface.Zl") == "interface" && r.Failed.Count == 2,
-          $"a pack never installs a program or a file of the game's patch ({string.Join("; ", r.Failed)})");
+    Check(Read("Zircon.exe") == "game" && Read(@"Data\Interface.Zl") == "interface" && r.Failed.Count == 0 && r.Refused.Count == 2,
+          $"a pack never installs a program or a file of the game's patch, and that is not a failure ({string.Join("; ", r.Refused)})");
     int left = Pack().RemovePack();
     Check(Read("Zircon.exe") == "game" && Read(@"Data\Interface.Zl") == "interface", $"removing that pack leaves the game's files ({left} removed)");
     File.Delete(Path.Combine(hd, "Zircon.exe"));

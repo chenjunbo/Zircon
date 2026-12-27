@@ -1310,6 +1310,7 @@ namespace Client.Scenes
                 Game.ReceiveChat(CEnvir.Language.ChatLayoutLoaded, MessageType.Announcement);
             else
                 ChatOptionsBox.CreateDefaultWindows();
+            MainPanel?.DockClassicChat(); // 1.45: the reloaded chat goes into the chat box (its loaded place is kept as its own)
         }
 
         public override void Process()

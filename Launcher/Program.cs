@@ -159,6 +159,7 @@ namespace Launcher
                 if (progress != null) updater.Progress += progress;
                 PatchUpdateResult r = await updater.RunAsync(repair);
                 LauncherLog.Write(r.Ok ? $"Pack {pack}: checked {r.Checked}, updated {r.Updated.Count}, failed {r.Failed.Count}" : $"Pack {pack} failed: {r.Error}");
+                if (r.Refused.Count > 0) LauncherLog.Write($"Pack {pack}: left alone (a pack may not install them): {string.Join(", ", r.Refused)}");
                 if (!r.Ok) { result.Failed.Add(pack + ": " + r.Error); continue; }
                 result.Updated.AddRange(r.Updated);
                 result.Removed.AddRange(r.Removed);

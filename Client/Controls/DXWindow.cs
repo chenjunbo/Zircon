@@ -520,6 +520,7 @@ namespace Client.Controls
             foreach (DXWindow window in Windows) window.WindowValid = false;
         }
 
+        private Point _closeLocation;
         private LibraryFile _closeLibrary;
         private int _closeIndex, _closeHover, _closePressed;
         private bool _closeClassic;
@@ -538,6 +539,7 @@ namespace Client.Controls
                 if (CloseButton.LibraryFile != LibraryFile.Interface || CloseButton.Index != 15) return; // its own close art
                 _closeLibrary = CloseButton.LibraryFile; _closeIndex = CloseButton.Index;
                 _closeHover = CloseButton.HoverIndex; _closePressed = CloseButton.PressedIndex;
+                _closeLocation = CloseButton.Location;
                 CloseButton.LibraryFile = LibraryFile.Classic145GameInter;
                 CloseButton.Index = CloseButton.HoverIndex = 1211;
                 CloseButton.PressedIndex = 1212;
@@ -550,7 +552,8 @@ namespace Client.Controls
                 CloseButton.PressedIndex = _closePressed;
             }
             _closeClassic = classic;
-            UpdateLocations();
+            if (classic) UpdateLocations();
+            else CloseButton.Location = _closeLocation; // where the window had put it
         }
 
         /// <summary>The 1.45 window art (GameInter 1248: stone edges, gold corners, wood inside) the classic style frames windows with.</summary>

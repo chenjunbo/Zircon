@@ -28,6 +28,8 @@ namespace Library
         public int Checked { get; init; }
         public List<string> Updated { get; } = new();
         public List<string> Failed { get; } = new();
+        /// <summary>Files a pack's list names that a pack may not install (not art under Data, or the game's own): left alone, not a failure.</summary>
+        public List<string> Refused { get; } = new();
         /// <summary>Files an earlier update installed that the patch no longer has: deleted.</summary>
         public List<string> Removed { get; } = new();
         /// <summary>Set when the patch drops more than half of the files installed before: nothing was deleted (a patch built from the wrong folder?).</summary>
@@ -175,7 +177,7 @@ namespace Library
                 HashSet<string> game = GameFiles();
                 foreach (PatchFile refused in live.Where(f => !PatchBuilder.PackFileAllowed(f.FileName) || game.Contains(f.FileName)).ToList())
                 {
-                    result.Failed.Add(refused.FileName + ": not a file a pack may install");
+                    result.Refused.Add(refused.FileName);
                     live.Remove(refused);
                 }
             }

@@ -50,18 +50,31 @@ sealed class Upscaler : IDisposable
     /// </summary>
     public byte[][] UpscaleMany(IReadOnlyList<(byte[] rgba, int width, int height)> pictures, int scale)
     {
-        var jobs = pictures.Select(p => Prepare(p.rgba, p.width, p.height, scale)).ToArray();
+        var results = new byte[pictures.Count][];
         var passes = new List<(float[] planes, int w, int h, Action<float[]> done)>();
-        foreach (var job in jobs)
+        for (int i = 0; i < pictures.Count; i++)
         {
-            if (job.Width == 0 || job.Height == 0) continue;
-            var j = job;
-            passes.Add((j.Colour!, j.Width, j.Height, o => j.BigColour = o));
-            if (j.Alpha != null) passes.Add((j.Alpha, j.Width, j.Height, o => j.BigAlpha = o));
+            var (rgba, w, h) = pictures[i];
+            if (w == 0 || h == 0) { results[i] = Array.Empty<byte>(); continue; }
+            // A big picture alone, finished at once: only one is held at a time, as before.
+            if (w > Atlas || h > Atlas) { results[i] = Upscale(rgba, w, h, scale); continue; }
+
+            var job = Prepare(rgba, w, h, scale);
+            int index = i, pending = job.Alpha != null ? 2 : 1;
+            void Done()
+            {
+                if (--pending > 0) return;
+                results[index] = Finish(job);
+                job.Colour = job.Alpha = job.BigColour = job.BigAlpha = null; // the floats go as soon as the picture is done
+                job.CutAlpha = null;
+            }
+            // Colour and alpha passes have the same size, so they stay next to each other in the (stable) order below:
+            // a picture waits for at most one more tile.
+            passes.Add((job.Colour!, w, h, o => { job.BigColour = o; Done(); }));
+            if (job.Alpha != null) passes.Add((job.Alpha, w, h, o => { job.BigAlpha = o; Done(); }));
         }
-        foreach (var pass in passes.Where(p => p.w > Atlas || p.h > Atlas)) pass.done(Run(pass.planes, pass.w, pass.h));
-        RunPacked(passes.Where(p => p.w <= Atlas && p.h <= Atlas).OrderByDescending(p => p.h).ThenByDescending(p => p.w).ToList());
-        return jobs.Select(Finish).ToArray();
+        RunPacked(passes.OrderByDescending(p => p.h).ThenByDescending(p => p.w).ToList());
+        return results;
     }
 
     /// <summary>

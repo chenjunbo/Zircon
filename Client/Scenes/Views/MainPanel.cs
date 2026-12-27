@@ -568,6 +568,7 @@ namespace Client.Scenes.Views
                 if (_chatBoxBefore == null || _chatBoxDockedAt is Point at && game.ChatTextBox.Location != at)
                     _chatBoxBefore = game.ChatTextBox.Location;
                 game.ChatTextBox.Movable = false;
+                game.ChatTextBox.AllowResize = false; // held in place: moving or resizing it would save the docked place
                 game.ChatTextBox.Location = new Point(Location.X + 172 + 6, Location.Y - game.ChatTextBox.Size.Height);
                 _chatBoxDockedAt = game.ChatTextBox.Location;
             }
@@ -585,6 +586,7 @@ namespace Client.Scenes.Views
             if (game?.ChatTextBox != null && _chatBoxDockedAt != null)
             {
                 game.ChatTextBox.Movable = true;
+                game.ChatTextBox.AllowResize = true;
                 if (_chatBoxBefore is Point box) game.ChatTextBox.Location = box;
             }
             _dockedChat = null;

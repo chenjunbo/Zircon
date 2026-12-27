@@ -274,6 +274,7 @@ namespace Client.Scenes.Views
             systemTab.Panel.FadeOutCheckBox.Checked = true;
 
             systemTab.Panel.Text = CEnvir.Language.ViewsUiChatSystemTabName;
+            GameScene.Game.MainPanel?.DockClassicChat(); // 1.45: the reset chat goes into the chat box
         }
         #endregion
 
