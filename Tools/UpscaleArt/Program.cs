@@ -158,7 +158,7 @@ static class Hd
         // Pictures go to the GPU a group at a time, small ones packed together (see Upscaler.UpscaleMany).
         try
         {
-        foreach (var group in art.Chunk(512))
+        foreach (var group in Groups(art))
         {
             var layers = new List<(byte[] rgba, int width, int height)>();
             foreach (var (_, a) in group)
@@ -211,6 +211,25 @@ static class Hd
         ZlWriter.Write(target, headers, new SortedDictionary<int, byte[]>(encoded), bc1);
         Console.WriteLine($"  times: model {Upscaler.ModelTime.Elapsed.TotalSeconds:F0} s, upscale+compress {upscaleTime.TotalSeconds:F0} s, write {(sw.Elapsed - upscaleTime).TotalSeconds:F0} s");
         Console.WriteLine($"{name}: {art.Count} pictures, {pixels / 1000000.0:F1} Mpx, {scale}x on {up.Device}, {sw.Elapsed.TotalSeconds:F0} s -> {target} ({new FileInfo(target).Length / 1048576.0:F1} MB)");
+    }
+
+    /// <summary>
+    /// Pictures a group at a time: up to 512, and no more than 4 million source pixels, so a group of big pictures (login
+    /// screens, map objects) is small and its upscaled pictures fit in memory until they are compressed.
+    /// </summary>
+    static IEnumerable<List<KeyValuePair<int, Art>>> Groups(SortedDictionary<int, Art> art)
+    {
+        var group = new List<KeyValuePair<int, Art>>();
+        long pixels = 0;
+        foreach (var entry in art)
+        {
+            Art a = entry.Value;
+            long size = (long)a.Width * a.Height + (a.Shadow == null ? 0 : (long)a.Shadow.Width * a.Shadow.Height) + (a.Overlay == null ? 0 : (long)a.Overlay.Width * a.Overlay.Height);
+            if (group.Count > 0 && (group.Count >= 512 || pixels + size > 4_000_000)) { yield return group; group = new(); pixels = 0; }
+            group.Add(entry);
+            pixels += size;
+        }
+        if (group.Count > 0) yield return group;
     }
 
     /// <summary>The order the world's art is done in: what players see most first.</summary>

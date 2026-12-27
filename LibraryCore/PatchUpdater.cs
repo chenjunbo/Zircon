@@ -170,17 +170,21 @@ namespace Library
             // What earlier updates installed (also when repairing: it says which files are the patch's to remove).
             List<PatchFile> installed = PatchBuilder.ReadList(Path.Combine(ClientFolder, InstalledListName));
             List<PatchFile> current = repair ? null : installed;
-            var result = new PatchUpdateResult { Ok = true, Checked = live.Count };
+            var refusedNames = new List<string>();
             if (Pack != null)
             {
                 // A pack only carries art under Data and never a file the game's patch has.
                 HashSet<string> game = GameFiles();
                 foreach (PatchFile refused in live.Where(f => !PatchBuilder.PackFileAllowed(f.FileName) || game.Contains(f.FileName)).ToList())
                 {
-                    result.Refused.Add(refused.FileName);
+                    refusedNames.Add(refused.FileName);
                     live.Remove(refused);
                 }
             }
+            var result = new PatchUpdateResult { Ok = true, Checked = live.Count };
+            result.Refused.AddRange(refusedNames);
+            // A pack list with nothing a pack may install: a broken list; what the pack installed before stays recorded.
+            if (live.Count == 0 && refusedNames.Count > 0) return result;
             var todo = new List<PatchFile>();
             for (int i = 0; i < live.Count; i++)
             {

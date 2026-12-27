@@ -126,6 +126,7 @@ sealed class Upscaler : IDisposable
                     for (int row = 0; row < H; row++)
                         Array.Copy(o, c * ON + (py * Model + row) * O + px * Model, big, c * N + row * W, W);
                 p.done(big);
+                passes[index] = default; // its input planes go too
             }
         }
     }
