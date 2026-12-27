@@ -527,6 +527,8 @@ namespace Client.Controls
                     Config.UITheme = index;
                     GameScene.Game?.MainPanel?.ApplyTheme();
                 });
+            // Needs the 1.45 art (Data\Classic145, made from the player's own 1.45 client).
+            UIThemeComboBox.Enabled = Client.Scenes.Views.MainPanel.ClassicInstalled || Config.UITheme == 1;
             FontRenderingComboBox = AddGraphicsChoice(CEnvir.Language.CommonControlConfigWindowGraphicsTabFontRendering,
                 [modes[0], CEnvir.Language.CommonControlConfigWindowGraphicsTabHighQuality], Config.HighQualityFonts ? 1 : 0, index =>
                 {

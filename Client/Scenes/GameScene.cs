@@ -539,6 +539,7 @@ namespace Client.Scenes
             ConsignmentBox?.LoadSettings();
 
             LoadChatTabs();
+            KeepWindowsAboveMainPanel();
             ClampUIControls();
         }
 
@@ -979,6 +980,7 @@ namespace Client.Scenes
             GameStoreBox.LoadSettings();
             ConsignmentBox.LoadSettings();
             CraftingRecipeBox.LoadSettings();
+            KeepWindowsAboveMainPanel();
             ClampUIControls();
         }
 
@@ -1017,14 +1019,54 @@ namespace Client.Scenes
             }
         }
 
-        /// <summary>The main bar at the bottom centre, the belt above its right end (P7: the bar's size changes with the theme).</summary>
+        /// <summary>
+        /// P7: the main bar's size changes with the theme. Puts it back at the bottom centre; whatever sat on its top edge
+        /// (belt, chat, chat tabs, menu) moves with it, and nothing is left covering it.
+        /// </summary>
         public void PlaceMainPanel()
         {
             if (MainPanel == null) return;
             Size uiSize = UISize;
+            int oldTop = MainPanel.Location.Y;
             MainPanel.Location = new Point((uiSize.Width - MainPanel.Size.Width) / 2, uiSize.Height - MainPanel.Size.Height);
-            if (BeltBox != null)
-                BeltBox.Location = new Point(MainPanel.Location.X + MainPanel.Size.Width - BeltBox.Size.Width, MainPanel.Location.Y - BeltBox.Size.Height);
+            int shift = MainPanel.Location.Y - oldTop;
+
+            foreach (DXControl control in Controls)
+            {
+                if (!BarNeighbour(control, uiSize)) continue;
+                control.Location = FollowBar(new Rectangle(control.Location, control.Size), oldTop, shift);
+            }
+            KeepWindowsAboveMainPanel();
+        }
+
+        /// <summary>A window standing on the bar's old top edge moves with it.</summary>
+        public static Point FollowBar(Rectangle window, int oldTop, int shift) =>
+            shift != 0 && Math.Abs(window.Bottom - oldTop) <= 2 ? new Point(window.X, window.Y + shift) : window.Location;
+
+        /// <summary>A window overlapping a solid part of the bar is lifted to stand on it (never above the screen).</summary>
+        public static Point AboveBar(Rectangle window, Rectangle[] solid, int barTop) =>
+            solid.Any(s => s.IntersectsWith(window)) ? new Point(window.X, Math.Max(0, barTop - window.Height)) : window.Location;
+
+        /// <summary>The solid parts of a bar: all of it, or the 1.45 bar's two ends (its middle is open).</summary>
+        public static Rectangle[] SolidParts(Rectangle bar, bool openMiddle) => openMiddle
+            ? [new Rectangle(bar.X, bar.Y, 178, bar.Height), new Rectangle(bar.X + 614, bar.Y, bar.Width - 614, bar.Height)]
+            : [bar];
+
+        private bool BarNeighbour(DXControl control, Size uiSize) =>
+            control != MainPanel && control != MapControl && control.Size.Width < uiSize.Width && control.Size.Height < uiSize.Height;
+
+        /// <summary>Moves up whatever overlaps the main bar (window positions saved under a smaller bar).</summary>
+        private void KeepWindowsAboveMainPanel()
+        {
+            if (MainPanel == null) return;
+            Size uiSize = UISize;
+            Rectangle bar = new Rectangle(MainPanel.Location, MainPanel.Size);
+            Rectangle[] solid = SolidParts(bar, MainPanel.PassThrough);
+            foreach (DXControl control in Controls)
+            {
+                if (!BarNeighbour(control, uiSize)) continue;
+                control.Location = AboveBar(new Rectangle(control.Location, control.Size), solid, bar.Y);
+            }
         }
 
         private void SetDefaultLocations()

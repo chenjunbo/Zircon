@@ -304,6 +304,18 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     int buttons = ((System.Collections.Generic.List<Client.Controls.DXControl>)typeof(Client.Controls.DXControl).GetProperty("Controls", flags).GetValue(classicLayer)).Count(c => !string.IsNullOrEmpty(c.Hint) && c.Size.Width < 60);
                     Check(panel.Size == new Size(800, 134) && !zirconLayer.Visible && classicLayer.Visible && buttons == 12,
                         $"1.45 theme on: the 800x134 bar, the Zircon bar hidden, 12 buttons with hints ({panel.Size}, {buttons})");
+                    {
+                        // 1024x768: the Zircon bar's top is 700, the 1.45 bar's 634 (shift -66).
+                        Point beltNow = Client.Scenes.GameScene.FollowBar(new Rectangle(700, 660, 300, 40), 700, -66);
+                        Point movedByUser = Client.Scenes.GameScene.FollowBar(new Rectangle(700, 300, 300, 40), 700, -66);
+                        var solid = Client.Scenes.GameScene.SolidParts(new Rectangle(112, 634, 800, 134), true);
+                        Point overEnd = Client.Scenes.GameScene.AboveBar(new Rectangle(120, 600, 200, 60), solid, 634);
+                        Point overMiddle = Client.Scenes.GameScene.AboveBar(new Rectangle(400, 650, 100, 40), solid, 634);
+                        Check(beltNow == new Point(700, 594) && movedByUser == new Point(700, 300) && overEnd == new Point(120, 574) && overMiddle == new Point(400, 650),
+                            $"1.45 bar: windows on the bar's top edge move with it, others stay, nothing covers its solid ends ({beltNow}, {movedByUser}, {overEnd}, {overMiddle})");
+                    }
+                    Check(panel.NewMailIcon.Parent?.Parent == classicLayer && panel.CompletedQuestIcon.Parent?.Parent == classicLayer && panel.AvailableQuestIcon.Parent?.Parent == classicLayer,
+                        "1.45 bar: the new-mail and quest alerts sit on its mail and quest buttons");
                     var root = new Client.Controls.DXControl { Size = new Size(1024, 768) };
                     root.IsVisible = true; // stands in for the scene
                     panel.Parent = root;
@@ -322,7 +334,8 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         $"1.45 bar drawn: its two ends show, the middle is clear (left {BarLum(120, 560)}, oval {BarLum(820, 550)}, middle {BarLum(500, 560)})");
                     Client.Envir.Config.UITheme = 0;
                     panel.ApplyTheme();
-                    Check(panel.Size == zirconSize && zirconLayer.Visible && !classicLayer.Visible && !panel.PassThrough, "1.45 theme switched back: the Zircon bar again");
+                    Check(panel.Size == zirconSize && zirconLayer.Visible && !classicLayer.Visible && !panel.PassThrough && panel.NewMailIcon.Parent?.Parent == zirconLayer,
+                        "1.45 theme switched back: the Zircon bar again (alerts back on its buttons)");
                     root.Dispose();
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.GameInter);
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Classic145GameInter);
