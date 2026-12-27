@@ -488,7 +488,7 @@ namespace Client.Scenes.Views
         public void RefreshHealth()
         {
             ClientObjectData data;
-            HealthLabel.Text = !GameScene.Game.DataDictionary.TryGetValue(Monster.ObjectID, out data) ? string.Empty : $"{data.Health} / {data.MaxHealth}";
+            HealthLabel.Text = !GameScene.Game.DataDictionary.TryGetValue(Monster.ObjectID, out data) ? string.Empty : $"{Math.Max(0, data.Health)} / {data.MaxHealth}";
         }
 
         public void RefreshStats()
@@ -637,7 +637,7 @@ namespace Client.Scenes.Views
             }
             else
             {
-                HealthLabel.Text = $"{data.Health} / {data.MaxHealth}";
+                HealthLabel.Text = $"{Math.Max(0, data.Health)} / {data.MaxHealth}";
 
                 ACLabel.Text = $"{data.Stats[Stat.MinAC]} - {data.Stats[Stat.MaxAC]}";
                 MRLabel.Text = $"{data.Stats[Stat.MinMR]} - {data.Stats[Stat.MaxMR]}";

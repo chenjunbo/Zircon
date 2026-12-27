@@ -4309,7 +4309,7 @@ namespace Client.Scenes
         {
             if (User == null) return;
 
-            MainPanel.HealthLabel.Text = $"{User.CurrentHP}/{User.Stats[Stat.Health]}";
+            MainPanel.HealthLabel.Text = $"{Math.Max(0, User.CurrentHP)}/{User.Stats[Stat.Health]}"; // a killing blow can take HP below 0
 
         }
         public void ManaChanged()
