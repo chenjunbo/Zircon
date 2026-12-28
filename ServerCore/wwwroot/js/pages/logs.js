@@ -42,6 +42,44 @@
     panel.appendChild(list);
     root.appendChild(panel);
 
+    // ---- the log files (P9-8) ----
+    {
+      const box = el('section', 'panel');
+      box.append(el('h2', null, I18n.t('logs.files')), el('p', 'muted', I18n.t('logs.filesHint')));
+      const form = el('form', 'toolbar');
+      const file = el('select', 'select'); file.setAttribute('aria-label', I18n.t('logs.files'));
+      const words = el('input', 'filter grow'); words.type = 'search'; words.placeholder = I18n.t('logs.fileSearch'); words.setAttribute('aria-label', I18n.t('logs.fileSearch'));
+      const find = el('button', 'btn btn-primary', I18n.t('logs.fileShow')); find.type = 'submit';
+      const older = button(I18n.t('logs.fileOlder')); older.hidden = true;
+      const note = el('p', 'log-info'), lines = el('ol', 'log');
+      form.append(file, words, find, older); box.append(form, note, lines); root.appendChild(box);
+      let first = null, asked = null;
+      async function show(more) {
+        if (!file.value) return;
+        if (!more) { asked = { file: file.value, q: words.value.trim() }; first = null; }
+        find.disabled = older.disabled = true;
+        try {
+          const r = await Api.get('api/logs/files/' + encodeURIComponent(asked.file) + '?q=' + encodeURIComponent(asked.q) + (more && first ? '&before=' + first : ''));
+          if (!more) lines.textContent = '';
+          const frag = document.createDocumentFragment();
+          for (const l of r.lines) { const li = el('li'); li.appendChild(el('span', null, l.text)); frag.appendChild(li); }
+          const height = lines.scrollHeight;
+          lines.insertBefore(frag, lines.firstChild);
+          lines.scrollTop = more ? lines.scrollHeight - height : lines.scrollHeight;
+          if (r.lines.length) first = r.lines[0].line;
+          older.hidden = !r.more;
+          note.textContent = I18n.t('logs.fileCount', { n: lines.childElementCount });
+        } catch (err) { note.textContent = Api.errorText(err); }
+        find.disabled = older.disabled = false;
+      }
+      form.addEventListener('submit', e => { e.preventDefault(); show(false); });
+      older.addEventListener('click', () => show(true));
+      Api.get('api/logs/files').then(r => {
+        for (const f of r.files) { const o = el('option', null, f.name + ' (' + Ui.bytes(f.bytes) + ')'); o.value = f.name; file.appendChild(o); }
+        if (r.files.some(f => f.name === 'Logs.txt')) file.value = 'Logs.txt';
+      }, err => { note.textContent = Api.errorText(err); });
+    }
+
     let current = views.system;
     let paused = false;
     let loading = false;

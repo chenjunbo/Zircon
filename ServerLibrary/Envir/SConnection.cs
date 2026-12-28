@@ -206,6 +206,7 @@ namespace Server.Envir
             if (TotalPacketsProcessed == 0 && TotalBytesReceived > 1024)
             {
                 TryDisconnect();
+                if (BotGuard.IsExempt(IPAddress)) return; // only this connection: behind a tunnel everybody has this address
                 IpBlocks.Add(IPAddress, DateTime.UtcNow.Add(Config.PacketBanTime), "数据包太大");
 
                 for (int i = SEnvir.Connections.Count - 1; i >= 0; i--)
@@ -219,6 +220,7 @@ namespace Server.Envir
             if (ReceiveList.Count > Config.MaxPacket)
             {
                 TryDisconnect();
+                if (BotGuard.IsExempt(IPAddress)) return; // only this connection: behind a tunnel everybody has this address
                 IpBlocks.Add(IPAddress, DateTime.UtcNow.Add(Config.PacketBanTime), "数据包太多");
 
                 for (int i = SEnvir.Connections.Count - 1; i >= 0; i--)

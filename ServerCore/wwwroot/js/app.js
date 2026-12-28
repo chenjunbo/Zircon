@@ -26,6 +26,7 @@
       { id: 'announcements', label: 'nav.announcements' },
       { id: 'instances', label: 'nav.instances' },
       { id: 'events', label: 'nav.events' },
+      { id: 'investigate', label: 'nav.investigate' },
       { id: 'logs', label: 'nav.logs' },
       { id: 'userdata', label: 'nav.userdata' },
     ] },

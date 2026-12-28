@@ -107,15 +107,19 @@
         who.body.textContent = seen.body.textContent = '';
         if (!r.addresses.length) none(who, t('ops.gNobody'));
         for (const a of r.addresses) {
-          const tr = el('tr'), act = el('td'), block = button(t('ops.gBlock'), 'btn btn-small'), ban = button(t('ops.gBan'), 'btn btn-small btn-danger');
+          const tr = el('tr'), act = el('td'), block = button(t('ops.gBlock'), 'btn btn-small'), ban = button(t('ops.gBan', { n: a.accounts }), 'btn btn-small btn-danger'), lift = button(t('ops.gUnban', { n: a.banned }), 'btn btn-small');
           Ui.confirmClick(block, async () => {
             try { const b = await Api.post('api/ip-blocks', { ip: a.ip, hours: 24, reason: t('ops.guard') }); say.ok(t('ops.ipDone', { ip: b.ip, n: b.kicked })); loadBlocks(); } catch (err) { say.fail(err); }
           });
           Ui.confirmClick(ban, async () => {
             try { say.ok(t('ops.gBanned', { ip: a.ip, n: (await Api.post('api/bot-guard/ban-accounts', { ip: a.ip, days: 30 })).banned })); } catch (err) { say.fail(err); }
           });
-          if (!a.blocked) act.append(block, document.createTextNode(' '));
-          act.appendChild(ban);
+          lift.addEventListener('click', async () => {
+            try { say.ok(t('ops.gUnbanned', { ip: a.ip, n: (await Api.post('api/bot-guard/ban-accounts', { ip: a.ip, days: 0 })).lifted })); load(); } catch (err) { say.fail(err); }
+          });
+          if (!a.exempt && !a.blocked) act.append(block, document.createTextNode(' '));
+          if (!a.exempt && a.accounts) act.append(ban, document.createTextNode(' '));
+          if (a.banned) act.appendChild(lift);
           tr.append(el('td', 'mono', a.ip + (a.exempt ? ' (' + t('ops.gExempt') + ')' : a.blocked ? ' (' + t('ops.gBlocked') + ')' : '')),
             el('td', null, String(a.connections)), el('td', null, String(a.playing)), el('td', null, String(a.newAccounts)), act);
           who.body.appendChild(tr);

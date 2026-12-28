@@ -20,7 +20,7 @@ namespace Server.WebAdmin
     /// </summary>
     public static class SkillUpgradeEndpoints
     {
-        public static string FilePath { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), "SkillUpgrade.json");
+        public static string FilePath { get; set; } = SettingsFile.Locate("SkillUpgrade.json");
         private static readonly object Gate = new();
         private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 

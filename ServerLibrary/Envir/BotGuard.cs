@@ -19,12 +19,13 @@ namespace Server.Envir
     {
         public sealed class Event { public DateTime First, Last; public string Kind, Ip, Detail; public int Count; }
 
-        private const int MaxEvents = 200, MaxKeys = 20000;
+        private const int MaxEvents = 200, MaxKeys = 20000, MaxDeviceKey = 64;
         private static readonly object Gate = new(); // the accept thread, the game thread and the web admin
         private static readonly Dictionary<(string What, string Who), Queue<DateTime>> Seen = new();
         private static readonly List<Event> Events = new();
-        private static HashSet<string> _local = new();
+        private static volatile HashSet<string> _local = new();
         private static DateTime _localRead, _pruned;
+        private const int StrictChat = 8; // a third of the chat limit would mute people who only type fast
 
         /// <summary>A limit as it counts now; 0: none.</summary>
         public static int Limit(int value) => !Config.BotGuardEnabled || value <= 0 ? 0 : Config.BotGuardStrict ? Math.Max(1, value / 3) : value;
@@ -35,32 +36,47 @@ namespace Server.Envir
             if ((Config.BotGuardExemptIPs ?? "").Split(new[] { ' ', ',', ';', '，', '；' }, StringSplitOptions.RemoveEmptyEntries).Contains(ip)) return true;
             if (!Config.BotGuardExemptLocal) return false;
             if (IPAddress.TryParse(ip, out IPAddress address) && IPAddress.IsLoopback(address)) return true;
-            lock (Gate)
+            if (DateTime.UtcNow - _localRead > TimeSpan.FromMinutes(5)) // not under the lock: a name lookup can be slow
             {
-                if (DateTime.UtcNow - _localRead > TimeSpan.FromMinutes(5))
-                {
-                    _localRead = DateTime.UtcNow;
-                    var local = new HashSet<string> { Config.IPAddress };
-                    try { foreach (IPAddress a in Dns.GetHostAddresses(Dns.GetHostName())) local.Add(a.ToString()); } catch { }
-                    _local = local;
-                }
-                return _local.Contains(ip);
+                _localRead = DateTime.UtcNow;
+                var local = new HashSet<string> { Config.IPAddress };
+                try { foreach (IPAddress a in Dns.GetHostAddresses(Dns.GetHostName())) local.Add(a.ToString()); } catch { }
+                _local = local;
             }
+            return _local.Contains(ip);
         }
 
-        /// <summary>Counts one more <paramref name="what"/> by <paramref name="who"/>; true when that is more than the limit within the time.</summary>
+        /// <summary>Counts one more <paramref name="what"/> by <paramref name="who"/>; true (and not counted) when the limit within the time is used up.</summary>
         public static bool TooMany(string what, string who, int limit, TimeSpan within)
         {
             if (limit <= 0) return false;
             lock (Gate)
             {
+                if (UsedUp(what, who, limit, within)) return true; // the oldest ones run out and it works again
+                Count(what, who);
+                return false;
+            }
+        }
+
+        private static bool UsedUp(string what, string who, int limit, TimeSpan within)
+        {
+            if (limit <= 0) return false;
+            lock (Gate)
+            {
+                if (!Seen.TryGetValue((what, who), out var times)) return false;
+                while (times.Count > 0 && DateTime.UtcNow - times.Peek() > within) times.Dequeue();
+                return times.Count >= limit;
+            }
+        }
+
+        private static void Count(string what, string who)
+        {
+            lock (Gate)
+            {
                 DateTime now = DateTime.UtcNow;
                 Prune(now);
                 if (!Seen.TryGetValue((what, who), out var times)) Seen[(what, who)] = times = new Queue<DateTime>();
-                while (times.Count > 0 && now - times.Peek() > within) times.Dequeue();
-                if (times.Count >= limit) return true; // not counted: the oldest ones run out and it works again
                 times.Enqueue(now);
-                return false;
             }
         }
 
@@ -69,8 +85,8 @@ namespace Server.Envir
             if (now - _pruned < TimeSpan.FromMinutes(10) && Seen.Count < MaxKeys) return;
             _pruned = now;
             foreach (var key in Seen.Where(p => p.Value.Count == 0 || now - p.Value.Last() > TimeSpan.FromDays(1)).Select(p => p.Key).ToList()) Seen.Remove(key);
-            if (Seen.Count >= MaxKeys) // an attack with invented keys: forget the longest silent half
-                foreach (var key in Seen.OrderBy(p => p.Value.Last()).Take(MaxKeys / 2).Select(p => p.Key).ToList()) Seen.Remove(key);
+            if (Seen.Count >= MaxKeys) // an attack: forget the invented device keys first, then the longest silent
+                foreach (var key in Seen.OrderBy(p => p.Key.What == "register-device" ? 0 : 1).ThenBy(p => p.Value.Last()).Take(MaxKeys / 2).Select(p => p.Key).ToList()) Seen.Remove(key);
         }
 
         /// <summary>Notes what was refused for the web page; the same thing again only counts up, so an attack does not fill the log.</summary>
@@ -134,20 +150,25 @@ namespace Server.Envir
                 c.Disconnecting = true;
         }
 
-        /// <summary>Whether this registration may go on (the per-address daily limit is checked with the accounts themselves).</summary>
+        /// <summary>Whether this registration may go on (the per-address daily limit is checked with the accounts themselves); counts it when so.</summary>
         public static bool MayRegister(SConnection con, string device)
         {
             if (IsExempt(con.IPAddress)) return true;
-            if (!string.IsNullOrEmpty(device) && TooMany("register-device", device, Limit(Config.MaxNewAccountsPerDevicePerDay), TimeSpan.FromDays(1)))
+            if (device?.Length > MaxDeviceKey) return false; // the game's own keys are much shorter
+            // Only a registration that goes through is counted: one refused for everybody must not use up a player's own share.
+            int perDevice = string.IsNullOrEmpty(device) ? 0 : Limit(Config.MaxNewAccountsPerDevicePerDay), all = Limit(Config.MaxNewAccountsPerMinute);
+            if (UsedUp("register-device", device, perDevice, TimeSpan.FromDays(1)))
             {
                 Note("register-device", con.IPAddress, device);
                 return false;
             }
-            if (TooMany("register-all", "", Limit(Config.MaxNewAccountsPerMinute), TimeSpan.FromMinutes(1)))
+            if (UsedUp("register-all", "", all, TimeSpan.FromMinutes(1)))
             {
                 Note("register-all", con.IPAddress, "");
                 return false;
             }
+            if (perDevice > 0) Count("register-device", device);
+            if (all > 0) Count("register-all", "");
             return true;
         }
 
@@ -181,10 +202,12 @@ namespace Server.Envir
         /// <summary>False: this account talks too fast; it is muted for ChatFloodMuteMinutes.</summary>
         public static bool MayChat(SConnection con, AccountInfo account)
         {
-            if (account == null || CommandLevels.Rank(account) > GMLevel.None || SEnvir.Now < account.ChatBanExpiry
-                || !TooMany("chat", account.Index.ToString(), Limit(Config.MaxChatPer10Seconds), TimeSpan.FromSeconds(10))) return true;
+            if (account == null || CommandLevels.Rank(account) > GMLevel.None) return true;
+            int limit = Limit(Config.MaxChatPer10Seconds);
+            if (limit > 0 && Config.BotGuardStrict) limit = Math.Max(limit, Math.Min(StrictChat, Config.MaxChatPer10Seconds));
+            if (!TooMany("chat", account.Index.ToString(), limit, TimeSpan.FromSeconds(10))) return true;
             Note("chat", con.IPAddress, account.EMailAddress);
-            if (Config.ChatFloodMuteMinutes > 0)
+            if (Config.ChatFloodMuteMinutes > 0 && SEnvir.Now >= account.ChatBanExpiry)
             {
                 account.ChatBanExpiry = SEnvir.Now.AddMinutes(Config.ChatFloodMuteMinutes);
                 con.ReceiveChat(string.Format(con.Language.ChatFloodMuted, Config.ChatFloodMuteMinutes), MessageType.System);

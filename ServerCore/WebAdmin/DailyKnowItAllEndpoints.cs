@@ -20,7 +20,7 @@ namespace Server.WebAdmin
     /// </summary>
     public static class DailyKnowItAllEndpoints
     {
-        public static string FilePath { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), "DailyKnowItAll.json");
+        public static string FilePath { get; set; } = SettingsFile.Locate("DailyKnowItAll.json");
         private static readonly object Gate = new();
         private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 

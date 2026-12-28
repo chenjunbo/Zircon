@@ -111,7 +111,7 @@ namespace Server.Envir
         public static int MaxConnectsPerMinutePerIP { get; set; } = 120;
         /// <summary>Wrong passwords and unknown accounts within 10 minutes.</summary>
         public static int MaxFailedLoginsPerIP { get; set; } = 30;
-        /// <summary>One more than this many accounts in a day blocks the address for 7 days (upstream: 6, fixed).</summary>
+        /// <summary>More accounts than this in a day are refused (upstream: 6, then blocked for 7 days, which hit everyone behind the address).</summary>
         public static int MaxNewAccountsPerIPPerDay { get; set; } = 6;
         public static int MaxNewAccountsPerDevicePerDay { get; set; } = 6;
         /// <summary>By everybody together, for attacks from many addresses.</summary>

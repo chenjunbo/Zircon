@@ -45,7 +45,7 @@ namespace Server.WebAdmin
         private static readonly object Gate = new();
         private static List<Item> _items;
         private static Timer _timer;
-        public static string FilePath { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), "Announcements.json");
+        public static string FilePath { get; set; } = SettingsFile.Locate("Announcements.json");
 
         public static void Map(IEndpointRouteBuilder app)
         {

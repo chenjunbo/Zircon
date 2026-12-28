@@ -26,7 +26,7 @@ namespace Server.Envir
 
         public const int MaxPercent = 1000, MaxCount = 10000;
 
-        public static string FilePath { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), "MapSpawns.json");
+        public static string FilePath { get; set; } = SettingsFile.Locate("MapSpawns.json");
 
         private static Data _data;
         public static Data Current => _data ??= Load();

@@ -15,7 +15,7 @@ namespace Server.Envir
     {
         public sealed record Entry(string Key, DateTime UntilUtc, string Reason);
 
-        public static string FilePath = "./BlockedDevices.txt";
+        public static string FilePath = SettingsFile.Locate("BlockedDevices.txt");
         private static Dictionary<string, Entry> entries;
 
         /// <summary>How long a device is blocked after this many wrong passwords in a row for a GM account (zero: not yet).</summary>

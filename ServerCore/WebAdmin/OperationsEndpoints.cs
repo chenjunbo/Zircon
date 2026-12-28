@@ -16,13 +16,12 @@ namespace Server.WebAdmin
     public static class OperationsEndpoints
     {
         public sealed record MaintenanceRequest(bool? On, string Message, bool? Kick);
-        public sealed record IpRequest(string Ip, int? Hours, string Reason);
+        public sealed record IpRequest(string Ip, int? Hours, string Reason, bool? Force);
 
         public const int MaxMessage = 200, MaxReason = 100, MaxHours = 24 * 3650;
 
         public static void Map(IEndpointRouteBuilder app)
         {
-            IpBlocks.Load();
             var m = app.MapGroup("/api/maintenance").RequireAuthorization();
             m.MapGet("", () => Results.Ok(View()));
             m.MapPut("", (MaintenanceRequest body, HttpContext c) => GameThread.Run(() => Set(body, c)));
@@ -50,7 +49,7 @@ namespace Server.WebAdmin
         // ---- P9-16 bot guard ----
 
         public sealed record StrictRequest(bool? Strict);
-        public sealed record BanIpRequest(string Ip, int? Days);
+        public sealed record BanIpRequest(string Ip, int? Days, bool? Force);
 
         private static object GuardView()
         {
@@ -63,6 +62,7 @@ namespace Server.WebAdmin
                 addresses = open.Keys.Union(made.Keys).Select(ip => new
                 {
                     ip, connections = open.GetValueOrDefault(ip).All, playing = open.GetValueOrDefault(ip).Playing, newAccounts = made.GetValueOrDefault(ip),
+                    accounts = AccountsOf(ip).Count(a => !IsBannedNow(a)), banned = AccountsOf(ip).Count(a => IsBannedNow(a) && a.BanReason == BotReason),
                     exempt = BotGuard.IsExempt(ip), blocked = IpBlocks.IsBlocked(ip),
                 }).OrderByDescending(x => x.connections + x.newAccounts).ThenBy(x => x.ip, StringComparer.Ordinal).Take(20).ToList(),
                 events = BotGuard.Recent().Take(100).Select(e => new { first = e.First, last = e.Last, kind = e.Kind, ip = e.Ip, detail = e.Detail, count = e.Count }).ToList(),
@@ -84,19 +84,37 @@ namespace Server.WebAdmin
             return Results.Ok(GuardView());
         }
 
-        /// <summary>Bans every account made from or last used at this address (not GMs, not those banned already) and closes their connections.</summary>
+        private const string BotReason = "批量注册 / 假人";
+
+        private static IResult Exempt() => GameThread.Error(StatusCodes.Status409Conflict, "exempt_address", "This address is on the exempt list or is the server itself.");
+        private static bool IsBannedNow(Server.DBModels.AccountInfo a) => a.Banned && a.BanExpiry > SEnvir.Now;
+        private static List<Server.DBModels.AccountInfo> AccountsOf(string ip) => SEnvir.AccountInfoList.Binding
+            .Where(a => (a.CreationIP == ip || a.LastIP == ip || a.Connection?.IPAddress == ip) && CommandLevels.Rank(a) == GMLevel.None).ToList();
+
+        /// <summary>Bans every account made from or last used at this address (not GMs, not those banned already) and closes their connections; 0 days: lifts these bans again.</summary>
         private static IResult BanAccounts(BanIpRequest body, HttpContext context)
         {
             string ip = IpBlocks.Normalize(body?.Ip);
             if (ip == null) return GameThread.Invalid("Give an IPv4 address such as 203.0.113.7.");
             int days = body.Days ?? 0;
-            if (days < 1 || days > 3650) return GameThread.Invalid("Days must be 1 to 3650.");
+            if (days < 0 || days > 3650) return GameThread.Invalid("Days must be 0 to 3650.");
             int banned = 0;
-            foreach (var a in SEnvir.AccountInfoList.Binding.Where(a => a.CreationIP == ip || a.LastIP == ip || a.Connection?.IPAddress == ip).ToList())
+            if (days == 0)
             {
-                if (CommandLevels.Rank(a) > GMLevel.None || a.Banned && a.BanExpiry > SEnvir.Now) continue;
+                foreach (var a in AccountsOf(ip).Where(a => IsBannedNow(a) && a.BanReason == BotReason))
+                {
+                    a.Banned = false; a.BanReason = string.Empty; a.BanExpiry = DateTime.MinValue;
+                    banned++;
+                }
+                SEnvir.Log($"[Web Admin] {banned} accounts of IP address {ip} unbanned; by {GameThread.Who(context)}");
+                return Results.Ok(new { lifted = banned });
+            }
+            if (body.Force != true && BotGuard.IsExempt(ip)) return Exempt();
+            foreach (var a in AccountsOf(ip))
+            {
+                if (IsBannedNow(a)) continue;
                 a.Banned = true;
-                a.BanReason = "批量注册 / 假人";
+                a.BanReason = BotReason;
                 a.BanExpiry = SEnvir.Now.AddDays(days);
                 a.Connection?.SendDisconnect(new G.Disconnect { Reason = DisconnectReason.Banned });
                 banned++;
@@ -138,6 +156,7 @@ namespace Server.WebAdmin
         {
             string ip = IpBlocks.Normalize(body?.Ip);
             if (ip == null) return GameThread.Invalid("Give an IPv4 address such as 203.0.113.7.");
+            if (body.Force != true && BotGuard.IsExempt(ip)) return Exempt();
             int hours = body.Hours ?? 0;
             if (hours < 0 || hours > MaxHours) return GameThread.Invalid($"Hours must be 0 (until lifted) to {MaxHours}.");
             string reason = GameThread.OneLine(body.Reason)?.Trim() ?? "";

@@ -1848,6 +1848,7 @@ namespace Server.Models
                 con.ReceiveChat(con.Language.ObserverNotLoggedIn, MessageType.System);
                 return;
             }
+            if (!BotGuard.MayChat(con, con.Account)) return; // P9-16
             SEnvir.LogChat($"{con.Account.LastCharacter.CharacterName}: {text}");
 
             string[] parts;

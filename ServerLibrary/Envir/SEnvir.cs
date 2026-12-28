@@ -3409,6 +3409,7 @@ namespace Server.Envir
 
                 if (!Globals.EMailRegex.IsMatch(p.EMailAddress))
                 {
+                    BotGuard.FailedLogin(con); // a character's name goes with the master password: guessing that counts too
                     con.Enqueue(new S.Login { Result = LoginResult.BadEMail });
                     return;
                 }
@@ -3609,9 +3610,17 @@ namespace Server.Envir
                 }
             }
 
+            if (Config.BotGuardEnabled && (nowcount > 2 || perDay > 0 && todaycount >= perDay))
+            {
+                // Only refused: others behind the same address keep playing. Who goes on trying is blocked as for failed logins.
+                BotGuard.Note("register", con.IPAddress, p.EMailAddress);
+                BotGuard.FailedLogin(con);
+                con.Enqueue(new S.NewAccount { Result = NewAccountResult.Disabled });
+                return;
+            }
+
             if (nowcount > 2 || perDay > 0 && todaycount >= perDay)
             {
-                BotGuard.Note("register", con.IPAddress, p.EMailAddress);
                 IpBlocks.Add(con.IPAddress, DateTime.UtcNow.AddDays(7), "注册账号太多");
 
                 for (int i = Connections.Count - 1; i >= 0; i--)
@@ -3754,6 +3763,7 @@ namespace Server.Envir
 
             if (account == null)
             {
+                BotGuard.FailedLogin(con);
                 con.Enqueue(new S.ChangePassword { Result = ChangePasswordResult.AccountNotFound });
                 return;
             }
@@ -3779,6 +3789,7 @@ namespace Server.Envir
             if (!AccountPasswordMatch(account, p.CurrentPassword))
             {
                 Log($"[Wrong Password] IP Address: {con.IPAddress}, Account: {account.EMailAddress}, Security: {p.CheckSum}");
+                BotGuard.FailedLogin(con);
 
                 if (account.WrongPasswordCount++ >= 5)
                 {
@@ -4156,6 +4167,12 @@ namespace Server.Envir
             if (!Config.AllowStartGame)
             {
                 con.Enqueue(new S.StartGame { Result = StartGameResult.Disabled });
+                return;
+            }
+
+            if (Config.MaintenanceMode && Commands.CommandLevels.Rank(con.Account) == Commands.GMLevel.None) // P9-1: signed in before it began
+            {
+                con.Enqueue(new S.StartGame { Result = StartGameResult.Disabled, Message = string.IsNullOrWhiteSpace(Config.MaintenanceMessage) ? con.Language.ServerMaintenance : Config.MaintenanceMessage });
                 return;
             }
 

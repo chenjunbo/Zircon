@@ -128,6 +128,7 @@ namespace Server.WebAdmin
             DashboardEndpoints.Map(app);
             ShutdownTimer.Map(app); // P9-2
             OperationsEndpoints.Map(app); // P9-1, P9-3
+            InvestigationEndpoints.Map(app); // P9-6, P9-7, P9-9
             LogEndpoints.Map(app);
             AccountEndpoints.Map(app);
             CharacterEndpoints.Map(app);

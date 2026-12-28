@@ -22,7 +22,9 @@ namespace Server.Envir
         private static readonly ConcurrentDictionary<string, Entry> Entries = new();
         private static readonly object FileGate = new();
 
-        public static string FilePath { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), "IpBlocks.json");
+        public static string FilePath { get; set; } = SettingsFile.Locate("IpBlocks.json");
+
+        static IpBlocks() => Load(); // on first use, so also without the web admin
 
         /// <summary>The address as the server compares it (IPv4 text), or null when it is none.</summary>
         public static string Normalize(string ip) =>
@@ -60,7 +62,7 @@ namespace Server.Envir
             return Entries.Values.OrderByDescending(e => e.Added).ToList();
         }
 
-        public static void Load()
+        private static void Load()
         {
             try
             {

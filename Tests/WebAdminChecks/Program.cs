@@ -1919,6 +1919,17 @@ if (Part("E"))
             Check(on.Status == HttpStatusCode.OK && on.Body.GetProperty("kicked").GetInt32() == 1 && await stays.WaitClosedAsync(TimeSpan.FromSeconds(10)) && !await gmStays.WaitClosedAsync(TimeSpan.FromSeconds(1)),
                 $"turning maintenance on disconnects players but not GMs ({in1}, {in2}, {on.Body})");
         }
+        await Call(HttpMethod.Put, "api/maintenance", new { on = false });
+        await Call(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowStartGame"] = true } });
+        await Task.Delay(3000);
+        await using (var early = await GameBot.ConnectAsync(server.GamePort))
+        {
+            var inside = await early.LoginAsync(plain.Email, plain.Password);
+            await Call(HttpMethod.Put, "api/maintenance", new { on = true });
+            early.Send(new Library.Network.ClientPackets.StartGame { CharacterIndex = inside.Characters?.FirstOrDefault()?.CharacterIndex ?? -1 });
+            var start = await early.WaitAsync<S.StartGame>();
+            Check(inside.Result == LoginResult.Success && start.Result == StartGameResult.Disabled && !string.IsNullOrEmpty(start.Message), $"who signed in before maintenance cannot enter the game either ({inside.Result}, {start.Result})");
+        }
         var refused = await LogIn(plain.Email, plain.Password);
         Check(refused.Result == LoginResult.Disabled && !string.IsNullOrEmpty(refused.Message), $"a player is refused with the standard text ({refused.Message})");
         Check((await LogIn(plain.Email, "WrongPass1")).Result == LoginResult.WrongPassword, "a wrong password is still just a wrong password");
@@ -1965,7 +1976,7 @@ if (Part("E"))
         // P9-3 blocked addresses
         await using (var here = await GameBot.ConnectAsync(server.GamePort))
         {
-            var block = await Call(HttpMethod.Post, "api/ip-blocks", new { ip = " 127.0.0.1 ", hours = 1, reason = "test" });
+            var block = await Call(HttpMethod.Post, "api/ip-blocks", new { ip = " 127.0.0.1 ", hours = 1, reason = "test", force = true });
             Check(block.Status == HttpStatusCode.OK && block.Body.GetProperty("kicked").GetInt32() >= 1 && await here.WaitClosedAsync(TimeSpan.FromSeconds(10)), "blocking an address closes its connections");
         }
         async Task<bool> CanConnect()
@@ -2005,13 +2016,32 @@ if (Part("E"))
             b.Send(new Library.Network.ClientPackets.NewAccount { EMailAddress = email, Password = "Robot1234", BirthDate = new DateTime(2000, 1, 1), RealName = "", Referral = "", CheckSum = device });
             return (await b.WaitAsync<S.NewAccount>()).Result;
         }
+        for (int way = 0; way < 2; way++) // guessing the master password, and through "change password"
+        {
+            var said = new List<string>();
+            await Set(("MaxFailedLoginsPerIP", 6 + 3 * way)); // three more than were counted so far
+            for (int i = 0; i < 4; i++)
+                try
+                {
+                    if (way == 0) said.Add((await LogIn("Niner", "guess" + i)).Result.ToString());
+                    else
+                    {
+                        await using var b = await GameBot.ConnectAsync(server.GamePort);
+                        b.Send(new Library.Network.ClientPackets.ChangePassword { EMailAddress = "nobody@test.local", CurrentPassword = "Guess1234", NewPassword = "Guess1235", CheckSum = "" });
+                        said.Add((await b.WaitAsync<S.ChangePassword>(null, TimeSpan.FromSeconds(4))).Result.ToString());
+                    }
+                }
+                catch (Exception e) when (e is TimeoutException or IOException) { }
+            Check(said.Count is 3 or 4 && !await CanConnect(), $"{(way == 0 ? "guessing the master password" : "guessing through change password")} is limited like logins ({string.Join(", ", said)})");
+            await Lift();
+        }
         var regs = new List<NewAccountResult>();
         foreach (var (mail, device) in new[] { ("r1", "pc1"), ("r2", "pc1"), ("r3", "pc1"), ("r4", "pc2"), ("r5", "pc3"), ("r6", "pc4") }) { regs.Add(await Register(mail + "@test.local", device)); await Task.Delay(600); }
         Check(regs.SequenceEqual(new[] { NewAccountResult.Success, NewAccountResult.Success, NewAccountResult.Disabled, NewAccountResult.Success, NewAccountResult.Success, NewAccountResult.Disabled }),
             $"registering stops per computer (3rd) and for everybody per minute (5th): {string.Join(", ", regs)}");
         await Set(("MaxNewAccountsPerMinute", 0), ("MaxNewAccountsPerIPPerDay", 4), ("MaxFailedLoginsPerIP", 0));
-        try { await Register("r7@test.local", "pc7").WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
-        Check((await Refused()).ContainsKey("register") && !await CanConnect(), "one address registering too many accounts in a day is blocked");
+        var seventh = await Register("r7@test.local", "pc7");
+        Check(seventh == NewAccountResult.Disabled && (await Refused()).ContainsKey("register") && await CanConnect(), "one address registering too many accounts in a day is refused, but not thrown out");
         await Lift();
         await Set(("MaxNewCharactersPerIPPerHour", 1));
         await using (var maker = await GameBot.ConnectAsync(server.GamePort))
@@ -2040,12 +2070,37 @@ if (Part("E"))
         bool exempt = true;
         for (int i = 0; i < 8; i++) exempt &= await CanConnect();
         Check(exempt, "an address on the exempt list is not limited");
-        var banned9 = await Call(HttpMethod.Post, "api/bot-guard/ban-accounts", new { ip = "127.0.0.1", days = 3 });
+        var banned9 = await Call(HttpMethod.Post, "api/bot-guard/ban-accounts", new { ip = "127.0.0.1", days = 3, force = true });
+        Check((await Call(HttpMethod.Post, "api/bot-guard/ban-accounts", new { ip = "127.0.0.1", days = 3 })).Status == HttpStatusCode.Conflict && (await Call(HttpMethod.Post, "api/ip-blocks", new { ip = "127.0.0.1" })).Status == HttpStatusCode.Conflict, "an exempt address is not blocked or banned by mistake");
         Check(banned9.Body.GetProperty("banned").GetInt32() >= 5 && (await LogIn("r1@test.local", "Robot1234")).Result == LoginResult.Banned && (await LogIn(gmAccount.Email, gmAccount.Password)).Result == LoginResult.Success
               && (await Call(HttpMethod.Post, "api/bot-guard/ban-accounts", new { ip = "x", days = 3 })).Status == HttpStatusCode.BadRequest, $"all accounts of an address can be banned at once, GMs excepted ({banned9.Body})");
-        await Call(HttpMethod.Post, "api/accounts/" + (await Call(HttpMethod.Get, "api/accounts?q=" + plain.Email)).Body.GetProperty("items")[0].GetProperty("index").GetInt32() + "/unban", new { });
-        await Call(HttpMethod.Post, "api/accounts/" + made.Body.GetProperty("index").GetInt32() + "/unban", new { });
+        var lifted = await Call(HttpMethod.Post, "api/bot-guard/ban-accounts", new { ip = "127.0.0.1", days = 0 });
+        Check(lifted.Body.GetProperty("lifted").GetInt32() == banned9.Body.GetProperty("banned").GetInt32() && (await LogIn("r1@test.local", "Robot1234")).Result == LoginResult.Success, $"and all of them unbanned again ({lifted.Body})");
         await Set(("BotGuardExemptIPs", ""), ("BotGuardExemptLocal", true));
+
+        // P9-6 accounts by computer and address, P9-8 log files
+        {
+            await using (var a = await GameBot.ConnectAsync(server.GamePort)) await a.LoginAsync("made9@test.local", "Made9Pass", "shared-pc");
+            await using (var a = await GameBot.ConnectAsync(server.GamePort)) await a.LoginAsync(plain.Email, plain.Password, "shared-pc");
+            var pcs = (await Call(HttpMethod.Get, "api/investigate/accounts?by=device")).Body;
+            var pc = pcs.GetProperty("groups").EnumerateArray().FirstOrDefault(g => g.GetProperty("key").GetString() == "shared-pc");
+            Check(pc.ValueKind == JsonValueKind.Object && pc.GetProperty("count").GetInt32() == 2 && pc.GetProperty("accounts").EnumerateArray().Any(a => a.GetProperty("characters").EnumerateArray().Any(c => c.GetProperty("name").GetString() == "Niner")),
+                "two accounts used on one computer are shown together, with their characters");
+            var ips = (await Call(HttpMethod.Get, "api/investigate/accounts?by=ip&q=niner")).Body.GetProperty("groups");
+            Check(ips.GetArrayLength() == 1 && ips[0].GetProperty("key").GetString() == "127.0.0.1" && ips[0].GetProperty("count").GetInt32() >= 6
+                  && (await Call(HttpMethod.Get, "api/investigate/accounts?by=ip&min=500")).Body.GetProperty("total").GetInt32() == 0 && (await Call(HttpMethod.Get, "api/investigate/accounts?by=x")).Status == HttpStatusCode.BadRequest,
+                "accounts by address, found by a character's name; the least number counts");
+
+            await File.WriteAllLinesAsync(Path.Combine(server.Folder, "Old Logs.txt"), Enumerable.Range(1, 1000).Select(i => $"line {i} {(i % 2 == 0 ? "even 双" : "odd")}"));
+            var files = (await Call(HttpMethod.Get, "api/logs/files")).Body.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("name").GetString()).ToList();
+            var end = (await Call(HttpMethod.Get, "api/logs/files/Old%20Logs.txt?limit=10")).Body;
+            var evens = (await Call(HttpMethod.Get, "api/logs/files/Old%20Logs.txt?limit=10&before=991&q=" + Uri.EscapeDataString("双 LINE"))).Body;
+            int First(JsonElement e) => e.GetProperty("lines")[0].GetProperty("line").GetInt32();
+            Check(files.Contains("Old Logs.txt") && !files.Contains("Server.ini") && First(end) == 991 && end.GetProperty("more").GetBoolean() && First(evens) == 972 && evens.GetProperty("lines").GetArrayLength() == 10,
+                $"log files: the end first, older ones and words on request ({string.Join(", ", files)})");
+            Check((await Call(HttpMethod.Get, "api/logs/files/Server.ini")).Status == HttpStatusCode.NotFound && (await Call(HttpMethod.Get, "api/logs/files/..%2FServer.ini")).Status == HttpStatusCode.NotFound
+                  && (await http.GetAsync("api/logs/files")).StatusCode == HttpStatusCode.Unauthorized && (await http.GetAsync("api/investigate/bosses")).StatusCode == HttpStatusCode.Unauthorized, "only log files can be read, and only signed in");
+        }
 
         // P9-2 countdown
         Check(Server.Envir.CountdownMarks.Due(600, 700) == 600 && Server.Envir.CountdownMarks.Due(599, 600) == 0 && Server.Envir.CountdownMarks.Due(301, 600) == 0
@@ -4033,6 +4088,36 @@ async Task RunGameChecks(TestServer server)
     }
     Check((await Post($"api/players/{idx}/message", new { text = new string('x', 201) })).Status == HttpStatusCode.BadRequest && (await Post("api/players/announce", new { text = "  " })).Status == HttpStatusCode.BadRequest, "empty or over-long text is rejected");
     Check((await Post("api/players/999999/message", new { text = "x" })).Status == HttpStatusCode.NotFound, "message to an offline character returns 404");
+
+    // P9-7 find an item on the whole server, P9-9 bosses
+    if (Part("D"))
+    {
+        var sword = (await ReadJson(await Get(http, "api/lookup/items?q=sword", token))).EnumerateArray().First(i => !i.GetProperty("currency").GetBoolean() && i.GetProperty("stack").GetInt32() == 1).GetProperty("name").GetString()!;
+        for (int i = 0; i < 12; i++) await Post($"api/players/{idx}/give", new { item = sword, count = 1 });
+        async Task<JsonElement> Find(string query) => await ReadJson(await Get(http, "api/investigate/items?" + query, token));
+        var plainSwords = (await Find("q=" + Uri.EscapeDataString(sword))).GetProperty("items").EnumerateArray().Where(i => i.GetProperty("holder").GetProperty("characterIndex").ValueKind == JsonValueKind.Number && i.GetProperty("holder").GetProperty("characterIndex").GetInt32() == idx).ToList();
+        Check(plainSwords.Count >= 2 && plainSwords.All(i => i.GetProperty("name").GetString() == sword && i.GetProperty("holder").GetProperty("place").GetString() is "bag" or "equipment"), $"finding an item shows who has it and where ({plainSwords.Count}× {sword})");
+        var pair = plainSwords.Where(i => i.GetProperty("added").GetArrayLength() == 0).Take(2) // some get random stats
+            .Select(i => i.GetProperty("index").GetInt32()).ToArray();
+        foreach (int one in pair) await Post($"api/items/{one}/stats", new { stat = "Luck", amount = 7, source = "Added" });
+        var same = await Find("twins=true&q=" + Uri.EscapeDataString(sword));
+        Check(same.GetProperty("items").EnumerateArray().Count(i => pair.Contains(i.GetProperty("index").GetInt32()) && i.GetProperty("twins").GetInt32() == 2) == 2, $"two pieces with the same added stats are shown as identical ({same.GetProperty("total")})");
+        await Post($"api/items/{pair[0]}/stats", new { stat = "Health", amount = 3, source = "Added" });
+        Check(!(await Find("twins=true&q=" + Uri.EscapeDataString(sword))).GetProperty("items").EnumerateArray().Any(i => pair.Contains(i.GetProperty("index").GetInt32())) && (await Get(http, "api/investigate/items?q=", token)).StatusCode == HttpStatusCode.BadRequest, "pieces that differ are not identical; a search for nothing is 400");
+        foreach (var s in plainSwords)
+        {
+            var del = new HttpRequestMessage(HttpMethod.Delete, $"api/items/{s.GetProperty("index").GetInt32()}");
+            del.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            await http.SendAsync(del);
+        }
+        await Task.Delay(500);
+        bot.Drain<S.ItemStatsRefreshed>(); bot.Drain<S.ItemsGained>(); bot.Drain<S.ItemChanged>(); // nothing left over for the checks that follow
+        var boss = await ReadJson(await Get(http, "api/investigate/bosses?all=true", token));
+        var rows = boss.GetProperty("bosses").EnumerateArray().ToList(); var asleep = boss.GetProperty("asleep").EnumerateArray().ToList();
+        Check(rows.Count + asleep.Count > 0 && asleep.Count == boss.GetProperty("notLoaded").GetInt32()
+              && rows.All(r => r.GetProperty("state").GetString() != "alive" || r.GetProperty("alive").GetInt32() > 0) && rows.All(r => r.GetProperty("state").GetString() != "waiting" || r.GetProperty("next").ValueKind == JsonValueKind.String),
+            $"boss list: {rows.Count} on loaded maps, {asleep.Count} on maps not loaded; waiting ones have a time");
+    }
 
     if (!Part("C")) return; // the rest is part C
 

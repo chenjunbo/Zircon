@@ -106,7 +106,7 @@ namespace Server.WebAdmin
         public const int MaxActivities = 100, MaxRate = 1000, MaxDrops = 20, MaxChance = 1_000_000, MaxAmount = 10_000, MaxRewardLines = 5,
             MaxSpawns = 10, MaxSpawnCount = 100, MaxMinutes = 1440, MaxName = 50, MaxText = 200;
         public static TimeSpan CheckEvery { get; set; } = TimeSpan.FromSeconds(5);
-        public static string FilePath { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), "Activities.json");
+        public static string FilePath { get; set; } = SettingsFile.Locate("Activities.json");
 
         private static readonly object Gate = new();
         private static List<Activity> _items;
