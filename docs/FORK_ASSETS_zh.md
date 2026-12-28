@@ -225,7 +225,7 @@
 ## 10. 传奇3手游网站给的客户端（2026-12-28，只解包没运行）
 
 - 来源：用户给的 https://cq3gtb.com/h-col-114.html （传奇3手游网站的下载页）。页面上的「传奇3光通高爆版」链到渠道网站 youxin75.com，最后是一个安卓安装包：download.umgm.cc 上的 `game_package729-228764.apk`，461MB，sha256 `6a6efd4045a72331de0d5bbb0f03cbdfb043248d3994b9b4e81ebd06585c0c5a`。
-- 本机位置：`D:\code\ZirconTestData\downloads\cq3gt-client\apk\game.apk`。只用 Python 的 zipfile 读过里面的文件，没有解出来，也没有运行。
+- 只用 Python 的 zipfile 读过里面的文件，没有解出来，也没有运行。用户确认导不进来后已删除（原来放在 `D:\code\ZirconTestData\downloads\cq3gt-client`）。
 - 内容：LayaAir 引擎做的网页游戏（JS 跑在 V8 上）。`assets/cache` 共 421MB，是它服务器 `cq3rescdn.myvspk.com` 上资源的启动缓存，文件名是哈希。
   - 7100 张 PNG 和 1598 个图集 JSON，是新画的手游图，不是传奇3 的 `.wil`/`.Zl` 图库。
   - 另有 FairyGUI 界面、ogg 音乐，以及 11 个 `WMP` 开头的自定义格式文件。看文件头像是地图格子：宽高 200×200 到 500×500，每个 6–28KB。
