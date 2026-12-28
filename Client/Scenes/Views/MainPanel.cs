@@ -526,7 +526,7 @@ namespace Client.Scenes.Views
 
         private DXControl ZirconLayer, ClassicLayer;
         private static UserObject ClassicUser => GameScene.Game?.User;
-        private DXLabel ClassicVitalsLabel, ClassicACLabel, ClassicDCLabel, ClassicModeLabel;
+        private DXLabel ClassicVitalsLabel, ClassicACLabel, ClassicDCLabel, ClassicModeLabel, ClassicLevelLabel;
         private DXControl ClassicMailButton, ClassicQuestButton, ClassicChatFrame, ClassicPaneFill;
         /// <summary>How far the 1.45 chat box rises above the bar (1161 is 152 high, the bar 134).</summary>
         public const int ClassicChatRise = 18;
@@ -719,11 +719,25 @@ namespace Client.Scenes.Views
             ClassicModeLabel.OutlineColour = Color.Black;
             ClassicACLabel = ClassicText(new Rectangle(663, 106, 48, 16));
             ClassicDCLabel = ClassicText(new Rectangle(745, 106, 48, 16));
+            // The black orb between the two dragons on top of the chat box shows the level (as in 1.45).
+            ClassicLevelLabel = new DXLabel
+            {
+                Parent = ClassicChatFrame,
+                AutoSize = false,
+                Location = new Point(206, 8),
+                Size = new Size(36, 24),
+                ForeColour = Color.FromArgb(255, 220, 120),
+                Outline = true,
+                OutlineColour = Color.Black,
+                DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter,
+                IsControl = false,
+            };
             ClassicLayer.BeforeDraw += (o, e) =>
             {
                 if (ClassicUser == null) return;
                 ClassicVitalsLabel.Text = $"{HealthLabel.Text}   {ManaLabel.Text}";
                 ClassicACLabel.Text = ACLabel.Text;
+                ClassicLevelLabel.Text = ClassicUser.Level.ToString();
                 string modes = string.Join("\n", new[] { AttackModeLabel, PetModeLabel }.Where(l => l.Visible && !string.IsNullOrEmpty(l.Text)).Select(l => l.Text));
                 ClassicModeLabel.Text = modes;
                 ClassicModeLabel.Visible = modes.Length > 0;

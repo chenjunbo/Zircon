@@ -423,6 +423,14 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         Check(tall[0] == new Rectangle(112, 634, 178, 134) && tall[1] == new Rectangle(726, 634, 186, 134),
                             $"1.45 bar with its chat box: the solid ends start at the bar, below the chat box's rise ({tall[0]}, {tall[1]})");
                     }
+                    {
+                        // The level shows in the black orb on top of the chat box (between the dragons).
+                        var level = (Client.Controls.DXLabel)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicLevelLabel", flags).GetValue(panel);
+                        var chatFrame = (Client.Controls.DXControl)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicChatFrame", flags).GetValue(panel);
+                        Point centre = new Point(level.Location.X + level.Size.Width / 2, level.Location.Y + level.Size.Height / 2);
+                        Check(level.Parent == chatFrame && Math.Abs(centre.X - 224) <= 2 && Math.Abs(centre.Y - 20) <= 2 && !level.IsControl,
+                            $"1.45 bar: the level label sits in the chat box's black orb ({level.Location}/{level.Size})");
+                    }
                     Check(panel.NewMailIcon.Parent?.Parent == classicLayer && panel.CompletedQuestIcon.Parent?.Parent == classicLayer && panel.AvailableQuestIcon.Parent?.Parent == classicLayer,
                         "1.45 bar: the new-mail and quest alerts sit on its mail and quest buttons");
                     var root = new Client.Controls.DXControl { Size = new Size(1024, 768) };
