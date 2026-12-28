@@ -1035,6 +1035,28 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         Check(ok, $"大补帖 frames: nothing runs past its frame or over its neighbour in Chinese or English; tables tick, scroll and lock ({why})");
     }
 
+    // 大补帖 fourth round: 保护 as the old assistants (smart red and blue, eight potion rows, scrolls by health points),
+    // the 扩展 key column and its button on 魔法, the look list on 怪物, 重置 on 拾取; every table's columns fit its width.
+    {
+        string why = "";
+        bool ok;
+        try
+        {
+            var assist = new Client.Scenes.Views.AssistDialog();
+            bool rows = assist.PotionRowCount == Library.Globals.MaxAutoPotionCount;
+            bool smart = assist.SmartHealthBox != null && assist.SmartHealthValue.MaxValue >= 100000 && assist.TownScrollBox != null && assist.TownHealthBox.MaxValue >= 100000;
+            bool extra = assist.SpellTable.Columns.Count == 8 && assist.ExtraKeySetButton != null;
+            int Fits<T>(Client.Scenes.Views.AssistTable<T> t) where T : class => t.Size.Width - Client.Scenes.Views.AssistTable<T>.ScrollWidth - t.Columns.Sum(c => c.Width);
+            int spellRoom = Fits(assist.SpellTable), monsterRoom = Fits(assist.MonstersTable), itemRoom = Fits(assist.ItemsTable);
+            bool offFits = assist.ProtectOffText.Location.Y + assist.ProtectOffText.Size.Height <= assist.ProtectPage.Size.Height;
+            ok = rows && smart && extra && spellRoom >= 0 && monsterRoom >= 0 && itemRoom >= 0 && offFits;
+            why = $"potion rows {rows}, smart and scroll boxes {smart}, 扩展 column and button {extra}, room left in spell/monster/item tables {spellRoom}/{monsterRoom}/{itemRoom}, protection note fits {offFits}";
+            try { assist.Dispose(); } catch (NullReferenceException) { }
+        }
+        catch (Exception ex) { ok = false; why = ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
+        Check(ok, $"大补帖 fourth round pages: protection rows and boxes, the extra key column, tables within their width ({why})");
+    }
+
     // 大补帖 hunt+: the 「更多」 page of the hunt panel: its controls fit, labels clear their boxes, only one page shows at a time,
     // and the settings it holds go out in the packet and come back from the server's.
     {

@@ -169,6 +169,8 @@ namespace Server.Models
         public MagicList MagicObjects = new MagicList();
 
         public List<AutoPotionLink> AutoPotions = new List<AutoPotionLink>();
+        /// <summary>大补帖 智能喝红/喝蓝 (C.ZZZZZZSmartPotion): below these the server drinks a potion it picks from the bag (0 = off).</summary>
+        public int SmartPotionHealth, SmartPotionMana;
         public CellLinkInfo DelayItemUse;
         public decimal MaxExperience, ExperienceAccumulated;
 
@@ -579,7 +581,62 @@ namespace Server.Models
 
             }
 
+            if (SmartPotion()) return;
+
             AutoPotionCheckTime = SEnvir.Now.AddMilliseconds(200);
+        }
+
+        /// <summary>大补帖 智能喝红/喝蓝, after the player's own potion rows: health (then mana) below the line → the plain potion
+        /// (shape 0, no experience) from the bag or the companion's bag that best fills what is missing: the biggest that heals
+        /// no more than that; when every one heals more, the smallest, unless the line is the maximum itself (then it waits
+        /// until one fits, so nothing is wasted). Potions for only health (mana) come before ones for both.
+        /// Only while the server allows the assist's protection.</summary>
+        public bool SmartPotion()
+        {
+            if (!Config.AssistProtect || Dead || Fishing) return false; // fishing: ItemUse refuses without a cooldown
+            foreach (bool health in new[] { true, false })
+            {
+                int line = health ? SmartPotionHealth : SmartPotionMana;
+                int current = health ? CurrentHP : CurrentMP, maximum = health ? Stats[Stat.Health] : Stats[Stat.Mana];
+                if (line <= 0 || maximum <= 0 || current >= line || current >= maximum) continue;
+                if (SEnvir.Now < AutoPotionCheckTime) return true; // the bags are looked at most every 200 ms
+
+                var pick = SmartPotionPick(health, maximum - current, line < maximum);
+                if (pick == null) continue;
+
+                ItemUse(pick);
+                AutoPotionTime = UseItemTime;
+                AutoPotionCheckTime = UseItemTime;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>The bag cell of the potion <see cref="SmartPotion"/> drinks (null: none fits).</summary>
+        public CellLinkInfo SmartPotionPick(bool health, int missing, bool allowBigger)
+        {
+            Stat stat = health ? Stat.Health : Stat.Mana, other = health ? Stat.Mana : Stat.Health;
+            var found = new List<(CellLinkInfo Cell, int Amount, bool Pure)>();
+            void Look(UserItem[] items, int count, GridType grid)
+            {
+                if (items == null) return;
+                for (int i = 0; i < Math.Min(count, items.Length); i++)
+                {
+                    UserItem item = items[i];
+                    if (item?.Info == null || item.Info.ItemType != ItemType.Consumable || item.Info.Shape != 0 || !item.Info.CanAutoPot) continue;
+                    int amount = item.Info.Stats[stat];
+                    if (amount <= 0 || item.Info.Stats[Stat.Experience] > 0 || !CanUseItem(item)) continue;
+                    found.Add((new CellLinkInfo { GridType = grid, Slot = i, Count = 1 }, amount, item.Info.Stats[other] == 0));
+                }
+            }
+            Look(Inventory, Inventory.Length, GridType.Inventory);
+            if (Companion != null) Look(Companion.Inventory, Companion.Stats[Stat.CompanionInventory], GridType.CompanionInventory);
+            if (found.Count == 0) return null;
+
+            // The biggest that fits (a potion for only this one first at the same amount); else the smallest.
+            var fits = found.Where(x => x.Amount <= missing).OrderByDescending(x => x.Amount).ThenByDescending(x => x.Pure).ToList();
+            if (fits.Count > 0) return fits[0].Cell;
+            return allowBigger ? found.OrderBy(x => x.Amount).ThenByDescending(x => x.Pure).First().Cell : null;
         }
 
         public void ProcessItemExpire()
@@ -8654,6 +8711,7 @@ namespace Server.Models
             if (p.Slot >= Inventory.Length) return;
 
             ItemInfo info = SEnvir.ItemInfoList.Binding.FirstOrDefault(x => x.Index == p.LinkIndex);
+            if (info != null && !info.CanAutoPot) info = null; // the potion window refuses these too (a changed client may not)
 
             foreach (AutoPotionLink link in Character.AutoPotionLinks)
             {

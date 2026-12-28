@@ -916,6 +916,15 @@ namespace Library.Network.ClientPackets
         /// <summary>No "saved" line in the chat box (each tick in the 大补帖 table).</summary>
         public bool Quiet { get; set; }
     }
+    /// <summary>大补帖 保护 智能喝红/喝蓝: drink a potion from the bag, chosen by the server, while health (mana) is below these
+    /// numbers (0 = off). Kept while in the game; the client sends them on entering and on each change.
+    /// Named ZZZZZZ… so it sorts after every older packet and they all keep their IDs.</summary>
+    public sealed class ZZZZZZSmartPotion : Packet
+    {
+        public ZZZZZZSmartPotion() { ObserverPacket = false; }
+        public int Health { get; set; }
+        public int Mana { get; set; }
+    }
     /// <summary>Decision 12: the data version the client is using (its loaded System.db); sent before entering the game
     /// and after loading new data in game. The server shows rows added later only to clients that have them.</summary>
     public sealed class ZZClientDataVersion : Packet

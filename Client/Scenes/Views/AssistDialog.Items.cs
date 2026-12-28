@@ -64,6 +64,9 @@ namespace Client.Scenes.Views
             setOnly.IsControl = true;
             setOnly.MouseClick += (o, e) => ItemSetOnlyBox.Checked = !ItemSetOnlyBox.Checked;
             ItemSetOnlyBox.CheckedChanged += (o, e) => FillItems();
+            Button(tab, Assist.Text("重置", "Reset"), ColumnLeft + width - 70, y - 1, 70,
+                Assist.Text("所有物品的四个勾都去掉（3 秒内连点两下）；按类别、品质的设置不动", "Clears the four ticks of every item (click twice within 3 seconds); types and qualities stay"))
+                .MouseClick += (o, e) => ResetItems();
 
             ItemTable = new AssistTable<ItemInfo>(tab, new Rectangle(ColumnLeft, 56, width, 22 + 15 * 18),
                 new AssistTable<ItemInfo>.Column { Title = Assist.Text("物品名称", "Item"), Width = 160, Text = i => i.ItemName, Colour = RarityColour },
@@ -127,6 +130,34 @@ namespace Client.Scenes.Views
                 Quiet = true,
             });
             ItemTable.Refresh();
+        }
+
+        private DateTime ItemResetArmed;
+
+        /// <summary>重置: every item's ticks off (the alert and hidden names here, the two lists on the server); a second click
+        /// within 3 seconds does it.</summary>
+        public void ResetItems(bool confirmed = false)
+        {
+            if (GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return; // watching: not one's own lists
+            if (!confirmed && CEnvir.Now > ItemResetArmed)
+            {
+                ItemResetArmed = CEnvir.Now.AddSeconds(3);
+                GameScene.Game?.ReceiveChat(Assist.Text("再点一下「重置」，所有物品的勾都去掉。", "Click \"Reset\" again to clear every item's ticks."), MessageType.Hint);
+                return;
+            }
+            ItemResetArmed = DateTime.MinValue;
+            if (Assist.Rules.Display)
+            {
+                Assist.Set(s => { s.AlertItems.Clear(); s.HideItemNames.Clear(); });
+                Assist.HiddenNamesChanged();
+            }
+            if (SkipList.Count > 0 || (PickupFilterDialog.ServerKeepsCompanionList && CompanionList.Count > 0))
+            {
+                SkipList.Clear();
+                if (PickupFilterDialog.ServerKeepsCompanionList) CompanionList.Clear();
+                SendPickup(null, null, false, null);
+            }
+            if (ItemSetOnlyBox.Checked) FillItems(); else ItemTable.Refresh();
         }
 
         /// <summary>The server sent its filter (entering the game, a change from here or from the pickup window).</summary>

@@ -1620,6 +1620,14 @@ namespace Server.Envir
             Player.JoinInstance(p);
         }
 
+        public void Process(C.ZZZZZZSmartPotion p)
+        {
+            if (Stage != GameStage.Game) return;
+
+            Player.SmartPotionHealth = Math.Clamp(p.Health, 0, 1_000_000);
+            Player.SmartPotionMana = Math.Clamp(p.Mana, 0, 1_000_000);
+        }
+
         public void Process(C.ZZAutoHuntSet p)
         {
             if (Stage != GameStage.Game) return;

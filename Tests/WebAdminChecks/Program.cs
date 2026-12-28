@@ -3738,6 +3738,43 @@ async Task RunGameChecks(TestServer server)
             var back = await bot.WaitAsync<S.ZZZZAssistRules>(r => r.Display && !r.Protect, TimeSpan.FromSeconds(5));
             Check(back != null, "and putting them back too");
 
+            // 大补帖 fourth round 智能喝红: below the line the server drinks a potion it picks from the bag, only while the
+            // server allows protection. A +5000 health buff leaves 5000 missing; the line is the maximum (drink when one fits).
+            var hpPotion = Globals.ItemInfoList.Binding.Where(i => i.ItemType == ItemType.Consumable && i.Shape == 0 && i.CanAutoPot && i.Stats[Stat.Health] > 0
+                    && i.Stats[Stat.Health] < 5000 && i.Stats[Stat.Mana] == 0 && i.Stats[Stat.Experience] == 0
+                    && (i.RequiredClass & RequiredClass.Warrior) == RequiredClass.Warrior && (i.RequiredGender & RequiredGender.Male) == RequiredGender.Male
+                    && (i.RequiredType != RequiredType.Level || i.RequiredAmount <= 1))
+                .OrderBy(i => i.Index).FirstOrDefault();
+            Check(hpPotion != null, "the game data has a plain health potion for the smart potion check");
+            if (hpPotion != null)
+            {
+                var gave = await Post($"api/players/{idx}/give", new { item = hpPotion.ItemName, count = 5 });
+                await Post($"api/players/{idx}/revive", new { });
+                await Post($"api/players/{idx}/buffs", new { type = "Resilience", minutes = 5, stats = new Dictionary<string, int> { ["Health"] = 5000 } });
+                await Task.Delay(300);
+                bot.Drain<S.ItemChanged>();
+                bot.Send(new C.ZZZZZZSmartPotion { Health = 1_000_000 });
+                S.ItemChanged? drankOff = null;
+                try { drankOff = await bot.WaitAsync<S.ItemChanged>(c => c.Success && c.Link.GridType == GridType.Inventory, TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+                var low = (await ReadJson(await Get(http, $"api/players/{idx}/state", token)));
+                await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AssistProtect"] = true } });
+                S.ItemChanged? drankOn = null;
+                try { drankOn = await bot.WaitAsync<S.ItemChanged>(c => c.Success && c.Link.GridType == GridType.Inventory, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+                await Task.Delay(300);
+                var after = (await ReadJson(await Get(http, $"api/players/{idx}/state", token)));
+                bot.Send(new C.ZZZZZZSmartPotion { Health = 0 });
+                await Task.Delay(500);
+                bot.Drain<S.ItemChanged>();
+                S.ItemChanged? drankStopped = null;
+                try { drankStopped = await bot.WaitAsync<S.ItemChanged>(c => c.Success && c.Link.GridType == GridType.Inventory, TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+                int lowHp = low.GetProperty("hp").GetInt32(), lowMax = low.GetProperty("maxHp").GetInt32(), afterHp = after.GetProperty("hp").GetInt32();
+                Check(gave.Status == HttpStatusCode.OK && lowHp < lowMax && drankOff == null && drankOn != null && afterHp > lowHp && drankStopped == null,
+                    $"smart health potion: nothing while protection is off, a {hpPotion.ItemName} once it is on (health {lowHp}/{lowMax} → {afterHp}), nothing after the line is 0 ({gave.Status})");
+                await Post($"api/players/{idx}/buffs/remove", new { type = "Resilience" });
+                await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AssistProtect"] = false } });
+                await bot.WaitAsync<S.ZZZZAssistRules>(r => !r.Protect, TimeSpan.FromSeconds(5));
+            }
+
             // The assist's 属性提取 button: the fork's Chinese name for @ExtractorLock, answered in the player's language.
             bot.Drain<S.Chat>();
             bot.Send(new C.Chat { Text = "@属性提取", LinkedItemIndexes = new List<int>() });

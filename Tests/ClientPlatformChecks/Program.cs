@@ -293,18 +293,60 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
             "assist: with the server's yes, exactly the options the player ticked work");
         Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
         Check(!Client.Envir.Assist.HealthNumbers, "assist: the server turning the common options off stops them at once");
-        // ② 保护
-        Client.Envir.Assist.Set(s => { s.TownHpPercent = 30; s.RandomHpPercent = 500; });
+        // ② 保护 (fourth round: health points, each with its own tick)
+        Client.Envir.Assist.Set(s => { s.HpPointsMigrated = true; s.TownOn = true; s.TownHp = 300; s.RandomOn = false; s.RandomHp = 200; });
         Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
-        Check(Client.Envir.Assist.TownHpPercent == 0 && Client.Envir.Assist.RandomHpPercent == 0, "assist protection: off while the server does not allow it");
+        Check(Client.Envir.Assist.TownHp == 0 && Client.Envir.Assist.RandomHp == 0, "assist protection: off while the server does not allow it");
         Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Protect = true });
-        Check(Client.Envir.Assist.TownHpPercent == 30 && Client.Envir.Assist.RandomHpPercent == 90 && !Client.Envir.Assist.HealthNumbers,
-            "assist protection: on with the server's yes, at most 90%, and the common options still follow their own switch");
+        Check(Client.Envir.Assist.TownHp == 300 && Client.Envir.Assist.RandomHp == 0 && !Client.Envir.Assist.HealthNumbers,
+            "assist protection: on with the server's yes, only the ticked lines, and the common options still follow their own switch");
         string server = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../ServerLibrary/Models/PlayerObject.cs"));
         Check(server.Contains($"case {Client.Envir.Assist.TownTeleportShape}: //Town Teleport") && server.Contains($"case {Client.Envir.Assist.RandomTeleportShape}: //Random Teleport"),
             "assist protection: the scroll shapes are the ones the server reads as town and random teleport");
-        Client.Envir.Assist.Set(s => { s.TownHpPercent = 0; s.RandomHpPercent = 0; });
+        // Percents of before become health points once, with the maximum of that time.
+        Client.Envir.Assist.Set(s => { s.HpPointsMigrated = false; s.TownOn = false; s.TownHp = 0; s.TownHpPercent = 30; s.RandomHpPercent = 20; s.QuitHpPercent = 10; s.HealHpPercent = 40; s.HealHp = 0; });
+        Client.Envir.Assist.MigrateHpPoints(1000);
+        var mig = Client.Envir.Assist.Settings;
+        bool migrated = mig.TownOn && mig.TownHp == 300 && mig.RandomOn && mig.RandomHp == 200 && mig.QuitOn && mig.QuitHp == 100 && mig.HealHp == 400
+                        && mig.TownHpPercent == 0 && mig.RandomHpPercent == 0 && mig.QuitHpPercent == 0 && mig.HpPointsMigrated;
+        Client.Envir.Assist.MigrateHpPoints(2000);
+        Check(migrated && Client.Envir.Assist.Settings.TownHp == 300, "assist protection: the old percents become health points once (30/20/10% of 1000, heal 40%)");
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.TownHp == 300 && Client.Envir.Assist.Settings.HpPointsMigrated, "assist protection: the points are saved");
+        Client.Envir.Assist.Set(s => { s.HpPointsMigrated = false; s.HealHpPercent = 50; s.HealHp = 0; });
+        Client.Envir.Assist.MigrateHpPoints(1000);
+        var band = Client.Envir.Assist.HealBand(1000); // the old default stays half the maximum
+        var bandBigger = Client.Envir.Assist.HealBand(3000);
+        Client.Envir.Assist.Set(s => s.HealHp = 700);
+        var band2 = Client.Envir.Assist.HealBand(1000);
+        Check(band == (500, 800) && bandBigger == (1500, 2400) && Client.Envir.Assist.Settings.HealHp == 700 && band2 == (700, 1000), $"assist Taoist heal: from the line to 30% of the maximum higher, at least 80% ({band}, {band2})");
+        // 智能喝红/喝蓝: the lines the server gets.
+        Client.Envir.Assist.Set(s => { s.SmartHpOn = true; s.SmartHpSync = true; s.SmartMpOn = true; s.SmartMpSync = false; s.SmartMp = 300; });
+        var smartOn = Client.Envir.Assist.SmartLines(1000, 800);
+        Client.Envir.Assist.Set(s => s.PauseAll = true);
+        var smartPaused = Client.Envir.Assist.SmartLines(1000, 800);
+        Client.Envir.Assist.Set(s => s.PauseAll = false);
+        Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = true });
+        var smartOff = Client.Envir.Assist.SmartLines(1000, 800);
+        Check(smartOn == (1000, 300) && smartPaused == (0, 0) && smartOff == (0, 0),
+            $"assist smart potions: the maximum while following it, the typed number otherwise; none while paused or not allowed ({smartOn} {smartPaused} {smartOff})");
+        Client.Envir.Assist.Set(s => { s.TownOn = false; s.RandomOn = false; s.QuitOn = false; s.SmartHpOn = false; s.SmartMpOn = false; });
         Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
+        // 魔法 page 扩展: one more key per spell; a key given again moves; the modifiers and Escape are not keys.
+        Client.Envir.CEnvir.Ctrl = true; Client.Envir.CEnvir.Alt = false; Client.Envir.CEnvir.Shift = false;
+        int ctrl1 = (int)Client.Envir.Assist.WithModifiers(Client.Platform.MirKeys.NumPad1);
+        Client.Envir.CEnvir.Ctrl = false;
+        Client.Envir.Assist.SetExtraKey(Library.MagicType.FireBall, ctrl1);
+        var movedFrom = Client.Envir.Assist.SetExtraKey(Library.MagicType.ThunderBolt, ctrl1);
+        Check(ctrl1 == (int)(Client.Platform.MirKeys.D1 | Client.Platform.MirKeys.Control) && movedFrom == Library.MagicType.FireBall
+              && !Client.Envir.Assist.Settings.MagicExtraKeys.ContainsKey(Library.MagicType.FireBall) && Client.Envir.Assist.Settings.MagicExtraKeys[Library.MagicType.ThunderBolt] == ctrl1
+              && Client.Envir.Assist.ExtraKeyText(ctrl1).StartsWith("Ctrl + ") && Client.Envir.Assist.ExtraKeyText(0) == ""
+              && !Client.Envir.Assist.ExtraKeyAllowed(Client.Platform.MirKeys.ControlKey) && !Client.Envir.Assist.ExtraKeyAllowed(Client.Platform.MirKeys.Escape)
+              && Client.Envir.Assist.ExtraKeyAllowed(Client.Platform.MirKeys.Q) && !Client.Envir.Assist.ExtraKey(Client.Platform.MirKeys.D1),
+            $"assist extra spell keys: Ctrl + numpad 1 is Ctrl + 1 ({Client.Envir.Assist.ExtraKeyText(ctrl1)}), giving it to another spell moves it, modifiers and Escape are refused, nothing is cast outside a game");
+        Client.Envir.Assist.Load("Tester");
+        Check(Client.Envir.Assist.Settings.MagicExtraKeys.TryGetValue(Library.MagicType.ThunderBolt, out int keptKey) && keptKey == ctrl1, "assist extra spell keys are saved");
+        Client.Envir.Assist.SetExtraKey(Library.MagicType.ThunderBolt, 0);
 
         // ③ 职业辅助
         Client.Envir.Assist.Set(s => { s.AutoSkills.Add(Library.MagicType.MagicShield); s.AutoSkills.Add(Library.MagicType.FlamingSword); s.TimedSkill = Library.MagicType.Heal; s.TimedSeconds = 15; s.AutoAmulet = true; });

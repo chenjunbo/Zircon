@@ -1498,6 +1498,9 @@ namespace Client.Scenes
 
             if (e.Handled) return;
 
+            // 大补帖 魔法 page 扩展: a spell's extra key comes before the game's own use of that key.
+            if (Assist.ExtraKey(e.KeyCode)) { e.Handled = true; return; }
+
             if (e.Control && e.Shift && e.KeyCode == Keys.F12)
             {
                 MapControl.ShadowPixelShaderEnabled = !MapControl.ShadowPixelShaderEnabled;

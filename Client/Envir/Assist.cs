@@ -37,14 +37,35 @@ namespace Client.Envir
         public bool GoodDropAlert { get; set; } = true;
         public bool NoRunUp { get; set; }
 
-        // ② 保护: health percent below which a scroll is used (0 = off)
+        // ② 保护, before the fourth round: health percents (moved to the health points below once, then 0)
         public int TownHpPercent { get; set; }
         public int RandomHpPercent { get; set; }
-        /// <summary>大补帖 third round 自动下线: below this health percent go back to the character list (as soon as the game
-        /// allows it: 10 seconds after the last fight). 0 = off.</summary>
         public int QuitHpPercent { get; set; }
-        /// <summary>道士加血: <see cref="LowHpHeal"/> starts below this health percent (and heals to 30 points above, at least 80).</summary>
         public int HealHpPercent { get; set; } = 50;
+        /// <summary>The percents above were turned into health points (with the maximum health of the time).</summary>
+        public bool HpPointsMigrated { get; set; }
+
+        // ② 保护 (fourth round, as the old assistants: health points, each with its own tick)
+        /// <summary>回城卷 / 随机传送卷 below this health; the scroll chosen (item index, 0 = any of the kind).</summary>
+        public bool TownOn { get; set; }
+        public int TownHp { get; set; }
+        public int TownItem { get; set; }
+        public bool RandomOn { get; set; }
+        public int RandomHp { get; set; }
+        public int RandomItem { get; set; }
+        /// <summary>自动下线: back to the character list below this health (as soon as the game allows it: 10 s after a fight).</summary>
+        public bool QuitOn { get; set; }
+        public int QuitHp { get; set; }
+        /// <summary>道士加血: <see cref="LowHpHeal"/> starts below this health (and heals to 30% of the maximum above, at least 80%).</summary>
+        public int HealHp { get; set; }
+        /// <summary>智能喝红 / 智能喝蓝: the server drinks a potion it picks from the bag below this health (mana); with Sync the
+        /// line is the maximum itself (drink whenever a potion fits what is missing).</summary>
+        public bool SmartHpOn { get; set; }
+        public int SmartHp { get; set; }
+        public bool SmartHpSync { get; set; } = true;
+        public bool SmartMpOn { get; set; }
+        public int SmartMp { get; set; }
+        public bool SmartMpSync { get; set; } = true;
 
         // ③ 职业辅助
         /// <summary>Buffs kept up and weapon skills readied in a fight (<see cref="Assist.SelfBuffs"/>, <see cref="Assist.WeaponSkills"/>).</summary>
@@ -119,6 +140,9 @@ namespace Client.Envir
         public Dictionary<MagicType, bool> MagicLockMonster { get; set; } = new();
         /// <summary>Spell → the amulet or poison (item index) put on before it is cast.</summary>
         public Dictionary<MagicType, int> MagicItem { get; set; } = new();
+        /// <summary>扩展: spell → one more key that casts it (a <see cref="Keys"/> value with its Ctrl, Alt and Shift flags), for
+        /// players with more spells than spell keys. Not shown in the game's spell window.</summary>
+        public Dictionary<MagicType, int> MagicExtraKeys { get; set; } = new();
 
         // 大补帖 third round: 拾取 page (what the server keeps, 不拾取 and 宠物不拾取, is in the pickup filter)
         /// <summary>Items (by index) that raise the drop alert whatever their quality.</summary>
@@ -177,12 +201,56 @@ namespace Client.Envir
         public static bool AutoShout => Rules.AutoReply && Settings.AutoShout && !string.IsNullOrWhiteSpace(Settings.ShoutText);
         public const int MinShoutSeconds = 60;
 
-        // ② 保护, only while the server allows protection
-        public static int TownHpPercent => Rules.Protect ? Math.Clamp(Settings.TownHpPercent, 0, 90) : 0;
-        public static int RandomHpPercent => Rules.Protect ? Math.Clamp(Settings.RandomHpPercent, 0, 90) : 0;
-        public static int QuitHpPercent => Rules.Protect ? Math.Clamp(Settings.QuitHpPercent, 0, 90) : 0;
-        /// <summary>道士加血: where healing starts and where it stops.</summary>
-        public static (int Start, int Stop) HealBand => (Math.Clamp(Settings.HealHpPercent, 10, 90), Math.Clamp(Math.Max(80, Settings.HealHpPercent + 30), 10, 100));
+        // ② 保护, only while the server allows protection: health points (0 = off)
+        public static int TownHp => Rules.Protect && Settings.TownOn ? Math.Max(0, Settings.TownHp) : 0;
+        public static int RandomHp => Rules.Protect && Settings.RandomOn ? Math.Max(0, Settings.RandomHp) : 0;
+        public static int QuitHp => Rules.Protect && Settings.QuitOn ? Math.Max(0, Settings.QuitHp) : 0;
+        /// <summary>道士加血: the health where healing starts and where it stops (30% of the maximum higher, at least 80%).</summary>
+        public static (int Start, int Stop) HealBand(int maximum)
+        {
+            // Never set: half the maximum, so it grows with the character.
+            int start = Math.Clamp(Settings.HealHp > 0 ? Settings.HealHp : maximum / 2, 1, Math.Max(1, maximum - 1));
+            return (start, Math.Min(maximum, Math.Max(start + maximum * 3 / 10, maximum * 8 / 10)));
+        }
+
+        /// <summary>The percents of before turn into health points with this maximum (once per character).</summary>
+        public static void MigrateHpPoints(int maximum)
+        {
+            if (Settings.HpPointsMigrated || maximum <= 0) return;
+            int Points(int percent) => (int)(maximum * (long)Math.Clamp(percent, 0, 100) / 100);
+            Set(s =>
+            {
+                if (s.TownHpPercent > 0) { s.TownOn = true; s.TownHp = Points(s.TownHpPercent); }
+                if (s.RandomHpPercent > 0) { s.RandomOn = true; s.RandomHp = Points(s.RandomHpPercent); }
+                if (s.QuitHpPercent > 0) { s.QuitOn = true; s.QuitHp = Points(s.QuitHpPercent); }
+                // Only a heal line the player changed (the old default 50% stays relative: HealHp 0 is half the maximum).
+                if (s.HealHp <= 0 && s.HealHpPercent > 0 && s.HealHpPercent != 50) s.HealHp = Points(s.HealHpPercent);
+                s.TownHpPercent = s.RandomHpPercent = s.QuitHpPercent = 0;
+                s.HpPointsMigrated = true;
+            });
+        }
+
+        /// <summary>智能喝红/喝蓝 as the server has them (sent again when they change: a setting, the maximum, the server's switch).</summary>
+        private static (int Health, int Mana) SmartSent = (-1, -1);
+
+        /// <summary>The smart potion lines for the server: 0 while off, paused or not allowed; the maximum while following it.</summary>
+        public static (int Health, int Mana) SmartLines(int maxHp, int maxMp)
+        {
+            if (!Rules.Protect || Settings.PauseAll) return (0, 0);
+            int hp = Settings.SmartHpOn ? (Settings.SmartHpSync ? maxHp : Math.Max(0, Settings.SmartHp)) : 0;
+            int mp = Settings.SmartMpOn ? (Settings.SmartMpSync ? maxMp : Math.Max(0, Settings.SmartMp)) : 0;
+            return (hp, mp);
+        }
+
+        private static void SmartPotions()
+        {
+            if (GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return;
+            UserObject user = MapObject.User;
+            var lines = SmartLines(user.Stats[Stat.Health], user.Stats[Stat.Mana]);
+            if (lines == SmartSent) return;
+            SmartSent = lines;
+            CEnvir.Enqueue(new Library.Network.ClientPackets.ZZZZZZSmartPotion { Health = lines.Health, Mana = lines.Mana });
+        }
 
         private static readonly HashSet<uint> Alerted = new();
         private static DateTime NextCheck, NextProtect, NextMissingHint;
@@ -198,6 +266,8 @@ namespace Client.Envir
             if (Dirty && CEnvir.Now >= SaveAt) { Dirty = false; Save(); }
             if (CEnvir.Now >= NextLogFlush) { NextLogFlush = CEnvir.Now.AddSeconds(5); FlushSystemLog(); }
             GroupOff();
+            if (MapObject.User != null && GameScene.Game?.Observer == false) MigrateHpPoints(MapObject.User.Stats[Stat.Health]);
+            SmartPotions(); // also when paused: the server is told to stop
             if (Settings.PauseAll) return; // ⑧ 一键暂停
             Protect();
             ClassSkills();
@@ -359,6 +429,80 @@ namespace Client.Envir
             if (choice < 1 || choice > MiddleSpellKeys) return false;
             GameScene.Game.UseMagic((SpellKey)((int)SpellKey.Spell01 + choice - 1));
             return true;
+        }
+
+        // 大补帖 魔法 page 扩展: one more key per spell (with Ctrl, Alt or Shift, or a key the game leaves free)
+
+        /// <summary>Keys that cannot be a spell's extra key: the modifiers alone, Enter (chat), Escape and the mouse.</summary>
+        public static bool ExtraKeyAllowed(Keys key)
+        {
+            key &= Keys.KeyCode;
+            return key switch
+            {
+                Keys.None or Keys.ShiftKey or Keys.ControlKey or Keys.Menu or Keys.LShiftKey or Keys.RShiftKey or Keys.LControlKey
+                    or Keys.RControlKey or Keys.LMenu or Keys.RMenu or Keys.LWin or Keys.RWin or Keys.Escape or Keys.Return
+                    or Keys.LButton or Keys.RButton or Keys.MButton or Keys.XButton1 or Keys.XButton2 or Keys.Apps
+                    or Keys.Tab => false, // Tab moves between text boxes and reaches the game while typing
+                _ => true,
+            };
+        }
+
+        /// <summary>The key with the modifiers held now (numpad digits count as the digit keys, as the game's keys do).</summary>
+        public static Keys WithModifiers(Keys key)
+        {
+            key &= Keys.KeyCode;
+            if (key >= Keys.NumPad0 && key <= Keys.NumPad9) key = Keys.D0 + (key - Keys.NumPad0);
+            if (CEnvir.Ctrl) key |= Keys.Control;
+            if (CEnvir.Alt) key |= Keys.Alt;
+            if (CEnvir.Shift) key |= Keys.Shift;
+            return key;
+        }
+
+        /// <summary>"Ctrl + Alt + Q", as the game writes its own keys ("" for none).</summary>
+        public static string ExtraKeyText(int combo)
+        {
+            if (combo == 0) return "";
+            Keys key = (Keys)combo;
+            string text = "";
+            if ((key & Keys.Control) != 0) text += "Ctrl + ";
+            if ((key & Keys.Alt) != 0) text += "Alt + ";
+            if ((key & Keys.Shift) != 0) text += "Shift + ";
+            return text + CEnvir.GetText(key & Keys.KeyCode);
+        }
+
+        public static string ExtraKeyText(MagicType magic) => Settings.MagicExtraKeys.TryGetValue(magic, out int combo) ? ExtraKeyText(combo) : "";
+
+        /// <summary>Gives a spell its extra key (0 takes it away). Another spell with the same key loses it; returns that spell.</summary>
+        public static MagicType SetExtraKey(MagicType magic, int combo)
+        {
+            MagicType moved = MagicType.None;
+            Set(s =>
+            {
+                if (combo == 0) { s.MagicExtraKeys.Remove(magic); return; }
+                foreach (var pair in s.MagicExtraKeys.Where(p => p.Value == combo && p.Key != magic).ToList())
+                {
+                    s.MagicExtraKeys.Remove(pair.Key);
+                    moved = pair.Key;
+                }
+                s.MagicExtraKeys[magic] = combo;
+            });
+            return moved;
+        }
+
+        /// <summary>A key pressed in the game: when it is a learnt spell's extra key, the spell is cast as its own key would.</summary>
+        public static bool ExtraKey(Keys pressed)
+        {
+            if (!Rules.Display || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null || !ExtraKeyAllowed(pressed)) return false;
+            int combo = (int)WithModifiers(pressed);
+            foreach (var pair in Settings.MagicExtraKeys)
+            {
+                if (pair.Value != combo) continue;
+                ClientUserMagic magic = MapObject.User.Magics?.Values.FirstOrDefault(m => m?.Info != null && m.Info.Magic == pair.Key);
+                if (magic == null) return false; // not learnt: the key does what the game makes it do
+                GameScene.Game.CastMagic(magic);
+                return true;
+            }
+            return false;
         }
 
         // P6-13 系统消息记录: system messages, hints and announcements, kept for the in-game view and written to System Logs.txt.
@@ -796,9 +940,9 @@ namespace Client.Envir
         {
             int max = user.Stats[Stat.Health];
             if (max <= 0) return false;
-            var (start, stop) = HealBand;
-            if (user.CurrentHP * 100L < max * (long)start) Healing = true;
-            else if (user.CurrentHP * 100L >= max * (long)stop) Healing = false;
+            var (start, stop) = HealBand(max);
+            if (user.CurrentHP < start) Healing = true;
+            else if (user.CurrentHP >= stop) Healing = false;
             if (!Healing) HideTried = false;
             if (!Healing || user.MagicAction != null || CEnvir.Now < user.NextMagicTime) return false;
 
@@ -870,27 +1014,26 @@ namespace Client.Envir
         private static void Protect()
         {
             Quit();
-            int town = TownHpPercent, random = RandomHpPercent;
+            int town = TownHp, random = RandomHp;
             if (town == 0 && random == 0) return;
             if (GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return;
             UserObject user = MapObject.User;
-            int max = user.Stats[Stat.Health];
-            if (max <= 0) return;
-            int percent = (int)(user.CurrentHP * 100L / max);
+            if (user.Stats[Stat.Health] <= 0) return;
+            int hp = user.CurrentHP;
             CheckLastScroll(user);
 
-            if (percent >= Math.Max(town, random)) RandomHpAtUse = int.MaxValue; // recovered: random may be used again
+            if (hp >= Math.Max(town, random)) RandomHpAtUse = int.MaxValue; // recovered: random may be used again
             if (user.Dead || user.InSafeZone || GameScene.Game.NPCBox?.Visible == true || CEnvir.Now < NextProtect) return;
 
             MapInfo map = GameScene.Game.MapControl?.MapInfo;
             bool instanceOk = GameScene.Game.MapControl?.InstanceInfo == null || GameScene.Game.MapControl.InstanceInfo.AllowTeleport;
-            bool townOk = town > 0 && percent < town && map != null && map.AllowTT && instanceOk && CEnvir.Now >= TownRefusedUntil;
-            bool randomOk = random > 0 && percent < random && map != null && map.AllowRT && instanceOk && CEnvir.Now >= RandomRefusedUntil
-                            && user.CurrentHP < RandomHpAtUse;
-            bool wanted = (town > 0 && percent < town) || (random > 0 && percent < random && user.CurrentHP < RandomHpAtUse);
+            bool townOk = town > 0 && hp < town && map != null && map.AllowTT && instanceOk && CEnvir.Now >= TownRefusedUntil;
+            bool randomOk = random > 0 && hp < random && map != null && map.AllowRT && instanceOk && CEnvir.Now >= RandomRefusedUntil
+                            && hp < RandomHpAtUse;
+            bool wanted = (town > 0 && hp < town) || (random > 0 && hp < random && hp < RandomHpAtUse);
 
-            if (townOk && UseScroll(TownTeleportShape, user)) return;
-            if (randomOk && UseScroll(RandomTeleportShape, user)) { RandomHpAtUse = user.CurrentHP; return; }
+            if (townOk && UseScroll(TownTeleportShape, Settings.TownItem, user)) return;
+            if (randomOk && UseScroll(RandomTeleportShape, Settings.RandomItem, user)) { RandomHpAtUse = hp; return; }
 
             if (wanted && CEnvir.Now >= NextMissingHint)
             {
@@ -898,7 +1041,7 @@ namespace Client.Envir
                 string why = map != null && ((town > 0 && !map.AllowTT) || (random > 0 && !map.AllowRT) || !instanceOk)
                     ? Text("这张地图不允许使用传送卷", "this map does not allow teleport scrolls")
                     : Text("背包里没有能用的回城卷或随机卷", "no usable town or random teleport scroll in the bag");
-                GameScene.Game.ReceiveChat(Text($"[大补帖] 血量 {percent}%，{why}", $"[Assist] Health {percent}%, {why}"), MessageType.System);
+                GameScene.Game.ReceiveChat(Text($"[大补帖] 血量 {hp}，{why}", $"[Assist] Health {hp}, {why}"), MessageType.System);
             }
         }
 
@@ -910,25 +1053,24 @@ namespace Client.Envir
         /// fight (on the server too), so it waits for that and says so; never while dead or watching.</summary>
         private static void Quit()
         {
-            int quit = QuitHpPercent;
+            int quit = QuitHp;
             if (quit == 0 || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null || MapObject.User.Dead) return;
             UserObject user = MapObject.User;
-            int max = user.Stats[Stat.Health];
-            if (max <= 0) return;
+            if (user.Stats[Stat.Health] <= 0) return;
             // Only after health was seen above the line since entering the game: a character saved at low health would
             // otherwise leave again on every login (health does not come back at the character list).
-            if (user.CurrentHP * 100L >= max * (long)quit) { QuitArmed = true; return; }
+            if (user.CurrentHP >= quit) { QuitArmed = true; return; }
             if (!QuitArmed || user.InSafeZone) return;
             if (CEnvir.Now < user.CombatTime.AddSeconds(10))
             {
                 if (CEnvir.Now < NextQuitHint) return;
                 NextQuitHint = CEnvir.Now.AddSeconds(10);
-                GameScene.Game.ReceiveChat(Text($"[大补帖] 血量低于 {quit}%，脱离战斗 10 秒后自动小退。", $"[Assist] Health below {quit}%: back to characters 10 s after the fight."), MessageType.Hint);
+                GameScene.Game.ReceiveChat(Text($"[大补帖] 血量低于 {quit}，脱离战斗 10 秒后自动小退。", $"[Assist] Health below {quit}: back to characters 10 s after the fight."), MessageType.Hint);
                 return;
             }
             if (CEnvir.Now < NextQuit) return;
             NextQuit = CEnvir.Now.AddSeconds(5);
-            GameScene.Game.ReceiveChat(Text($"[大补帖] 血量低于 {quit}%，自动小退。", $"[Assist] Health below {quit}%: back to characters."), MessageType.System);
+            GameScene.Game.ReceiveChat(Text($"[大补帖] 血量低于 {quit}，自动小退。", $"[Assist] Health below {quit}: back to characters."), MessageType.System);
             CEnvir.Enqueue(new Library.Network.ClientPackets.Logout());
         }
 
@@ -951,17 +1093,17 @@ namespace Client.Envir
             LastScrollShape = 0;
         }
 
-        private static bool UseScroll(int shape, UserObject user)
+        /// <summary>The chosen scroll (item index) first; any other of the kind when it is not in the bag.</summary>
+        private static bool UseScroll(int shape, int chosen, UserObject user)
         {
-            DXItemCell cell = GameScene.Game.InventoryBox?.Grid?.Grid?.FirstOrDefault(x => x?.Item?.Info != null
-                && x.Item.Info.ItemType == ItemType.Consumable && x.Item.Info.Shape == shape && !x.Locked && GameScene.Game.CanUseItem(x.Item));
+            var cells = GameScene.Game.InventoryBox?.Grid?.Grid?.Where(x => x?.Item?.Info != null
+                && x.Item.Info.ItemType == ItemType.Consumable && x.Item.Info.Shape == shape && !x.Locked && GameScene.Game.CanUseItem(x.Item)).ToList();
+            DXItemCell cell = cells?.FirstOrDefault(x => x.Item.Info.Index == chosen) ?? cells?.FirstOrDefault();
             if (cell == null || !cell.UseItem()) return false;
             NextProtect = CEnvir.Now.AddSeconds(3);
             LastScrollShape = shape; LastScrollTime = CEnvir.Now; LastScrollLocation = user.CurrentLocation;
             LastScrollMap = GameScene.Game.MapControl?.MapInfo?.Index ?? 0;
-            int percent = (int)(user.CurrentHP * 100L / Math.Max(1, user.Stats[Stat.Health]));
-            string name = shape == TownTeleportShape ? Text("回城卷", "town teleport") : Text("随机卷", "random teleport");
-            GameScene.Game.ReceiveChat(Text($"[大补帖] 血量 {percent}%，用了{name}", $"[Assist] Health {percent}%, used a {name} scroll"), MessageType.Hint);
+            GameScene.Game.ReceiveChat(Text($"[大补帖] 血量 {user.CurrentHP}，用了{cell.Item.Info.ItemName}", $"[Assist] Health {user.CurrentHP}, used {cell.Item.Info.ItemName}"), MessageType.Hint);
             return true;
         }
 
@@ -978,6 +1120,7 @@ namespace Client.Envir
             DiedAt = NextRevive = NextBook = DateTime.MinValue;
             NextShout = CEnvir.Now.AddSeconds(MinShoutSeconds);
             ResetStats();
+            SmartSent = (-1, -1); // a new game: the server starts with none
             if (string.IsNullOrEmpty(characterName))
             {
                 FilePath = null;
@@ -996,6 +1139,7 @@ namespace Client.Envir
                 Settings.AutoSkills ??= new List<MagicType>();
                 Settings.BossAlertMonsters ??= new(); Settings.MonsterLooks ??= new();
                 Settings.MagicLockPlayer ??= new(); Settings.MagicLockMonster ??= new(); Settings.MagicItem ??= new();
+                Settings.MagicExtraKeys ??= new();
                 Settings.AlertItems ??= new(); Settings.HideItemNames ??= new();
                 Settings.MoreTimed ??= new();
                 Settings.MoreTimed.RemoveAll(x => x == null);
