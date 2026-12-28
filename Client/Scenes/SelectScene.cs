@@ -153,6 +153,7 @@ namespace Client.Scenes
                 };
                 SelectBox.UseClassicStyle(this, classic);
                 CharacterBox.UseClassicStyle(this, classic);
+                if (ClassicSelectArt.Available) UseClassicCave(backdrop);
             }
 
             foreach (DXWindow window in DXWindow.Windows)
@@ -161,8 +162,59 @@ namespace Client.Scenes
 
         #region Methods
 
+        /// <summary>1.45's cave: the characters stand on its floor (these points of its 640x480 picture), no list window.</summary>
+        private static readonly Point[] ClassicCaveFeet = { new Point(232, 352), new Point(318, 372), new Point(408, 370), new Point(490, 350) };
+        private ClassicCaveCharacter[] ClassicCave;
+
+        private void UseClassicCave(DXControl backdrop)
+        {
+            // The list's plates are kept (choosing, starting and deleting go through them) but out of sight.
+            DXControl hidden = new DXControl { Parent = SelectBox, Visible = false };
+            foreach (SelectButton button in SelectBox.SelectButtons)
+                if (button != null) button.Parent = hidden;
+
+            ClassicCave = new ClassicCaveCharacter[SelectBox.SelectButtons.Length];
+            for (int i = 0; i < ClassicCave.Length; i++)
+            {
+                int slot = i;
+                var character = new ClassicCaveCharacter { Parent = this, IsControl = false };
+                Controls.Remove(character);
+                Controls.Insert(1, character);
+                character.MouseClick += (o, e) => SelectBox.SelectedButton = SelectBox.SelectButtons[slot];
+                character.MouseDoubleClick += (o, e) =>
+                {
+                    SelectBox.SelectedButton = SelectBox.SelectButtons[slot];
+                    if (SelectBox.StartButton.Enabled) SelectBox.StartButton.InvokeMouseClick();
+                };
+                ClassicCave[i] = character;
+            }
+            backdrop.BeforeChildrenDraw += (o, e) => SyncClassicCave();
+        }
+
+        private void SyncClassicCave()
+        {
+            if (ClassicCave == null) return;
+            bool listShown = SelectBox.Visible;
+            for (int i = 0; i < ClassicCave.Length; i++)
+            {
+                ClassicCaveCharacter character = ClassicCave[i];
+                SelectButton button = SelectBox.SelectButtons[i];
+                character.Feet = ClassicSelectArt.OnScreen(ClassicCaveFeet[i], new Rectangle(Point.Empty, Size), out character.Scale);
+                character.SetCharacter(button?.SelectInfo);
+                character.Place();
+                character.Visible = listShown;
+                character.Chosen = button != null && button.SelectInfo != null && SelectBox.SelectedButton == button;
+            }
+        }
+
         public void UpdateCharacterDisplay()
         {
+            if (ClassicCave != null)
+            {
+                CharacterAnimation.Visible = false;
+                return;
+            }
+
             SelectInfo selectInfo = SelectBox.SelectedButton?.SelectInfo;
             if (selectInfo == null)
             {
@@ -506,7 +558,7 @@ namespace Client.Scenes
 
             public bool CanStartGame => SelectedButton != null && !StartGameAttempted;
 
-            private DXButton StartButton, CreateButton, DeleteButton;
+            public DXButton StartButton, CreateButton, DeleteButton;
             public List<SelectInfo> CharacterList = new List<SelectInfo>();
             public SelectButton[] SelectButtons = new SelectButton[4];
 
@@ -1348,6 +1400,24 @@ namespace Client.Scenes
                 PreviewPanel.DrawTexture = false;
                 PreviewPanel.Location = new Point(Size.Width / 2 - 70, stone.Y - 240);
                 PreviewPanel.Visible = true;
+
+                // 1.45's large character for the class and gender chosen, moving on the spot; the preview only where 1.45 has none.
+                var large = new DXControl { Parent = layer, Size = layer.Size, IsControl = false };
+                DateTime shownSince = CEnvir.Now;
+                (MirClass, MirGender) shownFor = (SelectedClass, SelectedGender);
+                large.BeforeDraw += (o, e) =>
+                {
+                    ClassicSelectArt.Set set = ClassicSelectArt.Available ? ClassicSelectArt.For(SelectedClass, SelectedGender) : null;
+                    bool has = set != null && !set.Large.IsEmpty;
+                    PreviewPanel.Visible = !has;
+                    if (!has) return;
+                    if (shownFor != (SelectedClass, SelectedGender)) { shownFor = (SelectedClass, SelectedGender); shownSince = CEnvir.Now; }
+                    // As tall against the screen as on 1.45's 800x600 (the temple picture is cut to the screen's shape, so its
+                    // scale would put the head off a wide screen).
+                    float scale = Size.Height / 600F;
+                    int frame = (int)((CEnvir.Now - shownSince).Ticks / ClassicCaveCharacter.FrameTime.Ticks) % set.Large.Count;
+                    ClassicSelectArt.Draw(set.Large, frame, new Point(large.DisplayArea.X + Size.Width / 2, large.DisplayArea.Y + stone.Y - 6), true, scale);
+                };
 
                 CharacterNameTextBox.Parent = layer;
                 CharacterNameTextBox.Location = new Point(stone.X + 43, stone.Y + 18);

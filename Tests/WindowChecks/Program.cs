@@ -432,6 +432,22 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                             $"1.45 login/select picture: fills the area cut to its shape ({wide}, {tall})");
                     }
                     {
+                        // 1.45's select characters: five sets, each animation's shadow right after its frames' block, the
+                        // picture point mapped onto a screen of the picture's shape and on a wider one (its top cut off: the ground matters).
+                        bool setsOk = true;
+                        foreach (var (c, g) in new[] { (Library.MirClass.Warrior, Library.MirGender.Male), (Library.MirClass.Warrior, Library.MirGender.Female), (Library.MirClass.Wizard, Library.MirGender.Male), (Library.MirClass.Wizard, Library.MirGender.Female), (Library.MirClass.Taoist, Library.MirGender.Male) })
+                        {
+                            var set = Client.Scenes.ClassicSelectArt.For(c, g);
+                            foreach (var anim in new[] { set.Idle, set.Step, set.Ready, set.Back, set.Large })
+                                setsOk &= anim.Count > 0 && anim.Shadow >= anim.Start + anim.Count && anim.Shadow - anim.Start <= 20;
+                        }
+                        setsOk &= Client.Scenes.ClassicSelectArt.For(Library.MirClass.Assassin, Library.MirGender.Male) == null && Client.Scenes.ClassicSelectArt.For(Library.MirClass.Taoist, Library.MirGender.Female).Large.IsEmpty;
+                        Point same = Client.Scenes.ClassicSelectArt.OnScreen(new Point(320, 240), new Rectangle(0, 0, 1280, 960), out float s1);
+                        Point wide = Client.Scenes.ClassicSelectArt.OnScreen(new Point(320, 480), new Rectangle(0, 0, 1920, 1080), out float s2);
+                        Check(setsOk && same == new Point(640, 480) && s1 == 2F && wide == new Point(960, 1080) && s2 == 3F,
+                            $"1.45 select characters: sets and their shadows, picture points on the screen ({same} x{s1}, {wide} x{s2})");
+                    }
+                    {
                         // A 1.45 window shows one tab as its page: buttons out of sight, the tab still shown (hiding the
                         // buttons themselves left no tab shown: the 1.45 character window had no doll and no slots).
                         var tabs = new Client.Controls.DXTabControl { Size = new Size(300, 300) };
