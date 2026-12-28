@@ -2899,6 +2899,8 @@ namespace Client.Scenes.Views
             foreach (var pair in _zirconBorders) pair.Key.Border = pair.Value;
             _zirconPlaces.Clear();
             _zirconBorders.Clear();
+            // The hermit switch may have changed while in 1.45: the kept visibility of its tab is from before.
+            if (GameScene.Game != null) OnHermitChanged(GameScene.Game.HermitEnabled);
             DollAt = new Point(130, 270);
             if (ClassicLayer != null) { ClassicLayer.Visible = false; ClassicStatusLayer.Visible = false; }
         }
