@@ -33,6 +33,11 @@ namespace Client.Envir
         // ② 保护: health percent below which a scroll is used (0 = off)
         public int TownHpPercent { get; set; }
         public int RandomHpPercent { get; set; }
+        /// <summary>大补帖 third round 自动下线: below this health percent go back to the character list (as soon as the game
+        /// allows it: 10 seconds after the last fight). 0 = off.</summary>
+        public int QuitHpPercent { get; set; }
+        /// <summary>道士加血: <see cref="LowHpHeal"/> starts below this health percent (and heals to 30 points above, at least 80).</summary>
+        public int HealHpPercent { get; set; } = 50;
 
         // ③ 职业辅助
         /// <summary>Buffs kept up and weapon skills readied in a fight (<see cref="Assist.SelfBuffs"/>, <see cref="Assist.WeaponSkills"/>).</summary>
@@ -166,6 +171,9 @@ namespace Client.Envir
         // ② 保护, only while the server allows protection
         public static int TownHpPercent => Rules.Protect ? Math.Clamp(Settings.TownHpPercent, 0, 90) : 0;
         public static int RandomHpPercent => Rules.Protect ? Math.Clamp(Settings.RandomHpPercent, 0, 90) : 0;
+        public static int QuitHpPercent => Rules.Protect ? Math.Clamp(Settings.QuitHpPercent, 0, 90) : 0;
+        /// <summary>道士加血: where healing starts and where it stops.</summary>
+        public static (int Start, int Stop) HealBand => (Math.Clamp(Settings.HealHpPercent, 10, 90), Math.Clamp(Math.Max(80, Settings.HealHpPercent + 30), 10, 100));
 
         private static readonly HashSet<uint> Alerted = new();
         private static DateTime NextCheck, NextProtect, NextMissingHint;
@@ -760,8 +768,9 @@ namespace Client.Envir
         {
             int max = user.Stats[Stat.Health];
             if (max <= 0) return false;
-            if (user.CurrentHP < max * 0.5) Healing = true;
-            else if (user.CurrentHP >= max * 0.8) Healing = false;
+            var (start, stop) = HealBand;
+            if (user.CurrentHP * 100L < max * (long)start) Healing = true;
+            else if (user.CurrentHP * 100L >= max * (long)stop) Healing = false;
             if (!Healing) HideTried = false;
             if (!Healing || user.MagicAction != null || CEnvir.Now < user.NextMagicTime) return false;
 
@@ -832,6 +841,7 @@ namespace Client.Envir
         /// scroll is used again only after health dropped further, so standing still at low health does not use up the stack.</summary>
         private static void Protect()
         {
+            Quit();
             int town = TownHpPercent, random = RandomHpPercent;
             if (town == 0 && random == 0) return;
             if (GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return;
@@ -862,6 +872,30 @@ namespace Client.Envir
                     : Text("背包里没有能用的回城卷或随机卷", "no usable town or random teleport scroll in the bag");
                 GameScene.Game.ReceiveChat(Text($"[大补帖] 血量 {percent}%，{why}", $"[Assist] Health {percent}%, {why}"), MessageType.System);
             }
+        }
+
+        private static DateTime NextQuit, NextQuitHint;
+
+        /// <summary>自动下线: health below the line → back to the character list. The game refuses that within 10 seconds of a
+        /// fight (on the server too), so it waits for that and says so; never while dead or watching.</summary>
+        private static void Quit()
+        {
+            int quit = QuitHpPercent;
+            if (quit == 0 || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null || MapObject.User.Dead) return;
+            UserObject user = MapObject.User;
+            int max = user.Stats[Stat.Health];
+            if (max <= 0 || user.CurrentHP * 100L >= max * (long)quit) return;
+            if (CEnvir.Now < user.CombatTime.AddSeconds(10))
+            {
+                if (CEnvir.Now < NextQuitHint) return;
+                NextQuitHint = CEnvir.Now.AddSeconds(10);
+                GameScene.Game.ReceiveChat(Text($"[大补帖] 血量低于 {quit}%，脱离战斗 10 秒后自动小退。", $"[Assist] Health below {quit}%: back to characters 10 s after the fight."), MessageType.Hint);
+                return;
+            }
+            if (CEnvir.Now < NextQuit) return;
+            NextQuit = CEnvir.Now.AddSeconds(5);
+            GameScene.Game.ReceiveChat(Text($"[大补帖] 血量低于 {quit}%，自动小退。", $"[Assist] Health below {quit}%: back to characters."), MessageType.System);
+            CEnvir.Enqueue(new Library.Network.ClientPackets.Logout());
         }
 
         private static int RandomHpAtUse = int.MaxValue;

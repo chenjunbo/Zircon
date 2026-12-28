@@ -320,29 +320,67 @@ namespace Client.Scenes.Views
             return box;
         }
 
+        private DXNumberBox QuitBox, HealBox;
+        private AssistTable<ClientAutoPotionLink> PotionTable;
+        public AssistTable<ClientAutoPotionLink> PotionsTable => PotionTable;
+
+        /// <summary>保护: scrolls, going back to the characters and the Taoist's heal when health is low; the server's potion rows.</summary>
         private void BuildProtect()
         {
             DXTab tab = ProtectTab;
-            int L = AssistGroup.Left;
-            AssistGroup low = Group(tab, Assist.Text("血量低时", "When health is low"), ColumnLeft, 10, tab.Size.Width - 2 * ColumnLeft, Rows(2, 3 * 16 + 6));
+            int L = AssistGroup.Left, width = tab.Size.Width - 2 * ColumnLeft, R = L + 280;
+            AssistGroup low = Group(tab, Assist.Text("血量低时（0 = 不用）", "When health is low (0 = off)"), ColumnLeft, 10, width, Rows(2, 2 * 16 + 6));
             int y = AssistGroup.Top;
-            Text(low, Assist.Text("生命低于 % 时用回城卷", "Town teleport below health %"), L, y + 2);
-            TownBox = Percent(low, 250, y, s => s.TownHpPercent, (s, v) => s.TownHpPercent = v);
+            Text(low, Assist.Text("回城卷：生命低于 %", "Town scroll below %"), L, y + 2);
+            TownBox = Percent(low, L + 150, y, s => s.TownHpPercent, (s, v) => s.TownHpPercent = v);
+            Text(low, Assist.Text("随机卷：生命低于 %", "Random scroll below %"), R, y + 2);
+            RandomBox = Percent(low, R + 150, y, s => s.RandomHpPercent, (s, v) => s.RandomHpPercent = v);
             y += 24;
-            Text(low, Assist.Text("生命低于 % 时用随机卷", "Random teleport below health %"), L, y + 2);
-            RandomBox = Percent(low, 250, y, s => s.RandomHpPercent, (s, v) => s.RandomHpPercent = v);
-            y += 26;
-            Text(low, Assist.Text("0 = 不用。先用回城卷，地图不让回城或没有回城卷再用随机卷；", "0 = off. Town scroll first, random if the map or bag"), L, y, Color.Gray);
+            Text(low, Assist.Text("自动小退：生命低于 %", "Leave below %"), L, y + 2).Hint =
+                Assist.Text("回到选人；战斗中游戏不让小退，会等脱离战斗 10 秒后再退", "Back to characters; the game refuses it within 10 s of a fight, so it waits");
+            QuitBox = Percent(low, L + 150, y, s => s.QuitHpPercent, (s, v) => s.QuitHpPercent = v);
+            LowHpBox = SimpleOption(low, R, y, Assist.Text("道士加血：低于 %", "Taoist heal below %"), (s, v) => s.LowHpHeal = v);
+            LowHpBox.Hint = Assist.Text("先隐身（学了的话），再治疗自己到高出 30 点（至少八成）；要服务器开放职业辅助", "Hides first (if learnt), then heals to 30 points more (at least 80%)");
+            HealBox = Number(low, R + 150, y, 10, 90);
+            HealBox.ValueTextBox.ValueChanged += (o, e) =>
+            {
+                if (Updating || Assist.Settings.HealHpPercent == (int)HealBox.Value) return;
+                Assist.Set(s => s.HealHpPercent = (int)HealBox.Value);
+            };
+            y += 28;
+            Text(low, Assist.Text("先用回城卷，地图不让回城或没有回城卷再用随机卷；随机后血没再掉就不再随机；", "Town scroll first, random if not allowed; random again only after more damage;"), L, y, Color.Gray);
             y += 16;
-            Text(low, Assist.Text("随机后血没再掉就不再随机；死亡、安全区、和 NPC 对话时不用。", "does not allow it. Random again only after more damage."), L, y, Color.Gray);
-            y += 16;
-            Text(low, Assist.Text("战斗中不能小退（服务器规定 10 秒），所以这里不做自动小退。", "No automatic logout: refused within 10 s of a fight."), L, y, Color.Gray);
+            Text(low, Assist.Text("死亡、安全区、和 NPC 对话时都不用。", "never while dead, in a safe zone or talking to an NPC."), L, y, Color.Gray);
 
-            AssistGroup potions = Group(tab, Assist.Text("喝药", "Potions"), ColumnLeft, low.Location.Y + low.Size.Height + 14, tab.Size.Width - 2 * ColumnLeft, Rows(2));
-            Text(potions, Assist.Text("自动喝药由服务器执行，在原来的自动喝药窗口里设置：", "The server drinks potions; set them here:"), L, AssistGroup.Top + 2);
-            Button(potions, Assist.Text("自动喝药设置", "Auto potions"), L, AssistGroup.Top + 24, 110).MouseClick += (o, e) => GameScene.Game.AutoPotionBox.Visible = true;
+            int top = low.Location.Y + low.Size.Height + 14;
+            AssistGroup potions = Group(tab, Assist.Text("自动喝药（服务器执行）", "Auto potions (done by the server)"), ColumnLeft, top, width, AssistGroup.Top + 22 + 8 * 18 + 36);
+            PotionTable = new AssistTable<ClientAutoPotionLink>(potions, new Rectangle(L, AssistGroup.Top, width - 2 * L, 22 + 8 * 18),
+                new AssistTable<ClientAutoPotionLink>.Column { Title = "#", Width = 30, Text = p => (p.Slot + 1).ToString() },
+                new AssistTable<ClientAutoPotionLink>.Column { Title = Assist.Text("药品", "Potion"), Width = 190, Text = p => PotionName(p) },
+                new AssistTable<ClientAutoPotionLink>.Column { Title = Assist.Text("生命低于", "Health below"), Width = 100, Text = p => p.LinkInfoIndex > 0 && p.Health > 0 ? p.Health.ToString("#,##0") : "" },
+                new AssistTable<ClientAutoPotionLink>.Column { Title = Assist.Text("魔法低于", "Mana below"), Width = 100, Text = p => p.LinkInfoIndex > 0 && p.Mana > 0 ? p.Mana.ToString("#,##0") : "" },
+                new AssistTable<ClientAutoPotionLink>.Column { Title = Assist.Text("启用", "On"), Width = 50, Text = p => p.LinkInfoIndex > 0 && p.Enabled ? "√" : "" });
+            Button(potions, Assist.Text("自动喝药设置", "Auto potions"), L, AssistGroup.Top + PotionTable.Size.Height + 8, 110,
+                Assist.Text("改药品和血量线；「按最大值」一键设好红蓝（智能喝红、喝蓝）也在那里", "Change the rows there; one click sets them from your maximum health and mana"))
+                .MouseClick += (o, e) => GameScene.Game.AutoPotionBox.Visible = true;
+            Text(potions, Assist.Text("智能喝红、喝蓝：在设置里选「按最大值」，升级后血量线跟着变。", "Smart rows follow your maximum health and mana."), L + 120, AssistGroup.Top + PotionTable.Size.Height + 10, Color.Gray);
 
-            ProtectOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的保护功能。", "This server has turned the assist's protection off."), ColumnLeft, potions.Location.Y + potions.Size.Height + 10, Color.Orange);
+            ProtectOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的保护功能。", "This server has turned the assist's protection off."), ColumnLeft, potions.Location.Y + potions.Size.Height + 6, Color.Orange);
+        }
+
+        private static string PotionName(ClientAutoPotionLink link)
+        {
+            if (link.LinkInfoIndex <= 0) return Assist.Text("（空）", "(empty)");
+            return Globals.ItemInfoList?.Binding?.FirstOrDefault(x => x.Index == link.LinkInfoIndex)?.ItemName ?? "?";
+        }
+
+        /// <summary>The server's potion rows as the potion window holds them (8 rows; empty ones too).</summary>
+        private void RefreshPotions()
+        {
+            if (PotionTable == null) return;
+            var links = GameScene.Game?.AutoPotionBox?.Links;
+            var rows = Enumerable.Range(0, Globals.MaxAutoPotionCount).Select(i => links != null && i < links.Length && links[i] != null ? links[i] : new ClientAutoPotionLink { Slot = i }).ToList();
+            PotionTable.SetItems(rows);
         }
 
         /// <summary>辅助: the class's automatic skills, amulets and poison, the timed skill and practice.</summary>
@@ -362,8 +400,8 @@ namespace Client.Scenes.Views
             AlternateBox = SimpleOption(items, L, y, Assist.Text("红绿毒交替", "Green and red by turns"), (s, v) => s.PoisonAlternate = v);
             PetBuffBox = SimpleOption(items, right, y, Assist.Text("给宠物也放（勾了的盾和猛虎）", "Pets too (ticked shields)"), (s, v) => s.PetBuffs = v);
             y += 22;
-            LowHpBox = SimpleOption(items, L, y, Assist.Text("血少一半：隐身后治疗到八成", "Low health: hide, heal to 80%"), (s, v) => s.LowHpHeal = v);
-            DodgeBox = SimpleOption(items, right, y, Assist.Text("自动躲避（法师、道士）", "Dodge (wizard, taoist)"), (s, v) => s.Dodge = v);
+            DodgeBox = SimpleOption(items, L, y, Assist.Text("自动躲避（法师、道士）", "Dodge (wizard, taoist)"), (s, v) => s.Dodge = v);
+            Text(items, Assist.Text("道士加血在「保护」页。", "Taoist heal: Protection page."), right, y, Color.Gray);
             DodgeBox.Hint = Assist.Text("战斗中怪贴身时，停手就往离怪远的空格退一步", "In a fight, steps away from a monster next to you while you are idle");
 
             AssistGroup timed = Group(tab, Assist.Text("定时技能和练技能", "Timed skill and practice"), ColumnLeft, items.Location.Y + items.Size.Height + 14, width, Rows(2, 2 * 16 + 4));
@@ -529,6 +567,7 @@ namespace Client.Scenes.Views
             base.Process();
             if (!IsVisible || StatsLabel == null || CEnvir.Now < NextStats) return;
             NextStats = CEnvir.Now.AddSeconds(1);
+            if (ProtectTab.IsVisible) RefreshPotions(); // the potion window may have changed a row
             TimeSpan time = Assist.StatsSince == DateTime.MinValue ? TimeSpan.Zero : CEnvir.Now - Assist.StatsSince;
             double minutes = Math.Max(1, time.TotalMinutes);
             StatsLabel.Text = Assist.Text(
@@ -728,7 +767,11 @@ namespace Client.Scenes.Views
                 bool protect = Assist.Rules.Protect;
                 TownBox.Value = Math.Clamp(Assist.Settings.TownHpPercent, 0, 90);
                 RandomBox.Value = Math.Clamp(Assist.Settings.RandomHpPercent, 0, 90);
-                TownBox.Enabled = RandomBox.Enabled = protect;
+                QuitBox.Value = Math.Clamp(Assist.Settings.QuitHpPercent, 0, 90);
+                HealBox.Value = Math.Clamp(Assist.Settings.HealHpPercent, 10, 90);
+                TownBox.Enabled = RandomBox.Enabled = QuitBox.Enabled = protect;
+                HealBox.Enabled = Assist.Rules.ClassSkills;
+                RefreshPotions();
                 ProtectOffLabel.Visible = !protect;
 
                 RefreshClass();
