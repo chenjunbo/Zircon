@@ -7253,7 +7253,7 @@ namespace Server.Models
 
                         if (magic.Level < 3) return;
 
-                        if (magic.Level >= Globals.MagicMaxLevel)
+                        if (magic.Level >= Config.MagicMaxLevel)
                         {
                             Connection.ReceiveChatWithObservers(con => string.Format(con.Language.MagicMaxLevelReached, con.Language.Show(GameText.Magics, magic.Info.Name)), MessageType.System);
 

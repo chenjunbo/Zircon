@@ -189,7 +189,11 @@ namespace Client.Envir
         {
             GameScene.Game?.PickupFilterBox?.Update(p);
         }
-        public void Process(S.ZZZCastSettings p) => CEnvir.FastFireMagic = p.FastFireMagic; // P2-18
+        public void Process(S.ZZZCastSettings p) // P2-18
+        {
+            CEnvir.FastFireMagic = p.FastFireMagic;
+            CEnvir.MagicMaxLevel = p.MagicMaxLevel > 0 ? p.MagicMaxLevel : Globals.MagicMaxLevel;
+        }
         public void Process(S.ZZZZAssistRules p) => Assist.SetRules(p); // P6-1
 
         public void Process(S.ZWeaponRefineLimit p)

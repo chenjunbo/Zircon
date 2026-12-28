@@ -2286,6 +2286,20 @@ async Task RunGameChecks(TestServer server)
             Check(relevel.Status == HttpStatusCode.OK && !relevel.Body.GetProperty("added").GetBoolean() && relevel.Body.GetProperty("level").GetInt32() == 1, $"granting a skill the player has sets its level ({relevel.Status} {(relevel.Status == HttpStatusCode.OK ? relevel.Body.ToString() : "")})");
             Check((await Post($"api/players/{idx}/skill", new { magic = magicName, level = 9 })).Status == HttpStatusCode.BadRequest
                   && (await Post($"api/players/{idx}/skill", new { magic = "no such skill", level = 1 })).Status == HttpStatusCode.NotFound, "skill level above 4 and unknown skills are rejected");
+            // Fork 技能最高等级: the cap is a setting; the players in the game hear it at once; out of range is refused.
+            var tooLow = await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MagicMaxLevel"] = 3 } });
+            var tooHigh = await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MagicMaxLevel"] = 11 } });
+            bot.Drain<S.ZZZCastSettings>();
+            var capSix = await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MagicMaxLevel"] = 6 } });
+            var heard = await bot.WaitAsync<S.ZZZCastSettings>(c => c.MagicMaxLevel == 6, TimeSpan.FromSeconds(5));
+            var six = await Post($"api/players/{idx}/skill", new { magic = magicName, level = 6 });
+            var seven = await Post($"api/players/{idx}/skill", new { magic = magicName, level = 7 });
+            Check(tooLow.Status == HttpStatusCode.BadRequest && tooHigh.Status == HttpStatusCode.BadRequest && capSix.Status == HttpStatusCode.OK
+                  && heard.MagicMaxLevel == 6 && six.Status == HttpStatusCode.OK && seven.Status == HttpStatusCode.BadRequest,
+                  $"skill cap 6: players are told, level 6 is accepted and 7 refused; 3 and 11 are not allowed ({tooLow.Status}/{tooHigh.Status}/{capSix.Status}/{six.Status}/{seven.Status})");
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["MagicMaxLevel"] = 4 } });
+            await bot.WaitAsync<S.ZZZCastSettings>(c => c.MagicMaxLevel == 4, TimeSpan.FromSeconds(5));
+            await Post($"api/players/{idx}/skill", new { magic = magicName, level = 1 });
 
             int mobIdx = mobs[0].GetProperty("index").GetInt32();
             string mobName = mobs[0].GetProperty("name").GetString()!;

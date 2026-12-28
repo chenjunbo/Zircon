@@ -4411,7 +4411,7 @@ namespace Server.Envir
 
         public static S.ZWeaponRefineLimit WeaponRefineLimitPacket() => new() { Cap = Config.WeaponRefineCap, RarityStep = Config.WeaponRefineCapRarityStep };
 
-        public static S.ZZZCastSettings CastSettingsPacket() => new() { FastFireMagic = Config.FastFireMagic };
+        public static S.ZZZCastSettings CastSettingsPacket() => new() { FastFireMagic = Config.FastFireMagic, MagicMaxLevel = Config.MagicMaxLevel };
 
         /// <summary>P6-1 大补帖: which assist groups players may use.</summary>
         public static S.ZZZZAssistRules AssistRulesPacket() => new()

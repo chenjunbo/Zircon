@@ -140,6 +140,10 @@ namespace Server.Envir
         public static int MaxLevel { get; set; } = 10;
         public static int DayCycleCount { get; set; } = 3;
         public static int SkillExp { get; set; } = 3;
+        /// <summary>Fork 技能最高等级: the highest level a skill reaches by reading its book again (levels past 3); 4 = upstream,
+        /// the fork used 6. Each level past 3 needs (level - 2) × 500 book experience. Chances that some skills roll against
+        /// the level (summons, pulls, Fatal Blow) still count from 4, so a higher cap only adds levels.</summary>
+        public static int MagicMaxLevel { get; set; } = Globals.MagicMaxLevel;
         public static bool AllowObservation { get; set; } = true;
         public static bool AllowWaypoints { get; set; } = true;
         public static int MaxWaypoints { get; set; } = 5;

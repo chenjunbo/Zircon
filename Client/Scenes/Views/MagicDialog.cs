@@ -770,7 +770,7 @@ namespace Client.Scenes.Views
 
             float percent = 1F;
 
-            if (magic.Level < Globals.MagicMaxLevel)
+            if (magic.Level < CEnvir.MagicMaxLevel)
             {
                 switch (magic.Level)
                 {
@@ -852,7 +852,7 @@ namespace Client.Scenes.Views
                 }
                 else
                 {
-                    if (magic.Level < Globals.MagicMaxLevel)
+                    if (magic.Level < CEnvir.MagicMaxLevel)
                     {
                         switch (magic.Level)
                         {

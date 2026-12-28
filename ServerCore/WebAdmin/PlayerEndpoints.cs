@@ -27,7 +27,7 @@ namespace Server.WebAdmin
         public record TeleportRequest(string Map, int? X, int? Y, bool Town = false);
         public record GiveRequest(string Item, long Count = 1, bool MarkGm = true);
         public record MessageRequest(string Text);
-        /// <param name="Magic">Skill name or index.</param><param name="Level">0 to Globals.MagicMaxLevel.</param>
+        /// <param name="Magic">Skill name or index.</param><param name="Level">0 to Config.MagicMaxLevel.</param>
         public record SkillRequest(string Magic, int Level);
         /// <param name="Monster">Monster name or index.</param><param name="Count">1–100.</param><param name="Range">Cells around the player, 0–10.</param>
         public record SpawnRequest(string Monster, int Count = 1, int Range = 3);
@@ -272,8 +272,8 @@ namespace Server.WebAdmin
         {
             PlayerObject player = Find(index);
             if (player == null) return NotOnline();
-            if (body == null || body.Level < 0 || body.Level > Globals.MagicMaxLevel)
-                return GameThread.Invalid($"Level must be 0–{Globals.MagicMaxLevel}.");
+            if (body == null || body.Level < 0 || body.Level > Config.MagicMaxLevel)
+                return GameThread.Invalid($"Level must be 0–{Config.MagicMaxLevel}.");
             MagicInfo info = FindMagic(body.Magic);
             if (info == null) return GameThread.NotFound("Magic");
             if (info.RequiredClass != RequiredClass.None && ((int)info.RequiredClass & (1 << (int)player.Class)) == 0)

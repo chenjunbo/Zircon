@@ -2200,7 +2200,7 @@ namespace Client.Scenes
                 disciplineSkill = magic.Info.School == MagicSchool.Discipline;
 
                 string text;
-                if (magic.Level < Globals.MagicMaxLevel)
+                if (magic.Level < CEnvir.MagicMaxLevel)
                 {
                     text = magic.Level switch
                     {

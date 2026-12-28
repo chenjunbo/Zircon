@@ -1567,6 +1567,8 @@ namespace Library.Network.ServerPackets
     public sealed class ZZZCastSettings : Packet
     {
         public bool FastFireMagic { get; set; }
+        /// <summary>The server's highest skill level (Config.MagicMaxLevel); 0 from an older server = <see cref="Globals.MagicMaxLevel"/>.</summary>
+        public int MagicMaxLevel { get; set; }
     }
     /// <summary>Decision 18: auto-hunt state and settings (on entering the game, on every change and when it stops, with the reason).</summary>
     public sealed class ZZAutoHunt : Packet

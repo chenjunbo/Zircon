@@ -61,6 +61,8 @@ namespace Client.Envir
         public static int WeaponRefineCap, WeaponRefineCapRarityStep = 3;
         /// <summary>P2-18: the server's FastFireMagic switch (S.ZZZCastSettings).</summary>
         public static bool FastFireMagic;
+        /// <summary>The server's highest skill level (S.ZZZCastSettings; an older server: 4).</summary>
+        public static int MagicMaxLevel = Globals.MagicMaxLevel;
         public static int WeaponMaxLevel(Rarity rarity) => Globals.WeaponMaxLevel(rarity, WeaponRefineCap, WeaponRefineCapRarityStep);
         public static bool ClientSystemDatabaseExists;
 
