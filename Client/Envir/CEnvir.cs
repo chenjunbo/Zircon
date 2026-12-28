@@ -114,6 +114,7 @@ namespace Client.Envir
         {
             string version = ClientData?.DataVersion;
             ClientData = null;
+            bool read = false; // the new file was read for the main thread (not the shared field: the main thread may take it at once)
             if (!ok) _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, error);
             else if (_clientDataMergeInGame || !_clientDataReloadAfter)
             {
@@ -129,11 +130,17 @@ namespace Client.Envir
                     session.Initialize(Assembly.GetAssembly(typeof(ItemInfo)));
                     _clientDataMergeVersion = session.SystemDatabaseVersion;
                     _clientDataMergeSession = session;
+                    read = true;
                     try { Directory.Delete(folder, true); } catch { }
                 }
-                catch (Exception ex) { _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, ex.Message); }
+                catch (Exception ex)
+                {
+                    // Downloaded and saved all the same: without the in-game merge it is simply used at the next login.
+                    if (_clientDataMergeInGame) _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, ex.Message);
+                    else read = true;
+                }
             }
-            if (ok && !_clientDataMergeInGame && !_clientDataReloadAfter && _clientDataMergeSession != null) _clientDataMessage = string.Format(Language.ClientDataUpdatedNextLogin, version);
+            if (ok && !_clientDataMergeInGame && !_clientDataReloadAfter && read) _clientDataMessage = string.Format(Language.ClientDataUpdatedNextLogin, version);
             if (_clientDataReloadAfter) _clientDataReloadPending = true; // load the new (or, after a failure, the old) data
         }
 
@@ -146,10 +153,14 @@ namespace Client.Envir
                 _clientDataMergeSession = null;
                 try
                 {
+                    // New rows first, so a new shop row's new item is there when the shop is brought up to date.
+                    int storeRows = Session?.GetCollection<StoreInfo>().Binding.Count ?? 0;
+                    int added = 0;
+                    if (_clientDataMergeInGame) added = Session == null ? 0 : ClientDataMerge.AddNewRows(Session, merge);
                     int shop = Session == null ? 0 : ClientDataMerge.SyncStore(Session, merge);
+                    if (Session != null && Session.GetCollection<StoreInfo>().Binding.Count != storeRows) shop++;
                     if (_clientDataMergeInGame)
                     {
-                        int added = Session == null ? 0 : ClientDataMerge.AddNewRows(Session, merge);
                         ClientSystemDatabaseVersion = _clientDataMergeVersion;
                         Enqueue(new Library.Network.ClientPackets.ZZClientDataVersion { DataVersion = _clientDataMergeVersion });
                         _clientDataMessage = string.Format(Language.ClientDataLoadedInGame, _clientDataMergeVersion, added);

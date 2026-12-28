@@ -349,7 +349,12 @@ namespace Client.Scenes.Views
             RepairMinutes = (int)RepairBox.Value,
         };
 
-        private void Send(bool active) => CEnvir.Enqueue(Settings(active));
+        private void Send(bool active)
+        {
+            // 跑不停 sends moves, and any move the server gets stops the hunt: starting it ends the auto run.
+            if (active && GameScene.Game != null) GameScene.Game.AutoRun = false;
+            CEnvir.Enqueue(Settings(active));
+        }
 
         public void Update(S.ZZAutoHunt p)
         {

@@ -181,6 +181,7 @@ namespace Client.Envir
         {
             if (GameScene.Game == null) return;
             GameScene.Game.AutoHuntActive = p.Active;
+            if (p.Active) GameScene.Game.AutoRun = false; // 跑不停 would stop the hunt with its first step
             GameScene.Game.AutoHuntBox?.Update(p);
             GameScene.Game.AssistBox?.HuntPanel?.Update(p); // P6-10
             if (!string.IsNullOrEmpty(p.Message)) GameScene.Game.ReceiveChat(p.Message, MessageType.System);
