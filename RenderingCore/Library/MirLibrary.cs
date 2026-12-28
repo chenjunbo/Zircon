@@ -56,6 +56,12 @@ namespace Shared.Rendering
         public static Func<bool> GetUseHd { get; set; } = () => false;
 
         /// <summary>
+        /// Interface art only, asked while drawing: true when the picture being drawn now is shown big enough for HD even
+        /// though the rest is not (one control drawn bigger than the UI, such as the 1.45 bar). Never turns HD on for the world.
+        /// </summary>
+        public static Func<bool> GetUseHdInterfaceNow { get; set; } = () => false;
+
+        /// <summary>
         /// P8-5: the most bytes of picture textures kept at once (originals and HD together). Every picture drawn stayed for
         /// the cache time (30 minutes); an HD frame is 4x an original's, and with the world's HD art (thousands of frames per
         /// monster, armour and spell) that filled 20 GB in minutes on a shared-memory GPU. Past the budget the pictures drawn
@@ -179,7 +185,8 @@ namespace Shared.Rendering
         private RenderTexture HdTexture(MirImage image, ImageType type)
         {
             MirLibrary hd = Hd;
-            if (hd == null || image == null || !GetUseHd() || (Kind != ArtKind.Interface && !GetUseHdKind(Kind))) return default;
+            if (hd == null || image == null) return default;
+            if (Kind == ArtKind.Interface ? !GetUseHd() && !GetUseHdInterfaceNow() : !GetUseHd() || !GetUseHdKind(Kind)) return default;
             if (!hd.Loaded) { hd.ReadLibrary(); if (!hd.Loaded) return default; }
             if (!hd._hdMarked)
             {

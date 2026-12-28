@@ -74,7 +74,10 @@ namespace Client
             MirLibrary.DrawCounted = () => CEnvir.DPSCounter++;
             // HD art only where the picture is shown at least ~2x bigger than its pixels (4K, UI scale 2): shrinking a 4x
             // copy to near 1x would only lose detail. Below that the original is drawn (with the chosen upscale filter).
-            MirLibrary.GetUseHd = () => Config.HdArt && (CEnvir.Target?.TextRasterScale ?? 1F) * Client.Scenes.Views.MainPanel.DrawnBarScale >= 1.75F; // the 1.45 bar can be drawn ~2x
+            MirLibrary.GetUseHd = () => Config.HdArt && (CEnvir.Target?.TextRasterScale ?? 1F) >= 1.75F;
+            // Interface art drawn bigger than the rest right now (the 1.45 bar stretched across the screen): HD for it alone.
+            MirLibrary.GetUseHdInterfaceNow = () => Config.HdArt && (CEnvir.Target?.TextRasterScale ?? 1F)
+                * RenderingPipelineManager.CurrentUIScale / Math.Max(1F, (DXControl.ActiveScene as Client.Scenes.GameScene)?.UIScale ?? 1F) >= 1.75F;
             MirLibrary.GetUseHdKind = kind => kind switch
             {
                 MirLibrary.ArtKind.Character => Config.HdCharacters,

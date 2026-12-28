@@ -584,8 +584,6 @@ namespace Client.Scenes.Views
                 (int)Math.Round(area.Width * BarScale), (int)Math.Round(area.Height * BarScale));
         }
 
-        /// <summary>The largest scale a 1.45 bar is drawn at now (HD art is worth it from about 2x).</summary>
-        public static float DrawnBarScale => GameScene.Game?.MainPanel?.BarScale ?? 1F;
 
         public override void OnMouseMove(MouseEventArgs e)
         {
