@@ -146,8 +146,11 @@ namespace Server.WebAdmin
             return error ?? Results.Ok(new { name });
         }
 
-        /// <summary>Makes a manual backup of the database as it is now; its folder name, or why not.</summary>
-        internal static async Task<(string Name, IResult Error)> Make(string note, string who)
+        /// <summary>
+        /// Makes a manual backup of the database as it is now; its folder name, or why not. <paramref name="mustBeCurrent"/>: for
+        /// work that cannot be undone, a copy of an older save or one without the user database is an error, not a backup.
+        /// </summary>
+        internal static async Task<(string Name, IResult Error)> Make(string note, string who, bool mustBeCurrent = false)
         {
             if (!await Busy.WaitAsync(0)) return (null, GameThread.Error(StatusCodes.Status409Conflict, "backup_busy", "A backup or restore is already running."));
             try
@@ -157,8 +160,15 @@ namespace Server.WebAdmin
                 if (running)
                 {
                     // The files on disk are the last save: save now, wait for it to be written, then copy.
-                    try { await MainThreadDispatcher.InvokeAsync(SEnvir.SaveNow); } catch (OperationCanceledException) { }
-                    for (int i = 0; i < 600 && SEnvir.Saving; i++) await Task.Delay(100);
+                    bool saved = false;
+                    for (int attempt = 0; attempt < 3 && !saved; attempt++)
+                    {
+                        // Refused while the timed save is being written: that one is older than now, so wait and save again.
+                        try { saved = await MainThreadDispatcher.InvokeAsync(SEnvir.SaveNow); } catch (OperationCanceledException) { break; }
+                        for (int i = 0; i < 600 && SEnvir.Saving; i++) await Task.Delay(100);
+                    }
+                    if (mustBeCurrent && (!saved || SEnvir.Saving))
+                        return (null, GameThread.Error(StatusCodes.Status503ServiceUnavailable, "backup_failed", "The database could not be saved for the backup; nothing was changed."));
                     folder = await Task.Run(() => CopyCurrent(null, who, note, true));
                 }
                 else
@@ -166,6 +176,8 @@ namespace Server.WebAdmin
                     bool ran = await Task.Run(() => ServerControl.RunWhileStopped(() => folder = CopyCurrent(null, who, note, false)));
                     if (!ran) return (null, GameThread.Error(StatusCodes.Status409Conflict, "changing", "The game world is starting or stopping; try again in a moment."));
                 }
+                if (mustBeCurrent && !(File.Exists(Path.Combine(folder, "Users.db")) && new FileInfo(Path.Combine(folder, "Users.db")).Length > 0))
+                    return (null, GameThread.Error(StatusCodes.Status500InternalServerError, "backup_failed", "The user database could not be copied for the backup; nothing was changed."));
                 SEnvir.Log($"[Web Admin] Database backup made: {Path.GetFileName(folder)}{(string.IsNullOrEmpty(note) ? "" : " (" + note + ")")}; by {who}");
                 return (Path.GetFileName(folder), null);
             }

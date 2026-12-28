@@ -571,7 +571,8 @@
 
     btnUnpick.addEventListener('click', () => { picked.clear(); paintPicked(); loadRows(); });
     btnCopy.addEventListener('click', async () => {
-      const rows = [...picked.values()].sort((a, b) => a.index - b.index);
+      let rows; // as they are now: a ticked row on another page may have been changed since
+      try { rows = await Api.post('api/db/' + type + '/rows', { indexes: [...picked.keys()] }); } catch (err) { say(Api.errorText(err), 'error'); return; }
       const text = DbPaste.copyText(type, schema.fields, rows, DbForm.refLabel);
       try { await navigator.clipboard.writeText(text); say(t('dbp.copied', { n: number(rows.length) })); }
       catch { openPaste(text); } // no clipboard access (the page is not on https or localhost): shown to copy by hand
@@ -616,7 +617,7 @@
         const known = new Map(), source = area.value;
         const find = async (refType, name) => { // rows of another table by exact name, stored or shown
           const key = refType + '|' + name;
-          if (!known.has(key)) known.set(key, (await Api.get('api/db/' + refType + '/lookup?q=' + encodeURIComponent(name))).filter(x => x.label === name || DbForm.refLabel(refType, x) === name).map(x => x.index));
+          if (!known.has(key)) known.set(key, (await Api.get('api/db/' + refType + '/lookup?all=true&q=' + encodeURIComponent(name))).filter(x => x.label === name || DbForm.refLabel(refType, x) === name).map(x => x.index));
           return known.get(key);
         };
         try {

@@ -51,7 +51,13 @@ namespace Client.Scenes.Views
             switch (e.KeyCode)
             {
                 case Keys.Escape:
-                    if (CloseButton.Visible)
+                    if (_classic)
+                    {
+                        Visible = false;
+                        if (!Config.EscapeCloseAll)
+                            e.Handled = true;
+                    }
+                    else if (CloseButton.Visible)
                     {
                         CloseButton.InvokeMouseClick();
                         if (!Config.EscapeCloseAll)
@@ -109,7 +115,159 @@ namespace Client.Scenes.Views
                 Padding = 2,
                 BackColour = Color.Empty
             };
+
+            ApplyTheme();
         }
+
+        #region 1.45 look
+
+        // GameInter 1620 is 1.45's skill window: a 360x448 picture at (76,32) of its texture. Eight school buttons of 34 along
+        // the top (their coloured pictures are 1640, 1642...; the pressed ones the odd numbers after them), the list inside a
+        // gold frame with a scroll track on its right, a box below it and the close button bottom right.
+        // Left out: 1.45's skill trees (1622-1636). They are drawn for 1.45's own skills; Zircon has more, so it is a list.
+        public static readonly Rectangle ClassicPage = new Rectangle(76, 32, 360, 448);
+        public static readonly Rectangle ClassicListArea = new Rectangle(20, 45, 298, 326);
+        public static Point ClassicSchoolAt(int button) => new Point(45 + button * 34, 10);
+        private static readonly MagicSchool[] ClassicSchools =
+            { MagicSchool.Fire, MagicSchool.Ice, MagicSchool.Lightning, MagicSchool.Wind, MagicSchool.Holy, MagicSchool.Dark, MagicSchool.Phantom, MagicSchool.Physical };
+
+        /// <summary>The 1.45 button a school is under: its own, or the claw (1.45's fighting skills) for a school 1.45 did not have.</summary>
+        public static int ClassicSchoolButton(MagicSchool school)
+        {
+            int at = Array.IndexOf(ClassicSchools, school);
+            return at < 0 ? ClassicSchools.Length - 1 : at;
+        }
+
+        private bool _classic;
+        private int _classicButton = -1;
+        private DXControl ClassicLayer, ClassicList;
+        private DXVScrollBar ClassicScroll;
+        private DXLabel ClassicText;
+        private readonly DXImageControl[] ClassicButtons = new DXImageControl[8];
+        private readonly List<MagicCell>[] ClassicCells = Enumerable.Range(0, 8).Select(_ => new List<MagicCell>()).ToArray();
+
+        public bool IsClassic => _classic;
+
+        public void ApplyTheme()
+        {
+            bool classic = Views.ClassicPage.Available(1620, 1640, 1655, 1428);
+            if (classic == _classic) return;
+            _classic = classic;
+
+            if (classic && ClassicLayer == null) BuildClassic();
+            Frameless = classic;
+            DrawTexture = !classic;
+            HeaderImage.Visible = BackgroundImage.Visible = TabControl.Visible = TitleLabel.Visible = CloseButton.Visible = !classic;
+            if (ClassicLayer != null) ClassicLayer.Visible = classic;
+
+            // The right edge stays: the window opens at the right of the screen and the two looks are not equally wide.
+            int right = Location.X + Size.Width;
+            Size = classic ? ClassicPage.Size : new Size(419, 511);
+            Location = new Point(Math.Max(0, right - Size.Width), Location.Y);
+
+            if (GameScene.Game?.User != null) CreateTabs();
+        }
+
+        private void BuildClassic()
+        {
+            BeforeDraw += (o, e) => { if (_classic) Views.ClassicPage.Draw(this, 1620, ClassicPage, Point.Empty); };
+            ClassicLayer = new DXControl { Parent = this, Size = ClassicPage.Size, PassThrough = true, Visible = false };
+            for (int i = 0; i < ClassicButtons.Length; i++)
+            {
+                int button = i;
+                ClassicButtons[i] = new DXImageControl
+                {
+                    Parent = ClassicLayer,
+                    LibraryFile = LibraryFile.Classic145GameInter,
+                    Index = 1640 + i * 2,
+                    Location = ClassicSchoolAt(i),
+                    Visible = false,
+                };
+                ClassicButtons[i].MouseClick += (o, e) => ShowClassicSchool(button);
+            }
+            ClassicList = new DXControl { Parent = ClassicLayer, Location = ClassicListArea.Location, Size = ClassicListArea.Size };
+            ClassicScroll = new DXVScrollBar
+            {
+                Parent = ClassicLayer,
+                Location = new Point(320, 63),
+                Size = new Size(18, 281),
+                VisibleSize = ClassicListArea.Height,
+                Change = 25,
+                BackColour = Color.Empty,
+                Border = false,
+                UpButton = { LibraryFile = LibraryFile.Classic145GameInter, Index = 1428 },
+                DownButton = { LibraryFile = LibraryFile.Classic145GameInter, Index = 1428 },
+                PositionBar = { LibraryFile = LibraryFile.Classic145GameInter, Index = 1428 },
+            };
+            ClassicScroll.ValueChanged += (o, e) => PlaceClassicCells();
+            ClassicList.MouseWheel += ClassicScroll.DoMouseWheel;
+            ClassicText = new DXLabel
+            {
+                Parent = ClassicLayer,
+                AutoSize = false,
+                Location = new Point(26, 388),
+                Size = new Size(268, 38),
+                ForeColour = Color.FromArgb(230, 220, 190),
+                DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis,
+                IsControl = false,
+            };
+            ClassicText.BeforeDraw += (o, e) => UpdateClassicText();
+            Views.ClassicPage.Spot(ClassicLayer, new Rectangle(316, 401, 30, 30), CEnvir.Language.CommonControlClose, () => Visible = false);
+        }
+
+        private void CreateClassicCells(List<MagicInfo> magics)
+        {
+            foreach (MagicInfo magic in magics)
+            {
+                var cell = new MagicCell(true) { Parent = ClassicList, Info = magic, Visible = false };
+                cell.MouseWheel += ClassicScroll.DoMouseWheel;
+                Magics[magic] = cell;
+                ClassicCells[ClassicSchoolButton(magic.School)].Add(cell);
+            }
+            for (int i = 0; i < ClassicButtons.Length; i++)
+            {
+                ClassicButtons[i].Visible = ClassicCells[i].Count > 0;
+                ClassicButtons[i].Hint = ClassicSchoolNames(i);
+            }
+            // The school that was open stays open (a skill learnt remakes the list).
+            int show = _classicButton >= 0 && ClassicCells[_classicButton].Count > 0 ? _classicButton : Array.FindIndex(ClassicCells, x => x.Count > 0);
+            int scrolled = show == _classicButton ? ClassicScroll.Value : 0;
+            ShowClassicSchool(show);
+            ClassicScroll.Value = scrolled;
+        }
+
+        private string ClassicSchoolNames(int button) =>
+            string.Join(" / ", ClassicCells[button].Select(x => x.Info.School).Where(x => x != MagicSchool.None).Distinct().OrderBy(x => x).Select(x => GameText.EnumText(x)));
+
+        private void ShowClassicSchool(int button)
+        {
+            _classicButton = button;
+            for (int i = 0; i < ClassicButtons.Length; i++)
+            {
+                ClassicButtons[i].Index = 1640 + i * 2 + (i == button ? 1 : 0);
+                foreach (MagicCell cell in ClassicCells[i]) cell.Visible = i == button;
+            }
+            ClassicScroll.MaxValue = button < 0 ? 0 : ClassicCells[button].Count * MagicCell.ClassicPitch;
+            ClassicScroll.Value = 0;
+            PlaceClassicCells();
+        }
+
+        private void PlaceClassicCells()
+        {
+            if (_classicButton < 0) return;
+            for (int i = 0; i < ClassicCells[_classicButton].Count; i++)
+                ClassicCells[_classicButton][i].Location = new Point(0, i * MagicCell.ClassicPitch - ClassicScroll.Value);
+        }
+
+        private void UpdateClassicText()
+        {
+            if (_classicButton < 0 || MapObject.User?.Magics == null) { ClassicText.Text = string.Empty; return; }
+            List<MagicCell> cells = ClassicCells[_classicButton];
+            int learnt = cells.Count(x => MapObject.User.Magics.ContainsKey(x.Info));
+            ClassicText.Text = $"{ClassicSchoolNames(_classicButton)}   {Assist.Text("已学", "Learnt")} {learnt} / {cells.Count}";
+        }
+
+        #endregion
 
         #region Methods
 
@@ -121,12 +279,17 @@ namespace Client.Scenes.Views
                 pair.Value.Dispose();
 
             SchoolTabs.Clear();
+            foreach (List<MagicCell> cells in ClassicCells)
+            {
+                foreach (MagicCell cell in cells) cell.Dispose();
+                cells.Clear();
+            }
             Magics.Clear();
 
             List<MagicInfo> magics = Globals.MagicInfoList.Binding.ToList();
             magics.Sort((x1, x2) => x1.NeedLevel1.CompareTo(x2.NeedLevel1));
 
-            switch (GameScene.Game.User.Class)
+            switch (MapObject.User.Class)
             {
                 case MirClass.Warrior:
                     HeaderImage.Index = 160;
@@ -142,6 +305,7 @@ namespace Client.Scenes.Views
                     break;
             }
 
+            var classicMagics = new List<MagicInfo>();
             foreach (MagicInfo magic in magics)
             {
                 var hasMagic = MapObject.User.Magics.TryGetValue(magic, out ClientUserMagic userMagic);
@@ -153,6 +317,12 @@ namespace Client.Scenes.Views
                     var magicItem = GameScene.Game.Equipment.FirstOrDefault(x => x != null && x.Info.ItemEffect == ItemEffect.MagicRing && x.Info.Shape == magic.Index);
 
                     if (magicItem == null) continue;
+                }
+
+                if (_classic)
+                {
+                    if (magic.School != MagicSchool.Discipline) classicMagics.Add(magic);
+                    continue;
                 }
 
                 if (!SchoolTabs.TryGetValue(magic.School, out MagicTab tab))
@@ -172,6 +342,12 @@ namespace Client.Scenes.Views
                 };
                 Magics[magic] = cell;
                 cell.MouseWheel += tab.ScrollBar.DoMouseWheel;
+            }
+
+            if (_classic)
+            {
+                CreateClassicCells(classicMagics);
+                return;
             }
 
             foreach (KeyValuePair<MagicSchool, MagicTab> dxTab in SchoolTabs)
@@ -474,11 +650,18 @@ namespace Client.Scenes.Views
         public DXImageControl ExperienceBar;
         public DXLabel NameLabel, LevelLabel, ExperienceLabel, KeyLabel;
 
+        /// <summary>The 1.45 list's row: narrower, on the stone itself instead of Zircon's row picture.</summary>
+        public const int ClassicPitch = 58;
+        private readonly bool _classic;
+
         #endregion
 
-        public MagicCell()
+        public MagicCell() : this(false) { }
+
+        public MagicCell(bool classic)
         {
-            Size = new Size(369, 54);
+            _classic = classic;
+            Size = classic ? new Size(MagicDialog.ClassicListArea.Width, 54) : new Size(369, 54);
             DrawTexture = true;
 
             Background = new DXImageControl
@@ -556,6 +739,16 @@ namespace Client.Scenes.Views
                 IsControl = false
             };
             ExperienceLabel.SizeChanged += (o, e) => ExperienceLabel.Location = new Point(Size.Width - ExperienceLabel.Size.Width - 6, 17);
+
+            if (!classic) return;
+            Background.Visible = false;
+            BackColour = Color.FromArgb(120, 0, 0, 0);
+            Border = true;
+            BorderColour = Color.FromArgb(110, 95, 60);
+            ExperienceBar.FixedSize = true;
+            ExperienceBar.Size = new Size(Size.Width - 110 - 8, ExperienceBar.Size.Height);
+            ExperienceBar.DrawTexture = true;
+            ExperienceBar.BackColour = Color.FromArgb(160, 0, 0, 0);
         }
 
         #region Methods
@@ -765,7 +958,9 @@ namespace Client.Scenes.Views
             //Get percent.
             if (!ExperienceBar.Library.TryGetTexture(812, ImageType.Image, out MirImage image, out var texture, out var sourceRectangle)) return;
 
-            int x = (ExperienceBar.Size.Width - image.Width) / 2;
+            // The 1.45 row is narrower than the bar's picture: the picture is drawn as wide as the bar.
+            int width = _classic ? ExperienceBar.Size.Width : image.Width;
+            int x = (ExperienceBar.Size.Width - width) / 2;
             int y = (ExperienceBar.Size.Height - image.Height) / 2;
 
             float percent = 1F;
@@ -795,7 +990,7 @@ namespace Client.Scenes.Views
 
             if (percent == 0) return;
 
-            PresentTexture(texture, sourceRectangle, this, new Rectangle(ExperienceBar.DisplayArea.X + x, ExperienceBar.DisplayArea.Y + y, (int)(image.Width * percent), image.Height), Color.White, ExperienceBar);
+            PresentTexture(texture, sourceRectangle, this, new Rectangle(ExperienceBar.DisplayArea.X + x, ExperienceBar.DisplayArea.Y + y, (int)(width * percent), image.Height), Color.White, ExperienceBar);
         }
 
         public void Refresh()
@@ -816,6 +1011,7 @@ namespace Client.Scenes.Views
                 Image.IsEnabled = true;
                 LevelLabel.Text = string.Format(CEnvir.Language.ViewsUiMagicLevelFormat, magic.Level);
                 LevelLabel.ForeColour = Constants.PrimaryColour;
+                ExperienceBar.Visible = true;
                 LevelLabel.Location = new Point(57, 30);
 
                 SpellKey key = SpellKey.None;
@@ -889,6 +1085,7 @@ namespace Client.Scenes.Views
                 ExperienceLabel.Opacity = opacity;
 
                 Level4Border.Visible = false;
+                ExperienceBar.Visible = !_classic; // its dark track would run through the text
                 Image.IsEnabled = false;
                 LevelLabel.Text = CEnvir.Language.ViewsUiMagicNotLearned;
                 LevelLabel.ForeColour = Color.Red;

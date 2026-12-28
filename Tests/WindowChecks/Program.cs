@@ -685,6 +685,7 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         belt.Dispose();
                         Client.Envir.Config.UITheme = 1;
                     }
+                    ClassicWindows.Run(Check, root, bw);
                     window.Dispose();
                     typeof(Client.Controls.DXControl).GetField("InterfaceLibrary", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.SetValue(null, null);
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Interface);
@@ -1205,6 +1206,158 @@ static (byte[] Pixels, Size Size) ReadBackBuffer()
     for (int y = 0; y < size.Height; y++)
         Marshal.Copy(data.DataPointer + y * data.Pitch, result, y * size.Width * 4, size.Width * 4);
     return (result, size);
+}
+
+/// <summary>P9-14 and P9-15: 1.45's skill window and NPC window, with a player who has learnt some skills.</summary>
+static class ClassicWindows
+{
+    const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+    static object Raw(Type type)
+    {
+        object made = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+        GC.SuppressFinalize(made); // never built, so its clean-up must not run
+        return made;
+    }
+    static void Set(object target, string field, object value)
+    {
+        for (Type t = target.GetType(); t != null; t = t.BaseType)
+            if (t.GetField(field, Any | System.Reflection.BindingFlags.DeclaredOnly) is { } f) { f.SetValue(target, value); return; }
+        throw new Exception($"no field {field} on {target.GetType().Name}");
+    }
+    static T Get<T>(object target, string field) => (T)target.GetType().GetField(field, Any).GetValue(target);
+    static System.Collections.Generic.List<Client.Controls.DXControl> Children(Client.Controls.DXControl c) =>
+        (System.Collections.Generic.List<Client.Controls.DXControl>)typeof(Client.Controls.DXControl).GetProperty("Controls", Any).GetValue(c);
+
+    public static void Run(Action<bool, string> check, Client.Controls.DXControl root, int width)
+    {
+        const string data = @"D:\code\ZirconTestData\client-latest\Data\";
+        var opened = new System.Collections.Generic.List<Library.LibraryFile>();
+        foreach (var (file, path) in new[] { (Library.LibraryFile.MagicIcon, "MIcon.Zl"), (Library.LibraryFile.GameInter2, "GameInter2.Zl") })
+        {
+            if (Client.Envir.CEnvir.LibraryList.ContainsKey(file)) continue;
+            string found = System.IO.Directory.EnumerateFiles(data, path, System.IO.SearchOption.AllDirectories).FirstOrDefault();
+            if (found == null) continue;
+            var library = new MirLibrary(found); library.ReadLibrary();
+            Client.Envir.CEnvir.LibraryList[file] = library;
+            opened.Add(file);
+        }
+        var before = Client.Scenes.GameScene.Game;
+        Client.Envir.Config.UITheme = 1;
+        try
+        {
+            byte[] Shot(Client.Controls.DXControl control)
+            {
+                byte[] got = null;
+                for (int i = 0; i < 2; i++) R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); control.Draw(); });
+                R.CaptureNextFrame((pixels, size) => got = pixels);
+                R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); control.Draw(); });
+                return got;
+            }
+            void Save(string name, byte[] frame)
+            {
+                if (frame != null && Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string dir)
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, $"{name}-{width}x{frame.Length / 4 / width}.bgra"), frame);
+            }
+            int Lum(byte[] f, int x, int y) => f == null ? -1 : f[(y * width + x) * 4] + f[(y * width + x) * 4 + 1] + f[(y * width + x) * 4 + 2];
+
+            var magic = new Client.Scenes.Views.MagicDialog { Parent = root, Location = new Point(300, 20), Visible = true };
+            var game = (Client.Scenes.GameScene)Raw(typeof(Client.Scenes.GameScene));
+            var user = (Client.Models.UserObject)Raw(typeof(Client.Models.UserObject));
+            user.Magics = new();
+            Set(user, "_level", 20);
+            Set(game, "_User", user);
+            var bar = (Client.Scenes.Views.MagicBarDialog)Raw(typeof(Client.Scenes.Views.MagicBarDialog));
+            Set(bar, "_SpellSet", 1);
+            Set(game, "MagicBarBox", bar);
+            Client.Scenes.GameScene.Game = game;
+
+            Library.SystemModels.MagicInfo Magic(string name, Library.MagicSchool school, int icon, int level)
+            {
+                var info = (Library.SystemModels.MagicInfo)Raw(typeof(Library.SystemModels.MagicInfo));
+                Set(info, "_Name", name); Set(info, "_School", school); Set(info, "_Icon", icon); Set(info, "_NeedLevel1", level); Set(info, "_Experience1", 100);
+                return info;
+            }
+            var list = new System.Collections.Generic.List<Library.SystemModels.MagicInfo>();
+            for (int i = 0; i < 9; i++) list.Add(Magic($"Fire {i}", Library.MagicSchool.Fire, i + 1, 7 + i * 4));
+            list.Add(Magic("Dark one", Library.MagicSchool.Dark, 12, 10));
+            list.Add(Magic("Passive one", Library.MagicSchool.Passive, 13, 10));
+            list.Add(Magic("Active one", Library.MagicSchool.Active, 14, 10));
+            user.Magics[list[0]] = new Library.ClientUserMagic { Info = list[0], Level = 0, Experience = 60, Set1Key = Library.SpellKey.Spell01 };
+            user.Magics[list[1]] = new Library.ClientUserMagic { Info = list[1], Level = 3, Experience = 100 };
+            var M = typeof(Client.Scenes.Views.MagicDialog);
+            M.GetMethod("CreateClassicCells", Any).Invoke(magic, new object[] { list });
+
+            var buttons = Get<Client.Controls.DXImageControl[]>(magic, "ClassicButtons");
+            var scroll = Get<Client.Controls.DXVScrollBar>(magic, "ClassicScroll");
+            var text = Get<Client.Controls.DXLabel>(magic, "ClassicText");
+            bool At(int i, Client.Controls.DXControl c) => c.Location == Client.Scenes.Views.MagicDialog.ClassicSchoolAt(i);
+            bool schools = buttons.Select(b => b.Visible).SequenceEqual(new[] { true, false, false, false, false, true, false, true }) && buttons.Select((b, i) => At(i, b)).All(x => x);
+            check(magic.IsClassic && magic.Size == new Size(360, 448) && !magic.CloseButton.Visible && schools && buttons[0].Index == 1641 && magic.Magics.Count == 12,
+                $"1.45 skill window: 360x448, only the schools with skills have a button, the first one open ({magic.Size}, {string.Join("", buttons.Select(b => b.Visible ? 1 : 0))}, {buttons[0].Index})");
+            byte[] fire = Shot(magic);
+            Save("magic", fire);
+            check(text.Text.Contains("2 / 9") && Lum(fire, 300 + 3, 20 + 100) > 60 && Lum(fire, 300 + 331, 20 + 416) > 60,
+                $"1.45 skill window drawn: its stone frame and close button, the learnt count below the list ({text.Text}, {Lum(fire, 303, 120)}, {Lum(fire, 631, 436)})");
+            var last = magic.Magics[list[8]];
+            scroll.Value = 100000;
+            bool scrolledDown = scroll.Value == 9 * Client.Scenes.Views.MagicCell.ClassicPitch - Client.Scenes.Views.MagicDialog.ClassicListArea.Height && last.Location.Y + last.Size.Height <= Client.Scenes.Views.MagicDialog.ClassicListArea.Height;
+            Save("magic-end", Shot(magic));
+            M.GetMethod("ShowClassicSchool", Any).Invoke(magic, new object[] { 7 });
+            bool claw = magic.Magics[list[10]].Visible && magic.Magics[list[11]].Visible && !magic.Magics[list[0]].Visible && buttons[7].Index == 1655 && buttons[0].Index == 1640 && scroll.Value == 0;
+            check(scrolledDown && claw, $"1.45 skill window: the list scrolls to its last skill; the fighting schools 1.45 did not have are under the claw ({scrolledDown}, {claw})");
+
+            Client.Envir.Config.UITheme = 0;
+            Client.Scenes.GameScene.Game = null;
+            magic.ApplyTheme();
+            check(!magic.IsClassic && magic.Size == new Size(419, 511) && magic.CloseButton.Visible && !magic.Frameless && magic.Location.X == 300 + 360 - 419,
+                $"1.45 skill window: Zircon's again after, its right edge where it was ({magic.Size} at {magic.Location})");
+            magic.Dispose();
+
+            Client.Envir.Config.UITheme = 1;
+            var npc = new Client.Scenes.Views.NPCDialog();
+            // Straight into the fields: opening it the usual way needs the whole game scene.
+            Set(npc, "_Parent", root); Set(npc, "_IsVisible", true);
+            foreach (var child in Children(npc)) typeof(Client.Controls.DXControl).GetMethod("CheckIsVisible", Any).Invoke(child, null);
+            npc.Location = new Point(100, 20);
+            void Say(string say)
+            {
+                Set(npc, "CurrentPageSay", say);
+                Get<Client.Controls.DXLabel>(npc, "PageText").Text = System.Text.RegularExpressions.Regex.Replace(say, @"\[(?<Text>.*?):(?<ID>\d+)\]", "${Text}");
+                typeof(Client.Scenes.Views.NPCDialog).GetMethod("RefreshTextLayout", Any).Invoke(npc, new object[] { true });
+            }
+            var bar2 = Get<Client.Controls.DXVScrollBar>(npc, "ScrollBar");
+            var box = Get<Client.Controls.DXControl>(npc, "PageTextContainer");
+            Say("Welcome to the shop.\n\n[Buy:1]\n[Leave:0]");
+            Size small = npc.Size;
+            byte[] first = Shot(npc);
+            Save("npc", first);
+            bool fits = !bar2.Visible && !Children(npc).OfType<Client.Controls.DXButton>().Any(b => b.Visible); // no scroll bar, no Zircon close button
+            Say(string.Join("\n", Enumerable.Range(1, 14).Select(i => $"Line number {i} of what this person says.")) + "\n[The last link:5]");
+            Size middle = npc.Size;
+            var pageText = Get<Client.Controls.DXLabel>(npc, "PageText");
+            bool allShown = pageText.Size.Height <= box.Size.Height || middle.Height == 160 + 44 + 6 * 20;
+            Save("npc-middle", Shot(npc));
+            Say(string.Join("\n", Enumerable.Range(1, 60).Select(i => $"Line number {i} of what this person says.")) + "\n[The last link:5]");
+            Size tall = npc.Size;
+            bar2.Value = 100000;
+            bool endSeen = pageText.Location.Y + pageText.Size.Height <= box.Size.Height;
+            Save("npc-tall", Shot(npc));
+            check(npc.IsClassic && small == new Size(386, 204) && tall == new Size(386, 324) && fits && allShown && endSeen && bar2.Visible && Lum(first, 100 + 361, 20 + 160 + 16) > 60 && Lum(first, 100 + 3, 20 + 80) > 60,
+                $"1.45 NPC window: 386 wide, grows with its text to six rows more and then scrolls to the end ({small}, {middle} text {pageText.Size.Height}, {tall}, fits {fits}, shown {allShown}, end {endSeen})");
+            Client.Envir.Config.UITheme = 0;
+            npc.ApplyTheme();
+            check(!npc.IsClassic && npc.Size.Width == 380 && npc.CloseButton.Visible && box.Location == new Point(15, 45) && pageText.Size.Width == 350,
+                $"1.45 NPC window: Zircon's again after, the page laid out for it ({npc.Size}, text {pageText.Size.Width} wide)");
+            Set(npc, "_IsVisible", false); Set(npc, "_Parent", null);
+            npc.Dispose();
+        }
+        finally
+        {
+            Client.Scenes.GameScene.Game = before;
+            Client.Envir.Config.UITheme = 1;
+            foreach (var file in opened) Client.Envir.CEnvir.LibraryList.Remove(file);
+        }
+    }
 }
 
 sealed class RecordingScene : Client.Controls.DXScene

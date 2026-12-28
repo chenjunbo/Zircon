@@ -14,7 +14,7 @@ namespace ZirconTestSupport
 
     /// <summary>A character on a test account. Each gets a "Test Sword" equipped and 5 Gold items in bag slot 1;
     /// the account's storage gets one "Test Potion" stack when it has characters.</summary>
-    public sealed record TestCharacter(string Name, MirClass Class = MirClass.Warrior, int Level = 1, bool Deleted = false, int DeletedDaysAgo = 0, bool Selling = false);
+    public sealed record TestCharacter(string Name, MirClass Class = MirClass.Warrior, int Level = 1, bool Deleted = false, int DeletedDaysAgo = 0, bool Selling = false, string MarriedTo = null);
 
     public static class TestDatabaseSeeder
     {
@@ -123,6 +123,18 @@ namespace ZirconTestSupport
                     coins.Count = 5;
                     coins.Slot = 0;
                     coins.Character = character;
+                }
+
+                foreach (TestCharacter c in (spec.Characters ?? Array.Empty<TestCharacter>()).Where(x => x.MarriedTo != null))
+                {
+                    CharacterInfo one = characterList.Binding.First(x => x.CharacterName == c.Name), other = characterList.Binding.First(x => x.CharacterName == c.MarriedTo);
+                    one.Partner = other;
+                    var ring = userItems.CreateNewObject(); // the other one's wedding ring, on the finger
+                    ring.Info = sword;
+                    ring.Count = 1;
+                    ring.Slot = Globals.EquipmentOffSet + (int)EquipmentSlot.RingL;
+                    ring.Flags = UserItemFlags.Marriage;
+                    ring.Character = other;
                 }
 
                 if (spec.Characters is { Length: > 0 })

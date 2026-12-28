@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -16,27 +17,37 @@ namespace Server.WebAdmin
         public static void Map(IEndpointRouteBuilder app)
         {
             var g = app.MapGroup("/api/name-words").RequireAuthorization();
-            g.MapGet("", () => GameThread.Run(() => Results.Ok(View())));
-            g.MapPut("", (WordsRequest body, HttpContext c) => GameThread.Run(() => Set(body, c)));
+            g.MapGet("", () => View());
+            g.MapPut("", (WordsRequest body, HttpContext c) => View(() => Set(body, c)));
         }
 
-        private static object View()
+        /// <summary>The list and the names that have a word. Thousands of words times all names takes long: only the copying is done in the game loop.</summary>
+        private static async Task<IResult> View(Func<IResult> first = null)
         {
-            var hits = new List<object>();
-            int total = 0;
-            void Add(string kind, int index, string name, string account)
+            var names = new List<(string Kind, int Index, string Name, string Account)>();
+            IResult read = await GameThread.Run(() =>
             {
-                if (NameFilter.Match(name) is not string word) return;
-                if (++total <= 100) hits.Add(new { kind, index, name, word, account });
-            }
-            if (NameFilter.Words.Count > 0)
+                if (first?.Invoke() is IResult refused) return refused;
+                if (NameFilter.Words.Count > 0)
+                {
+                    names.AddRange(SEnvir.CharacterInfoList.Binding.Where(c => !c.Deleted).Select(c => ("character", c.Index, c.CharacterName, c.Account?.EMailAddress)));
+                    names.AddRange(SEnvir.GuildInfoList.Binding.Select(x => ("guild", x.Index, x.GuildName, (string)null)));
+                }
+                return Results.Ok();
+            });
+            if (read is not Microsoft.AspNetCore.Http.HttpResults.Ok) return read;
+            return await Task.Run(() =>
             {
-                foreach (var c in SEnvir.CharacterInfoList.Binding) if (!c.Deleted) Add("character", c.Index, c.CharacterName, c.Account?.EMailAddress);
-                foreach (var gi in SEnvir.GuildInfoList.Binding) Add("guild", gi.Index, gi.GuildName, null);
-            }
-            return new { words = NameFilter.Words, total, hits };
+                var hits = names.AsParallel().AsOrdered().Select(n => (n.Kind, n.Index, n.Name, n.Account, Word: NameFilter.Match(n.Name))).Where(n => n.Word != null).ToList();
+                return Results.Ok(new
+                {
+                    words = NameFilter.Words, total = hits.Count,
+                    hits = hits.Take(100).Select(h => new { kind = h.Kind, index = h.Index, name = h.Name, word = h.Word, account = h.Account }).ToList(),
+                });
+            });
         }
 
+        /// <summary>Saves the list; why not, or null.</summary>
         private static IResult Set(WordsRequest body, HttpContext context)
         {
             if (body?.Words == null) return GameThread.Invalid("No request body.");
@@ -48,7 +59,7 @@ namespace Server.WebAdmin
             catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
             { return GameThread.Error(StatusCodes.Status500InternalServerError, "save_failed", "NameWords.json could not be written: " + ex.Message); }
             SEnvir.Log($"[Web Admin] Name word list: {words.Count} words; by {GameThread.Who(context)}");
-            return Results.Ok(View());
+            return null;
         }
     }
 }

@@ -81,6 +81,10 @@
         const plain = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s) ? s.replace(/,/g, '') : s;
         const n = Number(plain);
         if (!Number.isFinite(n) || (f.kind === 'int' && !Number.isSafeInteger(n))) return bad;
+        // Excel shows long numbers as 1.23457E+11: the digits it left out are lost, so that is an error, not a number.
+        // The same for more digits than a number here can hold. (1e-7 is how a tiny number is copied out.)
+        const digits = x => x.toLowerCase().replace(/^\+/, '').replace(/^(-?)0+(?=\d)/, '$1').replace(/^(-?)\./, '$10.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace(/^-0$/, '0');
+        if (digits(plain) !== digits(String(n))) return /^[+-]?[\d.]+e/i.test(s) ? { error: t('dbp.exponent', { v: s.slice(0, 40) }) } : bad;
         return { value: n };
       }
       case 'enum': case 'flags': {

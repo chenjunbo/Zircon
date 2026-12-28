@@ -731,15 +731,15 @@ namespace Server.Envir
             rankB[cls] = rankB[cls] - 1;
         }
 
-        /// <summary>P9-11: a character is about to be deleted for good: drop what the world keeps about it beside the database.</summary>
-        public static void ForgetCharacter(CharacterInfo character)
+        /// <summary>P9-11: a character is about to be deleted for good: drop what the world keeps about it beside the database, and its name from these logs (its own ones, found by the caller).</summary>
+        public static void ForgetCharacter(CharacterInfo character, IEnumerable<UserMilestoneLog> logs, IEnumerable<UserConquestStats> conquests)
         {
             if (character.RankingNode?.List == Rankings) Rankings.Remove(character.RankingNode);
             character.RankingNode = null;
             TopRankings.Remove(character);
             MilestoneLogCache.Remove(character);
-            foreach (UserMilestoneLog log in UserMilestoneLogList.Binding.Where(l => l.Player == character).ToList()) log.Player = null;
-            foreach (UserConquestStats stats in UserConquestStatsList.Binding.Where(s => s.Character == character).ToList()) stats.Character = null;
+            foreach (UserMilestoneLog log in logs) log.Player = null;
+            foreach (UserConquestStats stats in conquests) stats.Character = null;
         }
 
         public static void UpdateLead()

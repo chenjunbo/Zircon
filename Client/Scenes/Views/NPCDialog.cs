@@ -37,10 +37,21 @@ namespace Client.Scenes.Views
 
         private DXVScrollBar ScrollBar;
         private int _visibleRowCount;
-        private int _footerY = _HeaderHeight;
+        private int _footerY = 140;
 
-        private const int _HeaderHeight = 140;
-        private const int _FooterHeight = 64;
+        // GameInter 1353 / 1351 / 1352 are 1.45's NPC window: a top of 160, rows of 20 and a bottom of 44 with the close button.
+        // (1350 is the same top with a frame for the NPC's face; Zircon has no such pictures.)
+        private bool _classic;
+        private DXControl ClassicClose, WindowClose;
+        public bool IsClassic => _classic;
+
+        private int _HeaderHeight => _classic ? 160 : 140;
+        private int _FooterHeight => _classic ? 44 : 64;
+        private int _WindowWidth => _classic ? 386 : 380;
+        private int _TextWidth => _classic ? 326 : 350;
+        /// <summary>Kept free under the text: the frame, or in 1.45's window the bottom strip with the close button.</summary>
+        private int _TextBottom => _classic ? 36 : 14;
+        private Point _TextAt => _classic ? new Point(24, 20) : new Point(15, 45);
         private const int _RowHeight = 20;
         private const int _MaxRowCount = 6;
 
@@ -199,6 +210,7 @@ namespace Client.Scenes.Views
 
             SetSize(0);
 
+            WindowClose = CloseButton; // the one every window has, under this window's own
             CloseButton = new DXButton
             {
                 Parent = this,
@@ -209,6 +221,35 @@ namespace Client.Scenes.Views
             };
             CloseButton.Location = new Point(380 - CloseButton.Size.Width - 3, 3);
             CloseButton.MouseClick += (o, e) => Visible = false;
+
+            ClassicClose = ClassicPage.Spot(this, Rectangle.Empty, CEnvir.Language.CommonControlClose, () => Visible = false);
+            ClassicClose.Visible = false;
+
+            ApplyTheme();
+        }
+
+        /// <summary>P9-15: Zircon's window or 1.45's. The page that is open is laid out again for the other width.</summary>
+        public void ApplyTheme()
+        {
+            bool classic = ClassicPage.Available(1351, 1352, 1353);
+            if (classic == _classic) return;
+            _classic = classic;
+
+            CloseButton.Visible = !classic;
+            if (WindowClose != null) WindowClose.Visible = !classic;
+            ClassicClose.Visible = classic;
+            PageTextContainer.Location = _TextAt;
+            ScrollBar.Location = classic ? new Point(354, 20) : new Point(350, 45);
+            SetSize(0);
+            RefreshTextLayoutForScale();
+        }
+
+        private void DrawClassicFrame()
+        {
+            ClassicPage.Draw(this, 1353, new Rectangle(0, 0, _WindowWidth, _HeaderHeight), Point.Empty);
+            for (int i = 0; i < _visibleRowCount; i++)
+                ClassicPage.Draw(this, 1351, new Rectangle(0, 0, _WindowWidth, _RowHeight), new Point(0, _HeaderHeight + i * _RowHeight));
+            ClassicPage.Draw(this, 1352, new Rectangle(0, 0, _WindowWidth, _FooterHeight), new Point(0, _footerY));
         }
 
         private void ScrollBar_ValueChanged(object sender, EventArgs e)
@@ -225,7 +266,7 @@ namespace Client.Scenes.Views
             if (!IsVisible || Size.Width == 0 || Size.Height == 0) return;
 
             OnBeforeDraw();
-            DrawNPCWindow();
+            if (_classic) DrawClassicFrame(); else DrawNPCWindow();
             RenderingPipelineManager.FlushSprite();
             OnBeforeChildrenDraw();
             DrawChildControls();
@@ -306,7 +347,7 @@ namespace Client.Scenes.Views
 
         private void SetSize(int pageTextHeight)
         {
-            var overflow = pageTextHeight - _HeaderHeight - _FooterHeight + 35 + 45;
+            var overflow = pageTextHeight - _HeaderHeight - _FooterHeight + (_classic ? _TextAt.Y + _TextBottom + _RowHeight - 1 : 35 + 45);
             var additionalRowCount = 0;
 
             if (overflow > 0)
@@ -317,14 +358,16 @@ namespace Client.Scenes.Views
             _visibleRowCount = additionalRowCount;
             _footerY = _HeaderHeight + additionalRowCount * _RowHeight;
 
-            Size = new Size(380, _HeaderHeight + _FooterHeight + additionalRowCount * _RowHeight);
+            Size = new Size(_WindowWidth, _HeaderHeight + _FooterHeight + additionalRowCount * _RowHeight);
 
-            PageText.Size = new Size(350, pageTextHeight);
-            int textViewportHeight = Math.Max(0, Size.Height - PageTextContainer.Location.Y - 14);
-            PageTextContainer.Size = new Size(350, textViewportHeight);
-            ScrollBar.Size = new Size(14, Math.Max(0, Size.Height - ScrollBar.Location.Y - 14));
+            PageText.Size = new Size(_TextWidth, pageTextHeight);
+            int textViewportHeight = Math.Max(0, Size.Height - PageTextContainer.Location.Y - _TextBottom);
+            PageTextContainer.Size = new Size(_TextWidth, textViewportHeight);
+            ScrollBar.Size = new Size(14, Math.Max(0, Size.Height - ScrollBar.Location.Y - (_classic ? 44 : 14)));
+            if (ClassicClose != null) { ClassicClose.Location = new Point(345, _footerY + 1); ClassicClose.Size = new Size(32, 30); }
 
             ScrollBar.MaxValue = PageText.Size.Height - PageTextContainer.Size.Height + 14;
+            ScrollBar.Visible = !_classic || ScrollBar.MaxValue > ScrollBar.VisibleSize + ScrollBar.MinValue;
         }
 
         public void Response(S.NPCResponse info)

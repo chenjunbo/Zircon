@@ -11,6 +11,12 @@
   const cls = v => v.split(', ').map(x => { const k = 'class.' + x, n = I18n.t ? I18n.t(k) : k; return n === k ? x : n; }).join('、');
   const thing = n => THING[n] || (window.DbNames ? DbNames.table(n) : n);
   const WHOLE = [
+    [/^The database could not be saved for the backup; nothing was changed\.$/, '备份前没能把数据库存盘，什么都没有改动。'],
+    [/^The user database could not be copied for the backup; nothing was changed\.$/, '玩家数据库没能复制到备份里，什么都没有改动。'],
+    [/^A backup or restore is already running\.$/, '正在进行别的备份或恢复，请稍后再试。'],
+    [/^The backup failed\.$/, '备份没有做成。'],
+    [/^The list has changed since the preview; look at it again\.$/, '名单和刚才看到的不一样了，请重新查看。'],
+    [/^The game world (was restarted|stopped) before all were removed\.$/, '还没清理完，游戏世界就停了或重启了；请重新查看剩下的。'],
     [/^(Character|Item) '(.*)' was not found\.$/, (m, k, n) => '找不到' + thing(k) + '“' + n + '”。'],
     [/^(\w+) #(\d+) was not found\.$/, (m, k, n) => '找不到' + thing(k) + ' #' + n + '。'],
     [/^([A-Z][A-Za-z ]*) was not found\.$/, (m, k) => '找不到' + thing(k) + '，可能已被删除。'],

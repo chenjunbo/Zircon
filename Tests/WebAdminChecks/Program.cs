@@ -1401,6 +1401,9 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         int manyMonster = (await ReadJson(await DbSend(HttpMethod.Post, "api/db/MonsterInfo", new { values = new Dictionary<string, object> { ["MonsterName"] = "Many Slime" } }))).GetProperty("row").GetProperty("index").GetInt32();
         await DbSend(HttpMethod.Post, "api/db/DropInfo", new { values = new Dictionary<string, object> { ["Monster"] = manyMonster, ["Item"] = several[0], ["Chance"] = 5 } });
         var manyIds = new { indexes = several.Append(potionIdx).ToArray() };
+        var manyRows = (await ReadJson(await DbSend(HttpMethod.Post, "api/db/ItemInfo/rows", new { indexes = manyIds.indexes.Append(999999).ToArray() }))).EnumerateArray().ToList();
+        Check(manyRows.Select(r => r.GetProperty("index").GetInt32()).OrderBy(i => i).SequenceEqual(manyIds.indexes.OrderBy(i => i)) && manyRows.All(r => r.TryGetProperty("ItemName", out _)),
+            "ticked rows can be read again as they are now; one that is gone is left out");
         var manyAsk = await DbSend(HttpMethod.Post, "api/db/ItemInfo/delete-batch", manyIds);
         Check(three == 2 && several.Count == 2 && manyAsk.StatusCode == HttpStatusCode.Conflict && (await ReadJson(manyAsk)).GetProperty("children").GetProperty("DropInfo").GetInt32() == 1
               && (await DbRows("ItemInfo", "&q=Many")).GetProperty("matched").GetInt32() == 2, "deleting several rows asks first when child rows go with them; nothing is deleted yet");
@@ -1898,7 +1901,7 @@ if (Part("E"))
     int failuresBeforeE = failures;
     var gmAccount = new TestAccount("gm9@test.local", "Gm9Pass12", Admin: true);
     var plain = new TestAccount("plain9@test.local", "Plain9Pass", Admin: false, Characters: new[] { new TestCharacter("Niner", MirClass.Warrior, 10),
-        new TestCharacter("LongGone", MirClass.Wizard, 20, true, 400), new TestCharacter("JustGone", MirClass.Wizard, 21, true, 30), new TestCharacter("NoDate", MirClass.Wizard, 22, true) });
+        new TestCharacter("LongGone", MirClass.Wizard, 20, true, 400, MarriedTo: "Niner"), new TestCharacter("JustGone", MirClass.Wizard, 21, true, 30), new TestCharacter("NoDate", MirClass.Wizard, 22, true) });
     var seller = new TestAccount("seller9@test.local", "Seller9Pass", Admin: false, Characters: new[] { new TestCharacter("Seller", MirClass.Taoist, 30, true, 500, Selling: true) }); // its first character has a listing on the market
     await using var server = await TestServer.StartAsync(serverCoreDir, $"CheckVersion=False\r\nMasterPassword={MasterPassword}\r\n", "", gmAccount, plain, seller);
     try
@@ -2159,10 +2162,25 @@ if (Part("E"))
                   && (await Call(HttpMethod.Post, "api/characters/purge", new { days = 100, count = 2 })).Body.GetProperty("error").GetString() == "preview_changed" && Id(await Deleted(), "LongGone") > 0,
                 "too few days, no sign-in or a count other than the preview's remove nothing");
             int justGone = Id(await Deleted(), "JustGone");
-            var purge = await Call(HttpMethod.Post, "api/characters/purge", new { days = 100, count = 1 });
+            // Its wife or husband in the game wears a wedding ring that only a divorce frees.
+            int niner = Id((await Call(HttpMethod.Get, "api/characters?q=Niner")).Body, "Niner");
+            async Task<(string? Partner, bool Bound)> Marriage()
+            {
+                var one = (await Call(HttpMethod.Get, $"api/characters/{niner}")).Body;
+                int ring = one.GetProperty("equipment").EnumerateArray().Select(i => i.GetProperty("index").GetInt32()).Max(); // the seed made it last
+                return (one.GetProperty("partner").GetString(), (await Call(HttpMethod.Get, $"api/items/{ring}")).Body.ToString().Contains("\"Marriage\""));
+            }
+            var married = await Marriage();
+            var begunPurge = await Call(HttpMethod.Post, "api/characters/purge", new { days = 100, count = 1 });
+            JsonElement purged = default;
+            bool purgeEnded = await WaitUntil(async () => !(purged = (await Call(HttpMethod.Get, "api/characters/purge/progress")).Body).GetProperty("running").GetBoolean(), TimeSpan.FromSeconds(60));
+            var purge = (Status: begunPurge.Status == HttpStatusCode.Accepted && purgeEnded && purged.GetProperty("message").ValueKind == JsonValueKind.Null ? HttpStatusCode.OK : HttpStatusCode.Conflict, Body: purged);
             var left = await Deleted();
+            var widowed = await Marriage();
+            Check(married == ("LongGone", true) && widowed == (null, false), $"the one it was married to is free again, the wedding ring an ordinary one ({married} -> {widowed})");
+            Check((await http.GetAsync("api/characters/purge/progress")).StatusCode == HttpStatusCode.Unauthorized, "its progress needs sign-in");
             string backup = purge.Status == HttpStatusCode.OK ? purge.Body.GetProperty("backup").GetString()! : "";
-            Check(purge.Status == HttpStatusCode.OK && purge.Body.GetProperty("removed").GetInt32() == 1 && purge.Body.GetProperty("items").GetInt32() == 2 && Id(left, "LongGone") < 0 && Id(left, "JustGone") > 0 && Id(left, "Seller") > 0
+            Check(purge.Status == HttpStatusCode.OK && purge.Body.GetProperty("done").GetInt32() == 1 && purge.Body.GetProperty("items").GetInt32() == 2 && Id(left, "LongGone") < 0 && Id(left, "JustGone") > 0 && Id(left, "Seller") > 0
                   && File.Exists(Path.Combine(server.Folder, "Backup", "Manual", backup, "Users.db")), $"it is removed after a backup, the others stay ({purge.Body})");
             Check((await Call(HttpMethod.Post, $"api/characters/{justGone}/restore", new { })).Status == HttpStatusCode.OK && (await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body.GetProperty("count").GetInt32() == 0
                   && (await Call(HttpMethod.Post, $"api/characters/{justGone}/delete", new { })).Status == HttpStatusCode.OK && (await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body.GetProperty("count").GetInt32() == 0,
@@ -4201,9 +4219,15 @@ async Task RunGameChecks(TestServer server)
     if (Part("D"))
     {
         var sword = (await ReadJson(await Get(http, "api/lookup/items?q=sword", token))).EnumerateArray().First(i => !i.GetProperty("currency").GetBoolean() && i.GetProperty("stack").GetInt32() == 1).GetProperty("name").GetString()!;
-        for (int i = 0; i < 12; i++) await Post($"api/players/{idx}/give", new { item = sword, count = 1 });
+        List<JsonElement> plainSwords = new();
+        // Given swords get random stats now and then: until there are two without.
+        for (int i = 0; i < 40 && (i < 12 || plainSwords.Count(x => x.GetProperty("added").GetArrayLength() == 0) < 2); i++)
+        {
+            await Post($"api/players/{idx}/give", new { item = sword, count = 1 });
+            if (i >= 11) plainSwords = await Swords();
+        }
         async Task<JsonElement> Find(string query) => await ReadJson(await Get(http, "api/investigate/items?" + query, token));
-        var plainSwords = (await Find("q=" + Uri.EscapeDataString(sword))).GetProperty("items").EnumerateArray().Where(i => i.GetProperty("holder").GetProperty("characterIndex").ValueKind == JsonValueKind.Number && i.GetProperty("holder").GetProperty("characterIndex").GetInt32() == idx).ToList();
+        async Task<List<JsonElement>> Swords() => (await Find("q=" + Uri.EscapeDataString(sword))).GetProperty("items").EnumerateArray().Where(i => i.GetProperty("holder").GetProperty("characterIndex").ValueKind == JsonValueKind.Number && i.GetProperty("holder").GetProperty("characterIndex").GetInt32() == idx).ToList();
         Check(plainSwords.Count >= 2 && plainSwords.All(i => i.GetProperty("name").GetString() == sword && i.GetProperty("holder").GetProperty("place").GetString() is "bag" or "equipment"), $"finding an item shows who has it and where ({plainSwords.Count}× {sword})");
         var pair = plainSwords.Where(i => i.GetProperty("added").GetArrayLength() == 0).Take(2) // some get random stats
             .Select(i => i.GetProperty("index").GetInt32()).ToArray();

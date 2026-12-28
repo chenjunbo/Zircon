@@ -24,6 +24,7 @@ namespace Server.WebAdmin
         public record CreateRequest(Dictionary<string, JsonElement> Values, int? After);
         public record BatchRow(int? Index, Dictionary<string, JsonElement> Values);
         public record BatchRequest(List<BatchRow> Rows);
+        public record RowsRequest(List<int> Indexes);
         public record DeleteBatchRequest(List<int> Indexes, bool? Cascade);
 
         public const int MaxBatchRows = 500;
@@ -37,13 +38,19 @@ namespace Server.WebAdmin
             g.MapPost("/save", (Delegate)((HttpContext c) => Run(s => Save(s, c))));
             g.MapPost("/discard", (HttpContext c) => { DbEditor.Discard(); SEnvir.Log($"[Web Admin] Editor changes discarded; by {GameThread.Who(c)}"); return Results.Ok(Status()); });
             g.MapGet("/{type}/schema", (string type) => WithType(type, (s, t) => Schema(t)));
-            g.MapGet("/{type}/lookup", (string type, string q, string unusedBy) => WithType(type, (s, t) => Lookup(s, t, q, unusedBy)));
+            g.MapGet("/{type}/lookup", (string type, string q, string unusedBy, bool? all) => WithType(type, (s, t) => Lookup(s, t, q, unusedBy, all == true)));
             g.MapGet("/{type}", (string type, string q, string sort, bool? desc, string where, int? page, int? pageSize) =>
                 WithType(type, (s, t) => List(s, t, q, sort, desc, where, page, pageSize)));
             g.MapGet("/{type}/{index:int}", (string type, int index) => WithType(type, (s, t) => Get(s, t, index)));
             g.MapPut("/{type}/{index:int}", (string type, int index, ValuesRequest body, HttpContext c) => WithType(type, (s, t) => Update(s, t, index, body, c)));
             g.MapPost("/{type}", (string type, CreateRequest body, HttpContext c) => WithType(type, (s, t) => Create(s, t, body, c)));
             g.MapPost("/{type}/batch", (string type, BatchRequest body, HttpContext c) => WithType(type, (s, t) => Batch(s, t, body, c)));
+            g.MapPost("/{type}/rows", (string type, RowsRequest body) => WithType(type, (s, t) => // the ticked rows as they are now
+            {
+                var wanted = (body?.Indexes ?? new List<int>()).ToHashSet();
+                var fields = DbEditor.Fields(t);
+                return Results.Ok(DbEditor.Objects(s, t).Where(o => wanted.Contains(o.Index)).OrderBy(o => o.Index).Select(o => Row(o, fields)).ToList());
+            }));
             g.MapPost("/{type}/delete-batch", (string type, DeleteBatchRequest body, HttpContext c) => WithType(type, (s, t) => DeleteBatch(s, t, body, c)));
             g.MapGet("/{type}/export", (string type, string indexes, HttpContext c) => WithType(type, (s, t) => Export(s, t, indexes, c)));
             g.MapPost("/{type}/import", async (string type, HttpContext c) =>
@@ -101,7 +108,7 @@ namespace Server.WebAdmin
             return values;
         }
 
-        private static IResult Lookup(Session s, Type t, string q, string unusedBy = null)
+        private static IResult Lookup(Session s, Type t, string q, string unusedBy = null, bool all = false)
         {
             string needle = q?.Trim();
             IEnumerable<DBObject> objects = DbEditor.Objects(s, t);
@@ -119,7 +126,7 @@ namespace Server.WebAdmin
             }
             if (!string.IsNullOrEmpty(needle))
                 objects = objects.Where(o => DbEditor.Label(o).Contains(needle, StringComparison.OrdinalIgnoreCase) || o.Index.ToString() == needle || ChineseMatch(o, needle));
-            return Results.Ok(objects.Select(o => new { index = o.Index, label = DbEditor.Label(o) }).Take(50).ToList());
+            return Results.Ok(objects.Select(o => new { index = o.Index, label = DbEditor.Label(o) }).Take(all ? int.MaxValue : 50).ToList()); // all: the page looks for the one with exactly this name
         }
 
         /// <summary>The Chinese name the pages show contains the term (P5-17: 物品、怪物、NPC、地图、区域、任务 found by their Chinese names).</summary>

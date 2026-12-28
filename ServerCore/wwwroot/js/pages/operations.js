@@ -182,8 +182,9 @@
       const area = el('textarea', 'ops-words'); area.rows = 8; area.setAttribute('aria-label', t('ops.words')); area.spellcheck = false;
       const save = button(t('ops.wordsSave'), 'btn btn-primary'), row = el('div', 'toolbar'), out = el('p', 'action-result'), say = teller(out), hits = el('div');
       row.appendChild(save); p.append(area, row, out, hits);
+      save.disabled = area.disabled = true; // until the list is here: saving an empty box would wipe it
       const draw = r => {
-        area.value = r.words.join('\n'); hits.textContent = '';
+        area.value = r.words.join('\n'); save.disabled = area.disabled = false; hits.textContent = '';
         if (!r.total) return;
         hits.appendChild(el('p', null, t('ops.wordsHits', { n: r.total })));
         const ul = el('ul');
@@ -231,10 +232,29 @@
       Ui.confirmClick(go, async () => {
         if (!shown) return;
         go.disabled = look.disabled = true; say.ok(t('ops.purgeWorking'));
-        try { const r = await Api.post('api/characters/purge', { days: shown.days, count: shown.count }); reset(); say.ok(t('ops.purgeDone', { n: r.removed, items: r.items, backup: r.backup })); }
-        catch (err) { reset(); say.fail(err); }
-        go.disabled = look.disabled = false;
+        try { await Api.post('api/characters/purge', { days: shown.days, count: shown.count }); reset(); await follow(); }
+        catch (err) { reset(); say.fail(err); go.disabled = look.disabled = false; }
       });
+      // It runs on the server by itself: this only shows how far it is, also after coming back to the page.
+      async function follow() {
+        go.disabled = look.disabled = true;
+        let misses = 0;
+        for (;;) {
+          let r;
+          try { r = await Api.get('api/characters/purge/progress'); misses = 0; }
+          catch (err) { if (++misses > 10 || !root.isConnected) { say.fail(err); break; } await new Promise(ok => setTimeout(ok, 1000)); continue; }
+          if (!r.running) {
+            const text = r.total ? t('ops.purgeDone', { n: r.done, items: r.items, backup: r.backup || '–' }) : '';
+            if (r.message) { say.ok(text + ' ' + I18n.msg(r.message)); out.classList.add('error'); } else say.ok(text);
+            break;
+          }
+          say.ok(r.backup ? t('ops.purgeStep', { done: r.done, total: r.total }) : t('ops.purgeWorking'));
+          await new Promise(ok => setTimeout(ok, 1000));
+          if (!root.isConnected) break;
+        }
+        go.disabled = look.disabled = false;
+      }
+      Api.get('api/characters/purge/progress').then(r => { if (r.running) follow(); }, () => { });
     }
   });
 })();
