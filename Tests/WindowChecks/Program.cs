@@ -448,11 +448,11 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         var places = Client.Scenes.Views.MainPanel.ClassicWingPlaces(new Rectangle(100, 500, 800, 152), 1024);
                         var none = Client.Scenes.Views.MainPanel.ClassicWingPlaces(new Rectangle(0, 448, 800, 152), 800);
                         Rectangle[] wings = panel.ClassicWingAreas;
-                        Point overWing = Client.Scenes.GameScene.AboveBar(new Rectangle(10, 560, 80, 40), wings, 518);
-                        Check(places.Left == new Rectangle(0, 520, 100, 130) && places.Right == new Rectangle(900, 520, 124, 130)
+                        Point overWing = Client.Scenes.GameScene.AboveBar(new Rectangle(10, 560, 80, 40), wings, wings[0].Y);
+                        Check(places.Left == new Rectangle(0, 520, 100, 131) && places.Right == new Rectangle(900, 520, 124, 131)
                               && none.Left.IsEmpty && none.Right.IsEmpty && wings.Length == 2 && wings[0] == places.Left && wings[1] == places.Right
-                              && overWing == new Point(10, 478),
-                            $"1.45 bar on a wider screen: panels beside it to the screen's edges, as high as its solid rows; none at 800 wide; windows kept off them ({string.Join(", ", wings)}, {overWing})");
+                              && overWing == new Point(10, 480) && ((Func<bool>)(() => { root.PassThrough = true; bool through = !root.IsMouseOver(new Point(50, 585)) && !root.IsMouseOver(new Point(1000, 585)) && root.IsMouseOver(new Point(100 + 20, 500 + 40)); root.PassThrough = false; return through; }))(),
+                            $"1.45 bar on a wider screen: panels beside it to the screen's edges, as high as its solid rows; none at 800 wide; windows rest on them, the mouse goes through to the map ({string.Join(", ", wings)}, {overWing})");
                         // Drawn: the wood inside, the frame at the screen's edge; nothing above the wings (the map shows there).
                         Check(BarLum(50, 520 + 65) is > 30 and < 400 && BarLum(1000, 520 + 65) is > 30 and < 400 && BarLum(3, 520 + 65) > 60
                               && BarLum(50, 510) == 0 && BarLum(1000, 510) == 0,

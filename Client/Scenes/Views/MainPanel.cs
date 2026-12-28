@@ -754,8 +754,8 @@ namespace Client.Scenes.Views
         // looked like a cropped picture pasted in the middle, so the space beside it is filled with 1.45 panels (the window
         // art, GameInter 1248, cut into nine parts) up to the screen's edges.
         private DXControl ClassicWingLeft, ClassicWingRight;
-        /// <summary>Rows of the bar that are solid at its ends (0-1 and 133 are see-through): the wings take the same height.</summary>
-        public const int ClassicWingTop = 2, ClassicWingHeight = 130;
+        /// <summary>Rows of the bar that are solid at its ends (2-132; 0-1 and 133 are see-through): the wings take the same height.</summary>
+        public const int ClassicWingTop = 2, ClassicWingHeight = 131;
         private const int ClassicWingSlice = 40;
 
         public bool IsClassicWing(DXControl control) => control != null && (control == ClassicWingLeft || control == ClassicWingRight);
@@ -808,7 +808,9 @@ namespace Client.Scenes.Views
 
         private DXControl CreateClassicWing(DXControl scene)
         {
-            DXControl wing = new DXControl { Parent = scene, Visible = false };
+            // Not a control: the mouse goes through to the map (a wide screen's wings are hundreds of pixels; blocking them
+            // stopped running, attacking and picking up near the bottom corners). Windows are still kept off them.
+            DXControl wing = new DXControl { Parent = scene, Visible = false, IsControl = false };
             // Drawn just before the bar: under every window, over the map.
             scene.Controls.Remove(wing);
             scene.Controls.Insert(Math.Max(0, scene.Controls.IndexOf(this)), wing);

@@ -1071,12 +1071,15 @@ namespace Client.Scenes
             if (MainPanel == null) return;
             Size uiSize = UISize;
             Rectangle bar = new Rectangle(MainPanel.Location, MainPanel.Size);
-            // The 1.45 wings beside the bar are solid too (they stand on the screen's bottom like the bar's ends).
-            Rectangle[] solid = SolidParts(bar, MainPanel.PassThrough).Concat(MainPanel.ClassicWingAreas).ToArray();
+            Rectangle[] solid = SolidParts(bar, MainPanel.PassThrough);
+            // The 1.45 wings beside the bar: windows rest on their top (lower than the chat box's rise).
+            Rectangle[] wings = MainPanel.ClassicWingAreas;
+            int wingTop = wings.Length > 0 ? wings.Min(w => w.Y) : bar.Y;
             foreach (DXControl control in Controls)
             {
                 if (!BarNeighbour(control, uiSize) || MainPanel.IsDocked(control)) continue;
                 control.Location = AboveBar(new Rectangle(control.Location, control.Size), solid, bar.Y);
+                control.Location = AboveBar(new Rectangle(control.Location, control.Size), wings, wingTop);
             }
         }
 
