@@ -59,6 +59,10 @@ try
                     a.Overlay.Rgba = KeepTones.Apply(o.Overlay.Rgba, o.Overlay.Width, o.Overlay.Height, a.Overlay.Rgba, scale, detail);
                 Interlocked.Increment(ref done);
             });
+            // Pictures with only see-through and solid pixels go back to BC1 (half the size), as the AI copies were.
+            static bool Binary(byte[] rgba) { for (int i = 3; i < rgba.Length; i += 4) if (rgba[i] != 0 && rgba[i] != 255) return false; return true; }
+            foreach (Art a in ai.Values)
+                a.BinaryAlpha = Binary(a.Rgba) && (a.Shadow == null || Binary(a.Shadow.Rgba)) && (a.Overlay == null || Binary(a.Overlay.Rgba));
             ZlWriter.Write(args[3], ai);
             Console.WriteLine($"{done} of {ai.Count} pictures on the original's colours -> {args[3]}");
             return 0;
