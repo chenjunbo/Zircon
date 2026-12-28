@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6741） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 939，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器；可以加 `-- --part A`、`B`、`C` 只跑其中一次，三个同时跑约 5 分钟）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 939，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器；可以加 `-- --part A`、`B`、`C`、`D` 只跑一段，四段同时跑约 4 分钟；C 和 D 是官方数据那次的后半和前半，登录等 39 项两段都做，所以加起来比 939 多 39）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 67）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 37）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
@@ -756,7 +756,7 @@
 
 | 日期 | 任务 | 做了什么 | 测试结果 |
 |---|---|---|---|
-| 2026-12-29 | 决定 29：`System.db` 被换掉时自动重新下载 | `SystemDbFile.DataVersion` 直接从文件里读数据版本；`ClientDataReceiver.LocalVersion` 发现它和 `ClientData.version` 不一致、或文件损坏/密钥不对时返回空，客户端就重新要数据（只下载不同的表）。Windows、Mac、Linux 共用同一段代码。独立审查后又修：①下载到一半断线，重连后不再一直停在「正在更新游戏数据」；②`System.db` 是空文件时不再占着文件导致换不掉；③正在写新文件时又收到更新通知，不再去读它。已知限制：两台服务器的数据版本号碰巧一样时（版本只有日期加序号）仍认不出。网页测试加 `--part A/B/C`，三段可以同时跑 | T-CDATA 37（+8）；T-WEB 939（414 + 6 + 519）；T-PLAT 123；T-WIN 117；T-PATCH 67；T-ENC 30；T-MIRDB 12；解决方案 0 错误。真实客户端换库待实测 |
+| 2026-12-29 | 决定 29：`System.db` 被换掉时自动重新下载 | `SystemDbFile.DataVersion` 直接从文件里读数据版本；`ClientDataReceiver.LocalVersion` 发现它和 `ClientData.version` 不一致、或文件损坏/密钥不对时返回空，客户端就重新要数据（只下载不同的表）。Windows、Mac、Linux 共用同一段代码。独立审查后又修：①下载到一半断线，重连后不再一直停在「正在更新游戏数据」；②`System.db` 是空文件时不再占着文件导致换不掉；③正在写新文件时又收到更新通知，不再去读它。已知限制：两台服务器的数据版本号碰巧一样时（版本只有日期加序号）仍认不出。网页测试加 `--part A/B/C/D`，四段可以同时跑 | T-CDATA 37（+8）；T-WEB 939（414 + 6 + 519）；T-PLAT 123；T-WIN 117；T-PATCH 67；T-ENC 30；T-MIRDB 12；解决方案 0 错误。真实客户端换库待实测 |
 | 2026-12-22 | P0-1、P0-2 | 新建 `headless-web-admin` 分支；盘点上游和分支的差异，写出本路线图 | T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
 | 2026-12-22 | P1-1 | 新增 `MainThreadDispatcher` 并接入 `SEnvir.EnvirLoop`（改动 3 行）；新增 `Tests/DispatcherChecks` | T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；**T-SRV 未执行**：缺测试数据（P0-3） |
 | 2026-12-22 | P0-3 | 在网上查找数据来源（上游不公开数据）；新增 `Tools/SeedTestDatabase` 生成最小测试库 | 空库启动会因为找不到 Gold 货币而崩溃（已确认）；生成测试库后 T-SRV 通过，日志出现 `Network Started. Listen: 127.0.0.1:7000` |

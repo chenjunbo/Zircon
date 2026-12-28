@@ -56,14 +56,15 @@ void Check(bool condition, string name)
     Console.WriteLine($"  FAIL {name}");
 }
 
-// "--part A" (or B, C) runs one of the three server runs only: they share nothing, so three processes can run them side
-// by side. Without it all three run.
+// "--part A" (or B, C, D) runs one part only: each process starts its own server, so all four can run side by side.
+// A and B are the first two server runs; the third (official data, game bot) is D (up to the castles and map monsters,
+// with the map view and patch checks) and C (from giving items on), which both sign the bot in first. Without the option everything runs.
 string onlyPart = "";
 if (args.Length >= 2 && args[0] == "--part")
 {
     onlyPart = args[1].ToUpperInvariant();
     args = args[2..];
-    if (onlyPart is not ("A" or "B" or "C")) { Console.Error.WriteLine("--part takes A, B or C."); return 2; }
+    if (onlyPart is not ("A" or "B" or "C" or "D")) { Console.Error.WriteLine("--part takes A, B, C or D."); return 2; }
 }
 bool Part(string name) => onlyPart == "" || onlyPart == name;
 
@@ -1876,11 +1877,11 @@ string testData = Environment.GetEnvironmentVariable("ZIRCON_TEST_DATA") ?? @"D:
 string officialDb = Path.Combine(testData, "official-db-20251014", "Database", "System.db");
 string mapDir = Path.Combine(testData, "client-2019", "Map") + Path.DirectorySeparatorChar;
 int gameChecks = 0;
-if (!Part("C")) { }
+if (!Part("C") && !Part("D")) { }
 else if (!File.Exists(officialDb) || !Directory.Exists(mapDir))
 {
     Console.WriteLine($"Run C: SKIPPED (no official data under {testData})");
-    if (onlyPart == "C") return 2; // nothing was checked
+    if (onlyPart != "") return 2; // nothing was checked
 }
 else
 {
@@ -1900,8 +1901,11 @@ else
     {
         Check(server.Started, "server starts on the official database with real maps");
         await RunGameChecks(server);
-        await RunMapViewChecks(server, mapDir);
-        await RunPatchChecks(server);
+        if (Part("D"))
+        {
+            await RunMapViewChecks(server, mapDir);
+            await RunPatchChecks(server);
+        }
     }
     catch (Exception ex)
     {
@@ -2284,6 +2288,7 @@ async Task RunGameChecks(TestServer server)
     Check((await bot.WaitAsync<S.Chat>(c => c.Text == "server restarts soon")).Type == MessageType.Announcement, "client receives the announcement");
 
     // The fork's web admin actions: grant a skill, spawn monsters near the player, clear monsters.
+    if (Part("D"))
     {
         var magics = (await ReadJson(await Get(http, "api/lookup/magics?q=a", token))).EnumerateArray().ToList();
         var mobs = (await ReadJson(await Get(http, "api/lookup/monsters?q=a", token))).EnumerateArray().Where(m => !m.GetProperty("boss").GetBoolean()).ToList();
@@ -2344,6 +2349,7 @@ async Task RunGameChecks(TestServer server)
 
     const string MateEmail = "mate@test.local", MateCharacter = "WebMate";
     // P5-1 guilds: the bot leads a new guild, an offline character joins, settings and members change, then it is disbanded.
+    if (Part("D"))
     {
         await using (var reg = await GameBot.ConnectAsync(server.GamePort))
         {
@@ -2453,6 +2459,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-3 system mail: gold and items to a character, to everyone online, to every account.
+    if (Part("D"))
     {
         var potion = (await ReadJson(await Get(http, "api/lookup/items?q=potion", token))).EnumerateArray().FirstOrDefault();
         string potionName = potion.ValueKind == JsonValueKind.Object ? potion.GetProperty("name").GetString()! : "Gold";
@@ -2510,6 +2517,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-4 market: the bot lists an item; the web lists it and takes it down (the item goes back by mail).
+    if (Part("D"))
     {
         var sellable = (await ReadJson(await Get(http, "api/lookup/items?q=potion", token))).EnumerateArray().FirstOrDefault(i => !i.GetProperty("currency").GetBoolean());
         if (sellable.ValueKind != JsonValueKind.Object) Console.WriteLine("  skip market checks: no potion in this data");
@@ -2550,6 +2558,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-5 more player actions: currencies, PK points, buffs, revive / heal; rename an offline character.
+    if (Part("D"))
     {
         int pi = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
         var st = await ReadJson(await Get(http, $"api/players/{pi}/state", token));
@@ -2702,6 +2711,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-9 scheduled announcements: a daily time of "now" is sent within seconds, kept in Announcements.json.
+    if (Part("D"))
     {
         string nowHm = DateTime.Now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         if (DateTime.Now.Second > 50) { await Task.Delay(TimeSpan.FromSeconds(11)); nowHm = DateTime.Now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture); }
@@ -2730,6 +2740,7 @@ async Task RunGameChecks(TestServer server)
 
     // P5-17 ① activities: any mix of contents on a schedule; the bot sees the start, the bonus, the reward, the reminder,
     // the monsters, an extra drop when it kills one, and the end.
+    if (Part("D"))
     {
         var actMobs = (await ReadJson(await Get(http, "api/lookup/monsters?q=a", token))).EnumerateArray()
             .Where(m => !m.GetProperty("boss").GetBoolean()).OrderBy(m => m.GetProperty("level").GetInt32()).ToList();
@@ -2825,6 +2836,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-7 companions: give one to the bot's account (the client is told), edit it.
+    if (Part("D"))
     {
         var types = (await ItemCall(HttpMethod.Get, "api/lookup/companions")).Body.EnumerateArray().ToList();
         if (types.Count == 0) Console.WriteLine("  skip companion checks: no companion types in this data");
@@ -2857,6 +2869,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // GM commands from the web (P5-13 item 7): run as an online character, replies come back, not to the chat.
+    if (Part("D"))
     {
         int meIdx = (await Me()).GetProperty("index").GetInt32();
         var gl = await ItemCall(HttpMethod.Get, "api/gm/commands");
@@ -2929,6 +2942,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // Character progress (2026-12-24 gap list 1-6): quests, discipline, friends, blocks, milestones, refines.
+    if (Part("D"))
     {
         int meIdx = (await Me()).GetProperty("index").GetInt32();
         int mate = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
@@ -3572,6 +3586,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-10 instances: every instance type is listed; closing a copy that is not running is 404.
+    if (Part("D"))
     {
         var ins = await ItemCall(HttpMethod.Get, "api/instances");
         var insItems = ins.Body.GetProperty("items").EnumerateArray().ToList();
@@ -3587,6 +3602,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-11 events: definitions and progress; advance a world event, reset.
+    if (Part("D"))
     {
         var ev = await ItemCall(HttpMethod.Get, "api/events");
         var worldEv = ev.Body.GetProperty("world").EnumerateArray().ToList();
@@ -3613,6 +3629,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-8 rankings: the game's order, class and online filters.
+    if (Part("D"))
     {
         var rkAll = await ReadJson(await Get(http, "api/rankings", token));
         var rkRows = rkAll.GetProperty("items").EnumerateArray().ToList();
@@ -3630,6 +3647,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // The old manager's editable character / account fields (audit gap in P1-21).
+    if (Part("D"))
     {
         var mateRow = (await ReadJson(await Get(http, "api/characters?q=" + MateCharacter, token))).GetProperty("items")[0];
         int mc = mateRow.GetProperty("index").GetInt32();
@@ -3675,6 +3693,7 @@ async Task RunGameChecks(TestServer server)
     }
 
     // P5-2 castles: owner, siege start / end, release (official data has castles).
+    if (Part("D"))
     {
         var castles = (await ReadJson(await Get(http, "api/castles", token))).EnumerateArray().ToList();
         if (castles.Count == 0) Console.WriteLine("  skip castle checks: no castles in this data");
@@ -3734,6 +3753,7 @@ async Task RunGameChecks(TestServer server)
         }
     }
     // The monsters of a map (map page, 地图刷怪): its spawn rate, its spawn rows with a count range, spawning some once.
+    if (Part("D"))
     {
         int spawnMap = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("mapIndex").GetInt32();
         var ms = await ItemCall(HttpMethod.Get, $"api/mapspawns/{spawnMap}");
@@ -3810,6 +3830,8 @@ async Task RunGameChecks(TestServer server)
     }
     Check((await Post($"api/players/{idx}/message", new { text = new string('x', 201) })).Status == HttpStatusCode.BadRequest && (await Post("api/players/announce", new { text = "  " })).Status == HttpStatusCode.BadRequest, "empty or over-long text is rejected");
     Check((await Post("api/players/999999/message", new { text = "x" })).Status == HttpStatusCode.NotFound, "message to an offline character returns 404");
+
+    if (!Part("C")) return; // the rest is part C
 
     // Give items: an ordinary stackable item into the bag, and gold into the wallet.
     var lookups = await ReadJson(await Get(http, "api/lookup/items?q=a", token));
