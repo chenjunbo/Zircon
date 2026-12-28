@@ -50,6 +50,7 @@ namespace Client.Scenes.Views
             if (IsVisible)
             {
                 BringToFront();
+                if (_storeChanged) { _storeChanged = false; BuildFolderTree(); }
                 ItemList?.Search(SearchBox?.TextBox.Text, (MarketPlaceStoreSort?)SortBox?.SelectedItem ?? MarketPlaceStoreSort.Alphabetical);
                 RefreshCurrency();
             }
@@ -322,6 +323,16 @@ namespace Client.Scenes.Views
             Settings.Size = Size;
             Settings.Visible = Visible;
             Settings.Location = Location;
+        }
+
+        private bool _storeChanged;
+
+        /// <summary>The shop rows changed (new game data in game): rebuilt now when open, else when next opened.</summary>
+        public void StoreDataChanged()
+        {
+            if (!IsVisible) { _storeChanged = true; return; }
+            BuildFolderTree();
+            ItemList?.Search(SearchBox?.TextBox.Text, (MarketPlaceStoreSort?)SortBox?.SelectedItem ?? MarketPlaceStoreSort.Alphabetical);
         }
 
         private void BuildFolderTree()

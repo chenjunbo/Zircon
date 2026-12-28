@@ -26,6 +26,7 @@
       case 'MonsterInfo': return Names.monster(l);
       case 'MapInfo': return Names.map(l);
       case 'QuestInfo': return Names.quest(l);
+      case 'MagicInfo': return Names.magic(l);
       case 'MapRegion': return regionLabel(l);
       case 'RespawnInfo': { const i = l.indexOf(' - '); return i > 0 ? Names.monster(l.slice(0, i)) + ' - ' + regionLabel(l.slice(i + 3)) : Names.monster(l); }
       default: return l;

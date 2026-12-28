@@ -151,6 +151,27 @@ try
               "a new row's child rows point at it and its stat totals are worked out");
         Check(oldItems[0].ItemName == firstName, "values of rows the client already has are left as they are (from the next login)");
         Check(Globals.MissingItem(ring.Index) != placeholder && ClientDataMerge.AddNewRows(inUse, newer) == 0, "after the merge the placeholder is dropped, and merging again adds nothing");
+
+        // User 2026-12-29: the shop follows the new data in game even with the switch off: new, changed and removed rows.
+        var shopInUse = Open(pkg, SessionMode.Users);
+        var shopNewer = Open(pkg, SessionMode.System);
+        var shopOld = shopInUse.GetCollection<StoreInfo>();
+        var shopNew = shopNewer.GetCollection<StoreInfo>();
+        var anItem = shopNewer.GetCollection<ItemInfo>().Binding.First(i => i.Index > 1);
+        var shopAdded = shopNew.CreateNewObject();
+        shopAdded.Item = anItem; shopAdded.Price = 77; shopAdded.Filter = "Test"; shopAdded.Available = true;
+        StoreInfo changedRow = shopNew.Binding.FirstOrDefault(r => r != shopAdded), removedRow = shopNew.Binding.Skip(1).FirstOrDefault(r => r != shopAdded);
+        int removedIndex = removedRow?.Index ?? -1;
+        if (changedRow != null) changedRow.Price = changedRow.Price + 5;
+        removedRow?.Delete();
+        int synced = ClientDataMerge.SyncStore(shopInUse, shopNewer);
+        var newRow = shopOld.Binding.FirstOrDefault(r => r.Index == shopAdded.Index);
+        var oldChanged = changedRow == null ? null : shopOld.Binding.FirstOrDefault(r => r.Index == changedRow.Index);
+        var oldRemoved = shopOld.Binding.FirstOrDefault(r => r.Index == removedIndex);
+        Check(newRow != null && newRow.Price == 77 && newRow.Item?.Index == anItem.Index && newRow.Item != anItem && newRow.Available
+              && (changedRow == null || oldChanged?.Price == changedRow.Price) && (removedRow == null || (oldRemoved != null && oldRemoved.Item == null && !oldRemoved.Available))
+              && ClientDataMerge.SyncStore(shopInUse, shopNewer) == 0,
+            $"the shop follows newer data in game: a new row with its item from the data in use, a changed price, a removed row emptied; again nothing ({synced} rows)");
         Globals.MissingItemName = null;
     }
 

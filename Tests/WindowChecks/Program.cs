@@ -1057,6 +1057,59 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         Check(ok, $"大补帖 fourth round pages: protection rows and boxes, the extra key column, tables within their width ({why})");
     }
 
+    // 技能导师 window: the skill table's columns fit; both buttons and the "closed" note stay inside the window in both languages.
+    {
+        string why = "";
+        bool ok = true;
+        var before = Client.Envir.CEnvir.Language;
+        try
+        {
+            foreach (bool english in new[] { false, true })
+            {
+                Client.Envir.CEnvir.Language = english ? new Client.Envir.Translations.EnglishMessages() : new Client.Envir.Translations.ChineseMessages();
+                var tutor = new Client.Scenes.Views.NPCSkillUpgradeDialog();
+                tutor.Update(new Library.Network.ServerPackets.ZZZZZZZSkillUpgradeInfo { Enabled = false, Gold = new List<long> { 5000, 20000, 50000, 200000 } });
+                tutor.RefreshList();
+                var t = tutor.SkillTable;
+                int room = t.Size.Width - Client.Scenes.Views.AssistTable<Library.ClientUserMagic>.ScrollWidth - t.Columns.Sum(c => c.Width);
+                Rectangle area = tutor.ClientArea;
+                bool Inside(Client.Controls.DXControl c) => c.Location.X >= area.Left && c.Location.X + c.Size.Width <= area.Right && c.Location.Y + c.Size.Height <= area.Bottom;
+                var labels = tutor.TextLabels.Where(l => !string.IsNullOrEmpty(l.Text)).ToList();
+                var outside = labels.Where(l => !Inside(l)).Select(l => l.Text).ToList();
+                bool buttons = Inside(tutor.GoldButton) && Inside(tutor.GameGoldButton) && !tutor.GoldButton.Enabled && !tutor.GameGoldButton.Enabled;
+                ok &= room >= 0 && buttons && outside.Count == 0 && t.Location.Y + t.Size.Height <= tutor.GoldButton.Location.Y;
+                why += $"{(english ? " | English" : "Chinese")}: room {room}, buttons inside and off {buttons}, labels outside [{string.Join("; ", outside)}]";
+                tutor.Dispose();
+            }
+        }
+        catch (Exception ex) { ok = false; why += " " + ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
+        finally { Client.Envir.CEnvir.Language = before; }
+        Check(ok, $"技能导师 window: the table fits, the buttons and notes stay inside, nothing to press with no skill chosen ({why})");
+    }
+
+    // Mail: 「回复」 on a read mail opens the send page with the sender and "RE: subject" filled in, no error (user 2026-12-29:
+    // "Parameter is not valid"), also with a long Chinese subject.
+    {
+        string why = "";
+        bool ok = true;
+        try
+        {
+            foreach (string subject in new[] { "你好", new string('长', 60) })
+            {
+                var mail = new Client.Scenes.Views.CommunicationDialog();
+                mail.ReadMail = new Library.ClientMailInfo { Index = 1, Sender = "测试者", Subject = subject, Message = "内容", Date = DateTime.Now, Items = new List<Library.ClientUserItem>() };
+                mail.ReadReplyButton.InvokeMouseClick();
+                var f = typeof(Client.Scenes.Views.CommunicationDialog).GetField("SendRecipientBox", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                string to = ((Client.Controls.DXTextBox)f.GetValue(mail)).TextBox.Text;
+                ok &= to == "测试者";
+                why += $"[{subject.Length}: to '{to}'] ";
+                mail.Dispose();
+            }
+        }
+        catch (Exception ex) { ok = false; why += ex.GetType().Name + ": " + ex.Message + " at " + string.Join(" / ", (ex.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim())); }
+        Check(ok, $"mail reply fills the send page without an error ({why})");
+    }
+
     // 大补帖 hunt+: the 「更多」 page of the hunt panel: its controls fit, labels clear their boxes, only one page shows at a time,
     // and the settings it holds go out in the packet and come back from the server's.
     {

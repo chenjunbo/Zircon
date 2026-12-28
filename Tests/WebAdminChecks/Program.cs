@@ -3048,10 +3048,10 @@ async Task RunGameChecks(TestServer server)
         {
             var packList = (await ItemCall(HttpMethod.Get, "api/packs")).Body;
             var wst = packList.EnumerateArray().FirstOrDefault(p => p.GetProperty("key").GetString() == "wanshitong");
-            Check(packList.GetArrayLength() == 2 && wst.ValueKind == JsonValueKind.Object && wst.GetProperty("towns").GetArrayLength() == 10
+            Check(packList.GetArrayLength() == 3 && wst.ValueKind == JsonValueKind.Object && wst.GetProperty("towns").GetArrayLength() == 10
                   && wst.GetProperty("towns").EnumerateArray().All(x => !x.GetProperty("installed").GetBoolean())
                   && wst.GetProperty("towns").EnumerateArray().Sum(x => x.GetProperty("quests").GetInt32()) == 31,
-                "the 万事通 pack is listed (with the daily one): 10 towns, 31 quests, none installed yet");
+                "the 万事通 pack is listed (with the daily one and the skill tutor): 10 towns, 31 quests, none installed yet");
             Check((await ItemCall(HttpMethod.Post, "api/packs/nope/install", new { })).Status == HttpStatusCode.NotFound, "an unknown pack is 404");
             var inst = await ItemCall(HttpMethod.Post, "api/packs/wanshitong/install", new { });
             var instHot = inst.Status == HttpStatusCode.OK ? inst.Body.GetProperty("save").GetProperty("hot") : default;
@@ -3076,6 +3076,14 @@ async Task RunGameChecks(TestServer server)
                       && Zh(GameText.QuestTexts, packRoot, "progress", "progressZh") && Zh(GameText.QuestTexts, packRoot, "completed", "completedZh") && Zh(GameText.QuestTexts, packRoot, "archive", "archiveZh")
                       && quests.All(q => Zh(GameText.Quests, q, "name", "nameZh") && Zh(GameText.QuestTexts, q, "accept", "acceptZh")),
                     $"every name and text of {packFile} is in the Chinese table");
+            }
+            using (var tutorDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(repoDir!.FullName, "ServerCore", "Content", "skill-tutor.json"))))
+            {
+                var tutor = tutorDoc.RootElement;
+                Check(GameText.ChineseName(GameText.NPCs, tutor.GetProperty("npc").GetProperty("name").GetString()) == tutor.GetProperty("npc").GetProperty("nameZh").GetString()
+                      && GameText.ChineseName(GameText.NPCPages, tutor.GetProperty("page").GetString()) == tutor.GetProperty("pageZh").GetString()
+                      && tutor.GetProperty("dialog").GetString() == "SkillUpgrade" && tutor.GetProperty("towns").GetArrayLength() == 10,
+                    "the skill tutor pack: its name and page are in the Chinese table, its page opens the tutor, one per town");
             }
             var bichon = inst.Status == HttpStatusCode.OK ? inst.Body.GetProperty("towns").EnumerateArray().FirstOrDefault(x => x.GetProperty("map").GetString() == "Bichon Town") : default;
             if (bichon.ValueKind == JsonValueKind.Object)
@@ -3253,6 +3261,170 @@ async Task RunGameChecks(TestServer server)
             await dPut(new { enabled = false, perDay = 5, starWeights = new[] { 40, 30, 15, 10, 5 }, pool = poolBody });
             await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/level", new { level = oldLevel });
             bot.Send(new C.ZZClientDataVersion { DataVersion = "" });
+            await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
+        }
+
+        // 技能导师 (2026-12-28): off by default; the pack puts a tutor in each town; at the tutor a learnt skill goes up a
+        // level for gold and the two materials, or for game gold; advanced skills take game gold only; nowhere else.
+        {
+            var su0 = (await ItemCall(HttpMethod.Get, "api/skill-upgrade")).Body;
+            var suLevels = su0.GetProperty("levels").EnumerateArray().ToList();
+            Check(!su0.GetProperty("enabled").GetBoolean() && suLevels.Count == 10 && su0.GetProperty("advanced").GetArrayLength() == 0
+                  && su0.GetProperty("item1Found").GetString() == "Dark Banya Gem Stone" && su0.GetProperty("item2Found").GetString() == "Runed Emblem"
+                  && su0.GetProperty("skills").GetArrayLength() > 20,
+                "the skill tutor is off by default, with 10 level prices and its two materials (夜明珠 Dark Banya Gem Stone, 震天魔印 Runed Emblem) found in the game data");
+            var suBody = (bool enabled, List<string> advanced) => new
+            {
+                enabled, item1 = "夜明珠", item2 = "Runed Emblem", advanced,
+                levels = suLevels.Select(l => new { gold = l.GetProperty("gold").GetInt64(), item1 = l.GetProperty("item1").GetInt32(), item2 = l.GetProperty("item2").GetInt32(), gameGold = l.GetProperty("gameGold").GetInt32() }).ToList(),
+            };
+            var suPut = (object body) => ItemCall(HttpMethod.Put, "api/skill-upgrade", body);
+            Check((await suPut(new { enabled = true, item1 = "", item2 = "", advanced = new List<string>(), levels = new[] { new { gold = -1L, item1 = 0, item2 = 0, gameGold = 0 } } })).Status == HttpStatusCode.BadRequest
+                  && (await suPut(new { enabled = true, item1 = "", item2 = "", advanced = new List<string> { "NoSuchSkill" }, levels = new[] { new { gold = 1L, item1 = 0, item2 = 0, gameGold = 0 } } })).Status == HttpStatusCode.BadRequest
+                  && (await suPut(new { enabled = true, item1 = "", item2 = "", advanced = new List<string>(), levels = new object[0] })).Status == HttpStatusCode.BadRequest,
+                "skill tutor settings are checked: a negative price, an unknown skill and no prices are refused");
+            var suSame = await suPut(new { enabled = false, item1 = "夜明珠", item2 = "Dark Banya Gem Stone", advanced = new List<string>(), levels = new[] { new { gold = 1L, item1 = 1, item2 = 1, gameGold = 0 } } });
+            var suNumber = await suPut(new { enabled = false, item1 = "", item2 = "", advanced = new List<string> { ((int)MagicType.FireBall).ToString(), " FireBall " }, levels = new[] { new { gold = 1L, item1 = 0, item2 = 0, gameGold = 0 } } });
+            Check(suSame.Status == HttpStatusCode.BadRequest && suNumber.Status == HttpStatusCode.OK
+                  && suNumber.Body.GetProperty("advanced").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "FireBall" }),
+                $"the two materials cannot be one item; an advanced skill given by number or with spaces is kept by its name, once ({suSame.Status}, {(suNumber.Status == HttpStatusCode.OK ? suNumber.Body.GetProperty("advanced").ToString() : suNumber.Status.ToString())})");
+            var suChinese = await suPut(suBody(false, new List<string>()));
+            Check(suChinese.Status == HttpStatusCode.OK && suChinese.Body.GetProperty("item1Found").GetString() == "Dark Banya Gem Stone",
+                "a material can be named in Chinese (夜明珠 finds Dark Banya Gem Stone)");
+
+            var suInst = await ItemCall(HttpMethod.Post, "api/packs/skill-tutor/install", new { });
+            int suTowns = suInst.Status == HttpStatusCode.OK ? suInst.Body.GetProperty("installed").GetInt32() : 0;
+            Check(suInst.Status == HttpStatusCode.OK && suTowns == 10 && suInst.Body.GetProperty("save").GetProperty("hot").GetProperty("restart").GetArrayLength() == 0,
+                $"installing the skill tutor pack places a tutor in 10 towns, live ({(suInst.Status == HttpStatusCode.OK ? "" : suInst.Body.ToString())})");
+            if (suTowns > 0)
+            {
+                var suTown = suInst.Body.GetProperty("towns").EnumerateArray().First(x => x.GetProperty("map").GetString() == "Bichon Town");
+                int suNpc = suTown.GetProperty("npc").GetInt32(), sx = suTown.GetProperty("x").GetInt32(), sy = suTown.GetProperty("y").GetInt32();
+                var suNpcRow = (await ItemCall(HttpMethod.Get, $"api/db/NPCInfo/{suNpc}")).Body.GetProperty("row");
+                int suPage = suNpcRow.GetProperty("EntryPage").GetProperty("index").GetInt32();
+                int suRegion = suNpcRow.GetProperty("Region").GetProperty("index").GetInt32();
+                int suMap = (await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{suRegion}")).Body.GetProperty("row").GetProperty("Map").GetProperty("index").GetInt32();
+                Check((await ItemCall(HttpMethod.Get, $"api/db/NPCPage/{suPage}")).Body.GetProperty("row").GetProperty("DialogType").GetString() == "SkillUpgrade",
+                    "the tutor's page opens the skill tutor window");
+                bot.Send(new C.ZZClientDataVersion { DataVersion = suInst.Body.GetProperty("save").GetProperty("version").GetString() });
+                while (Globals.NPCInfoList.Index < suNpc) Globals.NPCInfoList.CreateNewObject();
+
+                // A skill of the bot's class; level 3 → 4 needs no character level (only 1 to 3 do).
+                var suClass = Enum.Parse<MirClass>((await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items")[0].GetProperty("class").GetString()!);
+                var suMagic = Globals.MagicInfoList.Binding.Where(m => m.Magic != MagicType.None && m.RequiredClass != RequiredClass.None && ((int)m.RequiredClass & (1 << (int)suClass)) != 0)
+                    .OrderBy(m => m.Index).First();
+                async Task SetSkill(int level) { await Post($"api/players/{meIdx}/skill", new { magic = suMagic.Name, level }); await Task.Delay(200); }
+                await SetSkill(3);
+                int goldCur = Globals.CurrencyInfoList.Binding.First(c => c.Type == CurrencyType.Gold).Index, gameGoldCur = Globals.CurrencyInfoList.Binding.First(c => c.Type == CurrencyType.GameGold).Index;
+                async Task<long> Wallet(int currency) => (await ItemCall(HttpMethod.Get, $"api/characters/{meIdx}")).Body.GetProperty("wallet").EnumerateArray().First(w => w.GetProperty("index").GetInt32() == currency).GetProperty("amount").GetInt64();
+                async Task SetWallet(int currency, long amount) => await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/currency", new { currency = currency.ToString(), set = amount });
+                long goldHad = await Wallet(goldCur), gameGoldHad = await Wallet(gameGoldCur);
+
+                bot.Drain<S.ObjectNPC>();
+                foreach (var (ddx, ddy) in new[] { (0, 2), (2, 0), (0, -2), (-2, 0), (1, 1), (-1, -1), (2, 2) })
+                    if ((await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + suMap, x = sx + ddx, y = sy + ddy })).Status == HttpStatusCode.OK) break;
+                S.ObjectNPC? suSeen = null;
+                try { suSeen = await bot.WaitAsync<S.ObjectNPC>(o => o.NPCIndex == suNpc, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+                Check(suSeen != null, "the bot sees the Skill Tutor");
+                if (suSeen != null)
+                {
+                    async Task<S.ZZZZZZZSkillUpgradeInfo?> Talk()
+                    {
+                        bot.Drain<S.ZZZZZZZSkillUpgradeInfo>(); bot.Drain<S.NPCResponse>();
+                        bot.Send(new C.NPCCall { ObjectID = suSeen.ObjectID });
+                        S.ZZZZZZZSkillUpgradeInfo? info = null;
+                        try { info = await bot.WaitAsync<S.ZZZZZZZSkillUpgradeInfo>(null, TimeSpan.FromSeconds(3)); await bot.WaitAsync<S.NPCResponse>(r => r.ObjectID == suSeen.ObjectID, TimeSpan.FromSeconds(3)); } catch (TimeoutException) { }
+                        return info;
+                    }
+                    async Task<(S.MagicLeveled? Up, string Said)> Upgrade(bool gameGold)
+                    {
+                        bot.Drain<S.MagicLeveled>(); bot.Drain<S.Chat>();
+                        bot.Send(new C.ZZZZZZZSkillUpgrade { MagicIndex = suMagic.Index, GameGold = gameGold });
+                        S.MagicLeveled? up = null; S.Chat? said = null;
+                        try { said = await bot.WaitAsync<S.Chat>(c => c.Type == MessageType.System || c.Type == MessageType.Hint, TimeSpan.FromSeconds(3)); } catch (TimeoutException) { }
+                        try { up = await bot.WaitAsync<S.MagicLeveled>(m => m.InfoIndex == suMagic.Index, TimeSpan.FromMilliseconds(500)); } catch (TimeoutException) { }
+                        return (up, said?.Text ?? "");
+                    }
+                    var offInfo = await Talk();
+                    var offTry = await Upgrade(false);
+                    Check(offInfo != null && !offInfo.Enabled && offInfo.Gold.Count == 4 && offInfo.Item1 == "Dark Banya Gem Stone" && offTry.Up == null && offTry.Said.Contains("不开放"),
+                        $"talking to the tutor sends the prices (up to the top skill level, 4) with the window; while it is off nothing goes up ({offTry.Said})");
+
+                    await suPut(suBody(true, new List<string>()));
+                    var price = suLevels[3];
+                    long goldPrice = price.GetProperty("gold").GetInt64();
+                    int m1 = price.GetProperty("item1").GetInt32(), m2 = price.GetProperty("item2").GetInt32(), ggPrice = price.GetProperty("gameGold").GetInt32();
+                    await SetWallet(goldCur, goldPrice - 1);
+                    await Talk();
+                    var poor = await Upgrade(false);
+                    await SetWallet(goldCur, goldPrice + 100);
+                    var noStones = await Upgrade(false);
+                    await Post($"api/players/{meIdx}/give", new { item = "Dark Banya Gem Stone", count = m1 });
+                    await Post($"api/players/{meIdx}/give", new { item = "Runed Emblem", count = m2 });
+                    await Task.Delay(300);
+                    var paid = await Upgrade(false);
+                    long goldLeft = await Wallet(goldCur);
+                    var bagAfter = (await ItemCall(HttpMethod.Get, $"api/characters/{meIdx}")).Body.GetProperty("inventory").EnumerateArray().ToList();
+                    bool stonesGone = !bagAfter.Any(i => i.GetProperty("name").GetString() is "Dark Banya Gem Stone" or "Runed Emblem");
+                    Check(poor.Up == null && poor.Said.Contains("金币不够") && noStones.Up == null && noStones.Said.Contains("不够")
+                          && paid.Up != null && paid.Up.Level == 4 && goldLeft == 100 && stonesGone,
+                        $"gold way: short of gold or materials is refused; with {goldPrice:#,##0} gold, {m1} 夜明珠 and {m2} 震天魔印 the skill goes 3 → 4 and they are taken ({poor.Said} / {noStones.Said} / {paid.Said}, gold left {goldLeft})");
+                    var top = await Upgrade(true);
+                    Check(top.Up == null && top.Said.Contains("最高等级"), $"at the top skill level nothing more ({top.Said})");
+
+                    await SetSkill(3);
+                    await suPut(suBody(true, new List<string> { suMagic.Magic.ToString() }));
+                    var advInfo = await Talk();
+                    await SetWallet(goldCur, goldPrice * 2);
+                    var advGold = await Upgrade(false);
+                    await SetWallet(gameGoldCur, ggPrice - 1);
+                    var advPoor = await Upgrade(true);
+                    await SetWallet(gameGoldCur, ggPrice);
+                    var advPaid = await Upgrade(true);
+                    long ggLeft = await Wallet(gameGoldCur);
+                    Check(advInfo != null && advInfo.Advanced.Contains(suMagic.Magic) && advGold.Up == null && advGold.Said.Contains("只能用元宝")
+                          && advPoor.Up == null && advPoor.Said.Contains("元宝不够") && advPaid.Up != null && advPaid.Up.Level == 4 && ggLeft == 0,
+                        $"an advanced skill: gold is refused, {ggPrice} game gold raises it ({advGold.Said} / {advPoor.Said} / {advPaid.Said})");
+
+                    // Away from the tutor nothing happens.
+                    await SetSkill(3);
+                    await SetWallet(gameGoldCur, ggPrice);
+                    await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
+                    await Task.Delay(300);
+                    bot.Send(new C.NPCClose());
+                    await Task.Delay(200);
+                    var away = await Upgrade(true);
+                    Check(away.Up == null && await Wallet(gameGoldCur) == ggPrice, "away from the tutor the request does nothing");
+                }
+                await SetSkill(0);
+                await SetWallet(goldCur, goldHad);
+                await SetWallet(gameGoldCur, gameGoldHad);
+                bot.Send(new C.ZZClientDataVersion { DataVersion = "" });
+            }
+            await suPut(suBody(false, new List<string>()));
+            var again = await ItemCall(HttpMethod.Post, "api/packs/skill-tutor/install", new { });
+            Check(again.Status == HttpStatusCode.OK && again.Body.GetProperty("installed").GetInt32() == 0, "installing the skill tutor pack again adds nothing");
+            Check((await http.GetStringAsync("app.html")).Contains("js/pages/skillupgrade.js"), "the skill tutor page is loaded by app.html");
+
+            // 商城 (user 2026-12-29): a shop row added in the editor and saved is sold at once, without a world restart.
+            {
+                var shopItem = Globals.ItemInfoList.Binding.First(i => i.ItemName == "Dark Banya Gem Stone");
+                var shopNew = await ItemCall(HttpMethod.Post, "api/db/StoreInfo", new { values = new Dictionary<string, object> { ["Item"] = shopItem.Index, ["Price"] = 3, ["Available"] = true, ["Filter"] = "Test" } });
+                int shopRow = shopNew.Status == HttpStatusCode.OK ? shopNew.Body.GetProperty("row").GetProperty("index").GetInt32() : -1;
+                var shopSave = await ItemCall(HttpMethod.Post, "api/db/save");
+                string shopRestart = shopSave.Status == HttpStatusCode.OK ? shopSave.Body.GetProperty("hot").GetProperty("restart").ToString() : shopSave.Body.ToString();
+                int ggCur = Globals.CurrencyInfoList.Binding.First(c => c.Type == CurrencyType.GameGold).Index;
+                await ItemCall(HttpMethod.Post, $"api/characters/{meIdx}/currency", new { currency = ggCur.ToString(), set = 10 });
+                await Task.Delay(300);
+                bot.Drain<S.ItemsGained>();
+                bot.Send(new C.MarketPlaceStoreBuy { Index = shopRow, Count = 1 });
+                S.ItemsGained? shopGot = null;
+                try { shopGot = await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == shopItem.Index), TimeSpan.FromSeconds(4)); } catch (TimeoutException) { }
+                Check(shopNew.Status == HttpStatusCode.OK && shopSave.Status == HttpStatusCode.OK && !shopRestart.Contains("StoreInfo") && shopGot != null,
+                    $"a shop row added in the editor is sold as soon as it is saved, no restart ({shopRestart})");
+                await ItemCall(HttpMethod.Put, $"api/db/StoreInfo/{shopRow}", new { values = new Dictionary<string, object> { ["Available"] = false } });
+                await ItemCall(HttpMethod.Post, "api/db/save");
+            }
             await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { town = true });
         }
 

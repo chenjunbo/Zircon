@@ -72,6 +72,9 @@ namespace Client.Scenes.Views
         }
 
         public override WindowType Type => WindowType.ChatTextBox;
+        // In the 1.45 chat box it is held at the box's size and place: its settings keep its own.
+        protected override Size SavedSize => GameScene.Game?.MainPanel?.ChatBoxOwnBounds(this)?.Size ?? Size;
+        protected override Point SavedLocation => GameScene.Game?.MainPanel?.ChatBoxOwnBounds(this)?.Location ?? Location;
         public override bool CustomSize => true;
         public override bool AutomaticVisibility => true;
 

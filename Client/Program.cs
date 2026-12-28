@@ -34,6 +34,17 @@ namespace Client
             ConfigReader.Load(Assembly.GetAssembly(typeof(Config)));
             ClientLog.Started();
             AppDomain.CurrentDomain.UnhandledException += (o, e) => ClientLog.Write("Unhandled error: " + e.ExceptionObject);
+#if WINDOWS
+            // An error in a window event (a click...) shows the WinForms box and was never written down: log it with its
+            // stack, then let the box come up as before.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (o, e) =>
+            {
+                ClientLog.Write("Unhandled error in a window event: " + e.Exception);
+                using var box = new ThreadExceptionDialog(e.Exception);
+                if (box.ShowDialog() == DialogResult.Abort) Application.Exit();
+            };
+#endif
             Config.FontName = Client.Platform.DefaultFont.Pick(Config.FontName, Config.Language, Client.Platform.DefaultFont.InstalledFamilies());
             Client.Platform.MirText.Engine = Client.Platform.MirText.Parse(Config.TextEngine);
             Client.Platform.PlatformServices.OwnTextEditor = Client.Platform.PlatformServices.ParseOwnTextEditor(Config.TextInput);

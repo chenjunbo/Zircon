@@ -2796,6 +2796,8 @@ namespace Client.Scenes.Views
         private DXControl ClassicLayer, ClassicStatusLayer;
         private DXLabel[] ClassicColumn, ClassicBoxes;
         private DXControl[,] ClassicElementIcons;
+        private DXLabel[,] ClassicElementValues;
+        private string[] ClassicElementRows, ClassicElementNames;
         private DXLabel ClassicStatusText;
         /// <summary>The STATUS page's buttons to the Zircon pages, shown when the page is (hermit and discipline can be off).</summary>
         private List<(DXButton Button, DXTab Tab)> ClassicPageButtons;
@@ -2970,11 +2972,29 @@ namespace Client.Scenes.Views
             string[] rows = { Assist.Text("攻击", "Attack"), Assist.Text("强", "Strong"), Assist.Text("弱", "Weak") };
             string[] names = { Assist.Text("火", "Fire"), Assist.Text("冰", "Ice"), Assist.Text("雷", "Lightning"), Assist.Text("风", "Wind"),
                 Assist.Text("神圣", "Holy"), Assist.Text("暗黑", "Dark"), Assist.Text("幻影", "Phantom") };
+            ClassicElementRows = rows;
+            ClassicElementNames = names;
             ClassicElementIcons = new DXControl[3, 7];
+            ClassicElementValues = new DXLabel[3, 7];
             for (int r = 0; r < 3; r++)
             {
                 ClassicLabel(ClassicLayer, new Rectangle(6, 375 + r * 30, 54, 18)).Text = rows[r];
                 for (int c = 0; c < 7; c++)
+                {
+                    // The amount, beside its icon (1.45 only lit the icon; Zircon elements have amounts).
+                    ClassicElementValues[r, c] = new DXLabel
+                    {
+                        Parent = ClassicLayer,
+                        AutoSize = false,
+                        Location = new Point(ClassicIconX[c] + 19, 376 + r * 30),
+                        Size = new Size(18, 16),
+                        ForeColour = Color.FromArgb(255, 230, 120),
+                        Outline = true,
+                        OutlineColour = Color.Black,
+                        Font = new Font(Config.FontName, CEnvir.FontSize(7F)),
+                        DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.Left,
+                        IsControl = false,
+                    };
                     ClassicElementIcons[r, c] = new DXControl
                     {
                         Parent = ClassicLayer,
@@ -2984,6 +3004,7 @@ namespace Client.Scenes.Views
                         BackColour = Color.FromArgb(150, 0, 0, 0),
                         Hint = $"{rows[r]}：{names[c]}",
                     };
+                }
             }
 
             // The STATUS page: the slots 1.45 has no frame for, the rest of the stats, and the Zircon window (other tabs).
@@ -3074,6 +3095,8 @@ namespace Client.Scenes.Views
                     bool lit = values[r] > 0;
                     ClassicElementIcons[r, c].DrawTexture = !lit;
                     ClassicElementIcons[r, c].BackColour = lit ? Color.Empty : Color.FromArgb(150, 0, 0, 0);
+                    ClassicElementValues[r, c].Text = lit ? values[r].ToString() : "";
+                    ClassicElementIcons[r, c].Hint = $"{ClassicElementRows[r]}：{ClassicElementNames[c]} {values[r]}";
                 }
             }
 

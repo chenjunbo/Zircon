@@ -115,8 +115,10 @@ namespace Client.Envir
             string version = ClientData?.DataVersion;
             ClientData = null;
             if (!ok) _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, error);
-            else if (_clientDataMergeInGame)
+            else if (_clientDataMergeInGame || !_clientDataReloadAfter)
             {
+                // In game: the new file is read either way (the shop is always brought up to date); its other new rows
+                // only with the server's hot-reload switch on.
                 // Decision 12 ③: read the new file on this (background) thread; the main thread adds its new rows.
                 try
                 {
@@ -131,7 +133,7 @@ namespace Client.Envir
                 }
                 catch (Exception ex) { _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, ex.Message); }
             }
-            else if (!_clientDataReloadAfter) _clientDataMessage = string.Format(Language.ClientDataUpdatedNextLogin, version);
+            if (ok && !_clientDataMergeInGame && !_clientDataReloadAfter && _clientDataMergeSession != null) _clientDataMessage = string.Format(Language.ClientDataUpdatedNextLogin, version);
             if (_clientDataReloadAfter) _clientDataReloadPending = true; // load the new (or, after a failure, the old) data
         }
 
@@ -144,10 +146,15 @@ namespace Client.Envir
                 _clientDataMergeSession = null;
                 try
                 {
-                    int added = Session == null ? 0 : ClientDataMerge.AddNewRows(Session, merge);
-                    ClientSystemDatabaseVersion = _clientDataMergeVersion;
-                    Enqueue(new Library.Network.ClientPackets.ZZClientDataVersion { DataVersion = _clientDataMergeVersion });
-                    _clientDataMessage = string.Format(Language.ClientDataLoadedInGame, _clientDataMergeVersion, added);
+                    int shop = Session == null ? 0 : ClientDataMerge.SyncStore(Session, merge);
+                    if (_clientDataMergeInGame)
+                    {
+                        int added = Session == null ? 0 : ClientDataMerge.AddNewRows(Session, merge);
+                        ClientSystemDatabaseVersion = _clientDataMergeVersion;
+                        Enqueue(new Library.Network.ClientPackets.ZZClientDataVersion { DataVersion = _clientDataMergeVersion });
+                        _clientDataMessage = string.Format(Language.ClientDataLoadedInGame, _clientDataMergeVersion, added);
+                    }
+                    if (shop > 0) GameScene.Game?.GameStoreBox?.StoreDataChanged();
                 }
                 catch (Exception ex) { _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, ex.Message); }
             }

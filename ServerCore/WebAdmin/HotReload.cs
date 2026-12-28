@@ -54,6 +54,8 @@ namespace Server.WebAdmin
             typeof(WorldEventInfo), typeof(WorldEventTrigger), typeof(WorldEventAction), typeof(WorldEventInfoTriggerStat),
             typeof(PlayerEventInfo), typeof(PlayerEventTrigger), typeof(PlayerEventAction), typeof(PlayerEventInfoTriggerStat),
             typeof(MonsterEventInfo), typeof(MonsterEventTrigger), typeof(MonsterEventAction), typeof(MonsterEventInfoTriggerStat),
+            // User 2026-12-29: shop rows (looked up only when someone buys; clients bring their shop up to date in game).
+            typeof(StoreInfo),
         };
 
         /// <summary>

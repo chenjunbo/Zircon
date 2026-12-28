@@ -292,6 +292,7 @@ namespace Client.Envir
         private static bool Dodge(UserObject user)
         {
             if (!Settings.Dodge || (user.Class != MirClass.Wizard && user.Class != MirClass.Taoist) || CEnvir.Now < NextDodge) return false;
+            if (GameScene.Game.AutoHuntActive) return false; // the server walks the player while hunting (a step of ours stops the hunt)
             var near = GameScene.Game.MapControl.Objects.Where(ob => Hostile(ob) && Functions.InRange(ob.CurrentLocation, user.CurrentLocation, 1)
                                                                       && ob.CurrentLocation != user.CurrentLocation).ToList();
             if (near.Count == 0) return false;

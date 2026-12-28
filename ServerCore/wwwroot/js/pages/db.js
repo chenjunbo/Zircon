@@ -286,7 +286,7 @@
           node = el('input'); node.type = 'number'; node.step = f.kind === 'int' ? '1' : 'any'; node.value = value ?? 0; break;
         case 'ref': {
           node = el('input'); node.type = 'search';
-          node.value = value ? value.label + ' #' + value.index : '';
+          node.value = value ? DbForm.refLabel(f.refType, value) + ' #' + value.index : '';
           node.placeholder = t('db.refHint', { type: f.refType });
           const list = el('datalist');
           list.id = 'db-ref-' + f.name;
@@ -305,7 +305,16 @@
                 const rows = await Api.get('api/db/' + f.refType + '/lookup?q=' + encodeURIComponent(node.value.replace(/#\d+\s*$/, '').trim())
                   + (hideUsed && hideUsed.checked ? '&unusedBy=' + encodeURIComponent(type + '.' + f.name) : ''));
                 list.textContent = '';
-                for (const r of rows) { const o = el('option'); o.value = r.label + ' #' + r.index; list.appendChild(o); }
+                // The name as the page shows it (Chinese when there is one): the browser hides every choice whose text
+                // does not contain what was typed, so a choice found by its Chinese name must carry that name. The
+                // English one goes in the label, which the browser searches as well.
+                for (const r of rows) {
+                  const o = el('option');
+                  const shown = DbForm.refLabel(f.refType, r);
+                  o.value = shown + ' #' + r.index;
+                  if (shown !== r.label) o.label = r.label;
+                  list.appendChild(o);
+                }
               } catch { /* ignore */ }
             }, 250);
           });

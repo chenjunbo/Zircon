@@ -609,6 +609,12 @@ namespace Client.Scenes.Views
         private DXControl _dockedChat;
         private Rectangle? _chatBefore;
         private Point? _chatBoxBefore, _chatDockedAt, _chatBoxDockedAt;
+        private Size? _chatBoxSizeBefore;
+
+        /// <summary>The typing bar's own place and size while it is held in the 1.45 chat box (what its settings keep).</summary>
+        public Rectangle? ChatBoxOwnBounds(DXControl box) =>
+            box == GameScene.Game?.ChatTextBox && _chatBoxDockedAt != null && _chatBoxBefore is Point at
+                ? new Rectangle(at, _chatBoxSizeBefore ?? box.Size) : null;
 
         /// <summary>The chat window or typing bar is held in the 1.45 chat box (the bar does not move it, saving keeps its own place).</summary>
         public bool IsDocked(DXControl control) => control != null && (control == _dockedChat || control == GameScene.Game?.ChatTextBox && _chatBoxDockedAt != null);
@@ -618,8 +624,8 @@ namespace Client.Scenes.Views
             control == _dockedChat && _chatBefore is Rectangle before ? before : new Rectangle(control.Location, control.Size);
 
         /// <summary>
-        /// 1.45: the chat log (the chat window showing local chat) sits in the chat box's black area and the typing bar just
-        /// above it, as in 1.45. Their own places are kept, taken again whenever something else moved them (settings loaded
+        /// 1.45: the chat log (the chat window showing local chat) sits in the chat box's black area and the typing bar in
+        /// its bottom line (user 2026-12-29: above the box it covered the level orb). Their own places are kept, taken again whenever something else moved them (settings loaded
         /// after a resolution change, chat windows rebuilt), and given back by <see cref="UndockClassicChat"/>.
         /// </summary>
         public void DockClassicChat()
@@ -628,12 +634,14 @@ namespace Client.Scenes.Views
             if (game == null || ClassicLayer?.Visible != true) return;
 
             DXControl chat = (ChatTab.Tabs.FirstOrDefault(t => t.Panel?.LocalCheckBox.Checked == true) ?? ChatTab.Tabs.FirstOrDefault())?.CurrentTabControl;
+            Rectangle area = FromBar(new Rectangle(172 + 6, 38, 344, 82)); // the black area
+            int typing = game.ChatTextBox?.Size.Height ?? 0;
             if (chat != null && !chat.IsDisposed)
             {
                 if (_dockedChat != chat || _chatBefore == null || _chatDockedAt is Point at && chat.Location != at)
                     _chatBefore = new Rectangle(chat.Location, chat.Size);
                 _dockedChat = chat;
-                Rectangle log = FromBar(new Rectangle(172 + 6, 38, 344, 82));
+                Rectangle log = new Rectangle(area.X, area.Y, area.Width, Math.Max(20, area.Height - typing));
                 chat.Size = log.Size;
                 chat.Location = log.Location;
                 _chatDockedAt = chat.Location;
@@ -642,10 +650,14 @@ namespace Client.Scenes.Views
             if (game.ChatTextBox != null)
             {
                 if (_chatBoxBefore == null || _chatBoxDockedAt is Point at && game.ChatTextBox.Location != at)
+                {
                     _chatBoxBefore = game.ChatTextBox.Location;
+                    _chatBoxSizeBefore = game.ChatTextBox.Size;
+                }
                 game.ChatTextBox.Movable = false;
                 game.ChatTextBox.AllowResize = false; // held in place: moving or resizing it would save the docked place
-                game.ChatTextBox.Location = new Point(FromBar(new Rectangle(172 + 6, 0, 1, 1)).X, Location.Y - game.ChatTextBox.Size.Height);
+                game.ChatTextBox.Size = new Size(area.Width, game.ChatTextBox.Size.Height);
+                game.ChatTextBox.Location = new Point(area.X, area.Bottom - game.ChatTextBox.Size.Height);
                 _chatBoxDockedAt = game.ChatTextBox.Location;
             }
         }
@@ -663,11 +675,13 @@ namespace Client.Scenes.Views
             {
                 game.ChatTextBox.Movable = true;
                 game.ChatTextBox.AllowResize = true;
+                if (_chatBoxSizeBefore is Size size) game.ChatTextBox.Size = size;
                 if (_chatBoxBefore is Point box) game.ChatTextBox.Location = box;
             }
             _dockedChat = null;
             _chatBefore = null;
             _chatBoxBefore = _chatDockedAt = _chatBoxDockedAt = null;
+            _chatBoxSizeBefore = null;
         }
 
         /// <summary>The 1.45 libraries' files are there (made from the player's own 1.45 client; cheap: does not read them).</summary>

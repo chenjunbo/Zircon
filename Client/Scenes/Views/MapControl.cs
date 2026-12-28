@@ -1363,6 +1363,8 @@ namespace Client.Scenes.Views
             }
 
             if (MapObject.TargetObject == null || MapObject.TargetObject.Dead) return;
+            // Decision 18: while the server hunts it walks the player; a step of ours would read as "you moved" and stop it.
+            if (GameScene.Game.AutoHuntActive) return;
             if ((MapObject.TargetObject.Race == ObjectType.Player || !string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) && !CEnvir.Shift) return;
             if (Functions.InRange(MapObject.TargetObject.CurrentLocation, MapObject.User.CurrentLocation, 1)) return;
 
