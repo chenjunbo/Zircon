@@ -26,11 +26,17 @@ namespace Client.Scenes
 
         #endregion
 
+        /// <summary>The 1.45 select art is installed and the 1.45 style chosen.</summary>
+        public static bool ClassicAvailable => Config.UITheme == 1
+            && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145Interface1c, out MirLibrary library)
+            && library.HasImage(50) && library.HasImage(51) && library.HasImage(57) && library.HasImage(80);
+
         public SelectScene(Size size) : base(size, false)
         {
+            DXImageControl extendedBackground = null;
             if (Config.ExtendedLogin)
             {
-                DXImageControl extendedBackground = new DXImageControl
+                extendedBackground = new DXImageControl
                 {
                     Index = 2,
                     LibraryFile = LibraryFile.Interface1cExtended,
@@ -125,6 +131,28 @@ namespace Client.Scenes
                 DropShadow = true
             };
             CharacterBox.Location = new Point((Size.Width - CharacterBox.Size.Width) / 2, (Size.Height - CharacterBox.Size.Height) / 2);
+
+            if (ClassicAvailable)
+            {
+                // P7: the 1.45 select screen: its cave (Interface1c 50) across the screen, the temple wall (80) while making a
+                // character, and 1.45's buttons in a row at the bottom. The character list and the character keep their places.
+                CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145Interface1c, out MirLibrary classic);
+                background.DrawImage = false;
+                foreach (DXControl torch in background.Controls.ToArray())
+                    if (torch != CharacterAnimation) torch.Visible = false;
+                if (extendedBackground != null) extendedBackground.Visible = false;
+                DXControl backdrop = new DXControl { Parent = this, Size = size, IsControl = false, BackColour = Color.Black, DrawTexture = true };
+                Controls.Remove(backdrop);
+                Controls.Insert(0, backdrop);
+                backdrop.BeforeChildrenDraw += (o, e) =>
+                {
+                    int index = CharacterBox?.Visible == true ? 80 : 50;
+                    if (!classic.TryGetTexture(index, ImageType.Image, out MirImage picture, out var texture, out var source)) return;
+                    Rectangle from = source ?? new Rectangle(0, 0, picture.Width, picture.Height);
+                    RenderingPipelineManager.DrawTexture(texture, LoginScene.ClassicPictureCrop(from, backdrop.DisplayArea.Size), backdrop.DisplayArea, Color.White);
+                };
+                SelectBox.UseClassicStyle(this, classic);
+            }
 
             foreach (DXWindow window in DXWindow.Windows)
                 window.LoadSettings();
@@ -573,6 +601,34 @@ namespace Client.Scenes
 
                 SelectedButton = CharacterList.Count == 0 ? null : SelectButtons[0];
                 CreateButton.Enabled = CharacterList.Count < 4;
+            }
+
+            /// <summary>
+            /// P7: the 1.45 look: 1.45's create / delete / start / exit buttons (Interface1c 51-58) in a row at the bottom of
+            /// the screen, shown while this list is; the window keeps the list only.
+            /// </summary>
+            public void UseClassicStyle(DXControl scene, MirLibrary library)
+            {
+                DXControl row = new DXControl { Parent = scene, PassThrough = true };
+                DXButton exit = new DXButton { Parent = row };
+                exit.MouseClick += (o, e) => LogOut();
+                int x = 0;
+                foreach ((DXButton button, int index) in new[] { (CreateButton, 51), (DeleteButton, 53), (StartButton, 55), (exit, 57) })
+                {
+                    button.Parent = row;
+                    button.LibraryFile = LibraryFile.Classic145Interface1c;
+                    button.Index = index;
+                    button.HoverIndex = button.PressedIndex = index + 1;
+                    button.Label.Text = string.Empty;
+                    button.Size = library.GetSize(index);
+                    button.Location = new Point(x, (26 - button.Size.Height) / 2);
+                    x += button.Size.Width + 12;
+                }
+                row.Size = new Size(x - 12, 26);
+                row.Location = new Point((scene.Size.Width - row.Size.Width) / 2, scene.Size.Height - row.Size.Height - 24);
+                VisibleChanged += (o, e) => row.Visible = Visible;
+                row.Visible = Visible;
+                HasFooter = false;
             }
 
             private void CreateButton_MouseClick(object sender, MouseEventArgs e)

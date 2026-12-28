@@ -6,6 +6,7 @@ using Client.UserModels;
 using Library;
 using System;
 using System.Drawing;
+using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using C = Library.Network.ClientPackets;
@@ -106,9 +107,10 @@ namespace Client.Scenes
 
         public LoginScene(Size size) : base(size, false)
         {
+            DXImageControl extendedBackground = null;
             if (Config.ExtendedLogin)
             {
-                DXImageControl extendedBackground = new DXImageControl
+                extendedBackground = new DXImageControl
                 {
                     Index = 0,
                     LibraryFile = LibraryFile.Interface1cExtended,
@@ -219,6 +221,34 @@ namespace Client.Scenes
             };
             LoginBox.Location = new Point((Size.Width - LoginBox.Size.Width) / 2, Size.Height - LoginBox.Size.Height - 20);
 
+            if (LoginDialog.ClassicAvailable)
+            {
+                // P7: the 1.45 login screen: its picture (Interface1c 0) across the screen, the 1.45 ID/PASSWORD strip and buttons.
+                background.Visible = false;
+                LogoBackground.Visible = false;
+                if (extendedBackground != null) extendedBackground.Visible = false;
+                CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145Interface1c, out MirLibrary classic);
+                DXControl backdrop = new DXControl { Parent = this, Size = size, IsControl = false, BackColour = Color.Black, DrawTexture = true };
+                Controls.Remove(backdrop);
+                Controls.Insert(0, backdrop);
+                backdrop.BeforeChildrenDraw += (o, e) => // after its black fill
+                {
+                    // The grey ID/PASSWORD strip across the whole width, the picture filling everything above it (cut to
+                    // fit, never black bands), the buttons on black below: the 1.45 screen at any window shape.
+                    Rectangle screen = backdrop.DisplayArea;
+                    int stripTop = LoginBox.DisplayArea.Y;
+                    if (classic.TryGetTexture(1, ImageType.Image, out MirImage strip, out var stripTexture, out var stripSource))
+                        RenderingPipelineManager.DrawTexture(stripTexture, stripSource ?? new Rectangle(0, 0, strip.Width, strip.Height),
+                            new RectangleF(screen.X, stripTop, screen.Width, strip.Height), Color.White);
+                    if (!classic.TryGetTexture(0, ImageType.Image, out MirImage picture, out var texture, out var source)) return;
+                    Rectangle from = source ?? new Rectangle(0, 0, picture.Width, picture.Height);
+                    Rectangle above = new Rectangle(screen.X, screen.Y, screen.Width, Math.Max(1, stripTop - screen.Y));
+                    RenderingPipelineManager.DrawTexture(texture, ClassicPictureCrop(from, above.Size), above, Color.White);
+                };
+                LoginBox.UseClassicStyle();
+                LoginBox.Location = new Point((Size.Width - LoginBox.Size.Width) / 2, Size.Height - LoginBox.Size.Height - 20);
+            }
+
             RankingBox = new RankingDialog
             {
                 Parent = this,
@@ -278,6 +308,20 @@ namespace Client.Scenes
         }
 
         #region Methods
+
+        /// <summary>The 1.45 login picture's part shown above the strip.</summary>
+        public static Rectangle ClassicPictureCrop(Rectangle picture, Size area)
+        {
+            // The part of the picture with the area's shape (cut evenly off the sides, or off the top: the ground matters).
+            float shape = area.Width / (float)area.Height;
+            if (picture.Width / (float)picture.Height > shape)
+            {
+                int w = (int)Math.Round(picture.Height * shape);
+                return new Rectangle(picture.X + (picture.Width - w) / 2, picture.Y, w, picture.Height);
+            }
+            int h = (int)Math.Round(picture.Width / shape);
+            return new Rectangle(picture.X, picture.Y + picture.Height - h, picture.Width, h);
+        }
 
         public override void Process()
         {
@@ -952,6 +996,75 @@ namespace Client.Scenes
                     PasswordTextBox.TextBox.Text = Config.RememberedPassword;
                 }
             }
+
+            /// <summary>The 1.45 login art is installed and the 1.45 style chosen.</summary>
+            public static bool ClassicAvailable => Config.UITheme == 1
+                && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145Interface1c, out MirLibrary library)
+                && library.HasImage(0) && library.HasImage(1) && library.HasImage(2) && library.HasImage(10) && library.HasImage(16);
+
+            /// <summary>
+            /// P7: the 1.45 look: its dark strip (Interface1c 1) with the ID/PASSWORD field (2) on it, and its four buttons
+            /// under it (连接游戏 10/11, 创建账号 12/13, 修改密码 14/15, 结束 16/17: normal and hover). The fields and buttons are
+            /// the same controls, so everything they do stays.
+            /// </summary>
+            public void UseClassicStyle()
+            {
+                const LibraryFile file = LibraryFile.Classic145Interface1c;
+                CEnvir.LibraryList.TryGetValue(file, out MirLibrary library);
+                Index = -1;
+                LibraryFile = LibraryFile.None;
+                DrawImage = false;
+                DrawTexture = false;
+                Border = false;
+                Size = new Size(640, ClassicHeight);
+
+                DXImageControl strip = new DXImageControl { Parent = this, LibraryFile = file, Index = 1, IsControl = false };
+                DXImageControl field = new DXImageControl { Parent = this, LibraryFile = file, Index = 2, IsControl = false };
+                field.Location = new Point((640 - field.Size.Width) / 2, (strip.Size.Height - field.Size.Height) / 2);
+                foreach (DXControl part in new DXControl[] { field, strip }) { Controls.Remove(part); Controls.Insert(0, part); }
+                strip.Visible = false; // the scene draws it across the whole width
+
+                // The two boxes in the field's art (after "ID" and "PASSWORD").
+                EMailTextBox.Location = new Point(field.Location.X + 28, field.Location.Y + 3);
+                EMailTextBox.Size = new Size(98, 14);
+                PasswordTextBox.Location = new Point(field.Location.X + 226, field.Location.Y + 3);
+                PasswordTextBox.Size = new Size(98, 14);
+                EMailTextBox.Border = PasswordTextBox.Border = false;
+                EMailTextBox.BackColour = PasswordTextBox.BackColour = Color.FromArgb(24, 26, 36);
+                // The "[?]" help marks over their boxes' right ends (beside them they covered "PASSWORD").
+                EMailHelpLabel.Location = new Point(EMailTextBox.Location.X + EMailTextBox.Size.Width - 16, EMailTextBox.Location.Y - 20);
+                PasswordHelpLabel.Location = new Point(PasswordTextBox.Location.X + PasswordTextBox.Size.Width - 16, PasswordTextBox.Location.Y - 20);
+                TitleLabel.Visible = false;
+
+                int x = (640 - ClassicButtonsWidth(library)) / 2, y = strip.Size.Height + 6;
+                foreach ((DXButton button, int index) in new[] { (LoginButton, 10), (NewAccountButton, 12), (ChangePasswordButton, 14), (ExitButton, 16) })
+                {
+                    button.LibraryFile = file;
+                    button.Index = index;
+                    button.HoverIndex = button.PressedIndex = index + 1;
+                    button.Label.Text = string.Empty;
+                    button.Size = library.GetSize(index);
+                    button.Location = new Point(x, y);
+                    x += button.Size.Width + ClassicButtonGap;
+                }
+
+                // Settings (to switch the style back) and rankings: plain words at the strip's two ends.
+                foreach ((DXButton button, int left) in new[] { (RankingButton, 12), (OptionButton, 640 - 12 - 64) })
+                {
+                    button.LibraryFile = LibraryFile.None;
+                    button.Index = -1;
+                    button.Size = new Size(64, DefaultHeight);
+                    button.Location = new Point(left, (strip.Size.Height - DefaultHeight) / 2);
+                }
+                RememberCheckBox.Location = new Point(640 - RememberCheckBox.Size.Width - 4, y + 4);
+                ForgotPasswordLabel.Location = new Point(4, y + 4);
+            }
+
+            public const int ClassicButtonGap = 8;
+            /// <summary>Strip (48), gap, buttons (26).</summary>
+            public const int ClassicHeight = 48 + 6 + 26;
+            public static int ClassicButtonsWidth(MirLibrary library) =>
+                new[] { 10, 12, 14, 16 }.Sum(i => library.GetSize(i).Width) + 3 * ClassicButtonGap;
 
             private void RankingButton_MouseClick(object sender, MouseEventArgs e)
             {

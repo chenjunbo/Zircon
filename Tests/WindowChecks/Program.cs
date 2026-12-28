@@ -424,6 +424,14 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                             $"1.45 bar with its chat box: the solid ends start at the bar, below the chat box's rise ({tall[0]}, {tall[1]})");
                     }
                     {
+                        // 1.45 login / select pictures fill the area above the strip with no black bands: cut off the sides when
+                        // the area is wider in shape, off the top (the ground stays) when it is taller.
+                        Rectangle wide = Client.Scenes.LoginScene.ClassicPictureCrop(new Rectangle(0, 0, 640, 360), new Size(1440, 400));
+                        Rectangle tall = Client.Scenes.LoginScene.ClassicPictureCrop(new Rectangle(0, 0, 640, 480), new Size(1440, 1200));
+                        Check(wide.Width == 640 && wide.Bottom == 360 && Math.Abs(wide.Height - 178) <= 1 && tall == new Rectangle(32, 0, 576, 480),
+                            $"1.45 login/select picture: fills the area cut to its shape ({wide}, {tall})");
+                    }
+                    {
                         // The level shows in the black ball inside the gold ring on top of the chat box (between the dragons), centred on it.
                         var level = (Client.Controls.DXLabel)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicLevelLabel", flags).GetValue(panel);
                         var chatFrame = (Client.Controls.DXControl)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicChatFrame", flags).GetValue(panel);
