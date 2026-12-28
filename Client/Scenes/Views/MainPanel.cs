@@ -628,6 +628,7 @@ namespace Client.Scenes.Views
                 ClassicChatFrame.Visible = classic;
                 ClassicPaneFill.Visible = classic;
             }
+            PlaceClassicWings();
 
             if (classic && GameScene.Game?.ChatTextBox != null && _chatBoxBefore == null)
             {
@@ -747,6 +748,115 @@ namespace Client.Scenes.Views
             IsControl = false,
         };
 
+        #region 1.45 wings
+
+        // The 1.45 bar was drawn for an 800-wide screen: its two ends are cut off mid-pattern. On a wider screen the bar alone
+        // looked like a cropped picture pasted in the middle, so the space beside it is filled with 1.45 panels (the window
+        // art, GameInter 1248, cut into nine parts) up to the screen's edges.
+        private DXControl ClassicWingLeft, ClassicWingRight;
+        /// <summary>Rows of the bar that are solid at its ends (0-1 and 133 are see-through): the wings take the same height.</summary>
+        public const int ClassicWingTop = 2, ClassicWingHeight = 130;
+        private const int ClassicWingSlice = 40;
+
+        public bool IsClassicWing(DXControl control) => control != null && (control == ClassicWingLeft || control == ClassicWingRight);
+
+        /// <summary>The wings shown now (screen areas), for keeping windows off them.</summary>
+        public Rectangle[] ClassicWingAreas => new[] { ClassicWingLeft, ClassicWingRight }
+            .Where(w => w != null && w.Visible).Select(w => new Rectangle(w.Location, w.Size)).ToArray();
+
+        /// <summary>
+        /// Where the wings go for a bar at <paramref name="bar"/> on a screen <paramref name="screenWidth"/> wide: from each
+        /// screen edge to the bar, as high as the bar's solid rows. Empty when the bar reaches the edge.
+        /// </summary>
+        public static (Rectangle Left, Rectangle Right) ClassicWingPlaces(Rectangle bar, int screenWidth)
+        {
+            int top = bar.Bottom - 134 + ClassicWingTop;
+            Rectangle left = bar.X > 0 ? new Rectangle(0, top, bar.X, ClassicWingHeight) : Rectangle.Empty;
+            Rectangle right = bar.Right < screenWidth ? new Rectangle(bar.Right, top, screenWidth - bar.Right, ClassicWingHeight) : Rectangle.Empty;
+            return (left, right);
+        }
+
+        /// <summary>Shows and places the wings beside the 1.45 bar (hides them under the Zircon style).</summary>
+        public void PlaceClassicWings()
+        {
+            DXControl scene = Parent;
+            if (scene == null) return;
+            bool classic = ClassicLayer?.Visible == true;
+            if (classic && ClassicWingLeft == null)
+            {
+                ClassicWingLeft = CreateClassicWing(scene);
+                ClassicWingRight = CreateClassicWing(scene);
+            }
+            if (ClassicWingLeft == null) return;
+
+            int width = scene is GameScene game ? game.UISize.Width : scene.Size.Width;
+            (Rectangle left, Rectangle right) = ClassicWingPlaces(new Rectangle(Location, Size), width);
+            foreach ((DXControl wing, Rectangle place) in new[] { (ClassicWingLeft, left), (ClassicWingRight, right) })
+            {
+                wing.Visible = classic && place.Width > 0;
+                if (place.Width <= 0) continue;
+                wing.Location = place.Location;
+                wing.Size = place.Size;
+            }
+        }
+
+        public override void OnLocationChanged(Point oValue, Point nValue)
+        {
+            base.OnLocationChanged(oValue, nValue);
+            PlaceClassicWings();
+        }
+
+        private DXControl CreateClassicWing(DXControl scene)
+        {
+            DXControl wing = new DXControl { Parent = scene, Visible = false };
+            // Drawn just before the bar: under every window, over the map.
+            scene.Controls.Remove(wing);
+            scene.Controls.Insert(Math.Max(0, scene.Controls.IndexOf(this)), wing);
+            wing.BeforeDraw += (o, e) => DrawClassicWing(wing);
+            return wing;
+        }
+
+        private static void DrawClassicWing(DXControl wing)
+        {
+            if (!CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library)) return;
+            if (!library.TryGetTexture(DXWindow.ClassicFrameIndex, ImageType.Image, out MirImage image, out var texture, out var source)) return;
+            Rectangle full = source ?? new Rectangle(0, 0, image.Width, image.Height);
+            Rectangle area = wing.DisplayArea;
+            int W = image.Width, H = image.Height, w = area.Width, h = area.Height;
+            int c = ClassicWingSlice, cw = Math.Min(c, w / 2), ch = Math.Min(c, h / 2);
+            int midW = W - 2 * c, midH = H - 2 * c;
+            if (midW <= 0 || midH <= 0) return;
+
+            void Part(int sx, int sy, int sw, int sh, int dx, int dy)
+            {
+                if (sw <= 0 || sh <= 0) return;
+                PresentTexture(texture, new Rectangle(full.X + sx, full.Y + sy, sw, sh), wing.Parent,
+                    new Rectangle(area.X + dx, area.Y + dy, sw, sh), Color.White, wing);
+            }
+
+            for (int y = ch; y < h - ch; y += midH)
+                for (int x = cw; x < w - cw; x += midW)
+                    Part(c, c, Math.Min(midW, w - cw - x), Math.Min(midH, h - ch - y), x, y);
+            for (int x = cw; x < w - cw; x += midW)
+            {
+                int n = Math.Min(midW, w - cw - x);
+                Part(c, 0, n, ch, x, 0);
+                Part(c, H - ch, n, ch, x, h - ch);
+            }
+            for (int y = ch; y < h - ch; y += midH)
+            {
+                int n = Math.Min(midH, h - ch - y);
+                Part(0, c, cw, n, 0, y);
+                Part(W - cw, c, cw, n, w - cw, y);
+            }
+            Part(0, 0, cw, ch, 0, 0);
+            Part(W - cw, 0, cw, ch, w - cw, 0);
+            Part(0, H - ch, cw, ch, 0, h - ch);
+            Part(W - cw, H - ch, cw, ch, w - cw, h - ch);
+        }
+
+        #endregion
+
         /// <summary>A bar image shown from the bottom up to <paramref name="percent"/> of its height.</summary>
         private void ClassicFill(MirLibrary library, int index, Point location, Func<float> percent, Func<string> hint)
         {
@@ -803,6 +913,11 @@ namespace Client.Scenes.Views
 
             if (disposing)
             {
+                // The wings belong to the scene, not to the bar.
+                if (ClassicWingLeft?.IsDisposed == false) ClassicWingLeft.Dispose();
+                if (ClassicWingRight?.IsDisposed == false) ClassicWingRight.Dispose();
+                ClassicWingLeft = ClassicWingRight = null;
+
                 if (CharacterButton != null)
                 {
                     if (!CharacterButton.IsDisposed)

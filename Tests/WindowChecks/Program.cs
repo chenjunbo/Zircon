@@ -443,6 +443,22 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                           && BarLum(100 + 300, 500 + 80) is > 0 and < 90 && BarLum(100 + 570, 500 + 80) is > 0 and < 90,
                         $"1.45 bar drawn: ends, chat box and its dark log show, its right pane is dark too (the map showed through it) (left {BarLum(120, 578)}, oval {BarLum(820, 568)}, ornament {BarLum(492, 520)}, log {BarLum(400, 580)}, pane {BarLum(670, 580)})");
 
+                    {
+                        // The bar's ends are cut off (it was drawn for 800x600): on a wider screen 1.45 panels fill up to the edges.
+                        var places = Client.Scenes.Views.MainPanel.ClassicWingPlaces(new Rectangle(100, 500, 800, 152), 1024);
+                        var none = Client.Scenes.Views.MainPanel.ClassicWingPlaces(new Rectangle(0, 448, 800, 152), 800);
+                        Rectangle[] wings = panel.ClassicWingAreas;
+                        Point overWing = Client.Scenes.GameScene.AboveBar(new Rectangle(10, 560, 80, 40), wings, 518);
+                        Check(places.Left == new Rectangle(0, 520, 100, 130) && places.Right == new Rectangle(900, 520, 124, 130)
+                              && none.Left.IsEmpty && none.Right.IsEmpty && wings.Length == 2 && wings[0] == places.Left && wings[1] == places.Right
+                              && overWing == new Point(10, 478),
+                            $"1.45 bar on a wider screen: panels beside it to the screen's edges, as high as its solid rows; none at 800 wide; windows kept off them ({string.Join(", ", wings)}, {overWing})");
+                        // Drawn: the wood inside, the frame at the screen's edge; nothing above the wings (the map shows there).
+                        Check(BarLum(50, 520 + 65) is > 30 and < 400 && BarLum(1000, 520 + 65) is > 30 and < 400 && BarLum(3, 520 + 65) > 60
+                              && BarLum(50, 510) == 0 && BarLum(1000, 510) == 0,
+                            $"1.45 wings drawn: wood inside, frame at the edge, clear above (left {BarLum(50, 585)}, right {BarLum(1000, 585)}, edge {BarLum(3, 585)}, above {BarLum(50, 510)})");
+                    }
+
                     // P7: windows are framed with 1.45 art under the classic style.
                     string interfaceData = @"D:\code\ZirconTestData\client-latest\Data\Interface.Zl";
                     var interfaceLib = new MirLibrary(interfaceData); interfaceLib.ReadLibrary();
@@ -504,8 +520,9 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     interfaceLib.Dispose();
                     Client.Envir.Config.UITheme = 0;
                     panel.ApplyTheme();
-                    Check(panel.Size == zirconSize && zirconLayer.Visible && !classicLayer.Visible && !panel.PassThrough && panel.NewMailIcon.Parent?.Parent == zirconLayer,
-                        "1.45 theme switched back: the Zircon bar again (alerts back on its buttons)");
+                    Check(panel.Size == zirconSize && zirconLayer.Visible && !classicLayer.Visible && !panel.PassThrough && panel.NewMailIcon.Parent?.Parent == zirconLayer
+                          && panel.ClassicWingAreas.Length == 0,
+                        "1.45 theme switched back: the Zircon bar again (alerts back on its buttons, no 1.45 panels beside it)");
                     root.Dispose();
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.GameInter);
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Classic145GameInter);
