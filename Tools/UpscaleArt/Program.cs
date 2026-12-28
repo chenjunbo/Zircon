@@ -3,6 +3,8 @@
 // uses when HD art is switched on (Data/HD/<same name>.Zl).
 //
 //   png  <model.onnx> <2|4> <in.png> <out.png>            one picture
+//   tonepng <original.png> <ai.png> <out.png> <detail>    the AI copy's detail on the original's colours (0..1)
+//   tonezl  <original.Zl> <ai.Zl> <out.Zl> <detail>       the same for a whole library
 //   zl   <model.onnx> <2|4> <in.Zl> <out.Zl>              a whole library
 //   wil  <in.wil> <out.Zl>                                 1.45 library -> .Zl, same size (no model)
 //   wil  <in.wil> <out.Zl> <model.onnx> <2|4>              1.45 library -> HD .Zl
@@ -38,6 +40,40 @@ try
                 }
                 else Console.WriteLine($"{index}: none");
             break;
+        }
+        case "tonezl" when args.Length == 5:
+        {
+            // tonezl <original.Zl> <ai.Zl> <out.Zl> <detail>: every picture of an AI copy redone on the original's colours.
+            var original = ZlReader.Read(args[1]);
+            var ai = ZlReader.Read(args[2]);
+            float detail = float.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture);
+            int done = 0;
+            Parallel.ForEach(ai, pair =>
+            {
+                if (!original.TryGetValue(pair.Key, out Art? o) || o.Width <= 0 || o.Height <= 0) return;
+                Art a = pair.Value;
+                int scale = a.Width / o.Width;
+                if (scale < 2 || a.Width != o.Width * scale || a.Height != o.Height * scale) return;
+                a.Rgba = KeepTones.Apply(o.Rgba, o.Width, o.Height, a.Rgba, scale, detail);
+                if (a.Overlay != null && o.Overlay != null && a.Overlay.Width == o.Overlay.Width * scale && a.Overlay.Height == o.Overlay.Height * scale && o.Overlay.Width > 0)
+                    a.Overlay.Rgba = KeepTones.Apply(o.Overlay.Rgba, o.Overlay.Width, o.Overlay.Height, a.Overlay.Rgba, scale, detail);
+                Interlocked.Increment(ref done);
+            });
+            ZlWriter.Write(args[3], ai);
+            Console.WriteLine($"{done} of {ai.Count} pictures on the original's colours -> {args[3]}");
+            return 0;
+        }
+        case "tonepng" when args.Length == 5:
+        {
+            // tonepng <original.png> <ai.png> <out.png> <detail>: the AI copy's detail on the original's colours.
+            using var o = SKBitmap.Decode(args[1]);
+            using var a = SKBitmap.Decode(args[2]);
+            var (orgba, ow, oh) = Png.ToRgba(o);
+            var (argba, aw, ah) = Png.ToRgba(a);
+            int scale = aw / ow;
+            if (scale < 2 || aw != ow * scale || ah != oh * scale) { Console.WriteLine("the AI picture must be the original times 2 or 4"); return 1; }
+            Png.Save(args[3], KeepTones.Apply(orgba, ow, oh, argba, scale, float.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture)), aw, ah);
+            return 0;
         }
         case "png" when args.Length == 5:
         {

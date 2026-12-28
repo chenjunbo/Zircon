@@ -1000,7 +1000,7 @@ namespace Client.Scenes
             /// <summary>The 1.45 login art is installed and the 1.45 style chosen.</summary>
             public static bool ClassicAvailable => Config.UITheme == 1
                 && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145Interface1c, out MirLibrary library)
-                && library.HasImage(0) && library.HasImage(1) && library.HasImage(2) && library.HasImage(10) && library.HasImage(16);
+                && library.HasImage(0) && library.HasImage(1) && library.HasImage(2) && library.HasImage(10) && library.HasImage(12) && library.HasImage(14) && library.HasImage(16);
 
             /// <summary>
             /// P7: the 1.45 look: its dark strip (Interface1c 1) with the ID/PASSWORD field (2) on it, and its four buttons

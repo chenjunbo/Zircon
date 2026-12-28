@@ -143,6 +143,17 @@ namespace Client.Scenes.Views
             DXWindow.InvalidateFrames();
         }
 
+        /// <summary>Sets where the Zircon belt goes (the default place); under 1.45 it is kept for later and the strip goes home.</summary>
+        public void SetZirconLocation(Point place)
+        {
+            if (!_classic) { Location = place; return; }
+            _zirconLocation = place;
+            PlaceOnBar();
+        }
+
+        /// <summary>The Zircon belt's size, also while the 1.45 strip is shown.</summary>
+        public Size ZirconSize => _classic ? _zirconSize ?? _zirconDefault : Size;
+
         /// <summary>The belt's 1.45 home: standing on the right panel's top edge at the bar's right end.</summary>
         public Point? ClassicHome()
         {

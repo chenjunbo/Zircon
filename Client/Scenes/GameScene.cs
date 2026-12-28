@@ -984,6 +984,7 @@ namespace Client.Scenes
             CraftingRecipeBox.LoadSettings();
             KeepWindowsAboveMainPanel();
             MainPanel?.DockClassicChat();
+            if (BeltBox?.IsClassic == true) BeltBox.PlaceOnBar(); // also when this screen size has no saved settings yet
             ClampUIControls();
         }
 
@@ -1058,6 +1059,7 @@ namespace Client.Scenes
             }
             KeepWindowsAboveMainPanel();
             MainPanel.DockClassicChat();
+            if (BeltBox?.IsClassic == true) BeltBox.PlaceOnBar(); // the 1.45 strip stands on the right panel, wherever the bar went
         }
 
         /// <summary>A window standing on the bar's old top edge moves with it.</summary>
@@ -1130,7 +1132,7 @@ namespace Client.Scenes
 
             ChatTextBox.Location = new Point((uiSize.Width - ChatTextBox.Size.Width) / 2, (uiSize.Height - ChatTextBox.Size.Height) / 2);
 
-            BeltBox.Location = new Point(MainPanel.Location.X + MainPanel.VisualBounds.Width - BeltBox.Size.Width, MainPanel.Location.Y - BeltBox.Size.Height);
+            BeltBox.SetZirconLocation(new Point(MainPanel.Location.X + MainPanel.VisualBounds.Width - BeltBox.ZirconSize.Width, MainPanel.Location.Y - BeltBox.ZirconSize.Height));
 
             NPCBox.Location = Point.Empty;
 

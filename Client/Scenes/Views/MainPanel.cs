@@ -528,6 +528,12 @@ namespace Client.Scenes.Views
         private DXControl ZirconLayer, ClassicLayer;
         private static UserObject ClassicUser => GameScene.Game?.User;
         private DXButton[] ClassicPortraitButtons;
+
+        private static void ConfirmClassic(string question, string caption, DXButton action)
+        {
+            DXMessageBox box = new DXMessageBox(question, caption, DXMessageBoxButtons.YesNo);
+            box.YesButton.MouseClick += (o, e) => action.InvokeMouseClick();
+        }
         private DXLabel ClassicVitalsLabel, ClassicACLabel, ClassicDCLabel, ClassicModeLabel, ClassicLevelLabel;
         private DXControl ClassicMailButton, ClassicQuestButton, ClassicChatFrame, ClassicPaneFill, ClassicPortrait;
         /// <summary>The portrait in the chat box's right pane (chat box coordinates): 1.45's faces are 84x94, a health bar under them.</summary>
@@ -769,9 +775,10 @@ namespace Client.Scenes.Views
 
             // The two round buttons beside the globe, as in 1.45: leave the game (left) and back to character select (right).
             // They go through the exit window's buttons (no leaving within 10 seconds of a fight). Modes keep their keys.
-            ClassicButton(library, 1176, new Point(7, 72), null, () => GameScene.Game.ExitBox.ExitButton.InvokeMouseClick(),
+            // Asked first: they sit by the globe, a slip of the mouse must not end the game.
+            ClassicButton(library, 1176, new Point(7, 72), null, () => ConfirmClassic(Assist.Text("确定要退出游戏吗？", "Leave the game?"), CEnvir.Language.ExitDialogExitButtonLabel, GameScene.Game.ExitBox.ExitButton),
                 CEnvir.Language.ExitDialogExitButtonLabel);
-            ClassicButton(library, 1178, new Point(107, 72), null, () => GameScene.Game.ExitBox.ToSelectButton.InvokeMouseClick(),
+            ClassicButton(library, 1178, new Point(107, 72), null, () => ConfirmClassic(Assist.Text("确定要返回角色选择吗？", "Back to character select?"), CEnvir.Language.ExitDialogToSelectButtonLabel, GameScene.Game.ExitBox.ToSelectButton),
                 CEnvir.Language.ExitDialogToSelectButtonLabel);
 
             // The chat box (GameInter 1161) over the bar's opening: the chat log goes into its black area (DockClassicChat).

@@ -72,8 +72,7 @@ namespace Client.Scenes.Views
             Panel.Size = Area.Size;
 
             // A map picture smaller than the window is drawn bigger so it fills it (no black around it).
-            if (Image != null && Image.Size != CoverSize(MiniMapImageSize(), Panel.Size) && GameScene.Game?.MapControl?.MapInfo != null)
-                MapControl_MapInfoChanged(this, EventArgs.Empty);
+            FitImage();
 
             if (Size.Height < HeaderSize)
             {
@@ -233,6 +232,30 @@ namespace Client.Scenes.Views
 
         private int originalMiniMapHeight = 0;
 
+        /// <summary>
+        /// After the window changes size: the picture grown to cover it again, and the marks moved to the new scale.
+        /// Only the picture and the marks change (never the window), so it cannot set off another size change.
+        /// </summary>
+        private void FitImage()
+        {
+            if (Image == null || Panel == null || GameScene.Game?.MapControl?.MapInfo == null) return;
+            Size natural = MiniMapImageSize();
+            if (natural.IsEmpty) return;
+            Size wanted = CoverSize(natural, Panel.Size);
+            if (Image.Size == wanted) return;
+            Image.Size = wanted;
+            float oldX = ScaleX, oldY = ScaleY;
+            ScaleX = Image.Size.Width / (float)GameScene.Game.MapControl.Width;
+            ScaleY = Image.Size.Height / (float)GameScene.Game.MapControl.Height;
+            if (oldX <= 0 || oldY <= 0) return;
+            foreach (DXControl mark in MapInfoObjects.Values)
+            {
+                Point centre = new Point(mark.Location.X + mark.Size.Width / 2, mark.Location.Y + mark.Size.Height / 2);
+                mark.Location = new Point((int)(centre.X / oldX * ScaleX) - mark.Size.Width / 2, (int)(centre.Y / oldY * ScaleY) - mark.Size.Height / 2);
+            }
+            RefreshAutoPathRoute();
+        }
+
         private Size MiniMapImageSize() =>
             Image?.Library != null && Image.Index > 0 ? Image.Library.GetSize(Image.Index) : Size.Empty;
 
@@ -257,7 +280,7 @@ namespace Client.Scenes.Views
             Image.Index = GameScene.Game.MapControl.MapInfo.MiniMap;
             Size natural = MiniMapImageSize();
             Image.FixedSize = !natural.IsEmpty;
-            if (!natural.IsEmpty) Image.Size = CoverSize(natural, Panel.Size);
+            Image.Size = natural.IsEmpty ? Size.Empty : CoverSize(natural, Panel.Size);
 
             if (Image.Index <= 0 && Size.Height >= originalMiniMapHeight)
             {
