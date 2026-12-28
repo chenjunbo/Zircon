@@ -6,6 +6,7 @@ using Library;
 using System;
 using System.Linq;
 using System.Drawing;
+using C = Library.Network.ClientPackets;
 
 //Cleaned
 namespace Client.Scenes.Views
@@ -526,6 +527,7 @@ namespace Client.Scenes.Views
 
         private DXControl ZirconLayer, ClassicLayer;
         private static UserObject ClassicUser => GameScene.Game?.User;
+        private DXButton[] ClassicPortraitButtons;
         private DXLabel ClassicVitalsLabel, ClassicACLabel, ClassicDCLabel, ClassicModeLabel, ClassicLevelLabel;
         private DXControl ClassicMailButton, ClassicQuestButton, ClassicChatFrame, ClassicPaneFill, ClassicPortrait;
         /// <summary>The portrait in the chat box's right pane (chat box coordinates): 1.45's faces are 84x94, a health bar under them.</summary>
@@ -758,16 +760,19 @@ namespace Client.Scenes.Views
             ClassicButton(library, 1188, new Point(706, 72), null, () => GameScene.Game.ToggleMount(),
                 string.Format(CEnvir.Language.MainPanelMountButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.MountToggle)));
             ClassicMailButton = ClassicButton(library, 1190, new Point(742, 61), MailButton);
-            ClassicButton(library, 1170, new Point(637, 7), MenuButton);
+            // Trade with the player in front (1.45's trade button); the Zircon menu is on the portrait (ClassicPortraitButtons).
+            ClassicButton(library, 1170, new Point(637, 7), null, () => { if (!GameScene.Game.Observer) CEnvir.Enqueue(new C.TradeRequest()); },
+                Assist.Text("交易 [{0}]", "Trade [{0}]").Replace("{0}", CEnvir.GetKeyBindLabel(KeyBindAction.TradeRequest)));
             ClassicButton(library, 1172, new Point(637, 39), null, () => GameScene.Game.BigMapBox.Visible = !GameScene.Game.BigMapBox.Visible,
                 string.Format(CEnvir.Language.MainPanelBigMapButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.MapBigWindow)));
             ClassicButton(library, 1174, new Point(637, 74), CashShopButton);
 
-            // The two round buttons beside the globe: attack mode (left) and pet mode (right), as in 1.45.
-            ClassicButton(library, 1176, new Point(7, 72), null, () => GameScene.Game.NextAttackMode(),
-                string.Format(CEnvir.Language.MainPanelAttackModeButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.ChangeAttackMode)));
-            ClassicButton(library, 1178, new Point(107, 72), null, () => GameScene.Game.NextPetMode(),
-                string.Format(CEnvir.Language.MainPanelPetModeButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.ChangePetMode)));
+            // The two round buttons beside the globe, as in 1.45: leave the game (left) and back to character select (right).
+            // They go through the exit window's buttons (no leaving within 10 seconds of a fight). Modes keep their keys.
+            ClassicButton(library, 1176, new Point(7, 72), null, () => GameScene.Game.ExitBox.ExitButton.InvokeMouseClick(),
+                CEnvir.Language.ExitDialogExitButtonLabel);
+            ClassicButton(library, 1178, new Point(107, 72), null, () => GameScene.Game.ExitBox.ToSelectButton.InvokeMouseClick(),
+                CEnvir.Language.ExitDialogToSelectButtonLabel);
 
             // The chat box (GameInter 1161) over the bar's opening: the chat log goes into its black area (DockClassicChat).
             ClassicChatFrame = new DXControl { Parent = this, Location = new Point(172, 0), Size = new Size(456, 152), PassThrough = true, Visible = false };
@@ -796,6 +801,27 @@ namespace Client.Scenes.Views
             // 1.45 shows the character's portrait in the chat box's right pane, with a health bar under it.
             CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145ProgUse, out MirLibrary progUse);
             ClassicPortrait = new DXControl { Parent = ClassicChatFrame, Location = new Point(ClassicPortraitArea.X, ClassicPortraitArea.Y), Size = ClassicPortraitArea.Size, IsControl = false };
+            // Shortcuts over the portrait's lower half (the menu's place is taken by 1.45's trade button): 大补帖, settings,
+            // storage and the Zircon menu, two by two above the health bar.
+            ClassicPortraitButtons = new[]
+            {
+                (Assist.Text("大补帖", "Assist"), (Action)(() => GameScene.Game.AssistBox.Visible = !GameScene.Game.AssistBox.Visible)),
+                (CEnvir.Language.MenuDialogSettingsButtonLabel, () => GameScene.Game.ConfigBox.Visible = !GameScene.Game.ConfigBox.Visible),
+                (CEnvir.Language.MenuDialogStorageButtonLabel, () => GameScene.Game.StorageBox.Visible = !GameScene.Game.StorageBox.Visible),
+                (Assist.Text("菜单", "Menu"), () => GameScene.Game.MenuBox.Visible = !GameScene.Game.MenuBox.Visible),
+            }.Select((b, i) =>
+            {
+                var button = new DXButton
+                {
+                    Parent = ClassicChatFrame,
+                    ButtonType = ButtonType.SmallButton,
+                    Size = new Size(40, 15),
+                    Location = new Point(ClassicPortraitArea.X + 1 + (i % 2) * 42, ClassicPortraitArea.Bottom - 40 + (i / 2) * 17),
+                    Label = { Text = b.Item1 },
+                };
+                button.MouseClick += (o, e) => b.Item2();
+                return button;
+            }).ToArray();
             ClassicPortrait.BeforeDraw += (o, e) =>
             {
                 if (ClassicUser == null || progUse == null) return;
@@ -822,8 +848,8 @@ namespace Client.Scenes.Views
             {
                 Parent = ClassicChatFrame,
                 AutoSize = false,
-                Location = new Point(207, 11), // the black ball inside the gold ring is centred at about (224.5, 23)
-                Size = new Size(35, 24),
+                Location = new Point(206, 13), // the black ball inside the gold ring (GameInter 1161) is centred at about (223.5, 25.5)
+                Size = new Size(35, 25),
                 ForeColour = Color.FromArgb(255, 220, 120),
                 Outline = true,
                 OutlineColour = Color.Black,

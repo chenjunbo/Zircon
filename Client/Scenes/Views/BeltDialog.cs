@@ -79,17 +79,29 @@ namespace Client.Scenes.Views
         public const int ClassicEnd = 14, ClassicSlot = 42;
         private bool _classic;
         private Size? _zirconSize;
+        private Point? _zirconLocation;
+        private bool _placing;
         private Size _zirconDefault;
         private Color _zirconBack;
 
         protected override Size SavedSize => _classic ? _zirconSize ?? _zirconDefault : Size;
+        protected override Point SavedLocation => _classic ? _zirconLocation ?? Settings?.Location ?? Location : Location;
+
+        public override void OnLocationChanged(Point oValue, Point nValue)
+        {
+            base.OnLocationChanged(oValue, nValue);
+            // Dragged: remember how far from its place on the bar (kept across restarts and screen sizes).
+            if (_classic && IsMoving && !_placing && ClassicHome() is Point home)
+                Config.ClassicBeltOffset = new Size(nValue.X - home.X, nValue.Y - home.Y);
+        }
 
         public override void ApplySettings()
         {
             base.ApplySettings();
             if (!_classic) return;
-            // The saved size is the Zircon belt's (SavedSize): keep it for later. The strip stands on the bar.
+            // The saved size and place are the Zircon belt's (SavedSize, SavedLocation): keep them for later.
             _zirconSize = Size;
+            _zirconLocation = Location;
             Size = ClassicSize(Globals.MaxBeltCount);
             PlaceOnBar();
         }
@@ -111,6 +123,7 @@ namespace Client.Scenes.Views
             if (classic)
             {
                 _zirconSize = Size;
+                _zirconLocation = Location;
                 AllowResize = false;
                 _zirconBack = BackColour;
                 BackColour = Color.FromArgb(0); // no window fill under the strip's see-through bits
@@ -122,19 +135,36 @@ namespace Client.Scenes.Views
                 AllowResize = true;
                 BackColour = _zirconBack;
                 Size = _zirconSize ?? _zirconDefault;
+                if (_zirconLocation is Point back) Location = back;
                 _zirconSize = null;
+                _zirconLocation = null;
             }
             OnClientAreaChanged(ClientArea, ClientArea); // rebuild the cells for the new layout
             DXWindow.InvalidateFrames();
         }
 
-        /// <summary>The belt's 1.45 place: standing on the bar at its right end.</summary>
-        public void PlaceOnBar()
+        /// <summary>The belt's 1.45 home: standing on the right panel's top edge at the bar's right end.</summary>
+        public Point? ClassicHome()
         {
             MainPanel bar = GameScene.Game?.MainPanel;
-            if (bar == null) return;
-            Rectangle shown = bar.VisualBounds;
-            Location = new Point(shown.Right - Size.Width, shown.Y - Size.Height);
+            if (bar == null) return null;
+            Rectangle top = bar.FromBar(new Rectangle(0, MainPanel.ClassicChatRise, 800, 1));
+            return new Point(top.Right - Size.Width, top.Y - Size.Height);
+        }
+
+        /// <summary>Puts the belt at its home, moved by where it was last dragged to (kept on screen).</summary>
+        public void PlaceOnBar()
+        {
+            if (ClassicHome() is not Point home) return;
+            Point place = home + Config.ClassicBeltOffset;
+            if (Parent != null)
+            {
+                place.X = Math.Clamp(place.X, 0, Math.Max(0, Parent.Size.Width - Size.Width));
+                place.Y = Math.Clamp(place.Y, 0, Math.Max(0, Parent.Size.Height - Size.Height));
+            }
+            _placing = true;
+            try { Location = place; }
+            finally { _placing = false; }
         }
 
         protected override bool DrawOwnEdges()

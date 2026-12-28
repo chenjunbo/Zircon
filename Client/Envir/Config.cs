@@ -71,6 +71,8 @@ namespace Client.Envir
         public static int SpellEffectLevel { get; set; } = 0;
         /// <summary>P7 interface theme: 0 Zircon, 1 classic 1.45 (needs Data\Classic145, made from the player's own 1.45 client).</summary>
         public static int UITheme { get; set; } = 0;
+        /// <summary>1.45 belt: how far it was dragged from its place on the bar (empty: on the bar).</summary>
+        public static Size ClassicBeltOffset { get; set; } = Size.Empty;
         public static bool HighQualityFonts { get; set; } = true;
         public static bool ThinTextOutline { get; set; } = true;
         public static int UIScalePercent { get; set; } = 100;

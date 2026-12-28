@@ -189,7 +189,7 @@ namespace Client.Controls
             if (Settings != null && IsResizing)
             {
                 Settings.Size = nValue;
-                Settings.Location = Location;
+                Settings.Location = SavedLocation;
             }
         }
         public override void OnParentChanged(DXControl oValue, DXControl nValue)
@@ -207,7 +207,7 @@ namespace Client.Controls
             base.OnLocationChanged(oValue, nValue);
 
             if (Settings != null && IsMoving)
-                Settings.Location = nValue;
+                Settings.Location = SavedLocation;
         }
 
         public override void OnVisibleChanged(bool oValue, bool nValue)
@@ -756,6 +756,8 @@ namespace Client.Controls
 
         /// <summary>The size kept in the window's settings (the 1.45 belt keeps the Zircon belt's, not its fixed strip).</summary>
         protected virtual Size SavedSize => Size;
+        /// <summary>The place kept in the window's settings (the 1.45 belt keeps the Zircon belt's; its own is kept apart).</summary>
+        protected virtual Point SavedLocation => Location;
 
         public void UpdateSettings()
         {
@@ -765,7 +767,7 @@ namespace Client.Controls
             Settings.Window = Type;
             Settings.Size = SavedSize;
             Settings.Visible = Visible;
-            Settings.Location = Location;
+            Settings.Location = SavedLocation;
         }
 
         public virtual void ApplySettings()

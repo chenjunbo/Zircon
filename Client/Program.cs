@@ -102,7 +102,9 @@ namespace Client
                     library.Fallback = new MirLibrary(forkPath);
 
                 // P8-3: HD copies (Data\HD\X.Zl, from Tools/UpscaleArt), drawn instead of the originals while HD art is on.
-                library.Hd = OpenHd(libraryPath);
+                // Not for the 1.45 art: the AI copies change its colours and redraw its small icons (too bright, letters
+                // instead of pictures). The originals, smoothly enlarged, keep the 1.45 look.
+                if (!pair.Key.ToString().StartsWith("Classic145")) library.Hd = OpenHd(libraryPath);
                 if (library.Fallback != null) library.Fallback.Hd = OpenHd(forkPath);
 
                 CEnvir.LibraryList[pair.Key] = library;

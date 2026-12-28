@@ -71,6 +71,10 @@ namespace Client.Scenes.Views
             Panel.Location = Area.Location;
             Panel.Size = Area.Size;
 
+            // A map picture smaller than the window is drawn bigger so it fills it (no black around it).
+            if (Image != null && Image.Size != CoverSize(MiniMapImageSize(), Panel.Size) && GameScene.Game?.MapControl?.MapInfo != null)
+                MapControl_MapInfoChanged(this, EventArgs.Empty);
+
             if (Size.Height < HeaderSize)
             {
                 Size = new Size(Size.Width, HeaderSize);
@@ -229,6 +233,17 @@ namespace Client.Scenes.Views
 
         private int originalMiniMapHeight = 0;
 
+        private Size MiniMapImageSize() =>
+            Image?.Library != null && Image.Index > 0 ? Image.Library.GetSize(Image.Index) : Size.Empty;
+
+        /// <summary>The picture's size grown (keeping its shape) until it covers the area; a bigger picture stays as it is.</summary>
+        public static Size CoverSize(Size image, Size area)
+        {
+            if (image.Width <= 0 || image.Height <= 0 || (image.Width >= area.Width && image.Height >= area.Height)) return image;
+            float scale = Math.Max(area.Width / (float)image.Width, area.Height / (float)image.Height);
+            return new Size((int)Math.Ceiling(image.Width * scale), (int)Math.Ceiling(image.Height * scale));
+        }
+
         private void MapControl_MapInfoChanged(object sender, EventArgs e)
         {
             foreach (DXControl temp in MapInfoObjects.Values)
@@ -240,6 +255,9 @@ namespace Client.Scenes.Views
 
             TitleLabel.Text = GameScene.Game.MapControl.MapInfo.PlayerDescription;
             Image.Index = GameScene.Game.MapControl.MapInfo.MiniMap;
+            Size natural = MiniMapImageSize();
+            Image.FixedSize = !natural.IsEmpty;
+            if (!natural.IsEmpty) Image.Size = CoverSize(natural, Panel.Size);
 
             if (Image.Index <= 0 && Size.Height >= originalMiniMapHeight)
             {
