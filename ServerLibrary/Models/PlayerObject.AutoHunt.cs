@@ -160,7 +160,62 @@ namespace Server.Models
             Support3Seconds = Character.AutoHuntSupport3Seconds,
             SkipMonsters = Character.AutoHuntSkipMonsters ?? "",
             PreferMonsters = Character.AutoHuntPreferMonsters ?? "",
+            RandomSeconds = Character.AutoHuntRandomSeconds,
+            RepairMinutes = Character.AutoHuntRepairMinutes,
+            TimedRandomAllowed = Config.AutoHuntTimedRandom,
+            RepairAllowed = Config.AutoHuntRepair,
+            RepairCostPercent = Math.Clamp(Config.AutoHuntRepairCostPercent, 100, 1000),
         };
+
+        /// <summary>The shortest intervals: a random scroll every 30 seconds, a field repair every 5 minutes.</summary>
+        public const int AutoHuntMinRandomSeconds = 30, AutoHuntMaxRandomSeconds = 3600, AutoHuntMinRepairMinutes = 5, AutoHuntMaxRepairMinutes = 600;
+        private DateTime AutoHuntNextTimedRandom, AutoHuntNextRepair;
+
+        /// <summary>大补帖 hunt+ 定时特修: special-repairs the worn items that need it (not those still cooling down from the last
+        /// special repair), paying <see cref="Config.AutoHuntRepairCostPercent"/> of the NPC price in gold. Returns the items
+        /// repaired and the gold paid; nothing is repaired when the gold is not enough.</summary>
+        public (int Count, long Cost, string Problem) AutoHuntFieldRepair()
+        {
+            long cost = 0;
+            var items = new List<UserItem>();
+            foreach (UserItem item in Equipment)
+            {
+                if (item?.Info == null || !item.Info.CanRepair || item.Info.Durability == 0 || item.CurrentDurability >= item.MaxDurability) continue;
+                if ((item.Flags & UserItemFlags.Marriage) == UserItemFlags.Marriage) continue;
+                if (item.Info.ItemType is not (ItemType.Weapon or ItemType.Armour or ItemType.Helmet or ItemType.Necklace or ItemType.Bracelet or ItemType.Ring or ItemType.Shoes or ItemType.Shield)) continue;
+                if (SEnvir.Now < item.SpecialRepairCoolDown) continue;
+                long price;
+                try { price = checked(item.RepairCost(true) * Math.Clamp(Config.AutoHuntRepairCostPercent, 100, 1000) / 100); }
+                catch (OverflowException) { continue; }
+                if (price < 0 || price > long.MaxValue - cost) continue;
+                cost += price;
+                items.Add(item);
+            }
+            if (items.Count == 0) return (0, 0, null);
+            if (cost > Gold.Amount) return (0, cost, $"金币不够特修（要 {cost:#,##0}）");
+            bool refresh = false;
+            foreach (UserItem item in items)
+            {
+                if (item.CurrentDurability == 0) refresh = true;
+                item.CurrentDurability = item.MaxDurability;
+                if (item.Info.ItemType != ItemType.Weapon) item.SpecialRepairCoolDown = SEnvir.Now + Config.SpecialRepairDelay;
+                Enqueue(new S.ItemDurability { GridType = GridType.Equipment, Slot = Array.IndexOf(Equipment, item), CurrentDurability = item.CurrentDurability });
+            }
+            Gold.Amount -= cost;
+            GoldChanged();
+            if (refresh) RefreshStats();
+            return (items.Count, cost, null);
+        }
+
+        /// <summary>Checked in the hunt loop: the field repair when it is due. Never stops the hunt.</summary>
+        private void AutoHuntRepairStep()
+        {
+            if (!Config.AutoHuntRepair || Character.AutoHuntRepairMinutes <= 0 || SEnvir.Now < AutoHuntNextRepair) return;
+            AutoHuntNextRepair = SEnvir.Now.AddMinutes(Math.Clamp(Character.AutoHuntRepairMinutes, AutoHuntMinRepairMinutes, AutoHuntMaxRepairMinutes));
+            var (count, cost, problem) = AutoHuntFieldRepair();
+            if (problem != null) Connection.ReceiveChat($"定时特修：{problem}，这次没修。", MessageType.System);
+            else if (count > 0) Connection.ReceiveChat($"定时特修：修好 {count} 件装备，花了 {cost:#,##0} 金币。", MessageType.System);
+        }
 
         public const int AutoHuntMaxMonsterNames = 50, AutoHuntMaxSearchRange = 30, AutoHuntMaxFewMonsters = 20;
 
@@ -207,6 +262,8 @@ namespace Server.Models
             Character.AutoHuntSupport3Seconds = Math.Clamp(p.Support3Seconds, 0, 3600);
             Character.AutoHuntSkipMonsters = string.Join(";", ParseMonsterNames(p.SkipMonsters));
             Character.AutoHuntPreferMonsters = string.Join(";", ParseMonsterNames(p.PreferMonsters));
+            Character.AutoHuntRandomSeconds = p.RandomSeconds <= 0 ? 0 : Math.Clamp(p.RandomSeconds, AutoHuntMinRandomSeconds, AutoHuntMaxRandomSeconds);
+            Character.AutoHuntRepairMinutes = p.RepairMinutes <= 0 ? 0 : Math.Clamp(p.RepairMinutes, AutoHuntMinRepairMinutes, AutoHuntMaxRepairMinutes);
         }
 
         private static bool IsHpPotion(UserItem item) => item?.Info != null && item.Info.ItemType == ItemType.Consumable && item.Info.Shape == 0 && item.Info.Stats[Stat.Health] > 0;
@@ -266,6 +323,9 @@ namespace Server.Models
                 int count = VisibleObjects.Count(ob => ob is MonsterObject mob && AutoHuntTargetValid(mob));
                 if (count < Character.AutoHuntFewMonsters) return $"附近的怪少于 {Character.AutoHuntFewMonsters} 只";
             }
+            // 定时随机: when due and not in the middle of a fight.
+            if (Config.AutoHuntTimedRandom && Character.AutoHuntRandomSeconds > 0 && SEnvir.Now >= AutoHuntNextTimedRandom && !AutoHuntTargetValid(AutoHuntTarget))
+                return "定时随机";
             return null;
         }
 
@@ -282,7 +342,8 @@ namespace Server.Models
         private bool AutoHuntRandomStep()
         {
             if (SEnvir.Now < AutoHuntRandomCheck || AutoHuntPatrolling || Character.AutoHuntRange > 0) return false;
-            if (!Character.AutoHuntPlayerRandom && !Character.AutoHuntBossRandom && Character.AutoHuntFewMonsters <= 0) return false;
+            bool timed = Config.AutoHuntTimedRandom && Character.AutoHuntRandomSeconds > 0;
+            if (!Character.AutoHuntPlayerRandom && !Character.AutoHuntBossRandom && Character.AutoHuntFewMonsters <= 0 && !timed) return false;
             AutoHuntRandomCheck = SEnvir.Now.AddSeconds(1);
             string reason = AutoHuntRandomReason();
             if (reason == null) return false;
@@ -290,6 +351,7 @@ namespace Server.Models
             {
                 AutoHuntRandomCheck = SEnvir.Now.AddSeconds(3); // the new place's monsters come into view first
                 AutoHuntLastRandom = SEnvir.Now;
+                AutoHuntNextTimedRandom = SEnvir.Now.AddSeconds(Math.Clamp(Character.AutoHuntRandomSeconds, AutoHuntMinRandomSeconds, AutoHuntMaxRandomSeconds)); // any jump restarts it
                 AutoHuntCenter = CurrentLocation;
                 AutoHuntNewTarget(null);
                 AutoHuntPath = null;
@@ -477,6 +539,8 @@ namespace Server.Models
             AutoHuntLastRandom = DateTime.MinValue;
             AutoHuntPoisonTarget = null; AutoHuntPoisonTries = 0;
             AutoHuntRandomCheck = AutoHuntRandomNote = AutoHuntTownCheck = AutoHuntPoisonNext = SEnvir.Now;
+            AutoHuntNextTimedRandom = SEnvir.Now.AddSeconds(Math.Clamp(Character.AutoHuntRandomSeconds, AutoHuntMinRandomSeconds, AutoHuntMaxRandomSeconds));
+            AutoHuntNextRepair = SEnvir.Now; // a first repair at once, then every N minutes
             AutoHuntPatrolProgress = SEnvir.Now;
             AutoHuntPatrolBest = int.MaxValue;
             AutoHuntSupportNext.Clear();
@@ -856,6 +920,7 @@ namespace Server.Models
 
             // A random scroll can land in a safe zone, where the hunter may not step: try another, else stop.
             if (InSafeZone && !(Character.AutoHuntRange <= 0 && AutoHuntRandomScroll() && !InSafeZone)) { StopAutoHunt("到了安全区，挂机已停止。"); return; }
+            AutoHuntRepairStep(); // 大补帖 hunt+ 定时特修 (never stops the hunt)
 
             // Taking the target below the lowest health it has had counts as progress: a monster that takes long to kill is not
             // "no experience", but one that heals as fast as it is hurt is.

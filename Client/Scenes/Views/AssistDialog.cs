@@ -70,8 +70,8 @@ namespace Client.Scenes.Views
         private string SkillListKey, TimedListKey;
         private DXLabel ClassOffLabel;
         private DXCheckBox AmuletBox, PoisonBox, AlternateBox, PetBuffBox, LowHpBox;
-        private DXComboBox TimedBox;
-        private DXNumberBox TimedSecondsBox;
+        private readonly DXComboBox[] TimedBoxes = new DXComboBox[Assist.TimedRows];
+        private readonly DXNumberBox[] TimedSecondsBoxes = new DXNumberBox[Assist.TimedRows];
         private DXComboBox PracticeBox;
         private DXNumberBox PracticeSecondsBox;
         private DXLabel PracticeLevelLabel;
@@ -404,24 +404,28 @@ namespace Client.Scenes.Views
             Text(items, Assist.Text("道士加血在「保护」页。", "Taoist heal: Protection page."), right, y, Color.Gray);
             DodgeBox.Hint = Assist.Text("战斗中怪贴身时，停手就往离怪远的空格退一步", "In a fight, steps away from a monster next to you while you are idle");
 
-            AssistGroup timed = Group(tab, Assist.Text("定时技能和练技能", "Timed skill and practice"), ColumnLeft, items.Location.Y + items.Size.Height + 14, width, Rows(2, 2 * 16 + 4));
+            AssistGroup timed = Group(tab, Assist.Text("定时技能和练技能", "Timed skills and practice"), ColumnLeft, items.Location.Y + items.Size.Height + 14, width, Rows(3, 2 * 16 + 4));
             y = AssistGroup.Top;
-            Text(timed, Assist.Text("定时", "Timed"), L, y + 1);
-            TimedBox = new DXComboBox { Parent = timed, Location = new Point(L + 56, y), Size = new Size(160, DXComboBox.DefaultNormalHeight) };
-            TimedBox.SelectedItemChanged += (o, e) =>
+            for (int row = 0; row < Assist.TimedRows; row++)
             {
-                if (Updating) return;
-                MagicType type = TimedBox.SelectedItem is MagicType m ? m : MagicType.None;
-                if (Assist.Settings.TimedSkill != type) Assist.Set(s => s.TimedSkill = type);
-            };
-            Text(timed, Assist.Text("每隔（秒）", "every (s)"), L + 230, y + 1);
-            TimedSecondsBox = Number(timed, L + 305, y, 1, 3600);
-            TimedSecondsBox.ValueTextBox.ValueChanged += (o, e) =>
-            {
-                if (Updating || Assist.Settings.TimedSeconds == (int)TimedSecondsBox.Value) return;
-                Assist.Set(s => s.TimedSeconds = (int)TimedSecondsBox.Value);
-            };
-            y += 24;
+                int index = row, x = L + (row % 2) * 287, ry = y + (row / 2) * 24;
+                Text(timed, Assist.Text($"定时{row + 1}", $"#{row + 1}"), x, ry + 1);
+                DXComboBox box = TimedBoxes[row] = new DXComboBox { Parent = timed, Location = new Point(x + 44, ry), Size = new Size(118, DXComboBox.DefaultNormalHeight) };
+                box.SelectedItemChanged += (o, e) =>
+                {
+                    if (Updating) return;
+                    MagicType type = box.SelectedItem is MagicType m ? m : MagicType.None;
+                    if (Assist.TimedRow(index).Skill != type) Assist.SetTimedRow(index, type, null);
+                };
+                DXNumberBox seconds = TimedSecondsBoxes[row] = Number(timed, x + 168, ry, 1, 3600);
+                seconds.ValueTextBox.ValueChanged += (o, e) =>
+                {
+                    if (Updating || Assist.TimedRow(index).Seconds == (int)seconds.Value) return;
+                    Assist.SetTimedRow(index, null, (int)seconds.Value);
+                };
+                Text(timed, Assist.Text("秒", "s"), x + 252, ry + 1);
+            }
+            y += 48;
             // P6-11 自动练技能
             Text(timed, Assist.Text("练技能", "Practise"), L, y + 1);
             PracticeBox = new DXComboBox { Parent = timed, Location = new Point(L + 56, y), Size = new Size(160, DXComboBox.DefaultNormalHeight) };
@@ -700,13 +704,21 @@ namespace Client.Scenes.Views
             if (timedKey != TimedListKey)
             {
                 TimedListKey = timedKey;
-                foreach (DXControl item in TimedBox.ListBox.Controls.ToList()) if (item is DXListBoxItem) item.Dispose();
-                new DXListBoxItem { Parent = TimedBox.ListBox, Label = { Text = Assist.Text("不用", "Off") }, Item = MagicType.None };
-                foreach (var magic in magics)
-                    new DXListBoxItem { Parent = TimedBox.ListBox, Label = { Text = magic.Name }, Item = magic.Magic };
+                foreach (DXComboBox box in TimedBoxes)
+                {
+                    foreach (DXControl item in box.ListBox.Controls.ToList()) if (item is DXListBoxItem) item.Dispose();
+                    new DXListBoxItem { Parent = box.ListBox, Label = { Text = Assist.Text("不用", "Off") }, Item = MagicType.None };
+                    foreach (var magic in magics)
+                        new DXListBoxItem { Parent = box.ListBox, Label = { Text = magic.Name }, Item = magic.Magic };
+                    box.ListBox.SelectItem(null); // the list was rebuilt: select again below
+                }
             }
-            if (!Equals(TimedBox.SelectedItem, Assist.Settings.TimedSkill)) TimedBox.ListBox.SelectItem(Assist.Settings.TimedSkill);
-            TimedSecondsBox.Value = Math.Clamp(Assist.Settings.TimedSeconds, 1, 3600);
+            for (int row = 0; row < Assist.TimedRows; row++)
+            {
+                var (skill, seconds) = Assist.TimedRow(row);
+                if (!Equals(TimedBoxes[row].SelectedItem, skill)) TimedBoxes[row].ListBox.SelectItem(skill);
+                TimedSecondsBoxes[row].Value = Math.Clamp(seconds, 1, 3600);
+            }
 
             var practice = MapObject.User?.Magics?.Values.Where(m => m?.Info != null && !Assist.NotPractised.Contains(m.Info.Magic) && m.Info.School != MagicSchool.Horse)
                                .OrderBy(m => m.Info.Name).ToList() ?? new List<ClientUserMagic>();
@@ -732,7 +744,9 @@ namespace Client.Scenes.Views
             DodgeBox.Checked = Assist.Settings.Dodge;
             DodgeBox.ReadOnly = !allowed;
             AmuletBox.ReadOnly = PoisonBox.ReadOnly = AlternateBox.ReadOnly = PetBuffBox.ReadOnly = LowHpBox.ReadOnly = !allowed;
-            TimedBox.Enabled = TimedSecondsBox.Enabled = PracticeBox.Enabled = PracticeSecondsBox.Enabled = allowed;
+            foreach (DXComboBox box in TimedBoxes) box.Enabled = allowed;
+            foreach (DXNumberBox box in TimedSecondsBoxes) box.Enabled = allowed;
+            PracticeBox.Enabled = PracticeSecondsBox.Enabled = allowed;
             ClassOffLabel.Visible = !allowed;
         }
 

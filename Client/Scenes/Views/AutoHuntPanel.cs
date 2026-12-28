@@ -29,6 +29,10 @@ namespace Client.Scenes.Views
         /// <summary>大补帖 hunt+ (the 「更多」 page): random scrolls, search range, target switch, town return, poison, support gaps, monster lists.</summary>
         public readonly DXCheckBox PlayerRandomBox, BossRandomBox, TownReturnBox, PoisonBox;
         public readonly DXNumberBox FewMonstersBox, SearchRangeBox, SwitchBox, Support1SecondsBox, Support2SecondsBox, Support3SecondsBox;
+        /// <summary>定时随机 (seconds) and 定时特修 (minutes); only usable where the server allows them.</summary>
+        public readonly DXNumberBox TimedRandomBox, RepairBox;
+        public bool TimedRandomAllowed { get; private set; }
+        public bool RepairAllowed { get; private set; }
         public readonly DXTextBox SkipMonstersBox, PreferMonstersBox;
         public readonly DXButton MoreButton;
         /// <summary>The controls of the first page and of the 「更多」 page (one page shows at a time).</summary>
@@ -206,6 +210,12 @@ namespace Client.Scenes.Views
             y += 22;
             PoisonBox = Option(Assist.Text("自动上毒（道士，施毒术）", "Auto poison (Taoist)"),
                 Assist.Text("目标身上没有你毒符的那种毒时先放施毒术", "Poison Dust when the target lacks your poison"), left, y);
+            y += 24;
+            Text(Assist.Text("定时随机（秒，0 = 不用）", "Random every s (0: off)"), left, y + 2);
+            TimedRandomBox = Number(moreNumber, y, 0, 3600);
+            y += 26;
+            Text(Assist.Text("定时特修（分，0 = 不用）", "Repair every min (0: off)"), left, y + 2);
+            RepairBox = Number(moreNumber, y, 0, 600);
             y += 26;
             Text(Assist.Text("随机只在范围是 0、不巡逻时起作用，", "Random only with area 0 and no patrol,"), left, y, Color.Gray);
             y += 16;
@@ -335,6 +345,8 @@ namespace Client.Scenes.Views
             Support3Seconds = (int)Support3SecondsBox.Value,
             SkipMonsters = SkipMonstersBox.TextBox.Text ?? "",
             PreferMonsters = PreferMonstersBox.TextBox.Text ?? "",
+            RandomSeconds = (int)TimedRandomBox.Value,
+            RepairMinutes = (int)RepairBox.Value,
         };
 
         private void Send(bool active) => CEnvir.Enqueue(Settings(active));
@@ -376,6 +388,19 @@ namespace Client.Scenes.Views
             // An older server sends no lists: keep what is typed.
             if (p.SkipMonsters != null) SkipMonstersBox.TextBox.Text = p.SkipMonsters;
             if (p.PreferMonsters != null) PreferMonstersBox.TextBox.Text = p.PreferMonsters;
+            TimedRandomBox.Value = Math.Clamp(p.RandomSeconds, 0, 3600);
+            RepairBox.Value = Math.Clamp(p.RepairMinutes, 0, 600);
+            TimedRandomAllowed = p.TimedRandomAllowed;
+            RepairAllowed = p.RepairAllowed;
+            TimedRandomBox.Enabled = TimedRandomAllowed;
+            RepairBox.Enabled = RepairAllowed;
+            TimedRandomBox.Hint = TimedRandomAllowed
+                ? Assist.Text("每隔这么久用一张随机卷换个地方（最少 30 秒；打怪时等打完；任何一次随机都重新计时）", "A random scroll this often (at least 30 s; not mid-fight)")
+                : Assist.Text("这台服务器没有开放定时随机", "Not allowed on this server");
+            RepairBox.Hint = RepairAllowed
+                ? Assist.Text($"每隔这么久花金币特修身上的装备，不用找 NPC（最少 5 分钟；价格是 NPC 特修的 {p.RepairCostPercent}%；开始挂机时先修一次）",
+                              $"Special repair of worn items for gold this often (at least 5 min; {p.RepairCostPercent}% of the NPC price)")
+                : Assist.Text("这台服务器没有开放定时特修", "Not allowed on this server");
             TimeLimited = p.TimeLimited;
             TimeLeft = p.TimeLeft;
             TimeLeftAt = CEnvir.Now;

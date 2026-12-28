@@ -185,7 +185,8 @@ Check(Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monster
           && gap(30, 0, true) == 30 && gap(30, 10, true) == 10 && gap(3, 10, false) == 10 && gap(3, 1, false) == 3
           && !fresh.AutoHuntPlayerRandom && !fresh.AutoHuntBossRandom && fresh.AutoHuntFewMonsters == 0 && fresh.AutoHuntSearchRange == 0
           && fresh.AutoHuntSwitchSeconds == 0 && !fresh.AutoHuntTownReturn && !fresh.AutoHuntPoison && fresh.AutoHuntSupport1Seconds == 0
-          && oldPacket.SkipMonsters == null && Server.Models.PlayerObject.AutoHuntMaxSearchRange == 30,
+          && oldPacket.SkipMonsters == null && Server.Models.PlayerObject.AutoHuntMaxSearchRange == 30
+          && !Server.Envir.Config.AutoHuntTimedRandom && !Server.Envir.Config.AutoHuntRepair && fresh.AutoHuntRandomSeconds == 0 && fresh.AutoHuntRepairMinutes == 0 && oldPacket.RandomSeconds == 0 && oldPacket.RepairMinutes == 0,
           $"大补帖 hunt+: monster names split on ; , ；，、 without repeats or over-long ones ({string.Join("|", names)}); town return when potions it started with run out or the bag is full (slots or weight) ({none}/{noMp}/{warrior}/{heavy}/{full}); support gaps; everything off by default and kept for an older client");
     Check(companionMp == null && companionNone == "蓝药用完了"
           && Server.Models.PlayerObject.AutoHuntRandomWait >= 10 && Server.Models.PlayerObject.AutoHuntFewMonstersWait >= 30 && Server.Models.PlayerObject.AutoHuntPoisonMaxTries == 2,

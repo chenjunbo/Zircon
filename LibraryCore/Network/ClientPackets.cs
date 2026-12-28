@@ -957,6 +957,9 @@ namespace Library.Network.ClientPackets
         public int Support3Seconds { get; set; }
         public string SkipMonsters { get; set; }
         public string PreferMonsters { get; set; }
+        /// <summary>大补帖 hunt+ 定时随机 / 定时特修 (0 = off; at the end, so older peers still read the packet).</summary>
+        public int RandomSeconds { get; set; }
+        public int RepairMinutes { get; set; }
     }
     /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
     public sealed class ZClientDataRequest : Packet

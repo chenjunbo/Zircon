@@ -1199,6 +1199,34 @@ namespace Server.DBModels
         }
         private bool _AutoHuntTownReturn;
 
+        /// <summary>大补帖 hunt+ 定时随机: a random scroll every this many seconds (0 = off; only where the server allows it).</summary>
+        public int AutoHuntRandomSeconds
+        {
+            get { return _AutoHuntRandomSeconds; }
+            set
+            {
+                if (_AutoHuntRandomSeconds == value) return;
+                var oldValue = _AutoHuntRandomSeconds;
+                _AutoHuntRandomSeconds = value;
+                OnChanged(oldValue, value, "AutoHuntRandomSeconds");
+            }
+        }
+        private int _AutoHuntRandomSeconds;
+
+        /// <summary>大补帖 hunt+ 定时特修: a special repair of the worn items for gold every this many minutes (0 = off; only where the server allows it).</summary>
+        public int AutoHuntRepairMinutes
+        {
+            get { return _AutoHuntRepairMinutes; }
+            set
+            {
+                if (_AutoHuntRepairMinutes == value) return;
+                var oldValue = _AutoHuntRepairMinutes;
+                _AutoHuntRepairMinutes = value;
+                OnChanged(oldValue, value, "AutoHuntRepairMinutes");
+            }
+        }
+        private int _AutoHuntRepairMinutes;
+
         /// <summary>大补帖 hunt+: Taoist: poison the target when it lacks that poison.</summary>
         public bool AutoHuntPoison
         {

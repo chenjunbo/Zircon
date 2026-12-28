@@ -236,6 +236,12 @@ namespace Server.Envir
         public static string AutoHuntBlockedMaps { get; set; } = "";
         /// <summary>How far (cells) auto-hunt looks for monsters around the player.</summary>
         public static int AutoHuntSearchRange { get; set; } = 12;
+        /// <summary>大补帖 hunt+ 定时随机: hunters may use a random scroll every N seconds (at least 30). Off: only on players, bosses or few monsters.</summary>
+        public static bool AutoHuntTimedRandom { get; set; } = false;
+        /// <summary>大补帖 hunt+ 定时特修: hunters may have their worn items special-repaired for gold every N minutes (at least 5), without an NPC.</summary>
+        public static bool AutoHuntRepair { get; set; } = false;
+        /// <summary>What the field repair costs, in percent of the NPC's special repair price (100-1000).</summary>
+        public static int AutoHuntRepairCostPercent { get; set; } = 200;
         /// <summary>P2-17 ⑩ (fork 挂机时长): auto-hunt uses up the account's hunting time, bought with consumables of shape 29
         /// (Durability = seconds added) and cleared at the start of each month. Off: no time limit (decision 18).</summary>
         public static bool AutoHuntTimeLimited { get; set; } = false;

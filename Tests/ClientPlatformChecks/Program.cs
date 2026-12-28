@@ -318,6 +318,18 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         Check(Client.Envir.Assist.Settings.AutoSkills != null && Client.Envir.Assist.Settings.AutoSkills.Count == 0, "assist class help: a file without a skill list gives an empty list");
         System.IO.File.WriteAllText(files[0], saved);
         Client.Envir.Assist.Load("Tester");
+        // 大补帖 third round: 4 timed rows; row 1 is the old setting, the others are kept, and a file from before has 3 empty ones.
+        Client.Envir.Assist.SetTimedRow(3, Library.MagicType.MagicShield, 40);
+        Client.Envir.Assist.Load("Tester");
+        bool rowsKept = Client.Envir.Assist.TimedRow(0) == (Library.MagicType.Heal, 15) && Client.Envir.Assist.TimedRow(3) == (Library.MagicType.MagicShield, 40)
+                        && Client.Envir.Assist.TimedRow(1).Skill == Library.MagicType.None && Client.Envir.Assist.Settings.MoreTimed.Count == Client.Envir.Assist.TimedRows - 1;
+        System.IO.File.WriteAllText(files[0], saved.Replace("\"MoreTimed\"", "\"Unused2\""));
+        Client.Envir.Assist.Load("Tester");
+        bool oldFile = Client.Envir.Assist.Settings.MoreTimed.Count == Client.Envir.Assist.TimedRows - 1 && Client.Envir.Assist.Settings.MoreTimed.All(x => x.Skill == Library.MagicType.None)
+                       && Client.Envir.Assist.TimedRow(0).Skill == Library.MagicType.Heal;
+        Check(rowsKept && oldFile, $"assist timed skills: {Client.Envir.Assist.TimedRows} rows saved and read back, the first is the old setting, an older file gets empty rows ({rowsKept}/{oldFile})");
+        System.IO.File.WriteAllText(files[0], saved);
+        Client.Envir.Assist.Load("Tester");
         string scene = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/Scenes/GameScene.cs"));
         int cast = scene.IndexOf("public void CastMagic(ClientUserMagic magic, MapObject at = null)", StringComparison.Ordinal);
         string castBody = cast < 0 ? "" : scene.Substring(cast, scene.IndexOf("public void Displacement(", cast, StringComparison.Ordinal) - cast);

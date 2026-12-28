@@ -1611,6 +1611,12 @@ namespace Library.Network.ServerPackets
         public int Support3Seconds { get; set; }
         public string SkipMonsters { get; set; }
         public string PreferMonsters { get; set; }
+        /// <summary>大补帖 hunt+ 定时随机 / 定时特修: the player's settings and whether the server allows them (at the end).</summary>
+        public int RandomSeconds { get; set; }
+        public int RepairMinutes { get; set; }
+        public bool TimedRandomAllowed { get; set; }
+        public bool RepairAllowed { get; set; }
+        public int RepairCostPercent { get; set; }
     }
     /// <summary>P6-12 大补帖统计: the player was credited with a monster kill (experience from it, alone or in a group).
     /// Named to sort after every older packet.</summary>

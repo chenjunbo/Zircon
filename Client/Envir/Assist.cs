@@ -17,6 +17,13 @@ namespace Client.Envir
     /// 大补帖 (built-in assist, P6-1): one set of settings per server and character, saved in the Assist folder next to the logs.
     /// Every option is the player's own choice; the server decides which groups may be used at all (<see cref="Assist.Rules"/>).
     /// </summary>
+    /// <summary>大补帖 third round: one more timed spell row (the first row is <see cref="AssistSettings.TimedSkill"/>).</summary>
+    public sealed class AssistTimed
+    {
+        public MagicType Skill { get; set; } = MagicType.None;
+        public int Seconds { get; set; } = 10;
+    }
+
     public sealed class AssistSettings
     {
         // ① 常用: display and small conveniences
@@ -51,6 +58,8 @@ namespace Client.Envir
         /// <summary>A spell cast every <see cref="TimedSeconds"/> as its key would (None = off).</summary>
         public MagicType TimedSkill { get; set; } = MagicType.None;
         public int TimedSeconds { get; set; } = 10;
+        /// <summary>Timed spell rows 2 to 4.</summary>
+        public List<AssistTimed> MoreTimed { get; set; } = new();
         /// <summary>P6-11 自动练技能: a learnt spell cast every <see cref="PracticeSeconds"/> as its key would, until it reaches
         /// the highest level training gives (None = off).</summary>
         public MagicType PracticeSkill { get; set; } = MagicType.None;
@@ -461,7 +470,22 @@ namespace Client.Envir
                 MagicType.StrengthOfFaith, MagicType.Evasion, MagicType.RagingWind, MagicType.Invisibility, MagicType.Concentration,
                 MagicType.DarkConversion };
 
-        private static DateTime NextSkill, NextTimed, NextSwap, NextPractice;
+        private static DateTime NextSkill, NextSwap, NextPractice;
+        /// <summary>The timed spell rows on the 辅助 page.</summary>
+        public const int TimedRows = 4;
+        private static readonly DateTime[] NextTimed = new DateTime[TimedRows];
+
+        /// <summary>Row <paramref name="row"/> of the timed spells (row 0 is the original setting).</summary>
+        public static (MagicType Skill, int Seconds) TimedRow(int row) => row == 0 ? (Settings.TimedSkill, Settings.TimedSeconds)
+            : Settings.MoreTimed != null && row - 1 < Settings.MoreTimed.Count && Settings.MoreTimed[row - 1] != null ? (Settings.MoreTimed[row - 1].Skill, Settings.MoreTimed[row - 1].Seconds) : (MagicType.None, 10);
+
+        public static void SetTimedRow(int row, MagicType? skill, int? seconds) => Set(s =>
+        {
+            if (row == 0) { if (skill.HasValue) s.TimedSkill = skill.Value; if (seconds.HasValue) s.TimedSeconds = seconds.Value; return; }
+            while (s.MoreTimed.Count < row) s.MoreTimed.Add(new AssistTimed());
+            if (skill.HasValue) s.MoreTimed[row - 1].Skill = skill.Value;
+            if (seconds.HasValue) s.MoreTimed[row - 1].Seconds = seconds.Value;
+        });
         private static MagicType PracticeDoneTold = MagicType.None, PracticeTargetTold = MagicType.None;
 
         /// <summary>P6-11: the highest level a spell reaches by use (books and items give the levels above).</summary>
@@ -509,7 +533,8 @@ namespace Client.Envir
         /// <summary>Waits start over (another character, or the settings changed).</summary>
         private static void ResetWaits()
         {
-            NextSkill = NextTimed = NextSwap = NextToggle = NextPoisonSwap = NextPractice = DateTime.MinValue;
+            NextSkill = NextSwap = NextToggle = NextPoisonSwap = NextPractice = DateTime.MinValue;
+            Array.Fill(NextTimed, DateTime.MinValue);
             SkillWait.Clear();
             PetSeen.Clear();
             PetWait.Clear();
@@ -636,13 +661,15 @@ namespace Client.Envir
                         return;
                     }
 
-            // The timed spell
-            if (Settings.TimedSkill != MagicType.None && Array.IndexOf(TimedChoices, Settings.TimedSkill) >= 0 && CEnvir.Now >= NextTimed)
+            // The timed spells (one cast at a time; a row that cannot be cast now does not hold the others back)
+            for (int row = 0; row < TimedRows; row++)
             {
-                ClientUserMagic magic = Known(Settings.TimedSkill);
-                if (magic == null || !CanCast(Settings.TimedSkill) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) return;
+                var (skill, seconds) = TimedRow(row);
+                if (skill == MagicType.None || Array.IndexOf(TimedChoices, skill) < 0 || CEnvir.Now < NextTimed[row]) continue;
+                ClientUserMagic magic = Known(skill);
+                if (magic == null || !CanCast(skill) || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) continue;
                 GameScene.Game.CastMagic(magic);
-                NextTimed = CEnvir.Now.AddSeconds(Math.Clamp(Settings.TimedSeconds, 1, 3600));
+                NextTimed[row] = CEnvir.Now.AddSeconds(Math.Clamp(seconds, 1, 3600));
                 NextSkill = CEnvir.Now.AddMilliseconds(500);
                 return;
             }
@@ -963,6 +990,10 @@ namespace Client.Envir
                 Settings.BossAlertMonsters ??= new(); Settings.MonsterLooks ??= new();
                 Settings.MagicLockPlayer ??= new(); Settings.MagicLockMonster ??= new(); Settings.MagicItem ??= new();
                 Settings.AlertItems ??= new(); Settings.HideItemNames ??= new();
+                Settings.MoreTimed ??= new();
+                Settings.MoreTimed.RemoveAll(x => x == null);
+                while (Settings.MoreTimed.Count < TimedRows - 1) Settings.MoreTimed.Add(new AssistTimed());
+                if (Settings.MoreTimed.Count > TimedRows - 1) Settings.MoreTimed.RemoveRange(TimedRows - 1, Settings.MoreTimed.Count - (TimedRows - 1));
                 HiddenNamesChanged();
             }
             catch (Exception ex)
@@ -994,7 +1025,7 @@ namespace Client.Envir
         public static void Set(Action<AssistSettings> change)
         {
             change(Settings);
-            NextTimed = NextPractice = DateTime.MinValue; // a shorter interval takes effect at once
+            NextPractice = DateTime.MinValue; Array.Fill(NextTimed, DateTime.MinValue); // a shorter interval takes effect at once
             PushShout();
             Dirty = false;
             Save();

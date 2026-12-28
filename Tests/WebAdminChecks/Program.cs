@@ -3863,8 +3863,41 @@ async Task RunGameChecks(TestServer server)
             await Post($"api/players/{idx}/buffs", new { type = "Resilience", minutes = 10, stats = new Dictionary<string, int> { ["Health"] = 5000, ["MinAC"] = 200, ["MaxAC"] = 200, ["MinMR"] = 200, ["MaxMR"] = 200, ["MinDC"] = 2000, ["MaxDC"] = 2000 } });
             // DC too: a level-1 bot next to a monster at the start hit it for 1-2 a swing and never walked off (failed twice in a row).
             await Post($"api/players/{idx}/revive", new { });
+            // 大补帖 hunt+ 定时随机 / 定时特修: kept with the shortest intervals, off until the server allows them.
+            bot.Drain<S.ZZAutoHunt>();
+            bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 50, RandomSeconds = 5, RepairMinutes = 1 });
+            var timedSet = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+            var badRepairCost = await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AutoHuntRepairCostPercent"] = 50 } });
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AutoHuntRepair"] = true } });
+            var repairOn = await bot.WaitAsync<S.ZZAutoHunt>(h => h.RepairAllowed, TimeSpan.FromSeconds(5));
+            Check(timedSet.RandomSeconds == 30 && timedSet.RepairMinutes == 5 && !timedSet.TimedRandomAllowed && !timedSet.RepairAllowed
+                  && badRepairCost.Status == HttpStatusCode.BadRequest && repairOn.RepairAllowed && repairOn.RepairCostPercent == 200,
+                  $"timed random / field repair: at least 30 s / 5 min ({timedSet.RandomSeconds}/{timedSet.RepairMinutes}), off by default, the price is checked, allowing it tells the player");
+            // A worn item at half durability: starting the hunt repairs it at once and charges gold.
+            // The bot wears nothing yet: give it a basic weapon and let it put it on (as the stats check further down does).
+            foreach (var weapon in (await ReadJson(await Get(http, "api/lookup/items?q=Sword", token))).EnumerateArray().Where(i => i.GetProperty("type").GetString() == "Weapon").Take(6).ToList())
+            {
+                int weaponInfo = weapon.GetProperty("index").GetInt32();
+                if ((await Post($"api/players/{idx}/give", new { item = weaponInfo.ToString(), count = 1 })).Status != HttpStatusCode.OK) continue;
+                await bot.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == weaponInfo), TimeSpan.FromSeconds(5));
+                var inBag = (await ReadJson(await Get(http, $"api/characters/{idx}", token))).GetProperty("inventory").EnumerateArray()
+                    .First(i => i.GetProperty("name").GetString() == weapon.GetProperty("name").GetString());
+                bot.Send(new C.ItemMove { FromGrid = GridType.Inventory, FromSlot = int.Parse(inBag.GetProperty("slot").GetString()!) - 1, ToGrid = GridType.Equipment, ToSlot = (int)EquipmentSlot.Weapon });
+                if ((await bot.WaitAsync<S.ItemMove>(m => m.ToGrid == GridType.Equipment, TimeSpan.FromSeconds(5))).Success) break;
+            }
+            var wornList = (await ReadJson(await Get(http, $"api/characters/{idx}", token))).GetProperty("equipment").EnumerateArray().Select(i => i.GetProperty("index").GetInt32()).ToList();
+            int wornIdx = -1, wornMax = 0;
+            foreach (int index in wornList)
+            {
+                var info = (await ItemCall(HttpMethod.Get, $"api/items/{index}")).Body;
+                int max = info.GetProperty("maxDurability").GetInt32();
+                if (max >= 2 && info.GetProperty("info").GetProperty("durability").GetInt32() > 0) { wornIdx = index; wornMax = max; break; }
+            }
+            await Post($"api/players/{idx}/give", new { item = "Gold", count = 100000 });
+            if (wornIdx >= 0) await ItemCall(HttpMethod.Put, $"api/items/{wornIdx}", new { currentDurability = wornMax / 2 });
+            bot.Drain<S.ItemDurability>(); bot.Drain<S.CurrencyChanged>();
             bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>();
-            bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
+            bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50, RepairMinutes = 5 });
             var on = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
             // The teleport puts the bot on a random cell, which may be in a safe zone: move it until it is not.
             for (int tries = 0; tries < 6 && !on.Active && on.Message.Contains("安全区"); tries++)
@@ -3872,10 +3905,18 @@ async Task RunGameChecks(TestServer server)
                 await Post($"api/players/{idx}/teleport", new { map = left });
                 await Task.Delay(500);
                 bot.Drain<S.ObjectMove>(); bot.Drain<S.ObjectAttack>(); bot.Drain<S.ZZAutoHunt>();
-                bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50 });
+                bot.Send(new C.ZZAutoHuntSet { Active = true, Skill = MagicType.HalfMoon, Range = 0, StopHpPercent = 50, RepairMinutes = 5 });
                 on = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
             }
             Check(on.Active && on.Skill == MagicType.None && on.StopHpPercent == 50, $"auto-hunt starts (a skill that only switches a state is not kept; {on.Message})");
+            S.ItemDurability? repaired = null;
+            try { repaired = await bot.WaitAsync<S.ItemDurability>(d => d.GridType == GridType.Equipment && d.CurrentDurability == wornMax, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+            var afterRepair = wornIdx < 0 ? default : (await ItemCall(HttpMethod.Get, $"api/items/{wornIdx}")).Body;
+            S.CurrencyChanged? paid = null;
+            try { paid = await bot.WaitAsync<S.CurrencyChanged>(null, TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+            Check(wornIdx >= 0 && repaired != null && afterRepair.GetProperty("currentDurability").GetInt32() == wornMax && paid != null,
+                  $"field repair: starting the hunt special-repairs a worn item at half durability and charges gold (item {wornIdx}, {(repaired != null ? "repaired" : "not repaired")}, {(paid != null ? "paid" : "no gold change")})");
+            await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AutoHuntRepair"] = false } });
             S.ObjectAttack? swing = null; S.ObjectMove? step = null;
             try { swing = await bot.WaitAsync<S.ObjectAttack>(a => a.ObjectID == self, TimeSpan.FromSeconds(45)); } catch (TimeoutException) { }
             // A monster may walk up to the bot first; walking shows at the latest when it goes for the next one. With a pack
