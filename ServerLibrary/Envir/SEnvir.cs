@@ -81,7 +81,6 @@ namespace Server.Envir
 
         #region Network
 
-        public static Dictionary<string, DateTime> IPBlocks = new Dictionary<string, DateTime>();
         public static Dictionary<string, int> IPCount = new Dictionary<string, int>();
 
         public static List<SConnection> Connections = new List<SConnection>();
@@ -159,13 +158,14 @@ namespace Server.Envir
 
                 string ipAddress = client.Client.RemoteEndPoint.ToString().Split(':')[0];
 
-                if (!IPBlocks.TryGetValue(ipAddress, out DateTime banDate) || banDate < Now)
+                if (!IpBlocks.IsBlocked(ipAddress) && BotGuard.MayConnect(ipAddress))
                 {
                     SConnection Connection = new SConnection(client);
 
                     if (Connection.Connected)
                         NewConnections?.Enqueue(Connection);
                 }
+                else client.Close();
             }
             catch (SocketException)
             {
@@ -1472,6 +1472,7 @@ namespace Server.Envir
                         IPCount[connection.IPAddress] = ipCount + 1;
 
                         Connections.Add(connection);
+                        BotGuard.MayStay(connection, ipCount + 1); // P9-16
                     }
 
                     long bytesSent = 0;
@@ -3429,6 +3430,7 @@ namespace Server.Envir
 
             if (account == null)
             {
+                BotGuard.FailedLogin(con); // P9-16
                 con.Enqueue(new S.Login { Result = LoginResult.AccountNotExists });
                 return;
             }
@@ -3455,6 +3457,7 @@ namespace Server.Envir
             if (!admin && !AccountPasswordMatch(account, p.Password))
             {
                 Log($"[Wrong Password] IP Address: {con.IPAddress}, Account: {account.EMailAddress}, Security: {p.CheckSum}");
+                BotGuard.FailedLogin(con); // P9-16
                 if (DeviceBlocks.WrongPassword(account, p.CheckSum, account.WrongPasswordCount + 1)) // P2-17 ⑧: the device, not the account
                 {
                     account.WrongPasswordCount++;
@@ -3479,6 +3482,12 @@ namespace Server.Envir
 
             account.WrongPasswordCount = 0;
 
+            // P9-1: maintenance; only game masters (and web admins) get in. After the password, so it tells nothing about accounts.
+            if (Config.MaintenanceMode && !admin && Commands.CommandLevels.Rank(account) == Commands.GMLevel.None)
+            {
+                con.Enqueue(new S.Login { Result = LoginResult.Disabled, Message = string.IsNullOrWhiteSpace(Config.MaintenanceMessage) ? con.Language.ServerMaintenance : Config.MaintenanceMessage });
+                return;
+            }
 
             //LockAccount ??
             if (account.Connection != null)
@@ -3578,7 +3587,8 @@ namespace Server.Envir
                 return;
             }
 
-            var list = IsServerMachineIPAddress(con.IPAddress) ? [] : AccountInfoList.Binding.Where(e => e.CreationIP == con.IPAddress).ToList();
+            int perDay = Config.BotGuardEnabled ? BotGuard.Limit(Config.MaxNewAccountsPerIPPerDay) : 6; // P9-16; 6: upstream
+            var list = BotGuard.IsExempt(con.IPAddress) ? [] : AccountInfoList.Binding.Where(e => e.CreationIP == con.IPAddress).ToList();
             int nowcount = 0;
             int todaycount = 0;
 
@@ -3596,14 +3606,13 @@ namespace Server.Envir
                 if (info.CreationDate.AddDays(1) > Now)
                 {
                     todaycount++;
-                    if (todaycount > 5)
-                        break;
                 }
             }
 
-            if (nowcount > 2 || todaycount > 5)
+            if (nowcount > 2 || perDay > 0 && todaycount >= perDay)
             {
-                IPBlocks[con.IPAddress] = Now.AddDays(7);
+                BotGuard.Note("register", con.IPAddress, p.EMailAddress);
+                IpBlocks.Add(con.IPAddress, DateTime.UtcNow.AddDays(7), "注册账号太多");
 
                 for (int i = Connections.Count - 1; i >= 0; i--)
                     if (Connections[i].IPAddress == con.IPAddress)
@@ -3646,6 +3655,12 @@ namespace Server.Envir
                     con.Enqueue(new S.NewAccount { Result = NewAccountResult.ReferralNotActivated });
                     return;
                 }
+            }
+
+            if (!BotGuard.MayRegister(con, p.CheckSum)) // P9-16
+            {
+                con.Enqueue(new S.NewAccount { Result = NewAccountResult.Disabled });
+                return;
             }
 
             AccountInfo account = AccountInfoList.CreateNewObject();
@@ -4081,6 +4096,12 @@ namespace Server.Envir
                     return;
                 }
 
+            if (!BotGuard.MayCreateCharacter(con)) // P9-16
+            {
+                con.Enqueue(new S.NewCharacter { Result = NewCharacterResult.Disabled });
+                return;
+            }
+
             CharacterInfo cInfo = CharacterInfoList.CreateNewObject();
 
             cInfo.CharacterName = p.CharacterName;
@@ -4153,6 +4174,12 @@ namespace Server.Envir
                 if (duration < Config.RelogDelay)
                 {
                     con.Enqueue(new S.StartGame { Result = StartGameResult.Delayed, Duration = Config.RelogDelay - duration });
+                    return;
+                }
+
+                if (BotGuard.MayPlay(con) is string refused) // P9-16
+                {
+                    con.Enqueue(new S.StartGame { Result = StartGameResult.Disabled, Message = refused });
                     return;
                 }
 

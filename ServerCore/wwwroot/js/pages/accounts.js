@@ -49,6 +49,27 @@
       bar.after(box);
     })();
 
+    // ---- new account (P9-4) ----
+    {
+      const box = el('details', 'panel');
+      box.append(el('summary', null, t('acc.new')), el('p', 'muted', t('acc.newHint')));
+      const form = el('form', 'toolbar');
+      const field = (label, type, max) => { const i = el('input', 'filter'); i.type = type; i.maxLength = max; i.placeholder = label; i.setAttribute('aria-label', label); i.autocomplete = 'off'; form.appendChild(i); return i; };
+      const mail = field(t('acc.email'), 'email', 50), pass = field(t('acc.newPassword'), 'password', 50), name = field(t('acc.newName'), 'text', 20);
+      pass.autocomplete = 'new-password';
+      const create = el('button', 'btn btn-primary', t('acc.newBtn')); create.type = 'submit';
+      const out = el('p', 'action-result');
+      form.appendChild(create); box.append(form, out); bar.after(box);
+      form.addEventListener('submit', async e => {
+        e.preventDefault(); out.classList.remove('error');
+        try {
+          const r = await Api.post('api/accounts', { email: mail.value.trim(), password: pass.value, realName: name.value.trim() });
+          out.textContent = t('acc.newDone', { email: r.email }); mail.value = pass.value = name.value = '';
+          q.value = r.email; bar.requestSubmit();
+        } catch (err) { out.classList.add('error'); out.textContent = Api.errorText(err); }
+      });
+    }
+
     // ---- list ----
     const listPanel = el('section', 'panel');
     const summary = el('p', 'log-info');

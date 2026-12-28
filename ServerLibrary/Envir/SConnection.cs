@@ -206,7 +206,7 @@ namespace Server.Envir
             if (TotalPacketsProcessed == 0 && TotalBytesReceived > 1024)
             {
                 TryDisconnect();
-                SEnvir.IPBlocks[IPAddress] = SEnvir.Now.Add(Config.PacketBanTime);
+                IpBlocks.Add(IPAddress, DateTime.UtcNow.Add(Config.PacketBanTime), "数据包太大");
 
                 for (int i = SEnvir.Connections.Count - 1; i >= 0; i--)
                     if (SEnvir.Connections[i].IPAddress == IPAddress)
@@ -219,7 +219,7 @@ namespace Server.Envir
             if (ReceiveList.Count > Config.MaxPacket)
             {
                 TryDisconnect();
-                SEnvir.IPBlocks[IPAddress] = SEnvir.Now.Add(Config.PacketBanTime);
+                IpBlocks.Add(IPAddress, DateTime.UtcNow.Add(Config.PacketBanTime), "数据包太多");
 
                 for (int i = SEnvir.Connections.Count - 1; i >= 0; i--)
                     if (SEnvir.Connections[i].IPAddress == IPAddress)

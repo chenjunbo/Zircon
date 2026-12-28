@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6741） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 939，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器；可以加 `-- --part A`、`B`、`C`、`D` 只跑一段，四段同时跑约 4 分钟；C 和 D 是官方数据那次的后半和前半，登录等 39 项两段都做，所以加起来比 939 多 39）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 983，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器；可以加 `-- --part A`、`B`、`C`、`D` 只跑一段，四段同时跑约 4 分钟；C 和 D 是官方数据那次的后半和前半，登录等 39 项两段都做，所以加起来比 939 多 39）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 67）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 37）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
@@ -719,11 +719,11 @@
 来源：2026-12-28 早上给用户的「网页管理端还缺什么」清单（当时等用户挑选，没有写进本文），以及 2026-12-28 说要做、只做了一半的 1.45 窗口。用户 2026-12-28 起的循环任务要求「完成没做完的，包括暂定后面几轮才做的」，所以全部做。每项开工前先核对现在的代码是不是已经有了；改变玩法或会拦住玩家的，一律加开关、默认关。
 
 **第一批：开服管理**
-- [ ] **P9-1 维护模式**：开着时只有有 GM 级别的账号能进游戏，其他人登录时看到「服务器正在维护」。
-- [ ] **P9-2 定时关服、重启倒计时**：网页上设几分钟后停止，期间自动发公告，可以取消。
-- [ ] **P9-3 IP 黑名单**：网页上看被自动封的 IP，单个解封、手动封。
-- [ ] **P9-4 网页上新建账号**。
-- [ ] **P9-5 GM 命令不用先选在线角色**（清 IP 黑名单这类和角色无关的命令）。
+- [x] **P9-1 维护模式**：开着时只有有 GM 级别的账号能进游戏，其他人登录时看到「服务器正在维护」。
+- [x] **P9-2 定时关服、重启倒计时**：网页上设几分钟后停止，期间自动发公告，可以取消。
+- [x] **P9-3 IP 黑名单**：网页上看被自动封的 IP，单个解封、手动封。
+- [x] **P9-4 网页上新建账号**。
+- [x] **P9-5 GM 命令不用先选在线角色**（清 IP 黑名单这类和角色无关的命令）。
 
 **第二批：查问题**
 - [ ] **P9-6 查小号和多开**：按同一台设备、同一 IP 把账号分组。
@@ -736,6 +736,12 @@
 - [ ] **P9-11 清理很久以前删除的角色**：按天数，先预览再确认，清理前自动备份。
 - [ ] **P9-12 表格批量操作**：多行一起删、从 Excel 粘贴（服务器接口已有，网页没用到）。
 - [ ] **P9-13 换客户端版本后通知在线玩家**。
+
+**防假人（用户 2026-12-29 提出：防止有人用程序不断注册、登录账号，在游戏里乱搞；排在第一批之后做）**
+- [x] **P9-16 防假人攻击**：限制同一 IP、同一设备的连接、注册、登录、建角色、在线数量；发现异常自动临时封；网页上能看到、能调、能一键收紧。误伤风险大的默认关或给宽松的默认值。
+  做好的：`[BotGuard]` 设置组（设置页可改）：同一 IP 同时连接 50、每分钟连接 120、10 分钟登录失败 30、每天注册 6（再多封 7 天，和原来一样）、每小时建角色 30；同一电脑每天注册 6；全服每分钟注册 30；每人 10 秒最多说 12 句，超过禁言 5 分钟；同一 IP / 同一电脑在线数默认不限。「防攻击模式」把所有上限变成三分之一。GM、服务器本机和白名单 IP 不受限制。「开服维护」页能看连接最多的 IP、最近拦下的，能封 IP、封这个 IP 的全部账号。
+  注意：设备号由客户端自己报，假人程序可以伪造，所以主要靠 IP 上限；玩家经内网穿透进来时都显示为本机，这些 IP 上限不起作用。
+- [ ] **P9-17 真人验证**（P9-16 的后续，防换 IP 的假人）：注册时、可疑账号在游戏里弹出验证题，答不出就拒绝或踢下线。需要新客户端配合，默认关。
 
 **第四批：1.45 界面**
 - [ ] **P9-14 技能窗口换成 1.45 原版样式**（人物、背包已做）。
@@ -785,6 +791,7 @@
 
 | 日期 | 任务 | 做了什么 | 测试结果 |
 |---|---|---|---|
+| 2026-12-29 | 阶段 9 第一批（P9-1 到 P9-5）和防假人（P9-16） | 新页面「开服维护」：维护模式、定时停机 / 重启倒计时、IP 黑名单（手动封的存在 `IpBlocks.json`）、防假人；账号页能新建账号；31 个 GM 命令不用选角色。顺手修：被封 IP 的连接现在马上关闭（以前会堆积）；两台显示器时全屏画面比例可能按副屏计算（Windows 保存的显示设置里名字会对调） | WebAdminChecks 983（A 414、B 6、C 268、D 290、新增 E 44，C 和 D 有 39 项重复）；EncryptionChecks 30；PatchChecks 67；MirDbChecks 12；ClientDataChecks 37；ClientPlatformChecks 123；WindowChecks 117 项中剪贴板 1 项没过：当时电脑锁着屏，解锁后要重跑 |
 | 2026-12-29 | 决定 29：`System.db` 被换掉时自动重新下载 | `SystemDbFile.DataVersion` 直接从文件里读数据版本；`ClientDataReceiver.LocalVersion` 发现它和 `ClientData.version` 不一致、或文件损坏/密钥不对时返回空，客户端就重新要数据（只下载不同的表）。Windows、Mac、Linux 共用同一段代码。独立审查后又修：①下载到一半断线，重连后不再一直停在「正在更新游戏数据」；②`System.db` 是空文件时不再占着文件导致换不掉；③正在写新文件时又收到更新通知，不再去读它。已知限制：两台服务器的数据版本号碰巧一样时（版本只有日期加序号）仍认不出。网页测试加 `--part A/B/C/D`，四段可以同时跑 | T-CDATA 37（+8）；T-WEB 939（414 + 6 + 519）；T-PLAT 123；T-WIN 117；T-PATCH 67；T-ENC 30；T-MIRDB 12；解决方案 0 错误。真实客户端换库待实测 |
 | 2026-12-22 | P0-1、P0-2 | 新建 `headless-web-admin` 分支；盘点上游和分支的差异，写出本路线图 | T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
 | 2026-12-22 | P1-1 | 新增 `MainThreadDispatcher` 并接入 `SEnvir.EnvirLoop`（改动 3 行）；新增 `Tests/DispatcherChecks` | T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；**T-SRV 未执行**：缺测试数据（P0-3） |

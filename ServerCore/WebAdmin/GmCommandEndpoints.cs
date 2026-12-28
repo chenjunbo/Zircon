@@ -56,6 +56,7 @@ namespace Server.WebAdmin
                     allowed = c.Level <= mine,
                     parameters = c.Parameters,
                     aliases = c.Aliases,
+                    alone = c.NoCharacter,
                 }).ToList(),
                 online = SEnvir.Players.Where(p => p?.Character != null).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(p => new { index = p.Character.Index, name = p.Name, level = p.Level, map = p.CurrentMap?.Info?.Description }).ToList(), // built here, on the game thread
@@ -70,7 +71,14 @@ namespace Server.WebAdmin
             if (line.Length == 0) return GameThread.Invalid("Type a command.");
             if (line.Length > 500) return GameThread.Invalid("The command is too long.");
             string who = body?.Character?.Trim() ?? "";
-            if (who.Length == 0) return GameThread.Invalid("Choose an online character to run the command as.");
+            if (who.Length == 0)
+            {
+                if (!WebCommands.RunsAlone(line)) return GameThread.Invalid("Choose an online character to run the command as.");
+                GMLevel own = LevelOf(context);
+                List<string> replies = WebCommands.RunAlone(line, own);
+                SEnvir.Log($"[Web Admin] Command @{GameThread.OneLine(line)} without a character ({CommandLevels.Name(own)}); by {GameThread.Who(context)}");
+                return Results.Ok(new { character = (string)null, command = "@" + line, messages = replies });
+            }
 
             PlayerObject player = int.TryParse(who, out int index)
                 ? SEnvir.Players.FirstOrDefault(p => p?.Character?.Index == index)

@@ -6,6 +6,10 @@ namespace Server.Envir.Translations
     public class EnglishMessages : StringMessages
     {
         public override string BannedWrongPassword { get; set; } = "Too many wrong password login attempts.";
+        public override string ServerMaintenance { get; set; } = "The server is under maintenance. Please come back later.";
+        public override string TooManyOnlineIP { get; set; } = "At most {0} characters may be online from your network (IP address).";
+        public override string TooManyOnlineDevice { get; set; } = "At most {0} characters may be online from one computer.";
+        public override string ChatFloodMuted { get; set; } = "You are talking too fast and are muted for {0} minutes.";
 
         public override string PaymentComplete { get; set; } = "Your payment for {0} Game Gold was successful.";
         public override string PaymentFailed { get; set; } = "You have been deduceted {0} Game Gold.";

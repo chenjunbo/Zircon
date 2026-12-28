@@ -12,6 +12,10 @@ namespace Server.Envir
 
         [ConfigSection("Account")]
         public abstract string BannedWrongPassword { get; set; }
+        public abstract string ServerMaintenance { get; set; }
+        public abstract string TooManyOnlineIP { get; set; }
+        public abstract string TooManyOnlineDevice { get; set; }
+        public abstract string ChatFloodMuted { get; set; }
 
         [ConfigSection("Payment")]
         public abstract string PaymentComplete { get; set; }

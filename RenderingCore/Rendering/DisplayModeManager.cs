@@ -10,7 +10,6 @@ namespace Shared.Rendering
     internal sealed class DisplayModeManager
     {
         private const int EnumCurrentSettings = -1;
-        private const int EnumRegistrySettings = -2;
         private const int CdsFullscreen = 0x00000004;
         private const int DispChangeSuccessful = 0;
         private const int DmPelsWidth = 0x00080000;
@@ -49,10 +48,12 @@ namespace Shared.Rendering
 
             mode.dmFields = DmPelsWidth | DmPelsHeight;
 
+            Size desktop = GetDesktopSize(screen);
             int result = ChangeDisplaySettingsEx(deviceName, ref mode, IntPtr.Zero, CdsFullscreen, IntPtr.Zero);
             if (result != DispChangeSuccessful)
                 return false;
 
+            DesktopBefore[deviceName] = desktop;
             _changed = true;
             _deviceName = deviceName;
             _size = size;
@@ -67,6 +68,7 @@ namespace Shared.Rendering
 
             ChangeDisplaySettingsEx(_deviceName, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
             _changed = false;
+            DesktopBefore.TryRemove(_deviceName, out _);
             _deviceName = null;
             _size = Size.Empty;
             return true;
@@ -92,7 +94,12 @@ namespace Shared.Rendering
             return new Rectangle(mode.dmPositionX, mode.dmPositionY, (int)mode.dmPelsWidth, (int)mode.dmPelsHeight);
         }
 
-        /// <summary>The display's desktop mode as saved by the system: a full-screen mode change does not alter it.</summary>
+        /// <summary>The desktop size of each display this game has put in another mode.</summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Size> DesktopBefore = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The display's desktop mode, also while this game has it in a full-screen mode. Not the mode Windows has saved
+        /// under the display's name: with two monitors the saved ones can be swapped (a portrait second monitor's size was
+        /// then taken for the main one's).</summary>
         public static Size GetDesktopSize(DisplayScreen screen)
         {
             if (screen == null)
@@ -104,9 +111,8 @@ namespace Shared.Rendering
                 return desktop.IsEmpty ? screen.Bounds.Size : desktop;
             }
 
-            DevMode mode = CreateDevMode();
-            if (!string.IsNullOrWhiteSpace(screen.DeviceName) && EnumDisplaySettings(screen.DeviceName, EnumRegistrySettings, ref mode) && mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0)
-                return new Size((int)mode.dmPelsWidth, (int)mode.dmPelsHeight);
+            if (!string.IsNullOrWhiteSpace(screen.DeviceName) && DesktopBefore.TryGetValue(screen.DeviceName, out Size before))
+                return before;
 
             return GetBounds(screen).Size;
         }

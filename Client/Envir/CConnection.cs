@@ -523,7 +523,7 @@ namespace Client.Envir
             switch (p.Result)
             {
                 case LoginResult.Disabled:
-                    DXMessageBox.Show(CEnvir.Language.GameUiLoginDisabled, CEnvir.Language.GameUiLogInCaption);
+                    DXMessageBox.Show(string.IsNullOrEmpty(p.Message) ? CEnvir.Language.GameUiLoginDisabled : p.Message, CEnvir.Language.GameUiLogInCaption); // the message: maintenance (P9-1)
                     break;
                 case LoginResult.BadEMail:
                     login.LoginBox.EMailTextBox.SetFocus();
@@ -749,7 +749,7 @@ namespace Client.Envir
                 switch (p.Result)
                 {
                     case StartGameResult.Disabled:
-                        DXMessageBox.Show(CEnvir.Language.GameUiStartGameDisabled, CEnvir.Language.GameUiStartGameCaption);
+                        DXMessageBox.Show(string.IsNullOrEmpty(p.Message) ? CEnvir.Language.GameUiStartGameDisabled : p.Message, CEnvir.Language.GameUiStartGameCaption);
                         break;
                     case StartGameResult.Deleted:
                         DXMessageBox.Show(CEnvir.Language.GameUiStartGameDeletedCharacter, CEnvir.Language.GameUiStartGameCaption);

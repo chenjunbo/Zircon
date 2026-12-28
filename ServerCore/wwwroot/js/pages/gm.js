@@ -58,7 +58,7 @@
         a.addEventListener('click', () => { cmd.value = '@' + c.name + ' '; cmd.focus(); });
         name.appendChild(a);
         tr.append(name, el('td', null, c.aliases.map(x => '@' + x).join('  ')), el('td', null, t('gm.kind.' + c.kind)),
-          el('td', null, c.kind === 'admin' ? levelName(c.level) + (c.allowed ? '' : ' ' + t('gm.notAllowed')) : t('gm.anyone')),
+          el('td', null, c.kind === 'admin' ? levelName(c.level) + (c.allowed ? '' : ' ' + t('gm.notAllowed')) + (c.alone ? ' ' + t('gm.alone') : '') : t('gm.anyone')),
           el('td', null, c.parameters ? String(c.parameters - 1) : '0'));
         tbody.appendChild(tr);
       }
@@ -71,10 +71,11 @@
         level.textContent = t('gm.yourLevel', { level: levelName(r.level), n: r.online.length });
         const keep = who.value;
         who.textContent = '';
-        if (!r.online.length) { const o = el('option', null, t('gm.noneOnline')); o.value = ''; who.appendChild(o); }
+        { const o = el('option', null, t('gm.noCharacter')); o.value = ''; who.appendChild(o); } // P9-5
         for (const p of r.online) {
           const o = el('option', null, `${p.name} (Lv ${p.level}${p.map ? ', ' + Names.map(p.map) : ''})`); o.value = String(p.index); who.appendChild(o);
         }
+        who.value = r.online.length ? String(r.online[0].index) : '';
         if (keep && [...who.options].some(o => o.value === keep)) who.value = keep;
         datalist.textContent = '';
         for (const c of commands) for (const n of [c.name].concat(c.aliases)) { const o = el('option'); o.value = '@' + n + ' '; datalist.appendChild(o); }

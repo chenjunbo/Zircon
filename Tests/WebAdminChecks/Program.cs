@@ -56,7 +56,7 @@ void Check(bool condition, string name)
     Console.WriteLine($"  FAIL {name}");
 }
 
-// "--part A" (or B, C, D) runs one part only: each process starts its own server, so all four can run side by side.
+// "--part A" (or B to E) runs one part only: each process starts its own server, so all five can run side by side.
 // A and B are the first two server runs; the third (official data, game bot) is D (up to the castles and map monsters,
 // with the map view and patch checks) and C (from giving items on), which both sign the bot in first. Without the option everything runs.
 string onlyPart = "";
@@ -64,7 +64,7 @@ if (args.Length >= 2 && args[0] == "--part")
 {
     onlyPart = args[1].ToUpperInvariant();
     args = args[2..];
-    if (onlyPart is not ("A" or "B" or "C" or "D")) { Console.Error.WriteLine("--part takes A, B, C or D."); return 2; }
+    if (onlyPart is not ("A" or "B" or "C" or "D" or "E")) { Console.Error.WriteLine("--part takes A, B, C, D or E."); return 2; }
 }
 bool Part(string name) => onlyPart == "" || onlyPart == name;
 
@@ -516,7 +516,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             .SelectMany(sec => sec.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("name").GetString() == name);
         int sectionCount = cfg.GetProperty("sections").GetArrayLength();
         int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
-        Check(sectionCount == 17 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        Check(sectionCount == 18 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
         {
             // The settings page shows each section and field by its Chinese name (ClientData and Patch once showed in English).
             string i18nJs = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "i18n.js"));
@@ -1869,6 +1869,209 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, "", "WebAdm
 }
 
 } // Part B
+
+// ---------- Run E: stage 9, running the server (maintenance, countdown, IP blocks, new accounts, commands without a character) ----------
+if (Part("E"))
+{
+    Console.WriteLine("Run E: maintenance, countdown, IP blocks, new accounts");
+    int failuresBeforeE = failures;
+    var gmAccount = new TestAccount("gm9@test.local", "Gm9Pass12", Admin: true);
+    var plain = new TestAccount("plain9@test.local", "Plain9Pass", Admin: false, Characters: new[] { new TestCharacter("Niner", MirClass.Warrior, 10) });
+    await using var server = await TestServer.StartAsync(serverCoreDir, $"CheckVersion=False\r\nMasterPassword={MasterPassword}\r\n", "", gmAccount, plain);
+    try
+    {
+        Check(server.Started, "server starts (run E)");
+        GameBot.LoadClientDatabase(Path.Combine(server.Folder, "Database", "System.db")); // the login answer names items and currencies
+        if (!server.Started) throw new TimeoutException("server did not start");
+        var http = server.Http;
+        string token = (await Master(http, MasterPassword)).Token!;
+        async Task<(HttpStatusCode Status, JsonElement Body)> Call(HttpMethod method, string path, object? body = null)
+        {
+            var request = new HttpRequestMessage(method, path);
+            if (body != null) request.Content = JsonContent.Create(body);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var res = await http.SendAsync(request);
+            return (res.StatusCode, await ReadJson(res));
+        }
+        async Task<S.Login> LogIn(string email, string password)
+        {
+            for (int i = 0; ; i++) // the connection before this one may still be leaving
+            {
+                await using var b = await GameBot.ConnectAsync(server.GamePort);
+                var answer = await b.LoginAsync(email, password);
+                if (answer.Result != LoginResult.AlreadyLoggedIn || i >= 20) return answer;
+                await Task.Delay(200);
+            }
+        }
+        async Task<string> World() => (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString()!;
+
+        foreach (var (method, path) in new[] { (HttpMethod.Get, "api/maintenance"), (HttpMethod.Get, "api/server/countdown"), (HttpMethod.Get, "api/ip-blocks"), (HttpMethod.Post, "api/accounts") })
+            Check((await http.SendAsync(new HttpRequestMessage(method, path) { Content = method == HttpMethod.Post ? JsonContent.Create(new { }) : null })).StatusCode == HttpStatusCode.Unauthorized, $"{method} {path} needs sign-in");
+
+        // P9-1 maintenance
+        Check(!(await Call(HttpMethod.Get, "api/maintenance")).Body.GetProperty("on").GetBoolean() && (await LogIn(plain.Email, plain.Password)).Result == LoginResult.Success, "maintenance is off by default and players log in");
+        await using (var stays = await GameBot.ConnectAsync(server.GamePort))
+        await using (var gmStays = await GameBot.ConnectAsync(server.GamePort))
+        {
+            await Task.Delay(4000); // the connection before this one is gone after 2 s
+            var in1 = (await stays.LoginAsync(plain.Email, plain.Password)).Result; var in2 = (await gmStays.LoginAsync(gmAccount.Email, gmAccount.Password)).Result;
+            var on = await Call(HttpMethod.Put, "api/maintenance", new { on = true, kick = true });
+            Check(on.Status == HttpStatusCode.OK && on.Body.GetProperty("kicked").GetInt32() == 1 && await stays.WaitClosedAsync(TimeSpan.FromSeconds(10)) && !await gmStays.WaitClosedAsync(TimeSpan.FromSeconds(1)),
+                $"turning maintenance on disconnects players but not GMs ({in1}, {in2}, {on.Body})");
+        }
+        var refused = await LogIn(plain.Email, plain.Password);
+        Check(refused.Result == LoginResult.Disabled && !string.IsNullOrEmpty(refused.Message), $"a player is refused with the standard text ({refused.Message})");
+        Check((await LogIn(plain.Email, "WrongPass1")).Result == LoginResult.WrongPassword, "a wrong password is still just a wrong password");
+        var gmIn = (await LogIn(gmAccount.Email, gmAccount.Password)).Result;
+        Check(gmIn == LoginResult.Success, $"an account with GM rights logs in during maintenance ({gmIn})");
+        await Call(HttpMethod.Put, "api/maintenance", new { message = "八点\n开服" });
+        Check((await LogIn(plain.Email, plain.Password)).Message == "八点 开服", "the admin's own text is shown, on one line");
+        Check(File.ReadAllText(Path.Combine(server.Folder, "Server.ini")).Contains("MaintenanceMode=True"), "maintenance is written to Server.ini, so it survives a restart");
+        Check((await Call(HttpMethod.Put, "api/maintenance", new { message = new string('x', 201) })).Status == HttpStatusCode.BadRequest, "a text that is too long is refused");
+        await Call(HttpMethod.Put, "api/maintenance", new { on = false, message = "" });
+        Check((await LogIn(plain.Email, plain.Password)).Result == LoginResult.Success, "players log in again after maintenance");
+
+        // P9-4 new accounts
+        await Call(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowNewAccount"] = false } });
+        var made = await Call(HttpMethod.Post, "api/accounts", new { email = "made9@test.local", password = "Made9Pass" });
+        Check(made.Status == HttpStatusCode.OK && (await LogIn("made9@test.local", "Made9Pass")).Result == LoginResult.Success, "an account made on the web logs in at once, even with registration closed");
+        Check((await Call(HttpMethod.Post, "api/accounts", new { email = "MADE9@test.local", password = "Made9Pass" })).Status == HttpStatusCode.Conflict
+              && (await Call(HttpMethod.Post, "api/accounts", new { email = "nonsense", password = "Made9Pass" })).Status == HttpStatusCode.BadRequest
+              && (await Call(HttpMethod.Post, "api/accounts", new { email = "made10@test.local", password = "x" })).Status == HttpStatusCode.BadRequest,
+              "the same address (in any case) is 409; a bad address or password is 400");
+        var madeInfo = (await Call(HttpMethod.Get, $"api/accounts/{made.Body.GetProperty("index").GetInt32()}")).Body;
+        Check(!madeInfo.ToString().Contains("Made9Pass") && (await LogIn("made9@test.local", "Made9Pass")).Characters is null or { Count: 0 }, "the new account has no characters and its password is not shown");
+
+        // P9-5 commands without a character
+        async Task<(HttpStatusCode Status, string Said)> Gm(string line)
+        {
+            var r = await Call(HttpMethod.Post, "api/gm/run", new { character = "", command = line });
+            return (r.Status, r.Status == HttpStatusCode.OK ? string.Join("|", r.Body.GetProperty("messages").EnumerateArray().Select(m => m.GetString())) : r.Body.ToString());
+        }
+        var list = (await Call(HttpMethod.Get, "api/gm/commands")).Body.GetProperty("commands").EnumerateArray().ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("alone").GetBoolean());
+        Check(list["CLEARIPBLOCKS"] && list["BAN"] && !list["MAKE"] && !list["MOVE"], $"the command list says which need no character ({list.Count(c => c.Value)} of {list.Count})");
+        var info = await Gm("@角色信息 Niner"); var stats = await Gm("在线统计"); var none = await Gm("@BAN NoSuchOne"); var commands = await Gm("@命令列表");
+        Check(info.Said.Contains("Niner") && info.Said.Contains(plain.Email) && stats.Said.Contains("在线角色") && none.Said.Contains("NoSuchOne") && commands.Said.Contains("BAN"),
+            $"commands run with nobody online and reply ({info.Said} | {stats.Said} | {none.Said})");
+        var crashed = new List<string>();
+        foreach (var (name, _) in list.Where(c => c.Value && c.Key is not ("GCOLLECT" or "仅限管理员登录")))
+            foreach (string args2 in new[] { "", " Niner", " Niner 1 1" })
+                if ((await Gm("@" + name + args2)).Said.Contains("FatalCommandError")) crashed.Add(name + args2);
+        Check(crashed.Where(c => c.Contains(' ')).All(c => c.Split(' ').Length < 4) , $"with all their parameters none of them needs the missing character{(crashed.Count > 0 ? " (without parameters: " + string.Join(", ", crashed) + ")" : "")}");
+        await Call(HttpMethod.Post, "api/accounts/" + (await Call(HttpMethod.Get, "api/accounts?q=" + plain.Email)).Body.GetProperty("items")[0].GetProperty("index").GetInt32() + "/unban", new { });
+        var needs = await Gm("@make x");
+        Check(needs.Status == HttpStatusCode.BadRequest && await World() == "running", "a command that needs a character is refused without one");
+
+        // P9-3 blocked addresses
+        await using (var here = await GameBot.ConnectAsync(server.GamePort))
+        {
+            var block = await Call(HttpMethod.Post, "api/ip-blocks", new { ip = " 127.0.0.1 ", hours = 1, reason = "test" });
+            Check(block.Status == HttpStatusCode.OK && block.Body.GetProperty("kicked").GetInt32() >= 1 && await here.WaitClosedAsync(TimeSpan.FromSeconds(10)), "blocking an address closes its connections");
+        }
+        async Task<bool> CanConnect()
+        {
+            try { await using var b = await GameBot.ConnectAsync(server.GamePort).WaitAsync(TimeSpan.FromSeconds(4)); await b.LoginAsync(plain.Email, plain.Password).WaitAsync(TimeSpan.FromSeconds(4)); return true; } // any answer will do
+            catch { return false; }
+        }
+        Check(!await CanConnect(), "a blocked address cannot connect");
+        string saved = File.ReadAllText(Path.Combine(server.Folder, "IpBlocks.json"));
+        var blocks = (await Call(HttpMethod.Get, "api/ip-blocks")).Body.GetProperty("items");
+        Check(blocks.GetArrayLength() == 1 && blocks[0].GetProperty("manual").GetBoolean() && blocks[0].GetProperty("reason").GetString() == "test" && saved.Contains("127.0.0.1"), "the block is listed with its reason and kept in IpBlocks.json");
+        Check((await Call(HttpMethod.Post, "api/ip-blocks/remove", new { ip = "127.0.0.1" })).Status == HttpStatusCode.NoContent && await CanConnect() && !File.ReadAllText(Path.Combine(server.Folder, "IpBlocks.json")).Contains("127.0.0.1"), "lifting the block lets it connect again");
+        bool badIps = true;
+        foreach (string bad in new[] { "", "300.1.1.1", "abc", "::1", "127", "1.2.3" }) badIps &= (await Call(HttpMethod.Post, "api/ip-blocks", new { ip = bad })).Status == HttpStatusCode.BadRequest;
+        Check(badIps && (await Call(HttpMethod.Post, "api/ip-blocks/remove", new { ip = "9.9.9.9" })).Status == HttpStatusCode.NotFound, "what is no IPv4 address is refused; lifting an unknown one is 404");
+
+        // P9-16 bot guard (the test's own address is only limited once BotGuardExemptLocal is off)
+        async Task Set(params (string Name, object Value)[] values)
+        {
+            var r = await Call(HttpMethod.Put, "api/config", new { values = values.ToDictionary(v => v.Name, v => v.Value) });
+            if (r.Status != HttpStatusCode.OK) throw new InvalidOperationException("settings refused: " + r.Body);
+        }
+        async Task<Dictionary<string, int>> Refused() => (await Call(HttpMethod.Get, "api/bot-guard")).Body.GetProperty("events").EnumerateArray()
+            .GroupBy(e => e.GetProperty("kind").GetString()!).ToDictionary(g => g.Key, g => g.Sum(e => e.GetProperty("count").GetInt32()));
+        async Task Lift() { await Call(HttpMethod.Post, "api/ip-blocks/remove", new { ip = "127.0.0.1" }); await Task.Delay(300); }
+        Check((await http.GetAsync("api/bot-guard")).StatusCode == HttpStatusCode.Unauthorized && (await Refused()).Count == 0, "the bot guard needs sign-in; nothing was refused so far, though this address connected and failed a lot (local: exempt)");
+        await Set(("AllowNewAccount", true), ("BotGuardExemptLocal", false), ("MaxConnectsPerMinutePerIP", 0), ("MaxFailedLoginsPerIP", 3), ("MaxNewAccountsPerIPPerDay", 0), ("MaxNewAccountsPerDevicePerDay", 2), ("MaxNewAccountsPerMinute", 4), ("MaxConnectionsPerIP", 0));
+        var wrong = new List<LoginResult>();
+        for (int i = 0; i < 3; i++) wrong.Add((await LogIn($"nobody{i}@test.local", "Nobody123")).Result);
+        bool stillIn = await CanConnect();
+        try { await LogIn("nobody9@test.local", "Nobody123"); } catch { }
+        Check(wrong.All(w => w == LoginResult.AccountNotExists) && stillIn && !await CanConnect() && (await Refused()).ContainsKey("login"), "after too many failed logins the address is refused for a while");
+        await Lift();
+        async Task<NewAccountResult> Register(string email, string device)
+        {
+            await using var b = await GameBot.ConnectAsync(server.GamePort);
+            b.Send(new Library.Network.ClientPackets.NewAccount { EMailAddress = email, Password = "Robot1234", BirthDate = new DateTime(2000, 1, 1), RealName = "", Referral = "", CheckSum = device });
+            return (await b.WaitAsync<S.NewAccount>()).Result;
+        }
+        var regs = new List<NewAccountResult>();
+        foreach (var (mail, device) in new[] { ("r1", "pc1"), ("r2", "pc1"), ("r3", "pc1"), ("r4", "pc2"), ("r5", "pc3"), ("r6", "pc4") }) { regs.Add(await Register(mail + "@test.local", device)); await Task.Delay(600); }
+        Check(regs.SequenceEqual(new[] { NewAccountResult.Success, NewAccountResult.Success, NewAccountResult.Disabled, NewAccountResult.Success, NewAccountResult.Success, NewAccountResult.Disabled }),
+            $"registering stops per computer (3rd) and for everybody per minute (5th): {string.Join(", ", regs)}");
+        await Set(("MaxNewAccountsPerMinute", 0), ("MaxNewAccountsPerIPPerDay", 4), ("MaxFailedLoginsPerIP", 0));
+        try { await Register("r7@test.local", "pc7").WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
+        Check((await Refused()).ContainsKey("register") && !await CanConnect(), "one address registering too many accounts in a day is blocked");
+        await Lift();
+        await Set(("MaxNewCharactersPerIPPerHour", 1));
+        await using (var maker = await GameBot.ConnectAsync(server.GamePort))
+        {
+            await maker.LoginAsync("r4@test.local", "Robot1234");
+            var c1 = await maker.CreateCharacterAsync("Botone", MirClass.Warrior); var c2 = await maker.CreateCharacterAsync("Bottwo", MirClass.Warrior);
+            Check(c1.Result == NewCharacterResult.Success && c2.Result == NewCharacterResult.Disabled, $"new characters per address are limited ({c1.Result}, {c2.Result})");
+        }
+        await Set(("MaxConnectionsPerIP", 6));
+        var strict = await Call(HttpMethod.Put, "api/bot-guard", new { strict = true });
+        await Task.Delay(4000);
+        var crowd = new List<GameBot>();
+        try
+        {
+            for (int i = 0; i < 4; i++) { try { crowd.Add(await GameBot.ConnectAsync(server.GamePort)); } catch { } }
+            await Task.Delay(4000); // a refused connection is closed after 2 s
+            Check(strict.Body.GetProperty("strict").GetBoolean() && crowd.Count(b => !b.Closed) == 2 && (await Refused()).ContainsKey("connections"), $"strict mode cuts the limits to a third: 2 of 6 connections stay ({crowd.Count(b => !b.Closed)})");
+        }
+        finally { foreach (var b in crowd) await b.DisposeAsync(); }
+        await Call(HttpMethod.Put, "api/bot-guard", new { strict = false });
+        await Set(("MaxConnectionsPerIP", 0), ("MaxConnectsPerMinutePerIP", 5));
+        int through = 0;
+        for (int i = 0; i < 8; i++) if (await CanConnect()) through++;
+        Check(through is > 0 and <= 5 && (await Refused()).ContainsKey("connect"), $"connecting too often blocks the address ({through} of 8 got through)");
+        await Set(("BotGuardExemptIPs", "10.0.0.1, 127.0.0.1")); await Lift();
+        bool exempt = true;
+        for (int i = 0; i < 8; i++) exempt &= await CanConnect();
+        Check(exempt, "an address on the exempt list is not limited");
+        var banned9 = await Call(HttpMethod.Post, "api/bot-guard/ban-accounts", new { ip = "127.0.0.1", days = 3 });
+        Check(banned9.Body.GetProperty("banned").GetInt32() >= 5 && (await LogIn("r1@test.local", "Robot1234")).Result == LoginResult.Banned && (await LogIn(gmAccount.Email, gmAccount.Password)).Result == LoginResult.Success
+              && (await Call(HttpMethod.Post, "api/bot-guard/ban-accounts", new { ip = "x", days = 3 })).Status == HttpStatusCode.BadRequest, $"all accounts of an address can be banned at once, GMs excepted ({banned9.Body})");
+        await Call(HttpMethod.Post, "api/accounts/" + (await Call(HttpMethod.Get, "api/accounts?q=" + plain.Email)).Body.GetProperty("items")[0].GetProperty("index").GetInt32() + "/unban", new { });
+        await Call(HttpMethod.Post, "api/accounts/" + made.Body.GetProperty("index").GetInt32() + "/unban", new { });
+        await Set(("BotGuardExemptIPs", ""), ("BotGuardExemptLocal", true));
+
+        // P9-2 countdown
+        Check(Server.Envir.CountdownMarks.Due(600, 700) == 600 && Server.Envir.CountdownMarks.Due(599, 600) == 0 && Server.Envir.CountdownMarks.Due(301, 600) == 0
+              && Server.Envir.CountdownMarks.Due(300, 600) == 300 && Server.Envir.CountdownMarks.Due(9, 30) == 10 && Server.Envir.CountdownMarks.Due(1, 2) == 1, "announcements fall on the round times, each once");
+        Check((await Call(HttpMethod.Post, "api/server/countdown", new { seconds = 2 })).Status == HttpStatusCode.BadRequest && (await Call(HttpMethod.Delete, "api/server/countdown")).Status == HttpStatusCode.Conflict, "a countdown that is too short is 400; calling off none is 409");
+        var begun = await Call(HttpMethod.Post, "api/server/countdown", new { seconds = 600, restart = true, reason = "更新" });
+        Check(begun.Status == HttpStatusCode.OK && begun.Body.GetProperty("secondsLeft").GetInt32() is > 590 and <= 600 && (await Call(HttpMethod.Post, "api/server/countdown", new { seconds = 60 })).Status == HttpStatusCode.Conflict, "a countdown runs; a second one is 409");
+        Check((await Call(HttpMethod.Delete, "api/server/countdown")).Status == HttpStatusCode.NoContent && !(await Call(HttpMethod.Get, "api/server/countdown")).Body.GetProperty("active").GetBoolean(), "a countdown can be called off");
+        await Call(HttpMethod.Post, "api/server/countdown", new { seconds = 5, restart = true });
+        bool stopped = await WaitUntil(async () => await World() != "running", TimeSpan.FromSeconds(15));
+        bool back = await WaitUntil(async () => await World() == "running", TimeSpan.FromSeconds(60));
+        Check(stopped && back && (await LogIn(plain.Email, plain.Password)).Result == LoginResult.Success && !(await Call(HttpMethod.Get, "api/server/countdown")).Body.GetProperty("active").GetBoolean(), "restart: the world stops, starts again by itself and players log in");
+        Check((await LogIn("made9@test.local", "Made9Pass")).Result == LoginResult.Success, "the account made on the web was saved");
+        await Call(HttpMethod.Post, "api/server/countdown", new { seconds = 5 });
+        Check(await WaitUntil(async () => await World() == "stopped", TimeSpan.FromSeconds(30)), "stop: the world stops when the time is up");
+        await Task.Delay(2000);
+        Check(await World() == "stopped" && (await Call(HttpMethod.Post, "api/server/countdown", new { seconds = 60 })).Status == HttpStatusCode.ServiceUnavailable, "and stays stopped; no countdown without a running world");
+    }
+    catch (Exception ex)
+    {
+        failures++;
+        Console.WriteLine($"  FAIL unexpected: {ex}");
+    }
+    Check(await server.ExitAsync() && server.ExitCode == 0, "run E server exits cleanly");
+    if (failures > failuresBeforeE) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
+}
 
 // ---------- Run C: real game data + a protocol-level bot, for actions on online players ----------
 // Needs the official System.db and the client's Map folder (see docs/ROADMAP_zh.md, P0-3). Skipped when absent;

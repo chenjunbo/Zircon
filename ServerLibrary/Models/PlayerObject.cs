@@ -1608,6 +1608,7 @@ namespace Server.Models
         public void Chat(string text, List<int> linkedItemIndexes = null)
         {
             if (string.IsNullOrEmpty(text)) return;
+            if (!text.StartsWith("@") && !BotGuard.MayChat(Connection, Character.Account)) return; // P9-16
             SEnvir.LogChat($"{Name}: {(text.StartsWith("@") ? Envir.Commands.Command.Admin.ChangePassword.Redact(text) : text)}");
 
             //Item Links

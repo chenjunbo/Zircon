@@ -14,6 +14,7 @@
     { group: 'nav.operations', pages: [
       { id: 'players', label: 'nav.players' },
       { id: 'gm', label: 'nav.gm' },
+      { id: 'operations', label: 'nav.operationsPage' },
       { id: 'accounts', label: 'nav.accounts' },
       { id: 'characters', label: 'nav.characters' },
       { id: 'guilds', label: 'nav.guilds' },

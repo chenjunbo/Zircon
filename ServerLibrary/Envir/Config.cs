@@ -55,6 +55,10 @@ namespace Server.Envir
 
         [ConfigSection("Control")]
         public static bool AllowLogin { get; set; } = true;
+        /// <summary>P9-1: only accounts with a game master level (or web admins) can log in; players see MaintenanceMessage.</summary>
+        public static bool MaintenanceMode { get; set; } = false;
+        /// <summary>What players are told during maintenance. Empty: the standard text in the player's language.</summary>
+        public static string MaintenanceMessage { get; set; } = "";
         /// <summary>Upstream's guard: logging in to an account that is online from another IP and another device kicks the
         /// player, sets a random password and mails it. Off: the second login only ends the first session (log in again to
         /// play), so a player on two computers (Windows and Mac) is not locked out, and a server that sends no mail never
@@ -91,6 +95,32 @@ namespace Server.Envir
         public static bool AllowWizard { get; set; } = true;
         public static bool AllowTaoist { get; set; } = true;
         public static bool AllowAssassin { get; set; } = true;
+
+        /// <summary>P9-16: limits against programs that connect, register, log in, make characters or chat in masses (see BotGuard). 0 = no limit.</summary>
+        [ConfigSection("BotGuard")]
+        public static bool BotGuardEnabled { get; set; } = true;
+        /// <summary>During an attack: every limit below counts as a third.</summary>
+        public static bool BotGuardStrict { get; set; } = false;
+        /// <summary>This computer's own addresses are never limited. Keep it on when players come through a tunnel that makes them all look local.</summary>
+        public static bool BotGuardExemptLocal { get; set; } = true;
+        /// <summary>Addresses that are never limited (a net cafe, a proxy), separated by spaces or commas.</summary>
+        public static string BotGuardExemptIPs { get; set; } = "";
+        /// <summary>How long an address that connects or fails to log in too often is refused.</summary>
+        public static int BotGuardBlockMinutes { get; set; } = 30;
+        public static int MaxConnectionsPerIP { get; set; } = 50;
+        public static int MaxConnectsPerMinutePerIP { get; set; } = 120;
+        /// <summary>Wrong passwords and unknown accounts within 10 minutes.</summary>
+        public static int MaxFailedLoginsPerIP { get; set; } = 30;
+        /// <summary>One more than this many accounts in a day blocks the address for 7 days (upstream: 6, fixed).</summary>
+        public static int MaxNewAccountsPerIPPerDay { get; set; } = 6;
+        public static int MaxNewAccountsPerDevicePerDay { get; set; } = 6;
+        /// <summary>By everybody together, for attacks from many addresses.</summary>
+        public static int MaxNewAccountsPerMinute { get; set; } = 30;
+        public static int MaxNewCharactersPerIPPerHour { get; set; } = 30;
+        public static int MaxOnlinePerIP { get; set; } = 0;
+        public static int MaxOnlinePerDevice { get; set; } = 0;
+        public static int MaxChatPer10Seconds { get; set; } = 12;
+        public static int ChatFloodMuteMinutes { get; set; } = 5;
 
         [ConfigSection("Mail")]
         public static string MailServer { get; set; } = @"smtp.gmail.com";

@@ -8,7 +8,7 @@ namespace Server.Envir.Commands.Command.Admin
 
         public override void Action(PlayerObject player)
         {
-            SEnvir.IPBlocks.Clear();
+            IpBlocks.Clear();
         }
     }
 }

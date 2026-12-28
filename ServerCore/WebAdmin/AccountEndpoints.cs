@@ -31,6 +31,7 @@ namespace Server.WebAdmin
         {
             var accounts = app.MapGroup("/api/accounts").RequireAuthorization();
             accounts.MapGet("", (string q, string filter, int? page, int? pageSize) => GameThread.Run(() => List(q, filter, page, pageSize)));
+            accounts.MapPost("", (CreateRequest body, HttpContext context) => GameThread.Run(() => Create(body, context))); // P9-4
             accounts.MapGet("/{index:int}", (int index) => GameThread.Run(() => Details(index)));
             // P2-17 ⑧: devices refused after wrong GM passwords.
             accounts.MapGet("/blocked-devices", () => GameThread.Run(() => Results.Ok(new
@@ -235,6 +236,31 @@ namespace Server.WebAdmin
             if (changes.Count > 0)
                 SEnvir.Log($"[Web Admin] Flags: {a.EMailAddress} {string.Join(", ", changes)}; by {GameThread.Who(context)}");
             return Results.Ok(Summary(a));
+        }
+
+        public sealed record CreateRequest(string Email, string Password, string RealName);
+
+        /// <summary>P9-4: a new player account, activated at once (no mail). Works while registering in the game is closed.</summary>
+        private static IResult Create(CreateRequest body, HttpContext context)
+        {
+            string email = body?.Email?.Trim() ?? "", name = body?.RealName?.Trim() ?? "";
+            if (!Globals.EMailRegex.IsMatch(email)) return GameThread.Invalid("Give a valid e-mail address.");
+            if (body.Password == null || !Globals.PasswordRegex.IsMatch(body.Password))
+                return GameThread.Invalid($"Password must be {Globals.MinPasswordLength}–{Globals.MaxPasswordLength} characters without spaces.");
+            if (name.Length > 0 && (name.Length < Globals.MinRealNameLength || name.Length > Globals.MaxRealNameLength))
+                return GameThread.Invalid($"The name must be {Globals.MinRealNameLength}–{Globals.MaxRealNameLength} characters.");
+            if (SEnvir.AccountInfoList.Binding.Any(x => string.Equals(x.EMailAddress, email, StringComparison.OrdinalIgnoreCase)))
+                return GameThread.Error(StatusCodes.Status409Conflict, "account_exists", "An account with this e-mail address exists already.");
+
+            AccountInfo a = SEnvir.AccountInfoList.CreateNewObject();
+            a.EMailAddress = email;
+            a.Password = SEnvir.CreateHash(body.Password);
+            a.RealName = name;
+            a.CreationIP = ""; // not the admin's: it would count towards that address's new accounts
+            a.CreationDate = SEnvir.Now;
+            a.Activated = true;
+            SEnvir.Log($"[Web Admin] Account created: {email}; by {GameThread.Who(context)}");
+            return Results.Ok(new { index = a.Index, email });
         }
 
         private static IResult SetPassword(int index, PasswordRequest body, HttpContext context)

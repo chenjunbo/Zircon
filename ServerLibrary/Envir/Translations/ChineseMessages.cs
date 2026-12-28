@@ -8,6 +8,10 @@ namespace Server.Envir.Translations
         public override bool IsChinese() => true;
 
         public override string BannedWrongPassword { get; set; } = "错误密码登录尝试次数太多";
+        public override string ServerMaintenance { get; set; } = "服务器正在维护，请稍后再来。";
+        public override string TooManyOnlineIP { get; set; } = "你的网络（同一个 IP）最多只能有 {0} 个角色同时在线";
+        public override string TooManyOnlineDevice { get; set; } = "同一台电脑最多只能有 {0} 个角色同时在线";
+        public override string ChatFloodMuted { get; set; } = "你说话太快，已被禁言 {0} 分钟";
 
 
         public override string PaymentComplete { get; set; } = "你成功购买{0}游戏币";
