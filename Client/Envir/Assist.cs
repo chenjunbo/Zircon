@@ -105,6 +105,12 @@ namespace Client.Envir
         public Dictionary<MagicType, bool> MagicLockMonster { get; set; } = new();
         /// <summary>Spell → the amulet or poison (item index) put on before it is cast.</summary>
         public Dictionary<MagicType, int> MagicItem { get; set; } = new();
+
+        // 大补帖 third round: 拾取 page (what the server keeps, 不拾取 and 宠物不拾取, is in the pickup filter)
+        /// <summary>Items (by index) that raise the drop alert whatever their quality.</summary>
+        public HashSet<int> AlertItems { get; set; } = new();
+        /// <summary>Items (by index) whose name is not shown on the ground.</summary>
+        public HashSet<int> HideItemNames { get; set; } = new();
     }
 
     public static class Assist
@@ -922,6 +928,8 @@ namespace Client.Envir
                 Settings.AutoSkills ??= new List<MagicType>();
                 Settings.BossAlertMonsters ??= new(); Settings.MonsterLooks ??= new();
                 Settings.MagicLockPlayer ??= new(); Settings.MagicLockMonster ??= new(); Settings.MagicItem ??= new();
+                Settings.AlertItems ??= new(); Settings.HideItemNames ??= new();
+                HiddenNamesChanged();
             }
             catch (Exception ex)
             {
@@ -988,12 +996,21 @@ namespace Client.Envir
         {
             if (!GoodDropAlert || item?.Item?.Info == null || item.Item.Info.ItemType == ItemType.Currency) return;
             ItemInfo info = item.ShownInfo ?? item.Item.Info;
-            if (info.Rarity == Rarity.Common || !Alerted.Add(item.ObjectID)) return;
-            string rarity = info.Rarity == Rarity.Elite ? Text("稀世", "Elite") : Text("高级", "Superior");
+            bool listed = Settings.AlertItems.Contains(info.Index);
+            if ((info.Rarity == Rarity.Common && !listed) || !Alerted.Add(item.ObjectID)) return;
+            string rarity = info.Rarity == Rarity.Elite ? Text("稀世", "Elite") : info.Rarity == Rarity.Superior ? Text("高级", "Superior") : Text("提示的", "listed");
             bool part = item.Item.Info.ItemEffect == ItemEffect.ItemPart;
             GameScene.Game?.ReceiveChat(Text($"[大补帖] 附近有{rarity}物品：{info.ItemName}{(part ? "（碎片）" : "")}（{item.CurrentLocation.X}, {item.CurrentLocation.Y}）",
                 $"[Assist] {rarity} item nearby: {info.ItemName}{(part ? " (part)" : "")} ({item.CurrentLocation.X}, {item.CurrentLocation.Y})"), MessageType.Hint);
         }
+
+        /// <summary>Changes whenever the hidden ground names change (the names drawn are cached until something changes).</summary>
+        public static int HiddenNamesVersion { get; private set; }
+        public static void HiddenNamesChanged() => HiddenNamesVersion++;
+
+        /// <summary>A ground item whose name the player chose not to see (by the item it shows as).</summary>
+        public static bool HideItemName(MapObject ob) => Rules.Display && Settings.HideItemNames.Count > 0 && ob is ItemObject item && item.Item?.Info != null
+            && Settings.HideItemNames.Contains((item.ShownInfo ?? item.Item.Info).Index);
 
         /// <summary>An NPC's or monster's overhead words the player chose not to see.</summary>
         public static bool HideChatFrom(uint objectID)

@@ -602,6 +602,7 @@ namespace Server.Models.Monsters
         public bool FilterCompanionPicks(ItemCheck check)
         {
             if (SEnvir.IsCurrencyItem(check.Info)) return true;
+            if (CompanionOwner != null && CompanionOwner.CompanionSkips(check)) return false; // 大补帖 宠物不拾取
 
             ItemType itemType;
             Rarity itemRarity;

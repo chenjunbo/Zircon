@@ -11,7 +11,7 @@ namespace Client.Scenes.Views
         private RenderTargetResource worldNamesTarget;
         private UICacheKey worldNamesRenderKey;
         private Point worldNamesTile;
-        private (bool Players, bool NPCs, bool Monsters, bool CompactLoot) worldNamesSettings;
+        private (bool Players, bool NPCs, bool Monsters, bool CompactLoot, int Hidden) worldNamesSettings;
         private bool worldNamesValid;
 
         private void DrawWorldNames()
@@ -30,7 +30,7 @@ namespace Client.Scenes.Views
                 Client.Platform.PlatformServices.Window.WindowScale, Client.Platform.PlatformServices.Window.TextRasterScale);
             // World names have individual scale origins; the cache covers the viewport.
             Rectangle bounds = new Rectangle(Point.Empty, renderKey.BackBuffer);
-            var settings = (Config.ShowPlayerNames, Config.ShowNPCNames, Config.ShowMonsterNames, Config.DenseLoot);
+            var settings = (Config.ShowPlayerNames, Config.ShowNPCNames, Config.ShowMonsterNames, Config.DenseLoot, Assist.HiddenNamesVersion);
             if (renderKey != worldNamesRenderKey)
                 ReleaseWorldNames();
 
@@ -76,7 +76,7 @@ namespace Client.Scenes.Views
                         if (!Config.ShowPlayerNames) continue;
                         break;
                     case ObjectType.Item:
-                        if (!Config.ShowItemNames || ob.CurrentLocation == MapLocation) continue;
+                        if (!Config.ShowItemNames || ob.CurrentLocation == MapLocation || Assist.HideItemName(ob)) continue;
                         break;
                     case ObjectType.NPC:
                         if (!Config.ShowNPCNames) continue;

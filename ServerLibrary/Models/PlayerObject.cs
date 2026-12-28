@@ -8684,6 +8684,7 @@ namespace Server.Models
         private HashSet<ItemType> PickupSkipTypes = new();
         private HashSet<Rarity> PickupSkipRarities = new();
         private HashSet<int> PickupSkipItems = new();
+        private HashSet<int> CompanionSkipItems = new();
         private DateTime NextAutoPickup;
 
         public void LoadPickupFilter()
@@ -8691,6 +8692,15 @@ namespace Server.Models
             PickupSkipTypes = PickupFilter.ParseTypes(Character.PickupSkipTypes).ToHashSet();
             PickupSkipRarities = PickupFilter.ParseRarities(Character.PickupSkipRarities).ToHashSet();
             PickupSkipItems = PickupFilter.ParseItems(Character.PickupSkipItems).ToHashSet();
+            CompanionSkipItems = PickupFilter.ParseItems(Character.CompanionSkipItems).ToHashSet();
+        }
+
+        /// <summary>大补帖 拾取 page: the companion leaves this item on the ground (a part counts as the item it makes).</summary>
+        public bool CompanionSkips(ItemCheck check)
+        {
+            if (CompanionSkipItems.Count == 0 || check?.Info == null) return false;
+            int index = check.Info.ItemEffect == ItemEffect.ItemPart && check.Item != null && check.Item.Stats[Stat.ItemIndex] > 0 ? check.Item.Stats[Stat.ItemIndex] : check.Info.Index;
+            return CompanionSkipItems.Contains(index);
         }
 
         public S.ZPickupFilter PickupFilterPacket() => new()
@@ -8700,6 +8710,7 @@ namespace Server.Models
             SkipTypes = PickupSkipTypes.OrderBy(t => t).ToList(),
             SkipRarities = PickupSkipRarities.OrderBy(r => r).ToList(),
             SkipItems = PickupSkipItems.OrderBy(i => i).ToList(),
+            CompanionSkipItems = CompanionSkipItems.OrderBy(i => i).ToList(),
         };
 
         public void SetPickupFilter(C.ZPickupFilterSet p)
@@ -8711,10 +8722,13 @@ namespace Server.Models
             Character.PickupSkipTypes = PickupFilter.Join(types);
             Character.PickupSkipRarities = PickupFilter.Join(rarities);
             Character.PickupSkipItems = PickupFilter.Join(items);
+            if (p.CompanionSkipItems != null) // an older client does not send it: kept
+                Character.CompanionSkipItems = PickupFilter.Join(p.CompanionSkipItems.Distinct().Where(i => SEnvir.ItemInfoList.Binding.Any(x => x.Index == i)).OrderBy(i => i).Take(PickupFilter.MaxItems));
             Character.AutoPickup = p.AutoPickup;
             LoadPickupFilter();
 
             Enqueue(PickupFilterPacket());
+            if (p.Quiet) return; // a tick in the 大补帖 table: no line in the chat box each time
             Connection.ReceiveChat(!p.AutoPickup ? "拾取过滤已保存。" : Config.AllowAutoPickup ? "拾取过滤已保存，自动拾取已开启。" : "拾取过滤已保存；服务器没有开放自动拾取。", MessageType.System);
         }
 

@@ -558,36 +558,36 @@ namespace Client.Scenes.Views
             CEnvir.Enqueue(new C.Chat { Text = command, LinkedItemIndexes = new List<int>() });
         }
 
-        /// <summary>拾取: pickup, skill books and reviving.</summary>
+        /// <summary>拾取: the item table (alert, not picked up, name hidden, not picked up by the companion), automatic pickup,
+        /// skill books, reviving and the default repair.</summary>
         private void BuildItems()
         {
             DXTab tab = ItemsTab;
             int L = AssistGroup.Left, width = tab.Size.Width - 2 * ColumnLeft;
-            AssistGroup pick = Group(tab, Assist.Text("拾取", "Picking up"), ColumnLeft, 10, width, Rows(2));
-            Text(pick, Assist.Text("手动捡按 Tab；自动捡和捡哪些在：", "By hand: Tab. Automatic pickup:"), L, AssistGroup.Top + 2, Color.Gray);
-            Button(pick, Assist.Text("拾取设置", "Pickup settings"), width - 80 - L, AssistGroup.Top, 80)
-                .MouseClick += (o, e) => { if (GameScene.Game?.PickupFilterBox != null) GameScene.Game.PickupFilterBox.Visible = true; };
-            GameOption(pick, L, AssistGroup.Top + 24, Assist.Text("修理时默认特修（游戏设置）", "Special repair by default (game setting)"), () => Config.SpecialRepair, v =>
+            BuildItemTable(tab, width);
+
+            int y = ItemTable.Location.Y + ItemTable.Size.Height + 14;
+            AssistGroup other = Group(tab, Assist.Text("学书、复活和修理", "Books, revive and repair"), ColumnLeft, y, width, Rows(3));
+            y = AssistGroup.Top;
+            BookBox = SimpleOption(other, L, y, Assist.Text("自动学背包里的新技能书", "Read new skill books in the bag"), (s, v) => s.AutoBooks = v);
+            BookBox.Hint = Assist.Text("学过的书不动；学失败书会用掉，和自己读一样；血量低于一半时不读", "Books for known skills are kept; a failed read uses the book up");
+            GameOption(other, L + width / 2, y, Assist.Text("修理时默认特修", "Special repair by default"), () => Config.SpecialRepair, v =>
             {
                 Config.SpecialRepair = v;
                 DXCheckBox open = GameScene.Game?.NPCRepairBox?.SpecialCheckBox; // the repair window reads it only once
                 if (open != null && open.Checked != v) open.Checked = v;
             });
-
-            AssistGroup books = Group(tab, Assist.Text("技能书", "Skill books"), ColumnLeft, pick.Location.Y + pick.Size.Height + 14, width, Rows(2));
-            BookBox = SimpleOption(books, L, AssistGroup.Top, Assist.Text("自动学背包里的新技能书（学过的书不动）", "Read new skill books in the bag (books for known skills are kept)"), (s, v) => s.AutoBooks = v);
-            Text(books, Assist.Text("学失败书会用掉，和自己读一样；血量低于一半时不读。", "A failed read uses the book up, as by hand."), L + 17, AssistGroup.Top + 22, Color.Gray);
-
-            AssistGroup death = Group(tab, Assist.Text("死亡", "Death"), ColumnLeft, books.Location.Y + books.Size.Height + 14, width, Rows(2));
-            DeathBox = SimpleOption(death, L, AssistGroup.Top, Assist.Text("死后自动回城复活，等（秒）", "Revive in town after dying, wait (s)"), (s, v) => s.DeathTown = v);
-            DeathSecondsBox = Number(death, L + 290, AssistGroup.Top - 1, 0, 600);
+            y += 22;
+            DeathBox = SimpleOption(other, L, y, Assist.Text("死后自动回城复活，等（秒）", "Revive in town after dying, wait (s)"), (s, v) => s.DeathTown = v);
+            DeathBox.Hint = Assist.Text("多等一会儿道士还来得及救（设 0 就来不及）；在副本里会回到城里", "Waiting gives a Taoist time; in an instance you go back to town");
+            DeathSecondsBox = Number(other, L + 210, y - 1, 0, 600);
             DeathSecondsBox.ValueTextBox.ValueChanged += (o, e) =>
             {
                 if (Updating || Assist.Settings.DeathTownSeconds == (int)DeathSecondsBox.Value) return;
                 Assist.Set(s => s.DeathTownSeconds = (int)DeathSecondsBox.Value);
             };
-            Text(death, Assist.Text("多等一会儿道士还来得及救（设 0 就来不及）；在副本里会回到城里。", "Waiting gives a Taoist time; in an instance you go back to town."), L + 17, AssistGroup.Top + 22, Color.Gray);
-            ItemsOffLabel = Text(tab, Assist.Text("这台服务器没有开放大补帖的自动学书和死亡回城。", "This server has turned the assist's book and revive help off."), ColumnLeft, death.Location.Y + death.Size.Height + 10, Color.Orange);
+            y += 22;
+            ItemsOffLabel = Text(other, Assist.Text("这台服务器没有开放大补帖的自动学书和死亡回城。", "This server has turned the assist's book and revive help off."), L, y, Color.Orange);
         }
 
         private DXCheckBox SimpleOption(DXControl parent, int x, int y, string name, Action<AssistSettings, bool> set)
@@ -763,6 +763,7 @@ namespace Client.Scenes.Views
 
                 RefreshMagic();
                 RefreshMonsters();
+                RefreshItems();
             }
             finally
             {

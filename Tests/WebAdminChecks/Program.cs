@@ -3704,6 +3704,21 @@ async Task RunGameChecks(TestServer server)
             bot.Send(new C.ZPickupFilterSet { AutoPickup = false, SkipTypes = new(), SkipRarities = new(), SkipItems = new() });
             await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoPickup"] = false } });
             await bot.WaitAsync<S.ZPickupFilter>(f => !f.AutoPickupAllowed && !f.AutoPickup, TimeSpan.FromSeconds(5));
+
+            // 大补帖 拾取 page: the companion's list is kept (unknown items dropped), a quiet save writes no chat line,
+            // and a save from an older client (no companion list) keeps it.
+            bot.Drain<S.Chat>();
+            bot.Drain<S.ZPickupFilter>();
+            bot.Send(new C.ZPickupFilterSet { SkipTypes = new(), SkipRarities = new(), SkipItems = new(), CompanionSkipItems = new List<int> { dropIndex, 987654 }, Quiet = true });
+            var companion = await bot.WaitAsync<S.ZPickupFilter>(null, TimeSpan.FromSeconds(5));
+            await Task.Delay(300);
+            bool quiet = !bot.Drain<S.Chat>().Any(c => c.Text.Contains("拾取过滤"));
+            bot.Send(new C.ZPickupFilterSet { SkipTypes = new(), SkipRarities = new(), SkipItems = new() });
+            var kept = await bot.WaitAsync<S.ZPickupFilter>(null, TimeSpan.FromSeconds(5));
+            Check(companion.CompanionSkipItems.SequenceEqual(new[] { dropIndex }) && quiet && kept.CompanionSkipItems.SequenceEqual(new[] { dropIndex }),
+                  $"companion pickup list: kept without the unknown item, a quiet save writes no chat line, an older client's save keeps it ({string.Join(",", companion.CompanionSkipItems)} / quiet {quiet} / {string.Join(",", kept.CompanionSkipItems ?? new())})");
+            bot.Send(new C.ZPickupFilterSet { SkipTypes = new(), SkipRarities = new(), SkipItems = new(), CompanionSkipItems = new(), Quiet = true });
+            await bot.WaitAsync<S.ZPickupFilter>(f => f.CompanionSkipItems.Count == 0, TimeSpan.FromSeconds(5));
         }
 
         // P6-1 大补帖: the rules come with entering the game (common options on, automatic ones off) and follow the settings page.

@@ -905,6 +905,20 @@ namespace Server.DBModels
         }
         private string _PickupSkipItems = "";
 
+        /// <summary>大补帖 拾取 page: items (by index) the companion leaves on the ground.</summary>
+        public string CompanionSkipItems
+        {
+            get { return _CompanionSkipItems; }
+            set
+            {
+                if (_CompanionSkipItems == value) return;
+                var oldValue = _CompanionSkipItems;
+                _CompanionSkipItems = value;
+                OnChanged(oldValue, value, "CompanionSkipItems");
+            }
+        }
+        private string _CompanionSkipItems = "";
+
         /// <summary>Pick up wanted items around the character by itself (only while [Items] AllowAutoPickup is on).</summary>
         public bool AutoPickup
         {

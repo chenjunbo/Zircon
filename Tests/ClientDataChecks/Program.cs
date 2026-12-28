@@ -158,7 +158,9 @@ try
     // keeps its ID and older clients still reach the version check.
     var packetList = (List<Type>)typeof(Library.Network.Packet).GetField("Packets", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
     var updatePackets = new[] { typeof(Library.Network.ClientPackets.ZClientDataRequest), typeof(Library.Network.ServerPackets.ZClientDataPart), typeof(Library.Network.ServerPackets.ZClientDataAvailable), typeof(Library.Network.ServerPackets.ZWeaponRefineLimit), typeof(Library.Network.ServerPackets.ZPickupFilter), typeof(Library.Network.ClientPackets.ZPickupFilterSet), typeof(Library.Network.ServerPackets.ZZAutoHunt), typeof(Library.Network.ClientPackets.ZZAutoHuntSet), typeof(Library.Network.ClientPackets.ZZClientDataVersion) };
-    Check(updatePackets.All(t => packetList.IndexOf(t) >= packetList.Count - updatePackets.Length),
+    // Added packets are named to sort after the original ones ("Z…"), so every original packet keeps its ID.
+    int firstNew = updatePackets.Min(t => packetList.IndexOf(t));
+    Check(packetList.Skip(firstNew).All(t => t.Name.StartsWith("Z", StringComparison.Ordinal)) && packetList.Take(firstNew).All(t => !updatePackets.Contains(t)),
         $"the new packets (client data, decision 15 weapon cap, decision 18 pickup filter and auto-hunt, decision 12 data version) have the last packet IDs ({string.Join(", ", updatePackets.Select(t => $"{t.Name} {packetList.IndexOf(t)}"))} of {packetList.Count}); older packets keep theirs");
 
     // The client code must not use what the package leaves out.

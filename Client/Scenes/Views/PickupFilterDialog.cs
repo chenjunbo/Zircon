@@ -122,8 +122,13 @@ namespace Client.Scenes.Views
         }
 
         /// <summary>Shows what the server keeps (on entering the game and after every change).</summary>
+        /// <summary>The filter as the server last sent it (the 大补帖 拾取 table changes it from here).</summary>
+        public static S.ZPickupFilter Last { get; private set; } = new S.ZPickupFilter();
+
         public void Update(S.ZPickupFilter p)
         {
+            Last = p ?? new S.ZPickupFilter();
+            GameScene.Game?.AssistBox?.PickupChanged();
             AutoAllowed = p.AutoPickupAllowed;
             AutoBox.Checked = p.AutoPickup;
             AutoOffLabel.Visible = !p.AutoPickupAllowed;
@@ -154,6 +159,7 @@ namespace Client.Scenes.Views
                 SkipRarities = RarityBoxes.Where(p => p.Value.Checked).Select(p => p.Key).ToList(),
                 SkipTypes = TypeBoxes.Where(p => p.Value.Checked).Select(p => p.Key).ToList(),
                 SkipItems = items.Take(PickupFilter.MaxItems).ToList(),
+                CompanionSkipItems = Last.CompanionSkipItems ?? new List<int>(),
             });
         }
     }

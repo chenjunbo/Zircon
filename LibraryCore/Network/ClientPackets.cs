@@ -911,6 +911,10 @@ namespace Library.Network.ClientPackets
         public List<ItemType> SkipTypes { get; set; }
         public List<Rarity> SkipRarities { get; set; }
         public List<int> SkipItems { get; set; }
+        /// <summary>大补帖 拾取 page: items the companion leaves (null from an older client: unchanged).</summary>
+        public List<int> CompanionSkipItems { get; set; }
+        /// <summary>No "saved" line in the chat box (each tick in the 大补帖 table).</summary>
+        public bool Quiet { get; set; }
     }
     /// <summary>Decision 12: the data version the client is using (its loaded System.db); sent before entering the game
     /// and after loading new data in game. The server shows rows added later only to clients that have them.</summary>

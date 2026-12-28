@@ -1561,6 +1561,8 @@ namespace Library.Network.ServerPackets
         public List<ItemType> SkipTypes { get; set; }
         public List<Rarity> SkipRarities { get; set; }
         public List<int> SkipItems { get; set; }
+        /// <summary>大补帖 拾取 page: items the companion leaves.</summary>
+        public List<int> CompanionSkipItems { get; set; }
     }
     /// <summary>P2-18: the server's cast-speed settings the client needs for its own wait (sent on entering the game and when they change).
     /// Named to sort after every older packet.</summary>
