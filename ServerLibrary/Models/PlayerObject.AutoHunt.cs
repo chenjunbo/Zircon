@@ -93,6 +93,36 @@ namespace Server.Models
         private readonly Dictionary<uint, DateTime> AutoHuntSkipped = new();
         private int AutoHuntTargetHp = -1;
         private bool AutoHuntSteppedBack;
+        /// <summary>When the hunter first attacked the target, or last took its health down; MinValue before the first attack.</summary>
+        private DateTime AutoHuntTargetHurt = DateTime.MinValue;
+        /// <summary>The target is hit by hand: spells do nothing to it (a tree, or one that took no damage from them).</summary>
+        private bool AutoHuntMeleeOnly;
+        /// <summary>A spell was cast at the current target.</summary>
+        private bool AutoHuntTargetCast;
+        /// <summary>Monster kinds (MonsterInfo index) spells were seen doing nothing to in this hunt: hit by hand at once.</summary>
+        private readonly HashSet<int> AutoHuntSpellProof = new();
+        /// <summary>Seconds of attacking a target without taking its health down before spells are given up on it (then the target).</summary>
+        public const int AutoHuntNoDamageSeconds = 10;
+
+        /// <summary>Trees (AI 4) take 1 a hit whatever hits them, and their magic resistance blocks spells: an axe or a fist is the way.</summary>
+        public static bool AutoHuntSpellsUseless(MonsterObject mob) => mob is Monsters.TreeMonster;
+
+        private void AutoHuntNewTarget(MonsterObject mob)
+        {
+            AutoHuntTarget = mob;
+            AutoHuntTargetHp = mob?.CurrentHP ?? -1;
+            AutoHuntSteppedBack = false;
+            AutoHuntTargetHurt = DateTime.MinValue;
+            AutoHuntTargetCast = false;
+            AutoHuntMeleeOnly = mob != null && (AutoHuntSpellsUseless(mob) || AutoHuntSpellProof.Contains(mob.MonsterInfo.Index));
+        }
+
+        /// <summary>An attack on the target starts its no-damage clock (once).</summary>
+        private void AutoHuntAttacking(bool spell)
+        {
+            if (AutoHuntTargetHurt == DateTime.MinValue) AutoHuntTargetHurt = SEnvir.Now;
+            if (spell) AutoHuntTargetCast = true;
+        }
 
         public S.ZZAutoHunt AutoHuntPacket(string message = null) => new()
         {
@@ -266,13 +296,12 @@ namespace Server.Models
             AutoHuntSupportFails.Clear();
             AutoHuntSupportCast.Clear();
             AutoHuntMap = CurrentMap;
-            AutoHuntTarget = null;
             AutoHuntPath = null;
             AutoHuntItem = null;
             AutoHuntItemsTried.Clear();
             AutoHuntSkipped.Clear();
-            AutoHuntTargetHp = -1;
-            AutoHuntSteppedBack = false;
+            AutoHuntSpellProof.Clear();
+            AutoHuntNewTarget(null);
             AutoHuntCentreProgress = SEnvir.Now;
             AutoHuntCentreBest = int.MaxValue;
             AutoHuntNextStep = SEnvir.Now;
@@ -626,7 +655,11 @@ namespace Server.Models
             // "no experience", but one that heals as fast as it is hurt is.
             if (AutoHuntTarget != null && AutoHuntTargetValid(AutoHuntTarget))
             {
-                if (AutoHuntTargetHp >= 0 && AutoHuntTarget.CurrentHP < AutoHuntTargetHp) AutoHuntLastExp = SEnvir.Now;
+                if (AutoHuntTargetHp >= 0 && AutoHuntTarget.CurrentHP < AutoHuntTargetHp)
+                {
+                    AutoHuntLastExp = SEnvir.Now;
+                    if (AutoHuntTargetHurt != DateTime.MinValue) AutoHuntTargetHurt = SEnvir.Now;
+                }
                 if (AutoHuntTargetHp < 0 || AutoHuntTarget.CurrentHP < AutoHuntTargetHp) AutoHuntTargetHp = AutoHuntTarget.CurrentHP;
             }
 
@@ -649,7 +682,24 @@ namespace Server.Models
             AutoHuntCentreBest = int.MaxValue;
 
             // The path is kept: AutoHuntStepTowards works one out again only when it leads somewhere else.
-            if (!AutoHuntTargetValid(AutoHuntTarget)) { AutoHuntTarget = FindAutoHuntTarget(); AutoHuntTargetHp = AutoHuntTarget?.CurrentHP ?? -1; AutoHuntSteppedBack = false; }
+            if (!AutoHuntTargetValid(AutoHuntTarget)) AutoHuntNewTarget(FindAutoHuntTarget());
+
+            // Attacking a target for a while without taking its health down: spells are given up on it first (hit by hand
+            // from then on, and every monster of its kind in this hunt), then the target itself for two minutes.
+            if (AutoHuntTarget != null && AutoHuntTargetHurt != DateTime.MinValue && SEnvir.Now - AutoHuntTargetHurt >= TimeSpan.FromSeconds(AutoHuntNoDamageSeconds))
+            {
+                if (!AutoHuntMeleeOnly && AutoHuntTargetCast)
+                {
+                    AutoHuntMeleeOnly = true;
+                    AutoHuntSpellProof.Add(AutoHuntTarget.MonsterInfo.Index);
+                    AutoHuntTargetHurt = DateTime.MinValue;
+                }
+                else
+                {
+                    AutoHuntSkipped[AutoHuntTarget.ObjectID] = SEnvir.Now.AddMinutes(2);
+                    AutoHuntNewTarget(FindAutoHuntTarget());
+                }
+            }
 
             MonsterObject target = AutoHuntTarget;
             // Fighting or picking up is not "stuck on the way to the patrol point": its 20 seconds start again afterwards.
@@ -661,19 +711,24 @@ namespace Server.Models
 
             if (target != null)
             {
-                MagicType skill = Character.AutoHuntSkill;
+                // A target spells do nothing to is hit by hand: no spell, no stepping back from it.
+                MagicType skill = AutoHuntMeleeOnly ? MagicType.None : Character.AutoHuntSkill;
+                MagicType group = AutoHuntMeleeOnly ? MagicType.None : Character.AutoHuntAoeSkill;
+                bool adjacent = Functions.InRange(CurrentLocation, target.CurrentLocation, 1);
                 // One step back per cast, so a monster as fast as the player cannot keep it backing off without casting.
-                MagicType rangedSpell = skill != MagicType.None ? skill : Character.AutoHuntAoeSkill; // the group spell is a ranged spell too
-                if (Character.AutoHuntKeepDistance && !AutoHuntSteppedBack && rangedSpell != MagicType.None && CanMove && Functions.InRange(CurrentLocation, target.CurrentLocation, 1)
+                // Wizards and Taoists always do it; the other classes when "keep distance" is on.
+                MagicType rangedSpell = skill != MagicType.None ? skill : group; // the group spell is a ranged spell too
+                bool caster = Class == MirClass.Wizard || Class == MirClass.Taoist;
+                if ((Character.AutoHuntKeepDistance || caster) && !AutoHuntSteppedBack && rangedSpell != MagicType.None && CanMove && adjacent
                     && GetMagic(rangedSpell, out MagicObject ranged) && ranged.CheckCost() && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
                 // P6-14: the group spell when enough monsters stand around the target.
-                MagicType group = Character.AutoHuntAoeSkill;
                 if (group != MagicType.None && CanCast && Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange)
                     && GetMagic(group, out MagicObject aoe) && SEnvir.Now >= aoe.Magic.Cooldown && aoe.CheckCost()
                     && AutoHuntMonstersAround(target.CurrentLocation) >= Math.Max(2, Character.AutoHuntAoeCount))
                 {
                     Magic(new C.Magic { Type = group, Action = MirAction.Spell, Target = target.ObjectID, Location = target.CurrentLocation, Direction = Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation) });
                     AutoHuntSteppedBack = false;
+                    AutoHuntAttacking(true);
                     return;
                 }
                 if (skill != MagicType.None && CanCast && GetMagic(skill, out MagicObject magic) && SEnvir.Now >= magic.Magic.Cooldown && magic.CheckCost()
@@ -681,18 +736,21 @@ namespace Server.Models
                 {
                     Magic(new C.Magic { Type = skill, Action = MirAction.Spell, Target = target.ObjectID, Location = target.CurrentLocation, Direction = Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation) });
                     AutoHuntSteppedBack = false;
+                    AutoHuntAttacking(true);
                     return;
                 }
 
-                if (Functions.InRange(CurrentLocation, target.CurrentLocation, 1))
-                {
-                    if (CanAttack) Attack(Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation), MagicType.None);
-                    return;
-                }
-
-                // A caster waits for mana or the cooldown when the target is in range; otherwise it walks up and hits.
-                if (skill != MagicType.None && Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange) && MagicObjects.ContainsKey(skill)
+                // A caster with the mana for its spell waits for the next cast when the target is in range, a Wizard or Taoist
+                // even next to it (hitting by hand between casts did next to nothing); without the mana, or silenced, it hits.
+                if (skill != MagicType.None && (!adjacent || caster) && (Poison & PoisonType.Silenced) != PoisonType.Silenced
+                    && Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange)
                     && GetMagic(skill, out MagicObject waiting) && waiting.CheckCost()) return;
+
+                if (adjacent)
+                {
+                    if (CanAttack) { Attack(Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation), MagicType.None); AutoHuntAttacking(false); }
+                    return;
+                }
 
                 if (CanMove && !AutoHuntStepTowards(target.CurrentLocation))
                 {

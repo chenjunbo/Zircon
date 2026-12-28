@@ -153,6 +153,10 @@ bool newMonthClears = Server.Models.PlayerObject.AutoHuntMonthReset(hunter, new 
 Check(!Server.Envir.Config.AutoHuntTimeLimited && firstKeeps && sameMonthKeeps && newMonthClears
       && Server.Models.PlayerObject.AutoHuntTimeText(3900) == "1 小时 5 分",
       "P2-17 ⑩: hunting time is off by default; it is kept within a month (and when the month was never recorded) and cleared when a new one starts");
+// Auto-hunt hits trees (AI 4, e.g. 栗子树: 1 damage a hit, MR 500 blocks spells) by hand instead of casting at them.
+Check(Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monsters.TreeMonster()) && Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monsters.QuartzTree())
+      && !Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.MonsterObject()) && Server.Models.PlayerObject.AutoHuntNoDamageSeconds > 0,
+      "auto-hunt hits trees by hand (spells do nothing to them), other monsters are cast at; a target not hurt for a while is given up on");
 
 // P2-15: the fork database converter, on the fork's 2022 database when it is there (ZIRCON_TEST_DATA or D:\code\ZirconTestData).
 string data = Environment.GetEnvironmentVariable("ZIRCON_TEST_DATA") ?? @"D:\code\ZirconTestData";
