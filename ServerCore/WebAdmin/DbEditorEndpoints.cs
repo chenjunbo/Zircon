@@ -24,6 +24,7 @@ namespace Server.WebAdmin
         public record CreateRequest(Dictionary<string, JsonElement> Values, int? After);
         public record BatchRow(int? Index, Dictionary<string, JsonElement> Values);
         public record BatchRequest(List<BatchRow> Rows);
+        public record DeleteBatchRequest(List<int> Indexes, bool? Cascade);
 
         public const int MaxBatchRows = 500;
 
@@ -43,6 +44,7 @@ namespace Server.WebAdmin
             g.MapPut("/{type}/{index:int}", (string type, int index, ValuesRequest body, HttpContext c) => WithType(type, (s, t) => Update(s, t, index, body, c)));
             g.MapPost("/{type}", (string type, CreateRequest body, HttpContext c) => WithType(type, (s, t) => Create(s, t, body, c)));
             g.MapPost("/{type}/batch", (string type, BatchRequest body, HttpContext c) => WithType(type, (s, t) => Batch(s, t, body, c)));
+            g.MapPost("/{type}/delete-batch", (string type, DeleteBatchRequest body, HttpContext c) => WithType(type, (s, t) => DeleteBatch(s, t, body, c)));
             g.MapGet("/{type}/export", (string type, string indexes, HttpContext c) => WithType(type, (s, t) => Export(s, t, indexes, c)));
             g.MapPost("/{type}/import", async (string type, HttpContext c) =>
             {
@@ -197,6 +199,8 @@ namespace Server.WebAdmin
             foreach (var pair in values ?? new Dictionary<string, JsonElement>())
             {
                 if (!fields.TryGetValue(pair.Key, out var f)) { errors[pair.Key] = "is not a field"; continue; }
+                // A stored number the enum no longer names (Gold's effect 1) may be sent back as it is, e.g. pasted from a spreadsheet.
+                if (ob != null && f.Kind == "enum" && pair.Value.ValueKind == JsonValueKind.Number && pair.Value.TryGetInt64(out long same) && same == Convert.ToInt64(f.Property.GetValue(ob))) continue;
                 string error = DbEditor.Parse(s, f, pair.Value, out object value);
                 if (error != null) errors[f.Name] = error;
                 else parsed.Add((f, value));
@@ -315,6 +319,37 @@ namespace Server.WebAdmin
             string also = children.Count > 0 ? " with " + string.Join(", ", children.Select(r => $"{r.Key} ×{r.Value}")) : "";
             SEnvir.Log($"[Web Admin] Delete {t.Name} #{index} ({label}){also}; by {GameThread.Who(c)}");
             return Results.Ok(new { status = Status(), deleted = children });
+        }
+
+        /// <summary>P9-12: deletes several rows. Rows something else still uses stay and are named with their users; when rows have
+        /// children nothing is deleted until the request is repeated with cascade.</summary>
+        private static IResult DeleteBatch(Session s, Type t, DeleteBatchRequest body, HttpContext c)
+        {
+            if (body?.Indexes == null || body.Indexes.Count == 0) return GameThread.Invalid("No rows given.");
+            if (body.Indexes.Count > MaxBatchRows) return GameThread.Invalid($"At most {MaxBatchRows} rows per batch.");
+            if (ServerControl.State != EnvironmentState.Stopped && !HotReload.LiveRemoveTypes.Contains(t))
+                return GameThread.Error(StatusCodes.Status409Conflict, "not_stopped", "Stop the game world first: deleting is checked against player data.");
+            var wanted = body.Indexes.ToHashSet();
+            var rows = DbEditor.Objects(s, t).Where(o => wanted.Contains(o.Index)).ToList();
+            if (rows.Count == 0) return GameThread.NotFound(t.Name);
+
+            var used = DbEditor.UsedRows(s, t, rows);
+            var free = rows.Where(o => !used.ContainsKey(o)).ToList();
+            var children = new Dictionary<string, int>();
+            foreach (DBObject ob in free)
+                foreach (var pair in DbEditor.AggregateChildren(ob)) children[pair.Key] = children.GetValueOrDefault(pair.Key) + pair.Value;
+            if (children.Count > 0 && body.Cascade != true)
+                return Results.Json(new { error = "has_children", message = "Deleting also deletes " + string.Join(", ", children.Select(r => $"{r.Key} ×{r.Value}")) + ". Repeat with cascade=true to confirm.", children },
+                    statusCode: StatusCodes.Status409Conflict);
+
+            var deleted = free.Select(o => o.Index).ToList();
+            foreach (DBObject ob in free) ob.Delete();
+            if (deleted.Count > 0)
+            {
+                DbEditor.MarkDirty();
+                SEnvir.Log($"[Web Admin] Delete {deleted.Count} {t.Name}: #{string.Join(", #", deleted)}{(children.Count > 0 ? " with " + string.Join(", ", children.Select(r => $"{r.Key} ×{r.Value}")) : "")}; by {GameThread.Who(c)}");
+            }
+            return Results.Ok(new { deleted, used = used.Select(p => new { index = p.Key.Index, label = DbEditor.Label(p.Key), references = p.Value }).ToList(), status = Status() });
         }
 
         public const int MaxImportBytes = 64 * 1024 * 1024;

@@ -10,6 +10,9 @@ namespace Server.Envir.Translations
         public override string TooManyOnlineIP { get; set; } = "At most {0} characters may be online from your network (IP address).";
         public override string TooManyOnlineDevice { get; set; } = "At most {0} characters may be online from one computer.";
         public override string ChatFloodMuted { get; set; } = "You are talking too fast and are muted for {0} minutes.";
+        public override string ClientUpdated { get; set; } = "The game has been updated. When it suits you, leave the game and update with the Launcher.";
+        public override string ClientOutdated { get; set; } = "There is a new game version. Your version cannot log in again once you leave: please leave soon and update with the Launcher.";
+        public override string CaptionRefused { get; set; } = "That caption contains words that are not allowed.";
 
         public override string PaymentComplete { get; set; } = "Your payment for {0} Game Gold was successful.";
         public override string PaymentFailed { get; set; } = "You have been deduceted {0} Game Gold.";

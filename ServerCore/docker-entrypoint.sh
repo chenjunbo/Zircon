@@ -48,6 +48,13 @@ newer() {
 
 APP=$DATA/app
 NEXT=$DATA/Updates/next
+
+# Settings files that versions before 2026-12-29 kept beside the program: into data/Config, before that folder is replaced.
+for dir in "$APP" "$ROOT"; do
+    for f in Activities.json Announcements.json BlockedDevices.txt DailyKnowItAll.json IpBlocks.json MapSpawns.json SkillUpgrade.json; do
+        if [ -f "$dir/$f" ] && [ ! -e "$DATA/Config/$f" ]; then cp "$dir/$f" "$DATA/Config/$f" && echo "Kept $dir/$f in $DATA/Config."; fi
+    done
+done
 if [ -f "$NEXT/ServerCore.dll" ]; then
     FROM=$ROOT; [ -f "$APP/ServerCore.dll" ] && FROM=$APP
     rm -rf "$DATA/app.new"

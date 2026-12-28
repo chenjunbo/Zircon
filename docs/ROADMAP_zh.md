@@ -20,7 +20,7 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6741） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 996，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器；可以加 `-- --part A`、`B`、`C`、`D` 只跑一段，四段同时跑约 4 分钟；C 和 D 是官方数据那次的后半和前半，登录等 39 项两段都做，所以加起来比 939 多 39）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 1014，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器；可以加 `-- --part A`、`B`、`C`、`D` 只跑一段，四段同时跑约 4 分钟；C 和 D 是官方数据那次的后半和前半，登录等 39 项两段都做，所以加起来比 939 多 39）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 67）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 37）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
@@ -732,10 +732,10 @@
 - [x] **P9-9 BOSS 状态**：活着没有、下次什么时候刷新。
 
 **第三批：整理和批量**
-- [ ] **P9-10 敏感词过滤**：起角色名时检查，词表在网页上改。
-- [ ] **P9-11 清理很久以前删除的角色**：按天数，先预览再确认，清理前自动备份。
-- [ ] **P9-12 表格批量操作**：多行一起删、从 Excel 粘贴（服务器接口已有，网页没用到）。
-- [ ] **P9-13 换客户端版本后通知在线玩家**。
+- [x] **P9-10 敏感词过滤**：起角色名、改名、行会名、伙伴名、称号时检查，词表在网页「开服维护」改（`NameWords.json`，默认空 = 不限制；`=词` 表示整个名字一样才算；GM 不受限；已有的名字会列出来）。新文件 `ServerLibrary/Envir/NameFilter.cs`、`NameWordEndpoints.cs`。
+- [x] **P9-11 清理很久以前删除的角色**：网页「开服维护」按天数（最少 7 天）预览、确认，清理前自动备份。角色多了 `DeletedDate`（删除时记，恢复时清）；以前删的没有日期，从升级后第一次启动算起。还有寄售的、在线的、行会账号唯一的角色会保留。新文件 `CharacterPurgeEndpoints.cs`。
+- [x] **P9-12 表格批量操作**：数据编辑器可以勾选多行，一起删（还在用的不删并说明谁在用，带下属数据的先问）、复制到 Excel、从 Excel 粘贴（先检查、列出错在哪行哪列，再写入）。新文件 `js/dbpaste.js`，新接口 `/api/db/{表}/delete-batch`。
+- [x] **P9-13 换客户端版本后通知在线玩家**：生成补丁有变化时自动在聊天框通知（`PatchNotifyPlayers`，默认开），版本已经不能再登录的玩家收到更明确的提示；补丁页也有按钮。新文件 `ClientUpdateNotice.cs`。
 
 **防假人（用户 2026-12-29 提出：防止有人用程序不断注册、登录账号，在游戏里乱搞；排在第一批之后做）**
 - [x] **P9-16 防假人攻击**：限制同一 IP、同一设备的连接、注册、登录、建角色、在线数量；发现异常自动临时封；网页上能看到、能调、能一键收紧。误伤风险大的默认关或给宽松的默认值。
@@ -791,6 +791,7 @@
 
 | 日期 | 任务 | 做了什么 | 测试结果 |
 |---|---|---|---|
+| 2026-12-29 | 阶段 9 第三批（P9-10 到 P9-13），第二批独立审查后修正 | 敏感词、清理旧角色、表格批量删除和 Excel 粘贴、换版本通知。审查 9 条全改：防假人页面在大量 IP 攻击时只查要显示的 20 个；Docker 升级时把旧的设置文件搬进数据卷；关闭登录时猜主密码也计数；被禁言的观战者在所有频道都不能说话；自动封不再顶掉手动封，黑名单写盘失败会报错；BOSS 页标明活动 BOSS；找「一模一样」的物品更快。顺手修：重启后再恢复的已删除角色升级时会让服务器出错（排行榜里没有他） | T-WEB **1014**（+18）；T-WIN 116/117（剪贴板项要电脑没锁屏才能过） |
 | 2026-12-29 | 阶段 9 第二批（P9-6 到 P9-9），第一批独立审查后修正 | 新页面「查问题」：按电脑 / IP 查小号，全服找物品（能标出附加属性一模一样的），BOSS 状态；日志页能看、能搜日志文件。审查发现并修好：防攻击模式会把共用 IP 的人封 7 天（现在只拒绝注册）；猜主密码、用改密码接口猜密码不受限制；维护时已登录的人还能进游戏；观战聊天不受刷屏限制；全服注册满时会用掉玩家自己的次数；封不限制的 IP 会误伤所有人（现在拒绝，并能一键解封账号）；容器更新后公告、活动、刷怪、黑名单等设置文件会丢（现在放进保留的 `Config`） | WebAdminChecks 996（A 414、B 6、C 268、D 294、E 53，C 和 D 有 39 项重复）；EncryptionChecks 30；PatchChecks 67。容器里的存放位置只看过代码，没有在 Docker 里实测 |
 | 2026-12-29 | 阶段 9 第一批（P9-1 到 P9-5）和防假人（P9-16） | 新页面「开服维护」：维护模式、定时停机 / 重启倒计时、IP 黑名单（手动封的存在 `IpBlocks.json`）、防假人；账号页能新建账号；31 个 GM 命令不用选角色。顺手修：被封 IP 的连接现在马上关闭（以前会堆积）；两台显示器时全屏画面比例可能按副屏计算（Windows 保存的显示设置里名字会对调） | WebAdminChecks 983（A 414、B 6、C 268、D 290、新增 E 44，C 和 D 有 39 项重复）；EncryptionChecks 30；PatchChecks 67；MirDbChecks 12；ClientDataChecks 37；ClientPlatformChecks 123；WindowChecks 117 项中剪贴板 1 项没过：当时电脑锁着屏，解锁后要重跑 |
 | 2026-12-29 | 决定 29：`System.db` 被换掉时自动重新下载 | `SystemDbFile.DataVersion` 直接从文件里读数据版本；`ClientDataReceiver.LocalVersion` 发现它和 `ClientData.version` 不一致、或文件损坏/密钥不对时返回空，客户端就重新要数据（只下载不同的表）。Windows、Mac、Linux 共用同一段代码。独立审查后又修：①下载到一半断线，重连后不再一直停在「正在更新游戏数据」；②`System.db` 是空文件时不再占着文件导致换不掉；③正在写新文件时又收到更新通知，不再去读它。已知限制：两台服务器的数据版本号碰巧一样时（版本只有日期加序号）仍认不出。网页测试加 `--part A/B/C/D`，四段可以同时跑 | T-CDATA 37（+8）；T-WEB 939（414 + 6 + 519）；T-PLAT 123；T-WIN 117；T-PATCH 67；T-ENC 30；T-MIRDB 12；解决方案 0 错误。真实客户端换库待实测 |

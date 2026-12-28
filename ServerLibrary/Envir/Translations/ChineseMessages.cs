@@ -12,6 +12,9 @@ namespace Server.Envir.Translations
         public override string TooManyOnlineIP { get; set; } = "你的网络（同一个 IP）最多只能有 {0} 个角色同时在线";
         public override string TooManyOnlineDevice { get; set; } = "同一台电脑最多只能有 {0} 个角色同时在线";
         public override string ChatFloodMuted { get; set; } = "你说话太快，已被禁言 {0} 分钟";
+        public override string ClientUpdated { get; set; } = "游戏有更新：方便时请退出游戏，打开启动器更新";
+        public override string ClientOutdated { get; set; } = "游戏有新版本：你现在的版本退出后就不能再登录，请尽快退出并打开启动器更新";
+        public override string CaptionRefused { get; set; } = "这个称号含有不允许使用的文字";
 
 
         public override string PaymentComplete { get; set; } = "你成功购买{0}游戏币";

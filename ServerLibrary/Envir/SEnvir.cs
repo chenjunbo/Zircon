@@ -573,7 +573,11 @@ namespace Server.Envir
             TopRankings = new HashSet<CharacterInfo>();
             foreach (CharacterInfo info in CharacterInfoList.Binding)
             {
-                if (info.Deleted) continue;
+                if (info.Deleted)
+                {
+                    if (info.DeletedDate == DateTime.MinValue) info.DeletedDate = Now; // deleted before the date was kept: counts from now
+                    continue;
+                }
 
                 info.RankingNode = Rankings.AddLast(info);
                 RankingSort(info, false, true);
@@ -625,6 +629,7 @@ namespace Server.Envir
         public static void RankingSort(CharacterInfo character, bool updateLead = true, bool initialSetup = false)
         {
             bool changed = false;
+            character.RankingNode ??= Rankings.AddLast(character); // was deleted when the world started, restored since
             int rank = initialSetup ? 0 : GetRankingPosition(character.RankingNode);
             Dictionary<CharacterInfo, int> changedRanks = null;
 
@@ -724,6 +729,17 @@ namespace Server.Envir
 
             rankA[cls] = rankA[cls] + 1;
             rankB[cls] = rankB[cls] - 1;
+        }
+
+        /// <summary>P9-11: a character is about to be deleted for good: drop what the world keeps about it beside the database.</summary>
+        public static void ForgetCharacter(CharacterInfo character)
+        {
+            if (character.RankingNode?.List == Rankings) Rankings.Remove(character.RankingNode);
+            character.RankingNode = null;
+            TopRankings.Remove(character);
+            MilestoneLogCache.Remove(character);
+            foreach (UserMilestoneLog log in UserMilestoneLogList.Binding.Where(l => l.Player == character).ToList()) log.Player = null;
+            foreach (UserConquestStats stats in UserConquestStatsList.Binding.Where(s => s.Character == character).ToList()) stats.Character = null;
         }
 
         public static void UpdateLead()
@@ -3403,6 +3419,7 @@ namespace Server.Envir
             {
                 if (!Config.AllowLogin || (Config.ConnectionLimit > 0 && Connections.Count > Config.ConnectionLimit))
                 {
+                    if (!Globals.EMailRegex.IsMatch(p.EMailAddress)) BotGuard.FailedLogin(con); // a guess at the master password: that sign-in works even now
                     con.Enqueue(new S.Login { Result = 0 });
                     return;
                 }
@@ -3980,7 +3997,7 @@ namespace Server.Envir
                 return;
             }
 
-            if (!Globals.CharacterReg.IsMatch(p.CharacterName))
+            if (!Globals.CharacterReg.IsMatch(p.CharacterName) || NameFilter.Refuses(p.CharacterName, con.Account))
             {
                 con.Enqueue(new S.NewCharacter { Result = NewCharacterResult.BadCharacterName });
                 return;

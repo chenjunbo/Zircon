@@ -229,6 +229,8 @@ tr.clickable:hover { background: var(--accent-soft); }
 .db-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .db-banner span { flex: 1; min-width: 240px; }
 .db-check { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.db-paste, .ops-words { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); font: 13px/1.5 ui-monospace, Consolas, monospace; background: var(--surface); color: inherit; resize: vertical; }
+.ops-words { max-width: 480px; display: block; }
 .db-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; }
 .db-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .db-field label { font-size: 12px; font-weight: 600; color: var(--muted); }

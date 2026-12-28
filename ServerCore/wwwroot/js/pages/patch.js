@@ -21,7 +21,12 @@
     const facts = el('dl', 'kv');
     const bar = el('div', 'toolbar');
     const btnBuild = button(t('patch.build'), 'btn btn-primary');
-    bar.appendChild(btnBuild);
+    const btnTell = button(t('patch.tell'), 'btn');
+    bar.append(btnBuild, btnTell);
+    Ui.confirmClick(btnTell, async () => { // P9-13
+      try { const r = await Api.post('api/patch/notify', {}); say(t('patch.told', { n: number(r.told), m: number(r.outdated) })); }
+      catch (err) { say(Api.errorText(err), 'error'); }
+    });
     const progress = el('p', 'log-info');
     const lastBox = el('div');
     status.append(facts, bar, progress, lastBox);
@@ -50,6 +55,7 @@
           l.error ? t('patch.failed', { msg: l.error }) : t('patch.done', { n: number(l.files), c: number(l.changed.length), r: number(l.removed.length), size: Ui.bytes(l.changedBytes), s: l.seconds, when: Ui.dateTime(l.finished) })));
         (l.platforms || []).forEach(p => lastBox.appendChild(el('p', 'action-result',
           t('patch.platformDone', { name: p.name, n: number(p.files), c: number(p.changed), r: number(p.removed), size: Ui.bytes(p.changedBytes) }))));
+        if (l.told !== null && l.told !== undefined) lastBox.appendChild(el('p', 'action-result', t('patch.toldAuto', { n: number(l.told) })));
         if (!l.error && (l.changed.length || l.removed.length)) {
           const d = el('details');
           d.appendChild(el('summary', null, t('patch.changedFiles')));

@@ -1394,6 +1394,22 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             "with cascade=true the row and its child rows are deleted");
         Check((await DbSend(HttpMethod.Delete, $"api/db/ItemInfo/{gemIdx}")).StatusCode == HttpStatusCode.OK && (await Get(http, $"api/db/ItemInfo/{gemIdx}", token)).StatusCode == HttpStatusCode.NotFound,
             "an unused row is deleted");
+        // P9-12: several rows at once
+        var three = (await ReadJson(await DbSend(HttpMethod.Post, "api/db/ItemInfo/batch", new { rows = new object[] {
+            new { values = new Dictionary<string, object> { ["ItemName"] = "Many One" } }, new { values = new Dictionary<string, object> { ["ItemName"] = "Many Two" } } } }))).GetProperty("created").GetInt32();
+        var several = (await DbRows("ItemInfo", "&q=Many")).GetProperty("items").EnumerateArray().Select(r => r.GetProperty("index").GetInt32()).ToList();
+        int manyMonster = (await ReadJson(await DbSend(HttpMethod.Post, "api/db/MonsterInfo", new { values = new Dictionary<string, object> { ["MonsterName"] = "Many Slime" } }))).GetProperty("row").GetProperty("index").GetInt32();
+        await DbSend(HttpMethod.Post, "api/db/DropInfo", new { values = new Dictionary<string, object> { ["Monster"] = manyMonster, ["Item"] = several[0], ["Chance"] = 5 } });
+        var manyIds = new { indexes = several.Append(potionIdx).ToArray() };
+        var manyAsk = await DbSend(HttpMethod.Post, "api/db/ItemInfo/delete-batch", manyIds);
+        Check(three == 2 && several.Count == 2 && manyAsk.StatusCode == HttpStatusCode.Conflict && (await ReadJson(manyAsk)).GetProperty("children").GetProperty("DropInfo").GetInt32() == 1
+              && (await DbRows("ItemInfo", "&q=Many")).GetProperty("matched").GetInt32() == 2, "deleting several rows asks first when child rows go with them; nothing is deleted yet");
+        var manyDone = await ReadJson(await DbSend(HttpMethod.Post, "api/db/ItemInfo/delete-batch", new { manyIds.indexes, cascade = true }));
+        Check(manyDone.GetProperty("deleted").GetArrayLength() == 2 && manyDone.GetProperty("used").GetArrayLength() == 1 && manyDone.GetProperty("used")[0].GetProperty("index").GetInt32() == potionIdx
+              && manyDone.GetProperty("used")[0].GetProperty("references").TryGetProperty("UserItem", out _) && (await DbRows("DropInfo", $"&where=Monster:{manyMonster}")).GetProperty("matched").GetInt32() == 0,
+              $"the free rows go with their child rows; one that players use stays and says why ({manyDone.GetProperty("used")})");
+        Check((await DbSend(HttpMethod.Post, "api/db/ItemInfo/delete-batch", new { indexes = Array.Empty<int>() })).StatusCode == HttpStatusCode.BadRequest
+              && (await DbSend(HttpMethod.Post, "api/db/MonsterInfo/delete-batch", new { indexes = new[] { manyMonster } })).StatusCode == HttpStatusCode.OK, "no rows is 400; a single one works too");
         var insDirty = await DbSend(HttpMethod.Post, "api/db/ItemInfo", new { values = new Dictionary<string, object> { ["ItemName"] = "Inserted Axe" }, after = swordIdx });
         Check(insDirty.StatusCode == HttpStatusCode.Conflict && (await ReadJson(insDirty)).GetProperty("error").GetString() == "editor_unsaved", "insert waits until pending changes are saved");
         await DbSend(HttpMethod.Post, "api/db/save");
@@ -1800,7 +1816,12 @@ Console.WriteLine("Server update: publish, check, download, apply");
             }
             string first = Run();
             Server.Envir.ServerUpdater.Unpack(Path.Combine(pub, Server.Envir.ServerUpdater.PackageName), Path.Combine(root, "data", "Updates", "next"));
+            Directory.CreateDirectory(Path.Combine(root, "data", "Config"));
+            File.WriteAllText(Path.Combine(root, "Activities.json"), "from the image"); File.WriteAllText(Path.Combine(root, "MapSpawns.json"), "old");
+            File.WriteAllText(Path.Combine(root, "data", "Config", "MapSpawns.json"), "kept");
             string install = Run(), again = Run();
+            Check(File.ReadAllText(Path.Combine(root, "data", "Config", "Activities.json")) == "from the image" && File.ReadAllText(Path.Combine(root, "data", "Config", "MapSpawns.json")) == "kept",
+                "docker: settings files an earlier version kept beside the program are moved into the data volume, never over newer ones");
             string app = Path.Combine(root, "data", "app");
             bool installed = File.ReadAllText(Path.Combine(app, "ServerCore.dll")) == "new core" && File.Exists(Path.Combine(app, "Plugin.Sample.dll"))
                 && File.Exists(Path.Combine(app, "Map", "0.map")) && File.Exists(Path.Combine(app, "Server.ini")) && !Directory.Exists(Path.Combine(root, "data", "Updates", "next"));
@@ -1876,8 +1897,10 @@ if (Part("E"))
     Console.WriteLine("Run E: maintenance, countdown, IP blocks, new accounts");
     int failuresBeforeE = failures;
     var gmAccount = new TestAccount("gm9@test.local", "Gm9Pass12", Admin: true);
-    var plain = new TestAccount("plain9@test.local", "Plain9Pass", Admin: false, Characters: new[] { new TestCharacter("Niner", MirClass.Warrior, 10) });
-    await using var server = await TestServer.StartAsync(serverCoreDir, $"CheckVersion=False\r\nMasterPassword={MasterPassword}\r\n", "", gmAccount, plain);
+    var plain = new TestAccount("plain9@test.local", "Plain9Pass", Admin: false, Characters: new[] { new TestCharacter("Niner", MirClass.Warrior, 10),
+        new TestCharacter("LongGone", MirClass.Wizard, 20, true, 400), new TestCharacter("JustGone", MirClass.Wizard, 21, true, 30), new TestCharacter("NoDate", MirClass.Wizard, 22, true) });
+    var seller = new TestAccount("seller9@test.local", "Seller9Pass", Admin: false, Characters: new[] { new TestCharacter("Seller", MirClass.Taoist, 30, true, 500, Selling: true) }); // its first character has a listing on the market
+    await using var server = await TestServer.StartAsync(serverCoreDir, $"CheckVersion=False\r\nMasterPassword={MasterPassword}\r\n", "", gmAccount, plain, seller);
     try
     {
         Check(server.Started, "server starts (run E)");
@@ -2102,6 +2125,51 @@ if (Part("E"))
                   && (await http.GetAsync("api/logs/files")).StatusCode == HttpStatusCode.Unauthorized && (await http.GetAsync("api/investigate/bosses")).StatusCode == HttpStatusCode.Unauthorized, "only log files can be read, and only signed in");
         }
 
+        // P9-10 names
+        {
+            await Set(("BotGuardExemptLocal", true)); await Lift();
+            var before = (await Call(HttpMethod.Get, "api/name-words")).Body;
+            var put = await Call(HttpMethod.Put, "api/name-words", new { words = new[] { " Nine ", "=GM", "nine", "", "脏话" } });
+            string kept = File.ReadAllText(Path.Combine(server.Folder, "NameWords.json"));
+            Check(before.GetProperty("words").GetArrayLength() == 0 && put.Body.GetProperty("words").GetArrayLength() == 3 && kept.Contains("脏话") && put.Body.GetProperty("total").GetInt32() == 1
+                  && put.Body.GetProperty("hits")[0].GetProperty("name").GetString() == "Niner", $"the word list starts empty, is kept in NameWords.json, and names that have a word are listed ({put.Body})");
+            Check((await http.GetAsync("api/name-words")).StatusCode == HttpStatusCode.Unauthorized && (await Call(HttpMethod.Put, "api/name-words", new { words = new[] { new string('x', 31) } })).Status == HttpStatusCode.BadRequest,
+                "the word list needs sign-in; an overlong word is refused");
+            await Task.Delay(3000);
+            await using var namer = await GameBot.ConnectAsync(server.GamePort);
+            await namer.LoginAsync("made9@test.local", "Made9Pass");
+            var results = new List<NewCharacterResult>();
+            foreach (string n in new[] { "canINEx", "gm", "说脏话啊", "BigMan" }) results.Add((await namer.CreateCharacterAsync(n, MirClass.Warrior)).Result);
+            Check(results.SequenceEqual(new[] { NewCharacterResult.BadCharacterName, NewCharacterResult.BadCharacterName, NewCharacterResult.BadCharacterName, NewCharacterResult.Success }),
+                $"a name with a listed word is refused in any case, =word only as the whole name ({string.Join(", ", results)})");
+            await Call(HttpMethod.Put, "api/name-words", new { words = Array.Empty<string>() });
+        }
+
+        // P9-11 characters deleted long ago
+        {
+            int Id(JsonElement e, string n) => e.GetProperty("items").EnumerateArray().FirstOrDefault(c => c.GetProperty("name").GetString() == n) is { ValueKind: JsonValueKind.Object } c ? c.GetProperty("index").GetInt32() : -1;
+            async Task<JsonElement> Deleted() => (await Call(HttpMethod.Get, "api/characters?filter=deleted")).Body;
+            var look = (await Call(HttpMethod.Get, "api/characters/purge?days=100")).Body;
+            var names = look.GetProperty("characters").EnumerateArray().ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("keep").GetString());
+            Check(look.GetProperty("count").GetInt32() == 1 && look.GetProperty("items").GetInt32() == 2 && names.Count == 2 && names["LongGone"] == null && names["Seller"] == "market",
+                $"the preview has the one deleted 400 days ago with its 2 items; one that still sells on the market stays ({look})");
+            var soon = (await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body;
+            Check(soon.GetProperty("count").GetInt32() == 2 && !soon.ToString().Contains("NoDate"), "a character deleted before dates were kept counts from now, not as long ago");
+            Check((await Call(HttpMethod.Get, "api/characters/purge?days=1")).Status == HttpStatusCode.BadRequest && (await http.GetAsync("api/characters/purge?days=100")).StatusCode == HttpStatusCode.Unauthorized
+                  && (await Call(HttpMethod.Post, "api/characters/purge", new { days = 100, count = 2 })).Body.GetProperty("error").GetString() == "preview_changed" && Id(await Deleted(), "LongGone") > 0,
+                "too few days, no sign-in or a count other than the preview's remove nothing");
+            int justGone = Id(await Deleted(), "JustGone");
+            var purge = await Call(HttpMethod.Post, "api/characters/purge", new { days = 100, count = 1 });
+            var left = await Deleted();
+            string backup = purge.Status == HttpStatusCode.OK ? purge.Body.GetProperty("backup").GetString()! : "";
+            Check(purge.Status == HttpStatusCode.OK && purge.Body.GetProperty("removed").GetInt32() == 1 && purge.Body.GetProperty("items").GetInt32() == 2 && Id(left, "LongGone") < 0 && Id(left, "JustGone") > 0 && Id(left, "Seller") > 0
+                  && File.Exists(Path.Combine(server.Folder, "Backup", "Manual", backup, "Users.db")), $"it is removed after a backup, the others stay ({purge.Body})");
+            Check((await Call(HttpMethod.Post, $"api/characters/{justGone}/restore", new { })).Status == HttpStatusCode.OK && (await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body.GetProperty("count").GetInt32() == 0
+                  && (await Call(HttpMethod.Post, $"api/characters/{justGone}/delete", new { })).Status == HttpStatusCode.OK && (await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body.GetProperty("count").GetInt32() == 0,
+                "restoring clears the date and deleting again starts it anew");
+            Check((await LogIn(plain.Email, plain.Password)).Result == LoginResult.Success, "the account still logs in");
+        }
+
         // P9-2 countdown
         Check(Server.Envir.CountdownMarks.Due(600, 700) == 600 && Server.Envir.CountdownMarks.Due(599, 600) == 0 && Server.Envir.CountdownMarks.Due(301, 600) == 0
               && Server.Envir.CountdownMarks.Due(300, 600) == 300 && Server.Envir.CountdownMarks.Due(9, 30) == 10 && Server.Envir.CountdownMarks.Due(1, 2) == 1, "announcements fall on the round times, each once");
@@ -2114,6 +2182,8 @@ if (Part("E"))
         bool back = await WaitUntil(async () => await World() == "running", TimeSpan.FromSeconds(60));
         Check(stopped && back && (await LogIn(plain.Email, plain.Password)).Result == LoginResult.Success && !(await Call(HttpMethod.Get, "api/server/countdown")).Body.GetProperty("active").GetBoolean(), "restart: the world stops, starts again by itself and players log in");
         Check((await LogIn("made9@test.local", "Made9Pass")).Result == LoginResult.Success, "the account made on the web was saved");
+        var after = (await Call(HttpMethod.Get, "api/characters?filter=deleted")).Body.ToString();
+        Check(!after.Contains("LongGone") && after.Contains("JustGone") && (await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body.GetProperty("count").GetInt32() == 0, "after a restart the removed character is still gone and the dates were kept");
         await Call(HttpMethod.Post, "api/server/countdown", new { seconds = 5 });
         Check(await WaitUntil(async () => await World() == "stopped", TimeSpan.FromSeconds(30)), "stop: the world stops when the time is up");
         await Task.Delay(2000);
@@ -2249,6 +2319,37 @@ async Task RunPatchChecks(TestServer server)
     Check(done.GetProperty("last").GetProperty("changed").GetArrayLength() == 0 && done.GetProperty("last").GetProperty("removed").EnumerateArray().Select(e => e.GetString()).SequenceEqual(new[] { "Zircon.exe" }),
           "building again compresses nothing unchanged and drops the deleted file from the list");
     Check((await http.GetStringAsync("app.html")).Contains("js/pages/patch.js"), "the client patch page is loaded by app.html");
+
+    // P9-13: players in the game hear about a new client
+    {
+        async Task SetCheck(bool on) => await Call(HttpMethod.Put, "api/config", JsonContent.Create(new { values = new Dictionary<string, object> { ["CheckVersion"] = on } }));
+        byte[] v1 = { 1, 1, 1 }, v2 = { 2, 2, 2 };
+        await Upload("Zircon.dll", v1);
+        await Call(HttpMethod.Post, "api/patch/build"); await Built();
+        await SetCheck(true);
+        try
+        {
+            await Task.Delay(4000); // the bot of the checks before may still be leaving
+            await using var player = await GameBot.ConnectAsync(server.GamePort);
+            await player.WaitAsync<G.CheckVersion>(null, TimeSpan.FromSeconds(10));
+            player.Send(new G.Version { ClientHash = System.Security.Cryptography.SHA256.HashData(v1) });
+            await player.WaitAsync<G.GoodVersion>(null, TimeSpan.FromSeconds(10));
+            var login = await player.LoginAsync(GameEmail, GamePassword);
+            var into = login.Characters?.Count > 0 ? await player.StartGameAsync(login.Characters[0].CharacterIndex) : null;
+            var told = await Call(HttpMethod.Post, "api/patch/notify", JsonContent.Create(new { }));
+            string soft = (await player.WaitAsync<S.Chat>(c => c.Type == MessageType.Announcement && c.Text.StartsWith("The game has been updated"), TimeSpan.FromSeconds(10))).Text;
+            await Upload("Zircon.dll", v2);
+            await Call(HttpMethod.Post, "api/patch/build");
+            var last = (await Built()).GetProperty("last");
+            string hard = (await player.WaitAsync<S.Chat>(c => c.Type == MessageType.Announcement && c.Text.Contains("cannot log in again"), TimeSpan.FromSeconds(10))).Text;
+            Check(into?.Result == StartGameResult.Success && told.Body.GetProperty("told").GetInt32() == 1 && told.Body.GetProperty("outdated").GetInt32() == 0 && last.GetProperty("told").GetInt32() == 1 && hard.Length > 0,
+                $"the button tells players; after a build whose client replaces theirs they are told they cannot log in again ({soft} | {hard})");
+            await Call(HttpMethod.Post, "api/patch/build");
+            Check((await Built()).GetProperty("last").GetProperty("told").ValueKind == JsonValueKind.Null, "a build that changes nothing tells nobody");
+        }
+        finally { await SetCheck(false); }
+        Check((await http.PostAsync("api/patch/notify", null)).StatusCode == HttpStatusCode.Unauthorized, "telling players needs sign-in");
+    }
     await Call(HttpMethod.Put, "api/config", JsonContent.Create(new { values = new Dictionary<string, object> { ["PatchServeHttp"] = false, ["PatchClientFolder"] = "" } }));
 }
 
@@ -2444,6 +2545,13 @@ async Task RunMapViewChecks(TestServer server, string maps)
     Check((await Get(http, "api/db/MapRegion/lookup?q=a&unusedBy=MovementInfo.Nope", token)).StatusCode == HttpStatusCode.BadRequest
           && (await Get(http, "api/db/MapRegion/lookup?q=a&unusedBy=ItemInfo.ItemName", token)).StatusCode == HttpStatusCode.BadRequest,
           "unusedBy must name a field that refers to the table");
+    var goldRow = (await ReadJson(await Get(http, "api/db/ItemInfo?q=Gold&pageSize=50", token))).GetProperty("items").EnumerateArray().First(r => r.GetProperty("ItemName").GetString() == "Gold");
+    object GoldBatch(int effect) => new { rows = new[] { new { index = goldRow.GetProperty("index").GetInt32(), values = new Dictionary<string, object> { ["Effect"] = effect } } } };
+    var sameEffect = await PostJson(http, "api/db/ItemInfo/batch", token, GoldBatch(1));
+    var newEffect = await PostJson(http, "api/db/ItemInfo/batch", token, GoldBatch(987654));
+    await PostJson(http, "api/db/discard", token, new { });
+    Check(goldRow.GetProperty("Effect").GetString() == "1" && sameEffect.StatusCode == HttpStatusCode.OK && newEffect.StatusCode == HttpStatusCode.BadRequest,
+          "a stored value the enum no longer names can be pasted back unchanged; another unknown one is refused");
     Check((await http.GetStringAsync("js/pages/db.js")).Contains("UNUSED_FILTERS") && (await http.GetStringAsync("js/app.js")).Contains("g.processCount"),
           "the content editor offers the filter for MovementInfo regions; the dashboard shows the objects processed");
 }

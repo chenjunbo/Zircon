@@ -33,12 +33,13 @@ namespace Server.Envir
 
         public static bool IsBlocked(string ip) => Entries.TryGetValue(ip, out Entry e) && e.Until > DateTime.UtcNow;
 
-        public static void Add(string ip, DateTime until, string reason, bool manual = false)
+        /// <summary>False when a block made by hand could not be written to the file (it still counts until a restart).</summary>
+        public static bool Add(string ip, DateTime until, string reason, bool manual = false)
         {
             var entry = new Entry(ip, until, reason, manual, DateTime.UtcNow);
-            // An automatic block never shortens or replaces one set by hand.
-            Entries.AddOrUpdate(ip, entry, (_, old) => !manual && old.Manual && old.Until >= until ? old : entry);
-            if (manual) Save();
+            // An automatic block never shortens or replaces one set by hand; at most it makes it last longer.
+            Entry now = Entries.AddOrUpdate(ip, entry, (_, old) => manual || !old.Manual || old.Until <= DateTime.UtcNow ? entry : old.Until >= until ? old : old with { Until = until });
+            return !now.Manual || Save();
         }
 
         public static bool Remove(string ip)
@@ -73,18 +74,19 @@ namespace Server.Envir
             catch (Exception ex) { SEnvir.Log($"IpBlocks.json could not be read: {ex.Message}"); }
         }
 
-        private static void Save()
+        private static bool Save()
         {
             lock (FileGate)
             {
                 try
                 {
                     var manual = Current().Where(e => e.Manual).ToList();
-                    if (manual.Count == 0 && !File.Exists(FilePath)) return;
+                    if (manual.Count == 0 && !File.Exists(FilePath)) return true;
                     File.WriteAllText(FilePath + ".tmp", JsonSerializer.Serialize(manual, new JsonSerializerOptions { WriteIndented = true }));
                     File.Move(FilePath + ".tmp", FilePath, true);
+                    return true;
                 }
-                catch (Exception ex) { SEnvir.Log($"IpBlocks.json could not be written: {ex.Message}"); }
+                catch (Exception ex) { SEnvir.Log($"IpBlocks.json could not be written: {ex.Message}"); return false; }
             }
         }
     }

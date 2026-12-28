@@ -381,6 +381,8 @@ namespace Server.Envir
         /// <summary>Clients whose Zircon.dll is in the patch's client folders may connect, besides <see cref="VersionPath"/>, so a
         /// new patch also lets its clients in (reloaded after each build).</summary>
         public static bool PatchAllowsClientVersion { get; set; } = true;
+        /// <summary>P9-13: after a patch is built, players in the game are told to update with the Launcher (once, in the chat).</summary>
+        public static bool PatchNotifyPlayers { get; set; } = true;
         /// <summary>P2-16: the patch address told to a client with the wrong version, which opens its Launcher with it. It can be
         /// this server, another web server, cloud storage or a CDN holding the patch folder (PList.Bin and the .gz files, each
         /// other system's patch in a sub-folder named as its platform, e.g. osx-arm64/). <c>{host}</c> becomes the server

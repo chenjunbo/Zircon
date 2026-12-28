@@ -16,6 +16,9 @@ namespace Server.Envir
         public abstract string TooManyOnlineIP { get; set; }
         public abstract string TooManyOnlineDevice { get; set; }
         public abstract string ChatFloodMuted { get; set; }
+        public abstract string ClientUpdated { get; set; }
+        public abstract string ClientOutdated { get; set; }
+        public abstract string CaptionRefused { get; set; }
 
         [ConfigSection("Payment")]
         public abstract string PaymentComplete { get; set; }

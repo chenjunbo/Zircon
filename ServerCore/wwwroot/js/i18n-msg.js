@@ -25,6 +25,8 @@
     [/^Days must be (\d+) to (\d+)\.$/, '天数必须是 $1 到 $2。'],
     [/^Choose an online character to run the command as\.$/, '这个命令要选一个在线角色来执行。'],
     [/^Give a valid e-mail address\.$/, '请填写正确的邮箱。'],
+    [/^At most (\d+) words\.$/, '词表最多 $1 个词。'],
+    [/^A word may have at most (\d+) characters: (.*)$/, '一个词最多 $1 个字：$2'],
     [/^Give an IPv4 address such as (.+)\.$/, '请填写 IPv4 地址，例如 $1。'],
     [/^The countdown must be (\d+)–(\d+) seconds\.$/, '倒计时必须在 $1 秒到 $2 秒之间。'],
     [/^The (reason|message) may have at most (\d+) characters\.$/, '文字最多 $2 个字。'],

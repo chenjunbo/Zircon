@@ -59,12 +59,13 @@ namespace Server.WebAdmin
             return new
             {
                 enabled = Config.BotGuardEnabled, strict = Config.BotGuardStrict,
-                addresses = open.Keys.Union(made.Keys).Select(ip => new
+                // Under attack there may be thousands of addresses: only the ones shown are looked up among the accounts.
+                addresses = open.Keys.Union(made.Keys).OrderByDescending(ip => open.GetValueOrDefault(ip).All + made.GetValueOrDefault(ip)).ThenBy(ip => ip, StringComparer.Ordinal).Take(20).Select(ip => new
                 {
                     ip, connections = open.GetValueOrDefault(ip).All, playing = open.GetValueOrDefault(ip).Playing, newAccounts = made.GetValueOrDefault(ip),
                     accounts = AccountsOf(ip).Count(a => !IsBannedNow(a)), banned = AccountsOf(ip).Count(a => IsBannedNow(a) && a.BanReason == BotReason),
                     exempt = BotGuard.IsExempt(ip), blocked = IpBlocks.IsBlocked(ip),
-                }).OrderByDescending(x => x.connections + x.newAccounts).ThenBy(x => x.ip, StringComparer.Ordinal).Take(20).ToList(),
+                }).ToList(),
                 events = BotGuard.Recent().Take(100).Select(e => new { first = e.First, last = e.Last, kind = e.Kind, ip = e.Ip, detail = e.Detail, count = e.Count }).ToList(),
             };
         }
@@ -161,11 +162,12 @@ namespace Server.WebAdmin
             if (hours < 0 || hours > MaxHours) return GameThread.Invalid($"Hours must be 0 (until lifted) to {MaxHours}.");
             string reason = GameThread.OneLine(body.Reason)?.Trim() ?? "";
             if (reason.Length > MaxReason) return GameThread.Invalid($"The reason may have at most {MaxReason} characters.");
-            IpBlocks.Add(ip, hours == 0 ? DateTime.MaxValue : DateTime.UtcNow.AddHours(hours), reason, manual: true);
+            bool saved = IpBlocks.Add(ip, hours == 0 ? DateTime.MaxValue : DateTime.UtcNow.AddHours(hours), reason, manual: true);
             int kicked = 0;
             foreach (SConnection con in SEnvir.Connections.ToList())
                 if (con.IPAddress == ip) { con.SendDisconnect(new G.Disconnect { Reason = DisconnectReason.Banned }); kicked++; }
             SEnvir.Log($"[Web Admin] IP address blocked: {ip} {(hours == 0 ? "until lifted" : $"for {hours} h")}{(reason.Length > 0 ? $" ({reason})" : "")}, {kicked} connections closed; by {GameThread.Who(context)}");
+            if (!saved) return GameThread.Error(StatusCodes.Status500InternalServerError, "save_failed", "The address is blocked, but IpBlocks.json could not be written: the block is gone after a restart.");
             return Results.Ok(new { ip, kicked });
         }
     }

@@ -132,6 +132,8 @@ namespace Server.WebAdmin
             LogEndpoints.Map(app);
             AccountEndpoints.Map(app);
             CharacterEndpoints.Map(app);
+            CharacterPurgeEndpoints.Map(app); // P9-11
+            NameWordEndpoints.Map(app); // P9-10
             PlayerEndpoints.Map(app);
             GuildEndpoints.Map(app);
             CastleEndpoints.Map(app);

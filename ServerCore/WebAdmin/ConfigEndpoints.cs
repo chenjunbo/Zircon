@@ -301,7 +301,11 @@ namespace Server.WebAdmin
         {
             if (changes.Any(c => c.Key.Name is nameof(Config.VersionPath) or nameof(Config.CheckVersion) or nameof(Config.PatchAllowsClientVersion)
                     or nameof(Config.PatchClientFolder) or nameof(Config.PatchPlatformFolders)))
+            {
                 Config.LoadVersion();
+                if (Config.PatchNotifyPlayers && MainThreadDispatcher.IsRunning) // P9-13: only those whose client is now refused
+                    _ = MainThreadDispatcher.InvokeAsync(() => ClientUpdateNotice.Send(everyone: false).Outdated);
+            }
             lock (SaveLock)
                 ConfigReader.Save(typeof(Config).Assembly);
         }

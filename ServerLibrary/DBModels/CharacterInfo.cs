@@ -174,9 +174,26 @@ namespace Server.DBModels
                 _Deleted = value;
 
                 OnChanged(oldValue, value, "Deleted");
+                if (IsLoaded) DeletedDate = value ? Server.Envir.SEnvir.Now : DateTime.MinValue; // not while the database is read
             }
         }
         private bool _Deleted;
+
+        /// <summary>P9-11: when it was deleted (UTC); set with <see cref="Deleted"/>.</summary>
+        public DateTime DeletedDate
+        {
+            get { return _DeletedDate; }
+            set
+            {
+                if (_DeletedDate == value) return;
+
+                var oldValue = _DeletedDate;
+                _DeletedDate = value;
+
+                OnChanged(oldValue, value, "DeletedDate");
+            }
+        }
+        private DateTime _DeletedDate;
 
         public DateTime CreationDate
         {

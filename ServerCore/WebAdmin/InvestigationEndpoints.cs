@@ -65,10 +65,20 @@ namespace Server.WebAdmin
 
         /// <summary>What makes two pieces "the same": the item, its level and everything added to it. Null for items without
         /// anything added, of which equal ones are normal.</summary>
-        private static string Fingerprint(UserItem i)
+        private static ulong? Fingerprint(UserItem i)
         {
             if (i.AddedStats == null || i.AddedStats.Count == 0) return null;
-            return $"{i.Info.Index}|{i.Level}|{i.Experience}|{i.MaxDurability}|" + string.Join(",", i.AddedStats.Select(s => $"{(int)s.Stat}:{s.Amount}:{(int)s.StatSource}").OrderBy(s => s, StringComparer.Ordinal));
+            // A number, not text: this runs over every item of the server on the game thread. The stats are summed, so their order does not matter.
+            static ulong Mix(ulong h, long v)
+            {
+                h = (h ^ (ulong)v) + 0x9E3779B97F4A7C15UL;
+                h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9UL;
+                h = (h ^ (h >> 27)) * 0x94D049BB133111EBUL;
+                return h ^ (h >> 31);
+            }
+            ulong stats = 0;
+            foreach (UserItemStat s in i.AddedStats) stats += Mix(Mix(Mix(1, (int)s.Stat), s.Amount), (int)s.StatSource);
+            return Mix(Mix(Mix(Mix(Mix(2, i.Info.Index), i.Level), (long)i.Experience), i.MaxDurability), (long)stats);
         }
 
         private static object Holder(UserItem item)
@@ -98,14 +108,14 @@ namespace Server.WebAdmin
                 all = all.Where(i => exact ? string.Equals(i.Info.ItemName, term, StringComparison.OrdinalIgnoreCase) : i.Info.ItemName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
             }
             var found = all.Select(i => (Item: i, Print: Fingerprint(i))).ToList();
-            var same = found.Where(x => x.Print != null).GroupBy(x => x.Print).Where(x => x.Count() > 1).ToDictionary(x => x.Key, x => x.Count());
-            int Twins(string print) => print != null && same.TryGetValue(print, out int n) ? n : 0;
+            var same = found.Where(x => x.Print != null).GroupBy(x => x.Print).Where(x => x.Count() > 1).ToDictionary(x => x.Key.Value, x => x.Count());
+            int Twins(ulong? print) => print is ulong p && same.TryGetValue(p, out int n) ? n : 0;
             if (twinsOnly) found = found.Where(x => Twins(x.Print) > 0).ToList();
             int pageNo = Math.Max(page ?? 1, 1);
             return Results.Ok(new
             {
                 total = found.Count, count = found.Sum(x => x.Item.Count), page = pageNo, pageSize = ItemPage,
-                items = found.OrderByDescending(x => Twins(x.Print)).ThenBy(x => x.Print ?? "~", StringComparer.Ordinal).ThenByDescending(x => x.Item.Count).ThenBy(x => x.Item.Index)
+                items = found.OrderByDescending(x => Twins(x.Print)).ThenBy(x => x.Print ?? ulong.MaxValue).ThenByDescending(x => x.Item.Count).ThenBy(x => x.Item.Index)
                     .Skip((pageNo - 1) * ItemPage).Take(ItemPage).Select(x => new
                     {
                         index = x.Item.Index, name = x.Item.Info.ItemName, count = x.Item.Count, level = x.Item.Level, twins = Twins(x.Print),
@@ -140,11 +150,11 @@ namespace Server.WebAdmin
                 alive = s.AliveCount, target = s.TargetCount(), delay = s.Info.Delay, next = s.AliveCount >= s.TargetCount() ? null : Next(s),
                 at = alive[s].Take(20).Select(m => new { x = m.CurrentLocation.X, y = m.CurrentLocation.Y, hp = m.CurrentHP, maxHp = m.Stats[Stat.Health] }).ToList(),
             }).ToList();
-            // Maps nobody has entered are not loaded; their bosses are there as soon as somebody comes.
+            // Maps nobody has entered are not loaded; their bosses are there as soon as somebody comes, except those of events and of a time of day.
             var sleeping = SEnvir.RespawnInfoList.Binding.Where(r => r.Monster?.IsBoss == true && r.Region?.Map != null && !loaded.Contains(r)).ToList();
             var asleep = (everything ? sleeping : new List<RespawnInfo>()).Select(r => new
             {
-                spawn = r.Index, monster = r.Monster.MonsterName, level = r.Monster.Level, map = r.Region.Map.Description, mapIndex = r.Region.Map.Index, delay = r.Delay, count = r.Count,
+                spawn = r.Index, monster = r.Monster.MonsterName, level = r.Monster.Level, map = r.Region.Map.Description, mapIndex = r.Region.Map.Index, delay = r.Delay, count = r.Count, eventSpawn = r.EventSpawn,
             }).OrderByDescending(r => r.level).ThenBy(r => r.monster, StringComparer.Ordinal).ToList();
             return Results.Ok(new
             {

@@ -119,8 +119,24 @@
     const allCols = el('label', 'muted db-check');
     const allColsBox = el('input'); allColsBox.type = 'checkbox';
     allCols.append(allColsBox, document.createTextNode(' ' + t('db.allColumns')));
-    bar.append(picker, q, btnNew, btnExport, btnImport, fileInput, allCols);
+    const btnPaste = button(t('dbp.paste'), 'btn');
+    bar.append(picker, q, btnNew, btnPaste, btnExport, btnImport, fileInput, allCols);
     root.appendChild(bar);
+    // What to do with the ticked rows (P9-12); they stay ticked while paging and searching.
+    const picked = new Map(); // row number -> the row as listed
+    const pickBar = el('div', 'toolbar');
+    const pickText = el('span', 'muted');
+    const btnCopy = button(t('dbp.copy'), 'btn btn-small'), btnUnpick = button(t('dbp.clear'), 'btn btn-small'), btnDeleteMany = button(t('dbp.delete'), 'btn btn-danger btn-small');
+    const pickAsk = el('span');
+    pickBar.append(pickText, btnCopy, btnUnpick, btnDeleteMany, pickAsk);
+    pickBar.hidden = true;
+    root.appendChild(pickBar);
+    function paintPicked() {
+      pickBar.hidden = !picked.size; pickAsk.textContent = '';
+      pickText.textContent = t('dbp.picked', { n: number(picked.size) });
+    }
+    const pasteBox = el('section', 'panel detail');
+    pasteBox.hidden = true;
 
     const whereNote = el('p', 'log-info');
     whereNote.hidden = true;
@@ -137,7 +153,7 @@
     const editor = el('section', 'panel detail');
     editor.hidden = true;
     // The row editor is a pop-up window; closing it leaves the row selected in the list but drops it from the address.
-    root.append(panel, Ui.asDialog(editor, () => { if (type) history.replaceState(null, '', hashFor(type, null, where)); }));
+    root.append(panel, Ui.asDialog(pasteBox), Ui.asDialog(editor, () => { if (type) history.replaceState(null, '', hashFor(type, null, where)); }));
     let editorMsg = null; // the message line inside the pop-up (the page's own one is behind it)
 
     let type = route.type, where = route.where, schema = null, page = 1, sort = null, desc = false, selected = route.index;
@@ -199,11 +215,26 @@
           if (c.name !== 'index' && c.name !== 'label') b.title = c.name;
           th.appendChild(b); hr.appendChild(th);
         }
+        const pageBox = el('input'); pageBox.type = 'checkbox'; pageBox.setAttribute('aria-label', t('dbp.page')); pageBox.title = t('dbp.page');
+        const pageTh = el('th'); pageTh.appendChild(pageBox); hr.prepend(pageTh);
+        const boxes = [];
+        const allOn = () => { pageBox.checked = r.items.length > 0 && r.items.every(x => picked.has(x.index)); };
+        pageBox.addEventListener('change', () => {
+          r.items.forEach((x, i) => { boxes[i].checked = pageBox.checked; if (pageBox.checked) picked.set(x.index, x); else picked.delete(x.index); });
+          paintPicked();
+        });
         const thead = el('thead'); thead.appendChild(hr);
         const tbody = el('tbody');
         for (const row of r.items) {
           const tr = el('tr');
           tr.tabIndex = 0;
+          if (picked.has(row.index)) picked.set(row.index, row); // as it is now
+          const pickTd = el('td'), pick = el('input'); pick.type = 'checkbox'; pick.checked = picked.has(row.index);
+          pick.setAttribute('aria-label', t('dbp.pick', { index: row.index }));
+          pick.addEventListener('change', () => { if (pick.checked) picked.set(row.index, row); else picked.delete(row.index); allOn(); paintPicked(); });
+          pickTd.addEventListener('click', e => e.stopPropagation()); // ticking a row does not open it
+          pickTd.addEventListener('keydown', e => e.stopPropagation());
+          pickTd.appendChild(pick); tr.appendChild(pickTd); boxes.push(pick);
           if (row.index === selected) tr.classList.add('selected');
           tr.appendChild(el('td', 'num', String(row.index)));
           const lab = el('td', null, rowLabel(type, row.label));
@@ -218,7 +249,8 @@
           tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
           tbody.appendChild(tr);
         }
-        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('ud.none')); td.colSpan = cols.length; tr.appendChild(td); tbody.appendChild(tr); }
+        if (!r.items.length) { const tr = el('tr'); const td = el('td', 'empty', t('ud.none')); td.colSpan = cols.length + 1; tr.appendChild(td); tbody.appendChild(tr); }
+        allOn();
         table.append(thead, tbody);
         summary.textContent = t('ud.total', { n: number(r.matched), m: number(r.total) }) + ' · ' + t('db.clickHint')
           + (schema.fields.length > DEFAULT_COLUMNS && !allColsBox.checked ? ' · ' + t('db.moreColumns', { n: schema.fields.length - DEFAULT_COLUMNS }) : '');
@@ -233,6 +265,7 @@
       if (!keepWhere) where = null;
       page = 1; sort = null; desc = false;
       editor.hidden = true;
+      picked.clear(); paintPicked();
       say(null);
       schema = await Api.get('api/db/' + type + '/schema');
       whereNote.hidden = !where;
@@ -533,6 +566,88 @@
         say(err.code === 'import_failed' ? t('db.importFailed', { msg: err.body.message }) : Api.errorText(err), 'error');
       }
     });
+
+    // ---------- several rows at once (P9-12) ----------
+
+    btnUnpick.addEventListener('click', () => { picked.clear(); paintPicked(); loadRows(); });
+    btnCopy.addEventListener('click', async () => {
+      const rows = [...picked.values()].sort((a, b) => a.index - b.index);
+      const text = DbPaste.copyText(type, schema.fields, rows, DbForm.refLabel);
+      try { await navigator.clipboard.writeText(text); say(t('dbp.copied', { n: number(rows.length) })); }
+      catch { openPaste(text); } // no clipboard access (the page is not on https or localhost): shown to copy by hand
+    });
+    async function deleteMany(cascade) {
+      pickAsk.textContent = '';
+      try {
+        const r = await Api.post('api/db/' + type + '/delete-batch', { indexes: [...picked.keys()], cascade });
+        paintStatus(r.status);
+        picked.clear(); paintPicked();
+        await loadRows();
+        say(t('dbp.deleted', { n: number(r.deleted.length) }) + (r.used.length ? ' ' + t('dbp.used', { n: number(r.used.length),
+          list: r.used.slice(0, 10).map(u => rowLabel(type, u.label) + ' #' + u.index + '（' + Object.entries(u.references).map(([k, n]) => DbNames.table(k) + ' ×' + n).join('、') + '）').join('；') + (r.used.length > 10 ? '…' : '') }) : ''),
+          r.used.length ? 'error' : null);
+      } catch (err) {
+        if (err.code === 'has_children') askMany(t('dbp.children', { list: Object.entries(err.body.children).map(([k, n]) => DbNames.table(k) + ' ×' + n).join('、') }), t('db.deleteAll'), () => deleteMany(true));
+        else say(Api.errorText(err), 'error');
+      }
+    }
+    function askMany(text, label, action) {
+      pickAsk.textContent = text + ' ';
+      const yes = button(label, 'btn btn-danger btn-small'), no = button(t('db.cancel'), 'btn btn-small');
+      yes.addEventListener('click', action); no.addEventListener('click', () => { pickAsk.textContent = ''; });
+      pickAsk.append(yes, ' ', no);
+      yes.focus();
+    }
+    btnDeleteMany.addEventListener('click', () => askMany(t('dbp.confirmDelete', { n: number(picked.size) }), t('db.delete'), () => deleteMany(false)));
+
+    function openPaste(text) {
+      pasteBox.textContent = '';
+      const area = el('textarea', 'db-paste'); area.rows = 12; area.value = text || ''; area.setAttribute('aria-label', t('dbp.title')); area.spellcheck = false; area.wrap = 'off';
+      const out = el('p', 'action-result'), errors = el('ul', 'db-paste-errors');
+      const check = button(t('dbp.check'), 'btn btn-primary'), apply = button(t('dbp.apply'), 'btn btn-danger');
+      apply.hidden = true;
+      const row = el('div', 'toolbar'); row.append(check, apply);
+      pasteBox.append(el('h2', null, t('dbp.title') + '：' + DbNames.table(type)), el('p', 'muted', t('dbp.hint')), area, row, out, errors);
+      let ready = null;
+      const fail = (text, list) => { out.classList.add('error'); out.textContent = text; errors.textContent = ''; for (const e of (list || []).slice(0, 20)) errors.appendChild(el('li', null, e)); };
+      area.addEventListener('input', () => { apply.hidden = true; ready = null; });
+      check.addEventListener('click', async () => {
+        check.disabled = true; apply.hidden = true; errors.textContent = ''; out.classList.remove('error'); out.textContent = t('dbp.checking');
+        const known = new Map(), source = area.value;
+        const find = async (refType, name) => { // rows of another table by exact name, stored or shown
+          const key = refType + '|' + name;
+          if (!known.has(key)) known.set(key, (await Api.get('api/db/' + refType + '/lookup?q=' + encodeURIComponent(name))).filter(x => x.label === name || DbForm.refLabel(refType, x) === name).map(x => x.index));
+          return known.get(key);
+        };
+        try {
+          const r = await DbPaste.read(type, schema.fields, source, find);
+          const ignored = r.ignored.length ? ' ' + t('dbp.ignored', { list: r.ignored.join('、') }) : '';
+          if (r.errors.length) fail(t('dbp.errors', { n: number(r.errors.length) }) + ignored, r.errors);
+          else if (r.rows.length > 500) fail(t('dbp.tooMany', { n: number(r.rows.length) }));
+          else if (area.value === source) { ready = r.rows; out.textContent = t('dbp.ready', { updated: number(r.updated), created: number(r.created) }) + ignored; apply.hidden = false; }
+          else out.textContent = '';
+        } catch (err) { fail(Api.errorText(err)); }
+        check.disabled = false;
+      });
+      apply.addEventListener('click', async () => {
+        if (!ready) return;
+        apply.disabled = true;
+        try {
+          const r = await Api.post('api/db/' + type + '/batch', { rows: ready });
+          pasteBox.hidden = true;
+          paintStatus(r.status); await loadTypes(); await loadRows();
+          say(t('dbp.done', { updated: number(r.updated), created: number(r.created) }));
+        } catch (err) {
+          const fields = err.body && err.body.fields;
+          if (fields) fail(t('dbp.errors', { n: number(Object.keys(fields).length) }), Object.entries(fields).map(([k, v]) => I18n.msg(k + ' ' + v)));
+          else fail(Api.errorText(err));
+        }
+        apply.disabled = false;
+      });
+      pasteBox.hidden = false;
+      area.focus(); if (text) area.select();
+    }
+    btnPaste.addEventListener('click', () => openPaste(''));
 
     // ---------- toolbar ----------
 

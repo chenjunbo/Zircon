@@ -33,6 +33,8 @@ namespace Server.WebAdmin
             public PatchBuilder.Result Result { get; set; }
             public string Error { get; set; }
             public List<object> Platforms { get; } = new();
+            public bool PlatformsChanged { get; set; }
+            public int? Told { get; set; } // players in the game who were told about it
         }
 
         public record DeleteRequest(string Path);
@@ -69,6 +71,12 @@ namespace Server.WebAdmin
             g.MapPut("/files", (Delegate)(async (HttpContext c) => await Upload(c)));
             g.MapPost("/files/delete", (DeleteRequest body, HttpContext c) => Delete(body, c));
             g.MapPost("/build", (Delegate)((HttpContext c) => Build(c)));
+            g.MapPost("/notify", (Delegate)((HttpContext c) => GameThread.Run(() => // P9-13
+            {
+                var (must, others) = ClientUpdateNotice.Send(everyone: true);
+                SEnvir.Log($"[Web Admin] New client announced to {must + others} players; by {GameThread.Who(c)}");
+                return Results.Ok(new { told = must + others, outdated = must });
+            })));
         }
 
         /// <summary>Where a system's patch is written: (output folder)\(name).</summary>
@@ -123,7 +131,7 @@ namespace Server.WebAdmin
                 {
                     started = last.Started, finished = last.Finished, by = last.By, error = last.Error,
                     files = last.Result?.Files, changed = last.Result?.Changed, removed = last.Result?.Removed, ignored = last.Result?.Ignored,
-                    changedBytes = last.Result?.ChangedBytes, platforms = last.Platforms, seconds = last.Result == null ? (double?)null : Math.Round(last.Result.Elapsed.TotalSeconds, 1),
+                    changedBytes = last.Result?.ChangedBytes, told = last.Told, platforms = last.Platforms, seconds = last.Result == null ? (double?)null : Math.Round(last.Result.Elapsed.TotalSeconds, 1),
                 },
             });
         }
@@ -220,11 +228,17 @@ namespace Server.WebAdmin
                         if (!Directory.Exists(folder)) { SEnvir.Log($"[Web Admin] Patch {name}: folder not found: {folder}"); continue; }
                         job.Step = $"{name}: starting";
                         var r = PatchBuilder.Build(PlatformSources(folder), PlatformOutput(name), output, new Progress(job, name + ": "));
+                        if (r.Changed.Count + r.Removed.Count > 0) job.PlatformsChanged = true;
                         lock (job.Platforms) job.Platforms.Add(new { name, files = r.Files, changed = r.Changed.Count, removed = r.Removed.Count, changedBytes = r.ChangedBytes });
                         SEnvir.Log($"[Web Admin] Patch {name} built: {r.Files} files, {r.Changed.Count} compressed, {r.Removed.Count} removed");
                     }
                     Config.LoadVersion(); // PatchAllowsClientVersion: the new clients may connect
                     SEnvir.Log($"[Version] {Config.ClientHashes.Count} client versions allowed");
+                    if (Config.PatchNotifyPlayers && (job.Result.Changed.Count + job.Result.Removed.Count > 0 || job.PlatformsChanged) && MainThreadDispatcher.IsRunning)
+                    {
+                        try { job.Told = MainThreadDispatcher.InvokeAsync(() => { var (must, others) = ClientUpdateNotice.Send(everyone: true); return must + others; }).GetAwaiter().GetResult(); }
+                        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { } // the world stopped meanwhile
+                    }
                 }
                 catch (Exception ex)
                 {

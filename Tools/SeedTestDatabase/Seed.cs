@@ -14,7 +14,7 @@ namespace ZirconTestSupport
 
     /// <summary>A character on a test account. Each gets a "Test Sword" equipped and 5 Gold items in bag slot 1;
     /// the account's storage gets one "Test Potion" stack when it has characters.</summary>
-    public sealed record TestCharacter(string Name, MirClass Class = MirClass.Warrior, int Level = 1, bool Deleted = false);
+    public sealed record TestCharacter(string Name, MirClass Class = MirClass.Warrior, int Level = 1, bool Deleted = false, int DeletedDaysAgo = 0, bool Selling = false);
 
     public static class TestDatabaseSeeder
     {
@@ -96,6 +96,7 @@ namespace ZirconTestSupport
                     character.Gender = MirGender.Male;
                     character.Level = c.Level;
                     character.Deleted = c.Deleted;
+                    if (c.Deleted) character.DeletedDate = c.DeletedDaysAgo > 0 ? DateTime.UtcNow.AddDays(-c.DeletedDaysAgo) : DateTime.MinValue; // 0: as before the date was kept
                     character.CreationDate = DateTime.UtcNow;
 
                     var weapon = userItems.CreateNewObject();
@@ -104,6 +105,18 @@ namespace ZirconTestSupport
                     weapon.CurrentDurability = weapon.MaxDurability = sword.Durability;
                     weapon.Slot = Globals.EquipmentOffSet + (int)EquipmentSlot.Weapon;
                     weapon.Character = character;
+
+                    if (c.Selling)
+                    {
+                        var forSale = userItems.CreateNewObject();
+                        forSale.Info = potion;
+                        forSale.Count = 3;
+                        var listing = session.GetCollection<AuctionInfo>().CreateNewObject();
+                        listing.Account = account;
+                        listing.Character = character;
+                        listing.Item = forSale;
+                        listing.Price = 9;
+                    }
 
                     var coins = userItems.CreateNewObject();
                     coins.Info = goldItem;

@@ -175,5 +175,66 @@
       loadBlocks = load;
       load();
     }
+
+    // ---- names not allowed (P9-10) ----
+    {
+      const p = panel(root, t('ops.words'), t('ops.wordsHint'));
+      const area = el('textarea', 'ops-words'); area.rows = 8; area.setAttribute('aria-label', t('ops.words')); area.spellcheck = false;
+      const save = button(t('ops.wordsSave'), 'btn btn-primary'), row = el('div', 'toolbar'), out = el('p', 'action-result'), say = teller(out), hits = el('div');
+      row.appendChild(save); p.append(area, row, out, hits);
+      const draw = r => {
+        area.value = r.words.join('\n'); hits.textContent = '';
+        if (!r.total) return;
+        hits.appendChild(el('p', null, t('ops.wordsHits', { n: r.total })));
+        const ul = el('ul');
+        for (const h of r.hits) {
+          const li = el('li'), a = el('a', null, h.name); a.href = h.kind === 'guild' ? '#/guilds' : '#/characters/' + h.index;
+          li.append(t('ops.words.' + h.kind) + ' ', a, ' (' + h.word + ')' + (h.account ? ' · ' + h.account : '')); ul.appendChild(li);
+        }
+        hits.appendChild(ul);
+      };
+      Api.get('api/name-words').then(draw, say.fail);
+      save.addEventListener('click', async () => {
+        try { const r = await Api.put('api/name-words', { words: area.value.split(/[\n,，;；]/) }); draw(r); say.ok(t('ops.wordsSaved', { n: r.words.length })); } catch (err) { say.fail(err); }
+      });
+    }
+
+    // ---- characters deleted long ago (P9-11) ----
+    {
+      const p = panel(root, t('ops.purge'), t('ops.purgeHint'));
+      const days = input(t('ops.purgeDays'), 'filter short', 'number'); days.min = '7'; days.max = '3650'; days.value = '180';
+      const look = button(t('ops.purgeLook')), go = button(t('ops.purgeGo'), 'btn btn-danger'); go.hidden = true;
+      const row = el('div', 'toolbar'), out = el('p', 'action-result'), say = teller(out), wrap = el('div', 'table-wrap');
+      row.append(el('span', 'muted', t('ops.purgeBefore')), days, el('span', 'muted', t('ops.purgeAfter')), look, go); p.append(row, out, wrap);
+      let shown = null;
+      const reset = () => { shown = null; go.hidden = true; wrap.textContent = ''; };
+      days.addEventListener('input', reset);
+      look.addEventListener('click', async () => {
+        reset();
+        try {
+          const r = await Api.get('api/characters/purge?days=' + (Number(days.value) || 0));
+          say.ok(t('ops.purgeFound', { n: r.count, items: r.items, all: r.deleted }) + (r.kept ? ' ' + t('ops.purgeKept', { n: r.kept }) : ''));
+          if (r.characters.length) {
+            const table = el('table', 'grid'), head = el('thead'), hr = el('tr'), body = el('tbody');
+            for (const h of ['acc.cName', 'acc.level', 'chr.account', 'ops.purgeItems', 'ops.purgeDeleted', 'acc.lastLogin', 'ops.purgeState']) hr.appendChild(el('th', null, t(h)));
+            head.appendChild(hr); table.append(head, body);
+            for (const c of r.characters) {
+              const tr = el('tr'), name = el('td'), a = el('a', null, c.name); a.href = '#/characters/' + c.index; name.appendChild(a);
+              tr.append(name, el('td', null, String(c.level)), el('td', null, c.account || '–'), el('td', null, String(c.items)), el('td', null, dateTime(c.deletedDate)), el('td', null, dateTime(c.lastLogin)), el('td', null, t(c.keep ? 'ops.keep.' + c.keep : 'ops.purgeWill')));
+              body.appendChild(tr);
+            }
+            wrap.appendChild(table);
+          }
+          shown = r; go.hidden = r.count === 0;
+        } catch (err) { say.fail(err); }
+      });
+      Ui.confirmClick(go, async () => {
+        if (!shown) return;
+        go.disabled = look.disabled = true; say.ok(t('ops.purgeWorking'));
+        try { const r = await Api.post('api/characters/purge', { days: shown.days, count: shown.count }); reset(); say.ok(t('ops.purgeDone', { n: r.removed, items: r.items, backup: r.backup })); }
+        catch (err) { reset(); say.fail(err); }
+        go.disabled = look.disabled = false;
+      });
+    }
   });
 })();

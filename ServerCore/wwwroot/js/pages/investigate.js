@@ -102,7 +102,7 @@
         tb.row(name('monster', b.monster), b.level, name('map', b.map) + (b.instance ? ' #' + b.instance : ''), t('inv.boss.' + b.state) + (b.target > 1 ? ' ' + b.alive + '/' + b.target : ''),
           b.next ? dateTime(b.next) + ' (' + t('inv.minutes', { n: wait }) + ')' : b.state === 'event' ? '' : every(b.delay), b.at.map(p => p.x + ',' + p.y + ' (' + (p.maxHp ? Math.round(p.hp * 100 / p.maxHp) : 0) + '%)').join('  '));
       }
-      for (const b of last.asleep.filter(hit)) tb.row(name('monster', b.monster), b.level, name('map', b.map), t('inv.boss.asleep'), every(b.delay), '');
+      for (const b of last.asleep.filter(hit)) tb.row(name('monster', b.monster), b.level, name('map', b.map), t('inv.boss.asleep'), b.eventSpawn ? t('inv.boss.event') : every(b.delay), '');
       if (!tb.body.childElementCount) tb.none(t('inv.nothing'));
       out.appendChild(tb.wrap);
     }

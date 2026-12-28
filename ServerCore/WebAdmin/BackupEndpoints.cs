@@ -142,10 +142,17 @@ namespace Server.WebAdmin
         {
             string note = body?.Note?.Trim();
             if (note?.Length > 200) note = note[..200];
-            if (!await Busy.WaitAsync(0)) return GameThread.Error(StatusCodes.Status409Conflict, "backup_busy", "A backup or restore is already running.");
+            var (name, error) = await Make(note, GameThread.Who(c));
+            return error ?? Results.Ok(new { name });
+        }
+
+        /// <summary>Makes a manual backup of the database as it is now; its folder name, or why not.</summary>
+        internal static async Task<(string Name, IResult Error)> Make(string note, string who)
+        {
+            if (!await Busy.WaitAsync(0)) return (null, GameThread.Error(StatusCodes.Status409Conflict, "backup_busy", "A backup or restore is already running."));
             try
             {
-                string who = GameThread.Who(c), folder = null;
+                string folder = null;
                 bool running = ServerControl.State == EnvironmentState.Running;
                 if (running)
                 {
@@ -157,10 +164,10 @@ namespace Server.WebAdmin
                 else
                 {
                     bool ran = await Task.Run(() => ServerControl.RunWhileStopped(() => folder = CopyCurrent(null, who, note, false)));
-                    if (!ran) return GameThread.Error(StatusCodes.Status409Conflict, "changing", "The game world is starting or stopping; try again in a moment.");
+                    if (!ran) return (null, GameThread.Error(StatusCodes.Status409Conflict, "changing", "The game world is starting or stopping; try again in a moment."));
                 }
                 SEnvir.Log($"[Web Admin] Database backup made: {Path.GetFileName(folder)}{(string.IsNullOrEmpty(note) ? "" : " (" + note + ")")}; by {who}");
-                return Results.Ok(new { name = Path.GetFileName(folder) });
+                return (Path.GetFileName(folder), null);
             }
             finally { Busy.Release(); }
         }

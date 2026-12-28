@@ -1849,6 +1849,7 @@ namespace Server.Models
                 return;
             }
             if (!BotGuard.MayChat(con, con.Account)) return; // P9-16
+            if (SEnvir.Now < con.Account.ChatBanExpiry) return; // muted: in every kind of chat
             SEnvir.LogChat($"{con.Account.LastCharacter.CharacterName}: {text}");
 
             string[] parts;
@@ -3341,7 +3342,7 @@ namespace Server.Models
                 return;
             }
 
-            if (!Globals.GuildNameRegex.IsMatch(p.Name))
+            if (!Globals.GuildNameRegex.IsMatch(p.Name) || NameFilter.Refuses(p.Name, Character.Account))
             {
                 Connection.ReceiveChatWithObservers(con => con.Language.CompanionBadName, MessageType.System);
                 return;
@@ -4745,7 +4746,7 @@ namespace Server.Models
             }
 
 
-            if (!Globals.GuildNameRegex.IsMatch(p.Name))
+            if (!Globals.GuildNameRegex.IsMatch(p.Name) || NameFilter.Refuses(p.Name, Character.Account))
             {
                 Connection.ReceiveChatWithObservers(con => con.Language.GuildBadName, MessageType.System);
                 return;
@@ -9395,7 +9396,7 @@ namespace Server.Models
         }
         public void NameChange(string newName)
         {
-            if (!Globals.CharacterReg.IsMatch(newName))
+            if (!Globals.CharacterReg.IsMatch(newName) || NameFilter.Refuses(newName, Character.Account))
             {
                 Connection.ReceiveChat("Unacceptable character name.", MessageType.System);
                 return;
@@ -9461,6 +9462,12 @@ namespace Server.Models
 
         public void CaptionChange(string newCaption)
         {
+            if (NameFilter.Refuses(newCaption, Character.Account))
+            {
+                Connection.ReceiveChat(Connection.Language.CaptionRefused, MessageType.System);
+                return;
+            }
+
             int index = 0;
             UserItem item = null;
 

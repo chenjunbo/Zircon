@@ -318,6 +318,8 @@ namespace Server.WebAdmin
                         if (json.ValueKind == JsonValueKind.Number && json.TryGetInt64(out long n))
                         {
                             object e = Enum.ToObject(t, n);
+                            // Too big for the enum: it would silently become another value.
+                            if (Enum.GetUnderlyingType(t) != typeof(ulong) && Convert.ToInt64(e) != n) return $"{n} is not a {t.Name}";
                             if (f.Kind == "enum" && !Enum.IsDefined(t, e)) return $"{n} is not a {t.Name}";
                             value = e; return null;
                         }
@@ -426,6 +428,42 @@ namespace Server.WebAdmin
                     if (n > 0) result[userType.Name] = result.GetValueOrDefault(userType.Name) + n;
                 }
             return result;
+        }
+
+        /// <summary>As <see cref="References"/> for many rows of one type at once: the rows that cannot go, each with who uses it. A row used
+        /// only by others of <paramref name="rows"/> that go themselves (or by its own or their children) can go.</summary>
+        public static Dictionary<DBObject, Dictionary<string, int>> UsedRows(Session session, Type type, List<DBObject> rows)
+        {
+            var wanted = new HashSet<DBObject>(rows);
+            // Which of the rows an object goes with: itself, or its aggregate parent.
+            var goesWith = rows.ToDictionary(r => r, r => r);
+            foreach (PropertyInfo p in type.GetProperties())
+                if (p.GetCustomAttribute<AssociationAttribute>()?.Aggregate == true)
+                    foreach (DBObject row in rows)
+                        if (p.GetValue(row) is IEnumerable items) foreach (DBObject child in items) goesWith[child] = row;
+
+            var uses = new List<(DBObject Row, DBObject With, string By)>(); // With: null when the user stays anyway
+            foreach (Type other in Types.Values)
+                foreach (Field f in Fields(other).Where(f => f.RefType == type))
+                    foreach (DBObject o in Objects(session, other))
+                        if (f.Property.GetValue(o) is DBObject r && wanted.Contains(r)) uses.Add((r, goesWith.GetValueOrDefault(o), other.Name));
+
+            var byIndex = rows.ToDictionary(r => r.Index);
+            var users = new Session(SessionMode.Users) { BackUp = false };
+            users.Initialize(Assemblies);
+            foreach (Type userType in Assemblies.SelectMany(a => a.GetTypes()).Where(t => t.IsSubclassOf(typeof(DBObject)) && t.GetCustomAttribute<UserObjectAttribute>() != null))
+                foreach (PropertyInfo p in userType.GetProperties().Where(p => p.PropertyType == type && p.GetCustomAttribute<IgnorePropertyAttribute>() == null))
+                    foreach (DBObject o in Objects(users, userType))
+                        if (p.GetValue(o) is DBObject r && byIndex.TryGetValue(r.Index, out DBObject row)) uses.Add((row, null, userType.Name));
+
+            var stays = new HashSet<DBObject>();
+            while (true) // a row that stays keeps the rows it uses
+            {
+                int before = stays.Count;
+                foreach (var u in uses) if (u.With == null || stays.Contains(u.With) && u.With != u.Row) stays.Add(u.Row);
+                if (stays.Count == before) break;
+            }
+            return stays.ToDictionary(r => r, r => uses.Where(u => u.Row == r && u.With != r).GroupBy(u => u.By).ToDictionary(g => g.Key, g => g.Count()));
         }
 
         /// <summary>

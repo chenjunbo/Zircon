@@ -332,10 +332,14 @@ namespace Server.Envir
             catch (Exception) { return null; }
         }
 
+        /// <summary>The version the client said it has (null when versions are not checked).</summary>
+        public byte[] ClientHash { get; private set; }
+
         public void Process(G.Version p)
         {
             if (Stage != GameStage.None) return;
 
+            ClientHash = p.ClientHash;
             // Several client builds may be allowed (Windows, Mac); none listed or found keeps the old meaning (only a null hash).
             bool allowed = Config.ClientHashes.Count == 0 ? Functions.IsMatch(Config.ClientHash, p.ClientHash) : Config.ClientHashes.Exists(h => Functions.IsMatch(h, p.ClientHash));
             if (!allowed)
