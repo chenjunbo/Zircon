@@ -18,8 +18,8 @@ namespace Client.Controls
         #region Static
         public static DXItemCell SelectedCell
         {
-            get => GameScene.Game.SelectedCell;
-            set => GameScene.Game.SelectedCell = value;
+            get => GameScene.Game?.SelectedCell;
+            set { if (GameScene.Game != null) GameScene.Game.SelectedCell = value; } // no game: cells made outside it (checks)
         }
 
         public const int CellWidth = 36;

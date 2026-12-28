@@ -2,6 +2,7 @@
 using Client.Envir;
 using Client.UserModels;
 using Library;
+using Shared.Rendering;
 using System;
 using System.Drawing;
 using System.Linq;
@@ -26,6 +27,7 @@ namespace Client.Scenes.Views
 
             int cols = Math.Max(1, (ClientArea.Width) / (DXItemCell.CellWidth - 1));
             int rows = Math.Max(1, (ClientArea.Height) / (DXItemCell.CellHeight - 1));
+            if (_classic) { cols = Globals.MaxBeltCount; rows = 1; }
 
             Grid = new DXItemGrid
             {
@@ -48,11 +50,101 @@ namespace Client.Scenes.Views
                 };
             }
 
+            if (_classic)
+            {
+                // The cells sit in the 1.45 strip's slots (42 apart, not the Zircon grid's 35).
+                Grid.Location = Point.Empty;
+                Grid.Size = Size;
+                Grid.DrawTexture = false; // no dark fill or border over the strip: only the cells
+                Grid.Border = false;
+                for (int i = 0; i < Grid.Grid.Length; i++)
+                    Grid.Grid[i].Location = ClassicCell(i);
+            }
+
             Grid.BringToFront();
             Grid.Visible = true;
 
             UpdateLinks();
         }
+
+        #region 1.45 belt
+
+        // P7: under the 1.45 style the belt is 1.45's quick item strip (GameInter 1210: the strip is its 280x48 part at
+        // 116,8 with six 36x36 slots 42 apart, a 14 wide end on each side, the right one with a round button). Our belt has
+        // ten slots (keys 1-0), so the slot part repeats. It stands at the right end of the bar.
+        public const int ClassicStripIndex = 1210, ClassicStripX = 116, ClassicStripY = 8, ClassicStripHeight = 48;
+        public const int ClassicEnd = 14, ClassicSlot = 42;
+        private bool _classic;
+        private Size? _zirconSize;
+
+        public override void ApplySettings()
+        {
+            base.ApplySettings();
+            if (!_classic) return;
+            // The saved size is the Zircon belt's (the 1.45 strip cannot be resized, so it never saves one): keep it for later.
+            _zirconSize = Size;
+            Size = ClassicSize(Globals.MaxBeltCount);
+        }
+
+        public static Size ClassicSize(int slots) => new Size(ClassicEnd * 2 + ClassicSlot * slots, ClassicStripHeight);
+        public static Point ClassicCell(int slot) => new Point(ClassicEnd + 3 + ClassicSlot * slot, 6);
+
+        public static bool ClassicStyleAvailable => Config.UITheme == 1
+            && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library) && library.HasImage(ClassicStripIndex);
+
+        public bool IsClassic => _classic;
+
+        /// <summary>Switches the belt between the Zircon look (resizable grid) and the 1.45 strip (ten slots, right end of the bar).</summary>
+        public void ApplyTheme()
+        {
+            bool classic = ClassicStyleAvailable;
+            if (classic == _classic) return;
+            _classic = classic;
+            if (classic)
+            {
+                _zirconSize = Size;
+                AllowResize = false;
+                Size = ClassicSize(Globals.MaxBeltCount);
+                PlaceOnBar();
+            }
+            else
+            {
+                AllowResize = true;
+                Size = _zirconSize ?? GetAcceptableResize(Size.Empty);
+                _zirconSize = null;
+            }
+            OnClientAreaChanged(ClientArea, ClientArea); // rebuild the cells for the new layout
+            DXWindow.InvalidateFrames();
+        }
+
+        /// <summary>The belt's 1.45 place: standing on the bar at its right end.</summary>
+        public void PlaceOnBar()
+        {
+            MainPanel bar = GameScene.Game?.MainPanel;
+            if (bar == null) return;
+            Rectangle shown = bar.VisualBounds;
+            Location = new Point(shown.Right - Size.Width, shown.Y - Size.Height);
+        }
+
+        protected override bool DrawOwnEdges()
+        {
+            if (!_classic || !CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library)) return false;
+            if (!library.TryGetTexture(ClassicStripIndex, ImageType.Image, out MirImage image, out RenderTexture texture, out Rectangle? source)) return false;
+            Rectangle full = source ?? new Rectangle(0, 0, image.Width, image.Height);
+
+            void Part(int from, int width, int to) =>
+                RenderingPipelineManager.DrawTexture(texture, new Rectangle(full.X + ClassicStripX + from, full.Y + ClassicStripY, width, ClassicStripHeight),
+                    new RectangleF(to, 0, width, ClassicStripHeight), Color.White);
+
+            int slots = Grid?.Grid?.Length ?? Globals.MaxBeltCount;
+            Part(0, ClassicEnd, 0);
+            for (int i = 0; i < slots; i++)
+                Part(ClassicEnd + ClassicSlot * (i % 6), ClassicSlot, ClassicEnd + ClassicSlot * i);
+            Part(ClassicEnd + ClassicSlot * 6, ClassicEnd, ClassicEnd + ClassicSlot * slots);
+            return true;
+        }
+
+        #endregion
 
         public override WindowType Type => WindowType.BeltBox;
         public override bool CustomSize => true;
@@ -88,6 +180,7 @@ namespace Client.Scenes.Views
             Grid.Visible = true;
 
             OnClientAreaChanged(ClientArea, ClientArea);
+            ApplyTheme();
         }
 
         #region Methods
@@ -105,6 +198,8 @@ namespace Client.Scenes.Views
         }
         public override Size GetAcceptableResize(Size size)
         {
+            if (_classic) return ClassicSize(Globals.MaxBeltCount);
+
             Rectangle area = GetClientArea(size);
 
             int x = (int)Math.Ceiling((area.Width - 10) / (float)DXItemCell.CellWidth);

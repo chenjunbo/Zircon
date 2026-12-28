@@ -619,9 +619,12 @@ namespace Client.Controls
         /// </summary>
         private bool UseClassicFrame => HasTopBorder && ClassicFrameAvailable;
 
+        /// <summary>A window that draws its own frame (the 1.45 belt): true when it did, so the usual frame is left out.</summary>
+        protected virtual bool DrawOwnEdges() => false;
+
         private void DrawEdges()
         {
-            if (DrawClassicEdges() || InterfaceLibrary == null) return;
+            if (DrawOwnEdges() || DrawClassicEdges() || InterfaceLibrary == null) return;
 
             Size s;
 

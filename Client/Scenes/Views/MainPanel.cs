@@ -697,6 +697,7 @@ namespace Client.Scenes.Views
                 ClassicPaneFill.Visible = classic;
                 if (!classic) ClassicModeLabel.Visible = false; // it sits on the bar itself, not in the classic layer
                 if (!classic) SetBarScale(1F);
+                GameScene.Game?.BeltBox?.ApplyTheme();
             }
 
             if (classic && GameScene.Game?.ChatTextBox != null && _chatBoxBefore == null)

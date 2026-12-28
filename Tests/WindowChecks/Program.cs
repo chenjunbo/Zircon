@@ -595,6 +595,29 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     var strip = Px(Shot(), 300 + 10, 100 + 6);
                     Check(strip != corner && window.CloseButton.LibraryFile == Library.LibraryFile.Interface,
                         $"1.45 style: a window without a top border keeps the Zircon look ({strip}, close {window.CloseButton.LibraryFile})");
+                    {
+                        // The belt under the 1.45 style: 1.45's quick item strip, ten slots in its slot frames, not resizable;
+                        // back to the Zircon belt (its own size) when the style goes back.
+                        Client.Envir.Config.UITheme = 1;
+                        var belt = new Client.Scenes.Views.BeltDialog { Parent = root, Location = new Point(200, 300), Visible = true };
+                        bool classicBelt = belt.IsClassic && belt.Size == new Size(448, 48) && belt.Grid.Grid.Length == 10 && !belt.AllowResize
+                            && belt.Grid.Grid[0].Location == new Point(17, 6) && belt.Grid.Grid[9].Location == new Point(17 + 9 * 42, 6);
+                        byte[] f = null;
+                        Client.Controls.DXWindow.InvalidateFrames();
+                        R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                        R.CaptureNextFrame((pixels, size) => f = pixels);
+                        R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); belt.Draw(); });
+                        int L(int x, int y) => f == null ? -1 : f[(y * bw + x) * 4] + f[(y * bw + x) * 4 + 1] + f[(y * bw + x) * 4 + 2];
+                        // The frame between slots 7 and 8 (the repeated part) and the right end are drawn.
+                        bool stripDrawn = L(200 + 17 + 6 * 42 + 38, 300 + 24) > 60 && L(200 + 448 - 8, 300 + 24) > 30 && L(200 + 4, 300 + 24) > 30;
+                        Client.Envir.Config.UITheme = 0;
+                        belt.ApplyTheme();
+                        bool back = !belt.IsClassic && belt.Size != new Size(448, 48) && belt.AllowResize;
+                        Check(classicBelt && stripDrawn && back,
+                            $"1.45 belt: the quick item strip with ten slots in its frames ({classicBelt}, drawn {stripDrawn}: {L(200 + 17 + 6 * 42 + 38, 324)} {L(640, 324)} {L(204, 324)}), the Zircon belt again after ({back})");
+                        belt.Dispose();
+                        Client.Envir.Config.UITheme = 1;
+                    }
                     window.Dispose();
                     typeof(Client.Controls.DXControl).GetField("InterfaceLibrary", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.SetValue(null, null);
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Interface);
