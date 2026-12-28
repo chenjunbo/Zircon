@@ -157,6 +157,34 @@ Check(!Server.Envir.Config.AutoHuntTimeLimited && firstKeeps && sameMonthKeeps &
 Check(Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monsters.TreeMonster()) && Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monsters.QuartzTree())
       && !Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.MonsterObject()) && Server.Models.PlayerObject.AutoHuntNoDamageSeconds > 0,
       "auto-hunt hits trees by hand (spells do nothing to them), other monsters are cast at; a target not hurt for a while is given up on");
+// 大补帖 hunt+: monster lists, town return reasons, support gaps; all new options off by default (an older client's packet keeps them).
+{
+    var names = Server.Models.PlayerObject.ParseMonsterNames(" 鸡；鹿,鸡 ;、稻草人;;" + new string('长', 31));
+    var hpInfo = userSession.GetCollection<ItemInfo>().CreateNewObject();
+    hpInfo.ItemName = "测试红药"; hpInfo.ItemType = ItemType.Consumable; hpInfo.Shape = 0; hpInfo.Stats[Stat.Health] = 50;
+    var mpInfo = userSession.GetCollection<ItemInfo>().CreateNewObject();
+    mpInfo.ItemName = "测试蓝药"; mpInfo.ItemType = ItemType.Consumable; mpInfo.Shape = 0; mpInfo.Stats[Stat.Mana] = 50;
+    var hp = userSession.GetCollection<Server.DBModels.UserItem>().CreateNewObject(); hp.Info = hpInfo; hp.Count = 1;
+    var mp = userSession.GetCollection<Server.DBModels.UserItem>().CreateNewObject(); mp.Info = mpInfo; mp.Count = 1;
+    var bag = new Server.DBModels.UserItem[4];
+    bag[0] = hp; bag[1] = mp;
+    string none = Server.Models.PlayerObject.AutoHuntTownReason(bag, true, true, 10, 100);
+    bag[1] = null;
+    string noMp = Server.Models.PlayerObject.AutoHuntTownReason(bag, true, true, 10, 100);
+    string warrior = Server.Models.PlayerObject.AutoHuntTownReason(bag, true, false, 10, 100); // never had MP potions
+    string heavy = Server.Models.PlayerObject.AutoHuntTownReason(bag, true, false, 100, 100);
+    bag[1] = bag[2] = bag[3] = hp;
+    string full = Server.Models.PlayerObject.AutoHuntTownReason(bag, true, false, 10, 100);
+    var gap = (Func<double, int, bool, double>)((n, sec, timed) => Server.Models.PlayerObject.AutoHuntSupportGap(TimeSpan.FromSeconds(n), sec, timed).TotalSeconds);
+    var fresh = new Server.DBModels.CharacterInfo();
+    var oldPacket = new Library.Network.ClientPackets.ZZAutoHuntSet();
+    Check(string.Join("|", names) == "鸡|鹿|稻草人" && none == null && noMp == "蓝药用完了" && warrior == null && heavy == "背包满了" && full == "背包满了"
+          && gap(30, 0, true) == 30 && gap(30, 10, true) == 10 && gap(3, 10, false) == 10 && gap(3, 1, false) == 3
+          && !fresh.AutoHuntPlayerRandom && !fresh.AutoHuntBossRandom && fresh.AutoHuntFewMonsters == 0 && fresh.AutoHuntSearchRange == 0
+          && fresh.AutoHuntSwitchSeconds == 0 && !fresh.AutoHuntTownReturn && !fresh.AutoHuntPoison && fresh.AutoHuntSupport1Seconds == 0
+          && oldPacket.SkipMonsters == null && Server.Models.PlayerObject.AutoHuntMaxSearchRange == 30,
+          $"大补帖 hunt+: monster names split on ; , ；，、 without repeats or over-long ones ({string.Join("|", names)}); town return when potions it started with run out or the bag is full (slots or weight) ({none}/{noMp}/{warrior}/{heavy}/{full}); support gaps; everything off by default and kept for an older client");
+}
 
 // P2-15: the fork database converter, on the fork's 2022 database when it is there (ZIRCON_TEST_DATA or D:\code\ZirconTestData).
 string data = Environment.GetEnvironmentVariable("ZIRCON_TEST_DATA") ?? @"D:\code\ZirconTestData";

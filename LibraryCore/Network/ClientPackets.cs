@@ -940,6 +940,19 @@ namespace Library.Network.ClientPackets
         public MagicType Support2 { get; set; }
         public MagicType Support3 { get; set; }
         public string Patrol { get; set; }
+        /// <summary>大补帖 hunt+ (at the end, so older peers still read the packet; SkipMonsters is never null from a new peer).</summary>
+        public bool PlayerRandom { get; set; }
+        public bool BossRandom { get; set; }
+        public int FewMonsters { get; set; }
+        public int SearchRange { get; set; }
+        public int SwitchSeconds { get; set; }
+        public bool TownReturn { get; set; }
+        public bool Poison { get; set; }
+        public int Support1Seconds { get; set; }
+        public int Support2Seconds { get; set; }
+        public int Support3Seconds { get; set; }
+        public string SkipMonsters { get; set; }
+        public string PreferMonsters { get; set; }
     }
     /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
     public sealed class ZClientDataRequest : Packet

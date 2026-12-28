@@ -1101,6 +1101,174 @@ namespace Server.DBModels
         }
         private int _AutoHuntPatrolMap;
 
+        /// <summary>大补帖 hunt+: another player (not in your group) in view: random scroll.</summary>
+        public bool AutoHuntPlayerRandom
+        {
+            get { return _AutoHuntPlayerRandom; }
+            set
+            {
+                if (_AutoHuntPlayerRandom == value) return;
+                var oldValue = _AutoHuntPlayerRandom;
+                _AutoHuntPlayerRandom = value;
+                OnChanged(oldValue, value, "AutoHuntPlayerRandom");
+            }
+        }
+        private bool _AutoHuntPlayerRandom;
+
+        /// <summary>大补帖 hunt+: a boss in view: random scroll.</summary>
+        public bool AutoHuntBossRandom
+        {
+            get { return _AutoHuntBossRandom; }
+            set
+            {
+                if (_AutoHuntBossRandom == value) return;
+                var oldValue = _AutoHuntBossRandom;
+                _AutoHuntBossRandom = value;
+                OnChanged(oldValue, value, "AutoHuntBossRandom");
+            }
+        }
+        private bool _AutoHuntBossRandom;
+
+        /// <summary>大补帖 hunt+: fewer monsters than this in view: random scroll; 0: off.</summary>
+        public int AutoHuntFewMonsters
+        {
+            get { return _AutoHuntFewMonsters; }
+            set
+            {
+                if (_AutoHuntFewMonsters == value) return;
+                var oldValue = _AutoHuntFewMonsters;
+                _AutoHuntFewMonsters = value;
+                OnChanged(oldValue, value, "AutoHuntFewMonsters");
+            }
+        }
+        private int _AutoHuntFewMonsters;
+
+        /// <summary>大补帖 hunt+: how far monsters are looked for; 0: the server's [AutoHunt] search range.</summary>
+        public int AutoHuntSearchRange
+        {
+            get { return _AutoHuntSearchRange; }
+            set
+            {
+                if (_AutoHuntSearchRange == value) return;
+                var oldValue = _AutoHuntSearchRange;
+                _AutoHuntSearchRange = value;
+                OnChanged(oldValue, value, "AutoHuntSearchRange");
+            }
+        }
+        private int _AutoHuntSearchRange;
+
+        /// <summary>大补帖 hunt+: a target not killed in this many seconds is swapped for another; 0: off.</summary>
+        public int AutoHuntSwitchSeconds
+        {
+            get { return _AutoHuntSwitchSeconds; }
+            set
+            {
+                if (_AutoHuntSwitchSeconds == value) return;
+                var oldValue = _AutoHuntSwitchSeconds;
+                _AutoHuntSwitchSeconds = value;
+                OnChanged(oldValue, value, "AutoHuntSwitchSeconds");
+            }
+        }
+        private int _AutoHuntSwitchSeconds;
+
+        /// <summary>大补帖 hunt+: out of potions or bag full: town teleport, then stop.</summary>
+        public bool AutoHuntTownReturn
+        {
+            get { return _AutoHuntTownReturn; }
+            set
+            {
+                if (_AutoHuntTownReturn == value) return;
+                var oldValue = _AutoHuntTownReturn;
+                _AutoHuntTownReturn = value;
+                OnChanged(oldValue, value, "AutoHuntTownReturn");
+            }
+        }
+        private bool _AutoHuntTownReturn;
+
+        /// <summary>大补帖 hunt+: Taoist: poison the target when it lacks that poison.</summary>
+        public bool AutoHuntPoison
+        {
+            get { return _AutoHuntPoison; }
+            set
+            {
+                if (_AutoHuntPoison == value) return;
+                var oldValue = _AutoHuntPoison;
+                _AutoHuntPoison = value;
+                OnChanged(oldValue, value, "AutoHuntPoison");
+            }
+        }
+        private bool _AutoHuntPoison;
+
+        /// <summary>大补帖 hunt+: seconds between casts of support spell 1; 0: the default.</summary>
+        public int AutoHuntSupport1Seconds
+        {
+            get { return _AutoHuntSupport1Seconds; }
+            set
+            {
+                if (_AutoHuntSupport1Seconds == value) return;
+                var oldValue = _AutoHuntSupport1Seconds;
+                _AutoHuntSupport1Seconds = value;
+                OnChanged(oldValue, value, "AutoHuntSupport1Seconds");
+            }
+        }
+        private int _AutoHuntSupport1Seconds;
+
+        /// <summary>大补帖 hunt+: see AutoHuntSupport1Seconds.</summary>
+        public int AutoHuntSupport2Seconds
+        {
+            get { return _AutoHuntSupport2Seconds; }
+            set
+            {
+                if (_AutoHuntSupport2Seconds == value) return;
+                var oldValue = _AutoHuntSupport2Seconds;
+                _AutoHuntSupport2Seconds = value;
+                OnChanged(oldValue, value, "AutoHuntSupport2Seconds");
+            }
+        }
+        private int _AutoHuntSupport2Seconds;
+
+        /// <summary>大补帖 hunt+: see AutoHuntSupport1Seconds.</summary>
+        public int AutoHuntSupport3Seconds
+        {
+            get { return _AutoHuntSupport3Seconds; }
+            set
+            {
+                if (_AutoHuntSupport3Seconds == value) return;
+                var oldValue = _AutoHuntSupport3Seconds;
+                _AutoHuntSupport3Seconds = value;
+                OnChanged(oldValue, value, "AutoHuntSupport3Seconds");
+            }
+        }
+        private int _AutoHuntSupport3Seconds;
+
+        /// <summary>大补帖 hunt+: monster names never attacked, ';' between.</summary>
+        public string AutoHuntSkipMonsters
+        {
+            get { return _AutoHuntSkipMonsters; }
+            set
+            {
+                if (_AutoHuntSkipMonsters == value) return;
+                var oldValue = _AutoHuntSkipMonsters;
+                _AutoHuntSkipMonsters = value;
+                OnChanged(oldValue, value, "AutoHuntSkipMonsters");
+            }
+        }
+        private string _AutoHuntSkipMonsters;
+
+        /// <summary>大补帖 hunt+: monster names attacked first, ';' between.</summary>
+        public string AutoHuntPreferMonsters
+        {
+            get { return _AutoHuntPreferMonsters; }
+            set
+            {
+                if (_AutoHuntPreferMonsters == value) return;
+                var oldValue = _AutoHuntPreferMonsters;
+                _AutoHuntPreferMonsters = value;
+                OnChanged(oldValue, value, "AutoHuntPreferMonsters");
+            }
+        }
+        private string _AutoHuntPreferMonsters;
+
         /// <summary>P6-10: no experience for this many seconds moves the hunter elsewhere (random scroll, or another part of the area); 0: never.</summary>
         public int AutoHuntNoExpSeconds
         {

@@ -1594,6 +1594,19 @@ namespace Library.Network.ServerPackets
         public MagicType Support2 { get; set; }
         public MagicType Support3 { get; set; }
         public string Patrol { get; set; }
+        /// <summary>大补帖 hunt+ (at the end, so older peers still read the packet; SkipMonsters is never null from a new peer).</summary>
+        public bool PlayerRandom { get; set; }
+        public bool BossRandom { get; set; }
+        public int FewMonsters { get; set; }
+        public int SearchRange { get; set; }
+        public int SwitchSeconds { get; set; }
+        public bool TownReturn { get; set; }
+        public bool Poison { get; set; }
+        public int Support1Seconds { get; set; }
+        public int Support2Seconds { get; set; }
+        public int Support3Seconds { get; set; }
+        public string SkipMonsters { get; set; }
+        public string PreferMonsters { get; set; }
     }
     /// <summary>P6-12 大补帖统计: the player was credited with a monster kill (experience from it, alone or in a group).
     /// Named to sort after every older packet.</summary>

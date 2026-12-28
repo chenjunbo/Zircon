@@ -969,6 +969,55 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         Check(ok, $"assist window: the auto-hunt page (single, group and support spells, patrol), the practice row and three stats lines fit, and all eight tabs fit ({why})");
     }
 
+    // 大补帖 hunt+: the 「更多」 page of the hunt panel: its controls fit, labels clear their boxes, only one page shows at a time,
+    // and the settings it holds go out in the packet and come back from the server's.
+    {
+        string why = "";
+        bool ok = true;
+        var before = Client.Envir.CEnvir.Language;
+        try
+        {
+        foreach (bool english in new[] { false, true })
+        {
+            Client.Envir.CEnvir.Language = english ? new Client.Envir.Translations.EnglishMessages() : new Client.Envir.Translations.ChineseMessages();
+        try
+        {
+            var panel = new Client.Scenes.Views.AutoHuntPanel();
+            var root = new Client.Controls.DXControl { Size = new Size(1024, 768) };
+            root.IsVisible = true;
+            panel.Parent = root;
+            bool startHidden = panel.MoreParts.All(c => !c.IsVisible) && panel.MainParts.Any(c => c.IsVisible);
+            panel.ShowMore(true);
+            var controls = panel.Parts.Where(c => c.IsVisible).ToList();
+            bool onlyMore = panel.MainParts.All(c => !c.IsVisible) && panel.MoreParts.All(c => c.IsVisible) && panel.StartButton.IsVisible && panel.MoreButton.IsVisible;
+            var outside = controls.Where(c => c.Location.X < 0 || c.Location.Y < 0 || c.Location.X + c.Size.Width > panel.Size.Width || c.Location.Y + c.Size.Height > panel.Size.Height)
+                .Concat(panel.MoreParts.Where(c => c.Location.Y + c.Size.Height > panel.TimeLabel.Location.Y)).Select(c => $"{c.GetType().Name} {c.Location}/{c.Size}").ToList();
+            bool inside = outside.Count == 0;
+            var boxes = new Client.Controls.DXControl[] { panel.FewMonstersBox, panel.SearchRangeBox, panel.SwitchBox, panel.Support1SecondsBox,
+                panel.Support2SecondsBox, panel.Support3SecondsBox, panel.SkipMonstersBox, panel.PreferMonstersBox };
+            var labels = controls.OfType<Client.Controls.DXLabel>().ToList();
+            var overlaps = boxes.SelectMany(b => labels.Where(l => Math.Abs(l.Location.Y - b.Location.Y) <= 4 && l.Location.X < b.Location.X + b.Size.Width && l.Location.X + l.Size.Width > b.Location.X).Select(l => l.Text)).ToList();
+            var middle = panel.Size.Width / 2 + 10;
+            var wide = labels.Where(l => panel.MoreParts.Contains(l) && l.Location.X < middle && l.Location.X + l.Size.Width > 268).Select(l => $"{l.Text} {l.Size.Width}").ToList();
+            bool columns = wide.Count == 0;
+            bool more = panel.MoreButton.Location.X + panel.MoreButton.Size.Width <= panel.Size.Width && panel.MoreButton.Location.Y + panel.MoreButton.Size.Height <= 26;
+            panel.Update(new Library.Network.ServerPackets.ZZAutoHunt { Allowed = true, PlayerRandom = true, FewMonsters = 2, SwitchSeconds = 10, Support2Seconds = 15, Poison = true, SkipMonsters = "鸡;鹿", PreferMonsters = "" });
+            var sent = panel.Settings(false);
+            bool round = sent.PlayerRandom && !sent.BossRandom && sent.FewMonsters == 2 && sent.SwitchSeconds == 10 && sent.Support2Seconds == 15 && sent.Poison && !sent.TownReturn && sent.SkipMonsters == "鸡;鹿" && sent.PreferMonsters == "";
+            panel.ShowMore(false);
+            bool back = panel.MoreParts.All(c => !c.IsVisible) && panel.MainParts.All(c => c.IsVisible || c is Client.Controls.DXLabel { Text: "" });
+            ok &= startHidden && onlyMore && inside && overlaps.Count == 0 && columns && more && round && back;
+            why += (english ? " | English: " : "Chinese: ") + $"starts on page 1 {startHidden}, only the more page {onlyMore}, inside {inside} [{string.Join(", ", outside)}], labels on boxes [{string.Join(", ", overlaps)}], left column clear {columns} [{string.Join(", ", wide)}], more button {panel.MoreButton.Location} {more}, settings round trip {round}, back {back}";
+            panel.Parent = null;
+            try { root.Dispose(); panel.Dispose(); } catch (NullReferenceException) { }
+        }
+        catch (Exception ex) { ok = false; why += ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
+        }
+        }
+        finally { Client.Envir.CEnvir.Language = before; }
+        Check(ok, $"auto-hunt 「更多」 page: random, search range, target switch, town return, poison, support gaps and monster lists fit and round-trip ({why})");
+    }
+
     // Combat words (Miss, Block, Critical) are English art; in Chinese they are drawn as Chinese text.
     {
         var before = Client.Envir.CEnvir.Language;

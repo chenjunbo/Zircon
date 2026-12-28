@@ -26,6 +26,14 @@ namespace Client.Scenes.Views
         public readonly DXNumberBox AoeCountBox, RangeBox, StopHpBox, CenterXBox, CenterYBox, NoExpBox;
         public readonly DXCheckBox KeepDistanceBox, PickupBox;
         public readonly DXButton HereButton, StartButton, PatrolAddButton, PatrolClearButton;
+        /// <summary>大补帖 hunt+ (the 「更多」 page): random scrolls, search range, target switch, town return, poison, support gaps, monster lists.</summary>
+        public readonly DXCheckBox PlayerRandomBox, BossRandomBox, TownReturnBox, PoisonBox;
+        public readonly DXNumberBox FewMonstersBox, SearchRangeBox, SwitchBox, Support1SecondsBox, Support2SecondsBox, Support3SecondsBox;
+        public readonly DXTextBox SkipMonstersBox, PreferMonstersBox;
+        public readonly DXButton MoreButton;
+        /// <summary>The controls of the first page and of the 「更多」 page (one page shows at a time).</summary>
+        public readonly List<DXControl> MainParts, MoreParts;
+        public bool ShowingMore { get; private set; }
         public bool Active { get; private set; }
         public bool Allowed { get; private set; }
         /// <summary>The patrol points as they will be sent (the server checks them against the map).</summary>
@@ -80,6 +88,7 @@ namespace Client.Scenes.Views
             const int left = 8, combo = 84, right = 272, number = 436;
 
             StateLabel = Text("", left, 4, Color.Orange);
+            int first = Controls.Count;
 
             // Left: spells
             int y = 28;
@@ -166,6 +175,72 @@ namespace Client.Scenes.Views
             y += 22;
             PickupBox = Option(Assist.Text("挂机时捡东西（按拾取设置）", "Pick up items (pickup settings)"),
                 Assist.Text("身边没有贴身的怪时走过去捡；捡不起来的（包满、太重、别人的）不再去", "Walks to items when no monster is next to you"), right, y);
+            MainParts = Controls.Skip(first).ToList();
+
+            // The 「更多」 page.
+            first = Controls.Count;
+            const int moreNumber = 176;
+            y = 28;
+            Text(Assist.Text("随机、换目标和回城", "Random, target and town"), left, y, Color.Goldenrod);
+            y += 22;
+            PlayerRandomBox = Option(Assist.Text("遇人随机", "Random on a player"),
+                Assist.Text("看到不是你队友的玩家就用随机卷换个地方", "A player not in your group in view: random scroll"), left, y);
+            y += 22;
+            BossRandomBox = Option(Assist.Text("Boss 随机", "Random on a boss"),
+                Assist.Text("看到 Boss 就用随机卷换个地方", "A boss in view: random scroll"), left, y);
+            y += 24;
+            Text(Assist.Text("怪少于（只）随机", "Random below monsters"), left, y + 2);
+            FewMonstersBox = Number(moreNumber, y, 0, 20);
+            FewMonstersBox.Hint = Assist.Text("附近能打的怪少于这么多只就随机；0 = 不用", "Fewer huntable monsters near than this: random scroll; 0: off");
+            y += 26;
+            Text(Assist.Text("检测范围（格，0 = 默认）", "Search range (0: default)"), left, y + 2);
+            SearchRangeBox = Number(moreNumber, y, 0, 30);
+            SearchRangeBox.Hint = Assist.Text("多远的怪和东西会去打、去捡；0 = 服务器的默认", "How far monsters and items are looked for; 0: the server's");
+            y += 26;
+            Text(Assist.Text("多少秒没打死换目标", "Switch target after s"), left, y + 2);
+            SwitchBox = Number(moreNumber, y, 0, 600);
+            SwitchBox.Hint = Assist.Text("打一只怪这么久还没打死就换附近另一只；0 = 不换", "A target not killed this long: another one near; 0: never");
+            y += 26;
+            TownReturnBox = Option(Assist.Text("自动回城（药用完或背包满）", "Town when out of potions or bag full"),
+                Assist.Text("开始时带着的红药或蓝药用完、或背包满了：用回城卷回城，然后停止挂机", "Potions you started with run out, or the bag is full: town scroll, then stop"), left, y);
+            y += 22;
+            PoisonBox = Option(Assist.Text("自动上毒（道士，施毒术）", "Auto poison (Taoist)"),
+                Assist.Text("目标身上没有你毒符的那种毒时先放施毒术", "Poison Dust when the target lacks your poison"), left, y);
+            y += 26;
+            Text(Assist.Text("随机只在范围是 0、不巡逻时起作用，", "Random only with area 0 and no patrol,"), left, y, Color.Gray);
+            y += 16;
+            Text(Assist.Text("用背包里的随机卷；没有就提示一下", "using random scrolls from the bag"), left, y, Color.Gray);
+
+            y = 28;
+            Text(Assist.Text("辅助技能间隔（秒，0 = 默认）", "Support gaps (s, 0: default)"), right, y, Color.Goldenrod);
+            y += 22;
+            Text(Assist.Text("辅助技能 1", "Support 1"), right, y + 2);
+            Support1SecondsBox = Number(number, y, 0, 3600);
+            y += 26;
+            Text(Assist.Text("辅助技能 2", "Support 2"), right, y + 2);
+            Support2SecondsBox = Number(number, y, 0, 3600);
+            y += 26;
+            Text(Assist.Text("辅助技能 3", "Support 3"), right, y + 2);
+            Support3SecondsBox = Number(number, y, 0, 3600);
+            y += 24;
+            Text(Assist.Text("buff、治愈、召唤：最少隔这么久；", "Buffs, heals, summons: at most this often;"), right, y, Color.Gray);
+            y += 16;
+            Text(Assist.Text("其他的：每隔这么久放一次", "others once every gap"), right, y, Color.Gray);
+            y += 22;
+            Text(Assist.Text("怪物（名字用 ; 分开）", "Monsters (names, ; between)"), right, y, Color.Goldenrod);
+            y += 22;
+            Text(Assist.Text("不打", "Never"), right, y + 1);
+            SkipMonstersBox = NamesBox(right + 44, y);
+            SkipMonstersBox.Hint = Assist.Text("这些怪不打", "Never attack these");
+            y += 26;
+            Text(Assist.Text("优先", "First"), right, y + 1);
+            PreferMonstersBox = NamesBox(right + 44, y);
+            PreferMonstersBox.Hint = Assist.Text("附近有这些怪时先打它们", "Attack these first when near");
+            MoreParts = Controls.Skip(first).ToList();
+            foreach (DXControl part in MoreParts) part.Visible = false;
+
+            MoreButton = Button(Assist.Text("更多…", "More…"), PanelWidth - 78, 2, 70);
+            MoreButton.MouseClick += (o, e) => ShowMore(!ShowingMore);
 
             TimeLabel = Text("", left, PanelHeight - 48, Color.LightGreen);
             Text(CEnvir.Language.AutoHuntHint, left, PanelHeight - 30, Color.Gray);
@@ -185,6 +260,22 @@ namespace Client.Scenes.Views
             IsVisibleChanged += (o, e) => { if (IsVisible) FillSkills(); };
             PaintPatrol();
             Paint();
+        }
+
+        private DXTextBox NamesBox(int x, int y)
+        {
+            DXTextBox box = new DXTextBox { Parent = this, Border = true, BorderColour = Constants.PrimaryColour, Location = new Point(x, y), Size = new Size(PanelWidth - x - 8, 18) };
+            box.TextBox.MaxLength = 600;
+            return box;
+        }
+
+        /// <summary>Shows the 「更多」 page (or the first page again).</summary>
+        public void ShowMore(bool more)
+        {
+            ShowingMore = more;
+            foreach (DXControl part in MainParts) part.Visible = !more;
+            foreach (DXControl part in MoreParts) part.Visible = more;
+            MoreButton.Label.Text = more ? Assist.Text("返回", "Back") : Assist.Text("更多…", "More…");
         }
 
         private void PaintPatrol() =>
@@ -232,6 +323,18 @@ namespace Client.Scenes.Views
             Support2 = Chosen(Support2Box),
             Support3 = Chosen(Support3Box),
             Patrol = string.Join(";", PatrolPoints.Select(p => $"{p.X},{p.Y}")),
+            PlayerRandom = PlayerRandomBox.Checked,
+            BossRandom = BossRandomBox.Checked,
+            FewMonsters = (int)FewMonstersBox.Value,
+            SearchRange = (int)SearchRangeBox.Value,
+            SwitchSeconds = (int)SwitchBox.Value,
+            TownReturn = TownReturnBox.Checked,
+            Poison = PoisonBox.Checked,
+            Support1Seconds = (int)Support1SecondsBox.Value,
+            Support2Seconds = (int)Support2SecondsBox.Value,
+            Support3Seconds = (int)Support3SecondsBox.Value,
+            SkipMonsters = SkipMonstersBox.TextBox.Text ?? "",
+            PreferMonsters = PreferMonstersBox.TextBox.Text ?? "",
         };
 
         private void Send(bool active) => CEnvir.Enqueue(Settings(active));
@@ -260,6 +363,19 @@ namespace Client.Scenes.Views
                 if (xy.Length == 2 && int.TryParse(xy[0], out int x) && int.TryParse(xy[1], out int y) && PatrolPoints.Count < MaxPatrolPoints) PatrolPoints.Add(new Point(x, y));
             }
             PaintPatrol();
+            PlayerRandomBox.Checked = p.PlayerRandom;
+            BossRandomBox.Checked = p.BossRandom;
+            FewMonstersBox.Value = Math.Clamp(p.FewMonsters, 0, 20);
+            SearchRangeBox.Value = Math.Clamp(p.SearchRange, 0, 30);
+            SwitchBox.Value = Math.Clamp(p.SwitchSeconds, 0, 600);
+            TownReturnBox.Checked = p.TownReturn;
+            PoisonBox.Checked = p.Poison;
+            Support1SecondsBox.Value = Math.Clamp(p.Support1Seconds, 0, 3600);
+            Support2SecondsBox.Value = Math.Clamp(p.Support2Seconds, 0, 3600);
+            Support3SecondsBox.Value = Math.Clamp(p.Support3Seconds, 0, 3600);
+            // An older server sends no lists: keep what is typed.
+            if (p.SkipMonsters != null) SkipMonstersBox.TextBox.Text = p.SkipMonsters;
+            if (p.PreferMonsters != null) PreferMonstersBox.TextBox.Text = p.PreferMonsters;
             TimeLimited = p.TimeLimited;
             TimeLeft = p.TimeLeft;
             TimeLeftAt = CEnvir.Now;
