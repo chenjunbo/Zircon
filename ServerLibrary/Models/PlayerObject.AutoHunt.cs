@@ -179,7 +179,13 @@ namespace Server.Models
         }
 
         private HashSet<string> AutoHuntSkipNames = new(StringComparer.OrdinalIgnoreCase), AutoHuntPreferNames = new(StringComparer.OrdinalIgnoreCase);
-        private DateTime AutoHuntRandomCheck, AutoHuntRandomNote, AutoHuntTownCheck, AutoHuntTargetSince, AutoHuntPoisonNext;
+        private DateTime AutoHuntRandomCheck, AutoHuntRandomNote, AutoHuntTownCheck, AutoHuntTargetSince, AutoHuntPoisonNext, AutoHuntLastRandom;
+        /// <summary>Seconds after a random jump before another (players, bosses) and before few monsters counts again.</summary>
+        public const int AutoHuntRandomWait = 10, AutoHuntFewMonstersWait = 30;
+        /// <summary>Poison casts at one target that did not stick (resisted, a stronger poison on it) before giving up on it.</summary>
+        public const int AutoHuntPoisonMaxTries = 2;
+        private MonsterObject AutoHuntPoisonTarget;
+        private int AutoHuntPoisonTries;
         /// <summary>Had HP / MP potions in the bag when the hunt started (running out of one counts only then).</summary>
         private bool AutoHuntHadHpPotion, AutoHuntHadMpPotion;
 
@@ -206,10 +212,12 @@ namespace Server.Models
         private static bool IsMpPotion(UserItem item) => item?.Info != null && item.Info.ItemType == ItemType.Consumable && item.Info.Shape == 0 && item.Info.Stats[Stat.Mana] > 0;
 
         /// <summary>大补帖 hunt+ 自动回城: why the hunter should go back to town now (out of potions it started with, bag full), else null.</summary>
-        public static string AutoHuntTownReason(UserItem[] inventory, bool hadHp, bool hadMp, int bagWeight, int maxBagWeight)
+        /// <paramref name="companionPotions"/>: the companion's bag, which auto-potion uses too.
+        public static string AutoHuntTownReason(UserItem[] inventory, bool hadHp, bool hadMp, int bagWeight, int maxBagWeight, IEnumerable<UserItem> companionPotions = null)
         {
-            if (hadHp && !inventory.Any(IsHpPotion)) return "红药用完了";
-            if (hadMp && !inventory.Any(IsMpPotion)) return "蓝药用完了";
+            var potions = companionPotions == null ? inventory : inventory.Concat(companionPotions).ToArray();
+            if (hadHp && !potions.Any(IsHpPotion)) return "红药用完了";
+            if (hadMp && !potions.Any(IsMpPotion)) return "蓝药用完了";
             if (inventory.All(i => i != null) || (maxBagWeight > 0 && bagWeight >= maxBagWeight)) return "背包满了";
             return null;
         }
@@ -219,8 +227,11 @@ namespace Server.Models
         {
             if (!Character.AutoHuntTownReturn || SEnvir.Now < AutoHuntTownCheck) return false;
             AutoHuntTownCheck = SEnvir.Now.AddSeconds(2);
-            string reason = AutoHuntTownReason(Inventory, AutoHuntHadHpPotion, AutoHuntHadMpPotion, BagWeight, Stats[Stat.BagWeight]);
+            string reason = AutoHuntTownReason(Inventory, AutoHuntHadHpPotion, AutoHuntHadMpPotion, BagWeight, Stats[Stat.BagWeight], AutoHuntCompanionBag());
             if (reason == null) return false;
+            // An item cannot be used just now (an auto-potion or another item a moment ago): try again shortly, so the scroll
+            // is really used and the hunt is not stopped out in the field.
+            if (SEnvir.Now < UseItemTime || SEnvir.Now < AutoPotionTime) { AutoHuntTownCheck = SEnvir.Now.AddMilliseconds(300); return false; }
             int slot = Array.FindIndex(Inventory, s => s?.Info != null && s.Info.ItemType == ItemType.Consumable && s.Info.Shape == 2 && CanUseItem(s));
             Map map = CurrentMap;
             Point before = CurrentLocation;
@@ -230,9 +241,14 @@ namespace Server.Models
             return true;
         }
 
+        /// <summary>The companion's bag slots in use (auto-potion drinks from it too).</summary>
+        private IEnumerable<UserItem> AutoHuntCompanionBag() =>
+            Companion?.Inventory == null ? Enumerable.Empty<UserItem>() : Companion.Inventory.Take(Math.Max(0, Companion.Stats[Stat.CompanionInventory]));
+
         /// <summary>大补帖 hunt+ 遇人 / Boss / 怪少随机: what in view calls for a random scroll, else null.</summary>
         private string AutoHuntRandomReason()
         {
+            if (SEnvir.Now < AutoHuntLastRandom.AddSeconds(AutoHuntRandomWait)) return null; // a scroll every few seconds would use up a stack
             if (Character.AutoHuntPlayerRandom)
                 foreach (MapObject ob in VisibleObjects)
                     if (ob is PlayerObject player && player != this && !player.Dead && player.CurrentMap == CurrentMap
@@ -243,7 +259,8 @@ namespace Server.Models
                     if (ob is MonsterObject mob && mob.MonsterInfo != null && mob.MonsterInfo.IsBoss && !mob.Dead && mob.PetOwner == null
                         && Functions.InRange(CurrentLocation, mob.CurrentLocation, AutoHuntReach))
                         return $"遇到 Boss {mob.MonsterInfo.MonsterName}";
-            if (Character.AutoHuntFewMonsters > 0)
+            // Few monsters: not while fighting one, and not again soon after a jump (the new place gets a chance first).
+            if (Character.AutoHuntFewMonsters > 0 && !AutoHuntTargetValid(AutoHuntTarget) && SEnvir.Now >= AutoHuntLastRandom.AddSeconds(AutoHuntFewMonstersWait))
             {
                 int count = VisibleObjects.Count(ob => ob is MonsterObject mob && AutoHuntTargetValid(mob));
                 if (count < Character.AutoHuntFewMonsters) return $"附近的怪少于 {Character.AutoHuntFewMonsters} 只";
@@ -262,6 +279,7 @@ namespace Server.Models
             if (AutoHuntRandomScroll())
             {
                 AutoHuntRandomCheck = SEnvir.Now.AddSeconds(3); // the new place's monsters come into view first
+                AutoHuntLastRandom = SEnvir.Now;
                 AutoHuntCenter = CurrentLocation;
                 AutoHuntNewTarget(null);
                 AutoHuntPath = null;
@@ -290,10 +308,14 @@ namespace Server.Models
         {
             if (!Character.AutoHuntPoison || Class != MirClass.Taoist || AutoHuntMeleeOnly || SEnvir.Now < AutoHuntPoisonNext || !CanCast) return false;
             PoisonType type = AutoHuntPoisonType();
-            if (type == PoisonType.None || target.PoisonList.Any(x => x.Type == type)) return false;
+            if (type == PoisonType.None) return false;
+            if (AutoHuntPoisonTarget != target) { AutoHuntPoisonTarget = target; AutoHuntPoisonTries = 0; }
+            if (target.PoisonList.Any(x => x.Type == type)) { AutoHuntPoisonTries = 0; return false; } // it took: again once it wears off
+            if (AutoHuntPoisonTries >= AutoHuntPoisonMaxTries) return false; // does not take on this one: no more poison or mana on it
             if (!Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange)) return false;
             if (!GetMagic(MagicType.PoisonDust, out MagicObject magic) || SEnvir.Now < magic.Magic.Cooldown || !magic.CheckCost()) return false;
             AutoHuntPoisonNext = SEnvir.Now.AddSeconds(2); // resisted or missed: not again at once
+            AutoHuntPoisonTries++;
             Magic(new C.Magic { Type = MagicType.PoisonDust, Action = MirAction.Spell, Target = target.ObjectID, Location = target.CurrentLocation, Direction = Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation) });
             return true;
         }
@@ -440,8 +462,10 @@ namespace Server.Models
             }
             if ((Character.AutoHuntPlayerRandom || Character.AutoHuntBossRandom || Character.AutoHuntFewMonsters > 0) && (AutoHuntPatrolling || Character.AutoHuntRange > 0))
                 centreNote += "限定了范围或巡逻时，遇人/Boss/怪少随机不起作用。";
-            AutoHuntHadHpPotion = Inventory.Any(IsHpPotion);
-            AutoHuntHadMpPotion = Inventory.Any(IsMpPotion);
+            AutoHuntHadHpPotion = Inventory.Any(IsHpPotion) || AutoHuntCompanionBag().Any(IsHpPotion);
+            AutoHuntHadMpPotion = Inventory.Any(IsMpPotion) || AutoHuntCompanionBag().Any(IsMpPotion);
+            AutoHuntLastRandom = DateTime.MinValue;
+            AutoHuntPoisonTarget = null; AutoHuntPoisonTries = 0;
             AutoHuntRandomCheck = AutoHuntRandomNote = AutoHuntTownCheck = AutoHuntPoisonNext = SEnvir.Now;
             AutoHuntPatrolProgress = SEnvir.Now;
             AutoHuntPatrolBest = int.MaxValue;
@@ -756,7 +780,7 @@ namespace Server.Models
                 // Failing again and again: wait longer each time, up to 2 minutes, so a spell that cannot work does not use
                 // up the mana and the time for fighting.
                 int fails = AutoHuntSupportFails.GetValueOrDefault(type);
-                if (fails > 0) again = TimeSpan.FromSeconds(Math.Min(120, again.TotalSeconds * (1 << Math.Min(6, fails))));
+                if (fails > 0) again = TimeSpan.FromSeconds(Math.Max(again.TotalSeconds, Math.Min(120, again.TotalSeconds * (1 << Math.Min(6, fails))))); // never below the player's gap
                 AutoHuntSupportNext[type] = SEnvir.Now + again;
                 if (checks) AutoHuntSupportCast[type] = SEnvir.Now;
                 Magic(new C.Magic { Type = type, Action = MirAction.Spell, Target = ObjectID, Location = CurrentLocation, Direction = Direction });
@@ -800,7 +824,12 @@ namespace Server.Models
                 if (used > 0)
                 {
                     AutoHuntTimeTick = AutoHuntTimeTick.AddSeconds(used);
-                    if (AutoHuntMonthReset(Character.Account, SEnvir.Now)) { StopAutoHunt("新的月份开始，挂机时间已清零。"); return; }
+                    if (AutoHuntMonthReset(Character.Account, SEnvir.Now))
+                    {
+                        if (Character.Account.AutoTime <= 0) { StopAutoHunt($"挂机时间重置了（{AutoHuntTime.ScheduleText(AutoHuntTime.Current)}），没有剩余时间，挂机已停止。"); return; }
+                        Connection.ReceiveChat($"挂机时间重置了，现在有 {AutoHuntTimeText(Character.Account.AutoTime)}，继续挂机。", MessageType.System);
+                        Enqueue(AutoHuntPacket());
+                    }
                     Character.Account.AutoTime = Math.Max(0, Character.Account.AutoTime - used);
                 }
                 if (Character.Account.AutoTime <= 0) { StopAutoHunt("挂机时间用完了，挂机已停止。"); return; }
@@ -856,7 +885,14 @@ namespace Server.Models
             else if (Character.AutoHuntSwitchSeconds > 0 && SEnvir.Now - AutoHuntTargetSince >= TimeSpan.FromSeconds(Character.AutoHuntSwitchSeconds))
             {
                 MonsterObject other = FindAutoHuntTarget(AutoHuntTarget);
-                if (other != null) AutoHuntNewTarget(other);
+                bool keepPreferred = other != null && AutoHuntPreferNames.Contains(AutoHuntTarget.MonsterInfo?.MonsterName ?? "")
+                                     && !AutoHuntPreferNames.Contains(other.MonsterInfo?.MonsterName ?? "");
+                if (other != null && !keepPreferred)
+                {
+                    // Left alone for a while, so the hunter does not go back and forth between two monsters.
+                    AutoHuntSkipped[AutoHuntTarget.ObjectID] = SEnvir.Now.AddSeconds(Math.Max(30, Character.AutoHuntSwitchSeconds * 2));
+                    AutoHuntNewTarget(other);
+                }
                 else AutoHuntTargetSince = SEnvir.Now;
             }
 

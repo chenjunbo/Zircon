@@ -175,6 +175,9 @@ Check(Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monster
     string heavy = Server.Models.PlayerObject.AutoHuntTownReason(bag, true, false, 100, 100);
     bag[1] = bag[2] = bag[3] = hp;
     string full = Server.Models.PlayerObject.AutoHuntTownReason(bag, true, false, 10, 100);
+    var onlyHp = new Server.DBModels.UserItem[4]; onlyHp[0] = hp;
+    string companionMp = Server.Models.PlayerObject.AutoHuntTownReason(onlyHp, true, true, 10, 100, new[] { mp, null });
+    string companionNone = Server.Models.PlayerObject.AutoHuntTownReason(onlyHp, true, true, 10, 100, new Server.DBModels.UserItem[2]);
     var gap = (Func<double, int, bool, double>)((n, sec, timed) => Server.Models.PlayerObject.AutoHuntSupportGap(TimeSpan.FromSeconds(n), sec, timed).TotalSeconds);
     var fresh = new Server.DBModels.CharacterInfo();
     var oldPacket = new Library.Network.ClientPackets.ZZAutoHuntSet();
@@ -184,6 +187,9 @@ Check(Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monster
           && fresh.AutoHuntSwitchSeconds == 0 && !fresh.AutoHuntTownReturn && !fresh.AutoHuntPoison && fresh.AutoHuntSupport1Seconds == 0
           && oldPacket.SkipMonsters == null && Server.Models.PlayerObject.AutoHuntMaxSearchRange == 30,
           $"大补帖 hunt+: monster names split on ; , ；，、 without repeats or over-long ones ({string.Join("|", names)}); town return when potions it started with run out or the bag is full (slots or weight) ({none}/{noMp}/{warrior}/{heavy}/{full}); support gaps; everything off by default and kept for an older client");
+    Check(companionMp == null && companionNone == "蓝药用完了"
+          && Server.Models.PlayerObject.AutoHuntRandomWait >= 10 && Server.Models.PlayerObject.AutoHuntFewMonstersWait >= 30 && Server.Models.PlayerObject.AutoHuntPoisonMaxTries == 2,
+          $"大补帖 hunt+: potions in the companion's bag count for town return; random jumps wait {Server.Models.PlayerObject.AutoHuntRandomWait}/{Server.Models.PlayerObject.AutoHuntFewMonstersWait} s; poison gives up after 2 casts that do not take ({companionMp}/{companionNone})");
 }
 
 // P2-15: the fork database converter, on the fork's 2022 database when it is there (ZIRCON_TEST_DATA or D:\code\ZirconTestData).
