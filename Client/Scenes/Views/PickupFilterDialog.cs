@@ -49,6 +49,9 @@ namespace Client.Scenes.Views
 
         private static bool Chinese => CEnvir.Language is Client.Envir.Translations.ChineseMessages;
 
+        /// <summary>An item type's name in the game's language (also the game store's category names).</summary>
+        public static string TypeName(ItemType type) => Chinese && ChineseTypes.TryGetValue(type, out string name) ? name : Describe(type);
+
         private DXLabel Text(string text, int x, int y, Color? colour = null) => new DXLabel
         {
             Parent = this, Outline = true, OutlineColour = Color.Black, IsControl = false,
@@ -88,7 +91,7 @@ namespace Client.Scenes.Views
                 if (type is ItemType.Nothing or ItemType.Currency or ItemType.System) continue;
                 var box = new DXCheckBox { Parent = this, Location = new Point(15 + column * 105, y) };
                 TypeBoxes[type] = box;
-                Text(Chinese && ChineseTypes.TryGetValue(type, out string name) ? name : Describe(type), 32 + column * 105, y);
+                Text(TypeName(type), 32 + column * 105, y);
                 if (++column == 4) { column = 0; y += 18; }
             }
             if (column != 0) y += 18;

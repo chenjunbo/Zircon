@@ -716,6 +716,7 @@ namespace Client.Scenes.Views
             }
             GameScene.Game?.PlaceMainPanel();
             GameScene.Game?.BeltBox?.ApplyTheme(); // after the bar has its place: the 1.45 belt stands on its right end
+            GameScene.Game?.CharacterBox?.ApplyTheme();
             DockClassicChat();
             DXWindow.InvalidateFrames(); // windows draw the 1.45 frame or Zircon's
         }

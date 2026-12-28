@@ -375,7 +375,7 @@ namespace Client.Scenes.Views
         {
             DXTreeNode node = new DXTreeNode(text, new GameStoreTreeFilter(category));
             foreach (ItemType type in items.Where(x => matches(x.Item.ItemType)).Select(x => x.Item.ItemType).Distinct().OrderBy(x => x.ToString()))
-                node.Children.Add(new DXTreeNode(type.ToString(), new GameStoreTreeFilter(category, type)));
+                node.Children.Add(new DXTreeNode(PickupFilterDialog.TypeName(type), new GameStoreTreeFilter(category, type)));
 
             if (node.Children.Count > 0)
                 nodes.Add(node);

@@ -985,6 +985,7 @@ namespace Client.Scenes
             KeepWindowsAboveMainPanel();
             MainPanel?.DockClassicChat();
             if (BeltBox?.IsClassic == true) BeltBox.PlaceOnBar(); // also when this screen size has no saved settings yet
+            CharacterBox?.ApplyTheme();
             ClampUIControls();
         }
 

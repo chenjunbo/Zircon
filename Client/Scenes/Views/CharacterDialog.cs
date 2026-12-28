@@ -374,7 +374,7 @@ namespace Client.Scenes.Views
                 Location = Point.Empty,
             };
 
-            DXControl namePanel = new DXControl
+            DXControl namePanel = NamePanel = new DXControl
             {
                 Parent = this,
                 Size = new Size(137, 68),
@@ -2576,8 +2576,8 @@ namespace Client.Scenes.Views
 
         private void CharacterTab_BeforeChildrenDraw(object sender, EventArgs e)
         {
-            int x = 130;
-            int y = 270;
+            int x = DollAt.X;
+            int y = DollAt.Y;
 
             ClientUserItem weapon = Grid[(int)EquipmentSlot.Weapon]?.Item;
             ClientUserItem armour = Grid[(int)EquipmentSlot.Armour]?.Item;
@@ -2754,11 +2754,312 @@ namespace Client.Scenes.Views
             }
         }
 
+        #region 1.45 style (P7)
+
+        // GameInter 1280 is 1.45's character window: a 328x466 picture at (92,23) of its 512x512 texture. Its parts (page
+        // coordinates): name box, guild row, nine octagon slots, the L/E/H/M/B/P/H/A/D column, defence/attack boxes and three
+        // rows of seven element icons. 1281 is the STATUS page beside it (242x466 at (6,23)).
+        public static readonly Rectangle ClassicPage = new Rectangle(92, 23, 328, 466);
+        public static readonly Rectangle ClassicStatusPage = new Rectangle(6, 23, 242, 466);
+        /// <summary>The Zircon doll and the cells on it, moved into the 1.45 page's doll area.</summary>
+        public static readonly Size ClassicDollShift = new Size(-38, -45);
+        private static readonly int[] ClassicIconX = { 62, 100, 136, 173, 210, 247, 283 };
+
+        /// <summary>Where a Zircon equipment cell goes on the 1.45 page (empty: not on the page, see the STATUS page).</summary>
+        public static Rectangle ClassicSlot(EquipmentSlot slot) => slot switch
+        {
+            EquipmentSlot.Necklace => new Rectangle(170, 87, 36, 36),
+            EquipmentSlot.BraceletL => new Rectangle(12, 154, 36, 36),
+            EquipmentSlot.BraceletR => new Rectangle(170, 154, 36, 36),
+            EquipmentSlot.RingL => new Rectangle(12, 195, 36, 36),
+            EquipmentSlot.RingR => new Rectangle(170, 195, 36, 36),
+            EquipmentSlot.Shoes => new Rectangle(12, 237, 36, 63),
+            EquipmentSlot.Torch => new Rectangle(90, 264, 36, 36),
+            EquipmentSlot.Amulet => new Rectangle(131, 264, 36, 36),
+            EquipmentSlot.Poison => new Rectangle(171, 264, 36, 36),
+            _ => Rectangle.Empty,
+        };
+        private static readonly EquipmentSlot[] ClassicDollSlots = { EquipmentSlot.Weapon, EquipmentSlot.Armour, EquipmentSlot.Shield, EquipmentSlot.Helmet };
+        private static readonly EquipmentSlot[] ClassicStatusSlots = { EquipmentSlot.Costume, EquipmentSlot.Emblem, EquipmentSlot.HorseArmour, EquipmentSlot.Flower };
+        private static readonly Stat[] ClassicAttackElements = { Stat.FireAttack, Stat.IceAttack, Stat.LightningAttack, Stat.WindAttack, Stat.HolyAttack, Stat.DarkAttack, Stat.PhantomAttack };
+        private static readonly Stat[] ClassicElementResists = { Stat.FireResistance, Stat.IceResistance, Stat.LightningResistance, Stat.WindResistance, Stat.HolyResistance, Stat.DarkResistance, Stat.PhantomResistance };
+
+        public static bool ClassicAvailable => Config.UITheme == 1 && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library)
+            && library.HasImage(1280) && library.HasImage(1281);
+
+        private bool _classic, _zirconForNow, _classicStatusOpen;
+        private DXControl NamePanel;
+        private Point DollAt = new Point(130, 270);
+        private readonly Dictionary<DXControl, (DXControl Parent, Point Location, Size Size, bool Visible)> _zirconPlaces = new();
+        private readonly Dictionary<DXItemCell, bool> _zirconBorders = new();
+        private int _zirconIndex;
+        private DXControl ClassicLayer, ClassicStatusLayer;
+        private DXLabel[] ClassicColumn, ClassicBoxes;
+        private DXControl[,] ClassicElementIcons;
+        private DXLabel ClassicStatusText;
+
+        public bool IsClassic => _classic;
+
+        /// <summary>Switches between the Zircon window and 1.45's (the inspect window stays Zircon's for now).</summary>
+        public void ApplyTheme()
+        {
+            bool classic = !Inspect && ClassicAvailable && !_zirconForNow;
+            if (classic == _classic) return;
+            _classic = classic;
+            if (classic) EnterClassic(); else LeaveClassic();
+        }
+
+        private void Remember(DXControl control)
+        {
+            if (control != null && !_zirconPlaces.ContainsKey(control))
+                _zirconPlaces[control] = (control.Parent, control.Location, control.Size, control.Visible);
+        }
+
+        private void EnterClassic()
+        {
+            if (ClassicLayer == null) BuildClassic();
+            _zirconPlaces.Clear();
+            _zirconBorders.Clear();
+            _zirconIndex = Index;
+
+            DrawImage = false;
+            FixedSize = true;
+            ClassicResize();
+            Remember(CloseButton); CloseButton.Visible = false;
+
+            // The character tab fills the page (its tab row above it, out of sight): cells and doll keep their parent.
+            TabControl.SelectedTab = CharacterTab;
+            Remember(TabControl);
+            TabControl.Location = new Point(0, -26);
+            TabControl.Size = new Size(ClassicPage.Width, ClassicPage.Height + 26);
+            foreach (DXTab tab in new[] { CharacterTab, DisciplineTab, HermitTab, CraftingTab })
+            {
+                Remember(tab.TabButton);
+                tab.TabButton.Visible = false;
+            }
+            Remember(StatsTabControl); StatsTabControl.Visible = false;
+            Remember(NamePanel); NamePanel.Location = new Point(96, 12);
+            Remember(MarriageIcon); MarriageIcon.Location = new Point(180, 61);
+            Remember(MarriageLabel); MarriageLabel.Location = new Point(196, 61); MarriageLabel.Size = new Size(110, 18);
+            Remember(FameControl); FameControl.Location = new Point(64, 16); FameControl.Size = new Size(22, 58);
+            DollAt = new Point(130 + ClassicDollShift.Width, 270 + ClassicDollShift.Height);
+
+            for (int i = 0; i < Grid.Length; i++)
+            {
+                DXItemCell cell = Grid[i];
+                if (cell == null) continue;
+                Remember(cell);
+                _zirconBorders[cell] = cell.Border;
+                EquipmentSlot slot = (EquipmentSlot)i;
+                Rectangle place = ClassicSlot(slot);
+                int statusAt = Array.IndexOf(ClassicStatusSlots, slot);
+                if (!place.IsEmpty)
+                {
+                    cell.Border = false;
+                    cell.Location = place.Location;
+                    cell.Size = place.Size;
+                }
+                else if (ClassicDollSlots.Contains(slot))
+                    cell.Location = cell.Location + ClassicDollShift;
+                else if (statusAt >= 0)
+                {
+                    cell.Parent = ClassicStatusLayer;
+                    cell.Location = new Point(22 + statusAt * 50, 66);
+                    cell.Size = new Size(DXItemCell.CellWidth, DXItemCell.CellHeight);
+                }
+                else cell.Visible = false;
+            }
+            ClassicLayer.Visible = true;
+            ClassicStatusLayer.Visible = _classicStatusOpen;
+        }
+
+        private void LeaveClassic()
+        {
+            DrawImage = true;
+            FixedSize = false;
+            Index = _zirconIndex;
+            foreach (var pair in _zirconPlaces)
+            {
+                pair.Key.Parent = pair.Value.Parent;
+                pair.Key.Location = pair.Value.Location;
+                pair.Key.Size = pair.Value.Size;
+                pair.Key.Visible = pair.Value.Visible;
+            }
+            foreach (var pair in _zirconBorders) pair.Key.Border = pair.Value;
+            _zirconPlaces.Clear();
+            _zirconBorders.Clear();
+            DollAt = new Point(130, 270);
+            if (ClassicLayer != null) { ClassicLayer.Visible = false; ClassicStatusLayer.Visible = false; }
+        }
+
+        private void ClassicResize() =>
+            Size = new Size(ClassicPage.Width + (_classicStatusOpen ? ClassicStatusPage.Width : 0), ClassicPage.Height);
+
+        private static DXLabel ClassicLabel(DXControl parent, Rectangle area, TextFormatFlags format = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter) => new DXLabel
+        {
+            Parent = parent,
+            AutoSize = false,
+            Location = area.Location,
+            Size = area.Size,
+            ForeColour = Color.FromArgb(230, 220, 190),
+            DrawFormat = format,
+            IsControl = false,
+        };
+
+        private void BuildClassic()
+        {
+            CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library);
+
+            // The pages are drawn under everything (the dialog draws no picture of its own while it is 1.45's).
+            BeforeDraw += (o, e) =>
+            {
+                if (!_classic || library == null) return;
+                DrawClassicPage(library, 1280, ClassicPage, new Point(0, 0));
+                if (_classicStatusOpen) DrawClassicPage(library, 1281, ClassicStatusPage, new Point(ClassicPage.Width, 0));
+            };
+
+            ClassicLayer = new DXControl { Parent = this, Size = ClassicPage.Size, PassThrough = true, Visible = false };
+
+            // The close button drawn on the page (top right).
+            var close = new DXControl { Parent = ClassicLayer, Location = new Point(286, 10), Size = new Size(30, 30), Hint = CEnvir.Language.CommonControlClose };
+            close.MouseClick += (o, e) => Visible = false;
+            // The small square before the guild row opens 1.45's STATUS page beside the window.
+            var status = new DXControl { Parent = ClassicLayer, Location = new Point(178, 62), Size = new Size(17, 17), Hint = Assist.Text("状态（更多属性、时装等装备栏）", "Status (more stats, costume and other slots)") };
+            status.MouseClick += (o, e) => ToggleClassicStatus();
+
+            // L/E/H/M/B/P/H/A/D: level, experience, health, mana, bag, wear and hand weight, accuracy, agility.
+            ClassicColumn = new DXLabel[9];
+            for (int i = 0; i < ClassicColumn.Length; i++)
+                ClassicColumn[i] = ClassicLabel(ClassicLayer, new Rectangle(246, 87 + i * 24, 64, 20));
+
+            // Defence and attack boxes: AC, MR (first row); DC, MC, SC (second row).
+            ClassicBoxes = new[]
+            {
+                ClassicLabel(ClassicLayer, new Rectangle(6, 315, 100, 18)),
+                ClassicLabel(ClassicLayer, new Rectangle(110, 315, 102, 18)),
+                ClassicLabel(ClassicLayer, new Rectangle(6, 342, 100, 18)),
+                ClassicLabel(ClassicLayer, new Rectangle(114, 342, 98, 18)),
+                ClassicLabel(ClassicLayer, new Rectangle(218, 342, 100, 18)),
+            };
+
+            // Three rows of the seven elements: attack element, strong against, weak against. Lit when the character has it.
+            string[] rows = { Assist.Text("攻击", "Attack"), Assist.Text("强", "Strong"), Assist.Text("弱", "Weak") };
+            string[] names = { Assist.Text("火", "Fire"), Assist.Text("冰", "Ice"), Assist.Text("雷", "Lightning"), Assist.Text("风", "Wind"),
+                Assist.Text("神圣", "Holy"), Assist.Text("暗黑", "Dark"), Assist.Text("幻影", "Phantom") };
+            ClassicElementIcons = new DXControl[3, 7];
+            for (int r = 0; r < 3; r++)
+            {
+                ClassicLabel(ClassicLayer, new Rectangle(6, 375 + r * 30, 54, 18)).Text = rows[r];
+                for (int c = 0; c < 7; c++)
+                    ClassicElementIcons[r, c] = new DXControl
+                    {
+                        Parent = ClassicLayer,
+                        Location = new Point(ClassicIconX[c], 374 + r * 30),
+                        Size = new Size(20, 20),
+                        DrawTexture = true,
+                        BackColour = Color.FromArgb(150, 0, 0, 0),
+                        Hint = $"{rows[r]}：{names[c]}",
+                    };
+            }
+
+            // The STATUS page: the slots 1.45 has no frame for, the rest of the stats, and the Zircon window (other tabs).
+            ClassicStatusLayer = new DXControl { Parent = this, Location = new Point(ClassicPage.Width, 0), Size = ClassicStatusPage.Size, PassThrough = true, Visible = false };
+            var back = new DXControl { Parent = ClassicStatusLayer, Location = new Point(204, 10), Size = new Size(30, 30), Hint = Assist.Text("收起", "Close the page") };
+            back.MouseClick += (o, e) => ToggleClassicStatus();
+            var closeAll = new DXControl { Parent = ClassicStatusLayer, Location = new Point(204, 426), Size = new Size(30, 30), Hint = CEnvir.Language.CommonControlClose };
+            closeAll.MouseClick += (o, e) => Visible = false;
+            ClassicStatusText = ClassicLabel(ClassicStatusLayer, new Rectangle(16, 112, 210, 300), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
+            var zircon = new DXButton
+            {
+                Parent = ClassicStatusLayer,
+                ButtonType = ButtonType.SmallButton,
+                Location = new Point(16, 428),
+                Size = new Size(150, SmallButtonHeight),
+                Label = { Text = Assist.Text("修行、学艺、制作…", "Hermit, discipline, crafting...") },
+                Hint = Assist.Text("换成 Zircon 的人物窗口（关掉窗口后回到 1.45）", "The Zircon character window (1.45 again once closed)"),
+            };
+            zircon.MouseClick += (o, e) => { _zirconForNow = true; ApplyTheme(); };
+
+            ClassicLayer.BeforeDraw += (o, e) => UpdateClassicText();
+        }
+
+        private void DrawClassicPage(MirLibrary library, int index, Rectangle page, Point at)
+        {
+            if (!library.TryGetTexture(index, ImageType.Image, out MirImage image, out var texture, out var source)) return;
+            Rectangle from = source ?? new Rectangle(0, 0, image.Width, image.Height);
+            PresentTexture(texture, new Rectangle(from.X + page.X, from.Y + page.Y, page.Width, page.Height), Parent,
+                new Rectangle(DisplayArea.X + at.X, DisplayArea.Y + at.Y, page.Width, page.Height), Color.White, this);
+        }
+
+        private void ToggleClassicStatus()
+        {
+            _classicStatusOpen = !_classicStatusOpen;
+            ClassicResize();
+            if (ClassicStatusLayer != null) ClassicStatusLayer.Visible = _classic && _classicStatusOpen;
+        }
+
+        private static string Range(Stats stats, Stat min, Stat max) => $"{stats[min]}-{stats[max]}";
+
+        private void UpdateClassicText()
+        {
+            if (!_classic || MapObject.User == null) return;
+            UserObject user = MapObject.User;
+            Stats stats = Stats;
+            string[] column =
+            {
+                user.Level.ToString(),
+                user.MaxExperience <= 0 ? "-" : string.Format("{0:0.##%}", user.Experience / user.MaxExperience),
+                $"{user.CurrentHP}/{stats[Stat.Health]}",
+                $"{user.CurrentMP}/{stats[Stat.Mana]}",
+                $"{user.BagWeight}/{stats[Stat.BagWeight]}",
+                $"{user.WearWeight}/{stats[Stat.WearWeight]}",
+                $"{user.HandWeight}/{stats[Stat.HandWeight]}",
+                stats[Stat.Accuracy].ToString(),
+                stats[Stat.Agility].ToString(),
+            };
+            for (int i = 0; i < column.Length; i++) ClassicColumn[i].Text = column[i];
+
+            string[] boxes =
+            {
+                $"{CEnvir.Language.CommonStatusAC} {Range(stats, Stat.MinAC, Stat.MaxAC)}",
+                $"{CEnvir.Language.CommonStatusMR} {Range(stats, Stat.MinMR, Stat.MaxMR)}",
+                $"DC {Range(stats, Stat.MinDC, Stat.MaxDC)}",
+                $"MC {Range(stats, Stat.MinMC, Stat.MaxMC)}",
+                $"SC {Range(stats, Stat.MinSC, Stat.MaxSC)}",
+            };
+            for (int i = 0; i < boxes.Length; i++) ClassicBoxes[i].Text = boxes[i];
+
+            for (int c = 0; c < 7; c++)
+            {
+                int attack = stats[ClassicAttackElements[c]], resist = stats[ClassicElementResists[c]];
+                int[] values = { attack, Math.Max(0, resist), Math.Max(0, -resist) };
+                for (int r = 0; r < 3; r++)
+                {
+                    bool lit = values[r] > 0;
+                    ClassicElementIcons[r, c].DrawTexture = !lit;
+                    ClassicElementIcons[r, c].BackColour = lit ? Color.Empty : Color.FromArgb(150, 0, 0, 0);
+                }
+            }
+
+            if (_classicStatusOpen)
+                ClassicStatusText.Text = string.Join("\n", stats.Values.Keys.Select(stats.GetDisplay).Where(t => !string.IsNullOrEmpty(t)).Distinct());
+        }
+
+        public override void OnVisibleChanged(bool oValue, bool nValue)
+        {
+            base.OnVisibleChanged(oValue, nValue);
+            // The Zircon window asked for from the 1.45 one lasts until the window is closed.
+            if (!nValue && _zirconForNow) { _zirconForNow = false; ApplyTheme(); }
+        }
+
+        #endregion
+
         #region Methods
 
         public void Draw(DXItemCell cell, int index, bool backgroundCell = false, bool visible = true)
         {
             if (InterfaceLibrary == null) return;
+            if (_classic && cell.Parent == CharacterTab) return; // the 1.45 page has its own slot frames and empty-slot pictures
 
             Size s;
             int x, y;
