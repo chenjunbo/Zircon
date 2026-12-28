@@ -180,7 +180,9 @@ namespace Client.Scenes.Views
             StartButton.Location = new Point(PanelWidth - StartButton.Size.Width - 8, PanelHeight - StartButton.Size.Height - 8);
             StartButton.MouseClick += (o, e) => Send(!Active);
 
-            VisibleChanged += (o, e) => { if (IsVisible) FillSkills(); };
+            // IsVisible, not Visible: inside the 大补帖 the panel sits on a tab and its own Visible never changes, so the
+            // lists were never filled there. IsVisible changes when the window opens or the tab is chosen.
+            IsVisibleChanged += (o, e) => { if (IsVisible) FillSkills(); };
             PaintPatrol();
             Paint();
         }

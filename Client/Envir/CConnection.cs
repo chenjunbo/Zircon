@@ -1918,6 +1918,10 @@ namespace Client.Envir
         {
             MapObject.User.Magics[p.Magic.Info] = p.Magic;
 
+            // A spell learnt while the hunting panels are open shows in their lists.
+            if (GameScene.Game.AutoHuntBox?.Panel.IsVisible == true) GameScene.Game.AutoHuntBox.Panel.FillSkills();
+            if (GameScene.Game.AssistBox?.HuntPanel?.IsVisible == true) GameScene.Game.AssistBox.HuntPanel.FillSkills();
+
             if (GameScene.Game.MagicBox.Magics.ContainsKey(p.Magic.Info))
                 GameScene.Game.MagicBox.Magics[p.Magic.Info].Refresh();
 

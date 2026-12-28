@@ -776,6 +776,23 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
                           && assist.LogToggle.Location.X + assist.LogToggle.Size.Width <= assist.Pages[7].Size.Width;
             ok = inside && clear && page && stats && classFits && displayFits && logRow && buttons.Count == 8 && tabsRight <= assist.TabControl.Size.Width;
             why = $"inside {inside} {string.Join("; ", bad)}, labels clear {clear}, panel in page {page} ({assist.HuntPage.Size}), {buttons.Count} tabs to {tabsRight} of {assist.TabControl.Size.Width}, three stats lines {assist.StatsText.Location}/{assist.StatsText.Size} fit {stats}, class page with practice fits {classFits} ({assist.ClassOffText.Location.Y}), display page {displayFits} ({assist.DisplayOffText.Location.Y}), notes row {logRow}";
+            {
+                // The spell lists are filled when the hunt page comes into view (opening the window, choosing the tab):
+                // the panel's own Visible never changes on a tab, so they stayed empty in the 大补帖.
+                int Items(Client.Controls.DXComboBox box) => ((System.Collections.Generic.List<Client.Controls.DXControl>)typeof(Client.Controls.DXControl).GetProperty("Controls", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(box.ListBox)).OfType<Client.Controls.DXListBoxItem>().Count();
+                var root = new Client.Controls.DXControl { Size = new Size(1024, 768) };
+                root.IsVisible = true;
+                assist.Visible = false;
+                assist.Parent = root;
+                assist.TabControl.SelectedTab = assist.HuntPage;
+                int closed = Items(assist.HuntPanel.SkillBox);
+                assist.Visible = true;
+                int opened = Items(assist.HuntPanel.SkillBox), support = Items(assist.HuntPanel.Support3Box);
+                Check(closed == 0 && opened > 0 && support > 0,
+                    $"大补帖 hunt page: the spell lists are filled when the window opens on it (closed {closed}, open {opened}, support {support})");
+                assist.Parent = null;
+                root.Dispose();
+            }
             try { assist.Dispose(); panel.Dispose(); } catch (NullReferenceException) { }
         }
         catch (Exception ex) { why = ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
