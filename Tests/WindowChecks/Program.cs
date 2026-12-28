@@ -431,6 +431,28 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         Check(level.Parent == chatFrame && Math.Abs(centre.X - 224) <= 2 && Math.Abs(centre.Y - 20) <= 2 && !level.IsControl,
                             $"1.45 bar: the level label sits in the chat box's black orb ({level.Location}/{level.Size})");
                     }
+                    {
+                        // The chat box's right pane holds the portrait (1.45 ProgUse 650-655) with a health bar under it.
+                        var M = typeof(Client.Scenes.Views.MainPanel);
+                        bool faces = Client.Scenes.Views.MainPanel.ClassicPortraitIndex(Library.MirClass.Warrior, Library.MirGender.Male) == 650
+                            && Client.Scenes.Views.MainPanel.ClassicPortraitIndex(Library.MirClass.Warrior, Library.MirGender.Female) == 651
+                            && Client.Scenes.Views.MainPanel.ClassicPortraitIndex(Library.MirClass.Wizard, Library.MirGender.Male) == 652
+                            && Client.Scenes.Views.MainPanel.ClassicPortraitIndex(Library.MirClass.Taoist, Library.MirGender.Female) == 655
+                            && Client.Scenes.Views.MainPanel.ClassicPortraitIndex(Library.MirClass.Assassin, Library.MirGender.Male) == -1;
+                        Rectangle pane = Client.Scenes.Views.MainPanel.ClassicPortraitArea;
+                        bool inPane = pane.X >= 354 && pane.Right <= 440 && pane.Y >= 32 && pane.Bottom <= 136;
+                        string progData = @"D:\code\ZirconTestData\hd-pack\Data\Classic145\ProgUse.Zl";
+                        bool art = true;
+                        if (System.IO.File.Exists(progData))
+                        {
+                            using var prog = new MirLibrary(progData); prog.ReadLibrary();
+                            art = Enumerable.Range(650, 6).All(i => prog.GetSize(i) == new Size(84, 94)) && prog.GetSize(660).Width == 84 && prog.GetSize(661).Width == 84
+                                  && 94 + prog.GetSize(660).Height <= pane.Height;
+                        }
+                        var portrait = (Client.Controls.DXControl)M.GetField("ClassicPortrait", flags).GetValue(panel);
+                        Check(faces && inPane && art && portrait.Parent == (Client.Controls.DXControl)M.GetField("ClassicChatFrame", flags).GetValue(panel) && !portrait.IsControl,
+                            $"1.45 bar: the character's portrait (by class and gender) and health bar fill the chat box's right pane ({pane}, faces {faces}, art {art})");
+                    }
                     Check(panel.NewMailIcon.Parent?.Parent == classicLayer && panel.CompletedQuestIcon.Parent?.Parent == classicLayer && panel.AvailableQuestIcon.Parent?.Parent == classicLayer,
                         "1.45 bar: the new-mail and quest alerts sit on its mail and quest buttons");
                     var root = new Client.Controls.DXControl { Size = new Size(1024, 768) };

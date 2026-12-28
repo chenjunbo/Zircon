@@ -527,7 +527,18 @@ namespace Client.Scenes.Views
         private DXControl ZirconLayer, ClassicLayer;
         private static UserObject ClassicUser => GameScene.Game?.User;
         private DXLabel ClassicVitalsLabel, ClassicACLabel, ClassicDCLabel, ClassicModeLabel, ClassicLevelLabel;
-        private DXControl ClassicMailButton, ClassicQuestButton, ClassicChatFrame, ClassicPaneFill;
+        private DXControl ClassicMailButton, ClassicQuestButton, ClassicChatFrame, ClassicPaneFill, ClassicPortrait;
+        /// <summary>The portrait in the chat box's right pane (chat box coordinates): 1.45's faces are 84x94, a health bar under them.</summary>
+        public static readonly Rectangle ClassicPortraitArea = new Rectangle(355, 32, 84, 102);
+
+        /// <summary>1.45's portraits (ProgUse 650-655): warrior, wizard, taoist, each male then female. None for the assassin.</summary>
+        public static int ClassicPortraitIndex(MirClass job, MirGender gender) => job switch
+        {
+            MirClass.Warrior => 650,
+            MirClass.Wizard => 652,
+            MirClass.Taoist => 654,
+            _ => -1,
+        } is int i && i >= 0 ? i + (gender == MirGender.Female ? 1 : 0) : -1;
         /// <summary>How far the 1.45 chat box rises above the bar (1161 is 152 high, the bar 134).</summary>
         public const int ClassicChatRise = 18;
 
@@ -627,6 +638,7 @@ namespace Client.Scenes.Views
                 ClassicLayer.Visible = classic;
                 ClassicChatFrame.Visible = classic;
                 ClassicPaneFill.Visible = classic;
+                if (!classic) ClassicModeLabel.Visible = false; // it sits on the bar itself, not in the classic layer
             }
 
             if (classic && GameScene.Game?.ChatTextBox != null && _chatBoxBefore == null)
@@ -711,14 +723,41 @@ namespace Client.Scenes.Views
 
             // Text fields: health and mana under the globe, defence and attack bottom right.
             ClassicVitalsLabel = ClassicText(new Rectangle(4, 106, 136, 16));
-            // Attack and pet mode: in the chat box's open right pane (one per line).
-            ClassicModeLabel = ClassicText(new Rectangle(528, 40, 82, 40));
-            ClassicModeLabel.DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak;
-            ClassicModeLabel.ForeColour = Color.Cyan;
+            // Attack and pet mode: green, over the bar's right end (where 1.45 showed the attack mode; the pane has the portrait).
+            ClassicModeLabel = new DXLabel
+            {
+                Parent = this, AutoSize = false, Location = new Point(614, 0), Size = new Size(186, ClassicChatRise),
+                DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter, IsControl = false, Visible = false,
+            };
+            ClassicModeLabel.ForeColour = Color.FromArgb(120, 255, 120);
             ClassicModeLabel.Outline = true;
             ClassicModeLabel.OutlineColour = Color.Black;
             ClassicACLabel = ClassicText(new Rectangle(663, 106, 48, 16));
             ClassicDCLabel = ClassicText(new Rectangle(745, 106, 48, 16));
+            // 1.45 shows the character's portrait in the chat box's right pane, with a health bar under it.
+            CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145ProgUse, out MirLibrary progUse);
+            ClassicPortrait = new DXControl { Parent = ClassicChatFrame, Location = new Point(ClassicPortraitArea.X, ClassicPortraitArea.Y), Size = ClassicPortraitArea.Size, IsControl = false };
+            ClassicPortrait.BeforeDraw += (o, e) =>
+            {
+                if (ClassicUser == null || progUse == null) return;
+                int index = ClassicPortraitIndex(ClassicUser.Class, ClassicUser.Gender);
+                Rectangle area = ClassicPortrait.DisplayArea;
+                if (index >= 0 && progUse.TryGetTexture(index, ImageType.Image, out MirImage face, out var faceTexture, out var faceSource))
+                    PresentTexture(faceTexture, faceSource, ClassicChatFrame, new Rectangle(area.X, area.Y, face.Width, face.Height), Color.White, ClassicPortrait);
+                // Health bar: its dark track (660) and the red fill (661) as long as the health left.
+                if (progUse.TryGetTexture(660, ImageType.Image, out MirImage track, out var trackTexture, out var trackSource))
+                    PresentTexture(trackTexture, trackSource, ClassicChatFrame, new Rectangle(area.X, area.Bottom - track.Height, track.Width, track.Height), Color.White, ClassicPortrait);
+                float health = ClassicUser.Stats[Stat.Health] <= 0 ? 0 : Math.Clamp(ClassicUser.CurrentHP / (float)ClassicUser.Stats[Stat.Health], 0F, 1F);
+                if (track != null && progUse.TryGetTexture(661, ImageType.Image, out MirImage fill, out var fillTexture, out var fillSource))
+                {
+                    Rectangle full = fillSource ?? new Rectangle(0, 0, fill.Width, fill.Height);
+                    int shown = (int)Math.Round(fill.Width * health);
+                    if (shown > 0)
+                        PresentTexture(fillTexture, new Rectangle(full.X, full.Y, shown, full.Height), ClassicChatFrame,
+                            new Rectangle(area.X, area.Bottom - track.Height + 1, shown, fill.Height), Color.White, ClassicPortrait);
+                }
+            };
+
             // The black orb between the two dragons on top of the chat box shows the level (as in 1.45).
             ClassicLevelLabel = new DXLabel
             {
@@ -738,7 +777,7 @@ namespace Client.Scenes.Views
                 ClassicVitalsLabel.Text = $"{HealthLabel.Text}   {ManaLabel.Text}";
                 ClassicACLabel.Text = ACLabel.Text;
                 ClassicLevelLabel.Text = ClassicUser.Level.ToString();
-                string modes = string.Join("\n", new[] { AttackModeLabel, PetModeLabel }.Where(l => l.Visible && !string.IsNullOrEmpty(l.Text)).Select(l => l.Text));
+                string modes = string.Join("  ", new[] { AttackModeLabel, PetModeLabel }.Where(l => l.Visible && !string.IsNullOrEmpty(l.Text)).Select(l => l.Text));
                 ClassicModeLabel.Text = modes;
                 ClassicModeLabel.Visible = modes.Length > 0;
                 ClassicDCLabel.Text = ClassicUser.Class switch
