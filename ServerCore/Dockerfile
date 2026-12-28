@@ -6,6 +6,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY LibraryCore/ LibraryCore/
 COPY ServerLibrary/ ServerLibrary/
+COPY PluginCore/ PluginCore/
 COPY ServerCore/ ServerCore/
 RUN dotnet publish ServerCore/ServerCore.csproj -c Release -o /out --nologo
 # The version the web admin shows and compares updates with (ServerUpdater).
