@@ -512,7 +512,7 @@ namespace Client.Controls
         private bool _highQuality, _thin;
         private static int OutlineRadius(float scale) =>
             Config.ThinTextOutline ? 1 : Math.Max(1, (int)Math.Floor(scale));
-        private float RasterScale => Client.Platform.PlatformServices.Window?.TextRasterScale ?? 1F;
+        private float RasterScale => (Client.Platform.PlatformServices.Window?.TextRasterScale ?? 1F) * Math.Max(1F, ContentScale);
 
         protected override void CreateTexture()
         {

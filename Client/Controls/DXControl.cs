@@ -136,6 +136,27 @@ namespace Client.Controls
 
         #region Properties
 
+        /// <summary>
+        /// How much bigger than its layout a control is drawn on top of the UI scale (the 1.45 bar stretched across the
+        /// screen draws its children bigger): text is rasterised that much finer so it stays sharp and the right size.
+        /// </summary>
+        public virtual float ContentScale => Parent?.ContentScale ?? 1F;
+
+        /// <summary>An area in this control's (unscaled) layout where it really shows; changed by controls drawn bigger.</summary>
+        protected virtual Rectangle MapFromContent(Rectangle area) => area;
+
+        /// <summary>Where this control really shows on screen (UI coordinates), through any ancestor drawn bigger.</summary>
+        public Rectangle ScreenArea
+        {
+            get
+            {
+                Rectangle area = DisplayArea;
+                for (DXControl parent = Parent; parent != null; parent = parent.Parent)
+                    area = parent.MapFromContent(area);
+                return area;
+            }
+        }
+
         public bool UsesUIScale
         {
             get

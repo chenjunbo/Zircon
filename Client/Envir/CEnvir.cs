@@ -460,6 +460,7 @@ namespace Client.Envir
                 DXControl.HintLabel.Text = DXControl.MouseControl.Hint;
 
                 var c = DXControl.MouseControl;
+                Rectangle shown = c.ScreenArea; // where it really is (the 1.45 bar is drawn bigger than its layout)
 
                 int x;
                 int y;
@@ -468,16 +469,16 @@ namespace Client.Envir
                 {
                     default:
                     case HintPosition.TopLeft:
-                        x = c.DisplayArea.Left;
-                        y = c.DisplayArea.Top - DXControl.HintLabel.Size.Height;
+                        x = shown.Left;
+                        y = shown.Top - DXControl.HintLabel.Size.Height;
                         break;
                     case HintPosition.BottomLeft:
-                        x = c.DisplayArea.Left;
-                        y = c.DisplayArea.Bottom;
+                        x = shown.Left;
+                        y = shown.Bottom;
                         break;
                     case HintPosition.FixedY:
                         x = MouseLocation.X;
-                        y = c.DisplayArea.Top - DXControl.HintLabel.Size.Height;
+                        y = shown.Top - DXControl.HintLabel.Size.Height;
                         break;
                     case HintPosition.Fluid:
                         x = MouseLocation.X;

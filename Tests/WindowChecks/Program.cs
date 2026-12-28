@@ -503,6 +503,39 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                               && shown == new Rectangle(0, 500, 1000, 190) && back == new Point(720, 568) && log == new Rectangle(222, 548, 430, 102)
                               && mouse && solid[0] == new Rectangle(0, 522, 222, 168) && solid[1] == new Rectangle(768, 522, 232, 168) && bigDrawn,
                             $"1.45 bar stretched across the screen: scale (1440x900 {wide}, 2560x1080 {low}, 800 {small}), on screen {shown}, mouse back {back} {mouse}, chat log {log}, solid ends {solid[0]} {solid[1]}, drawn (oval {Lum(900, 585)}, pane {Lum(720, 568)})");
+                        // Text on the bigger bar is rasterised bigger too (it stayed 800x600 size in the corner of its box), and
+                        // hints show next to where a button really is.
+                        var acLabel = (Client.Controls.DXLabel)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicACLabel", flags).GetValue(panel);
+                        acLabel.Text = "105-105";
+                        int TextWidth(float k)
+                        {
+                            panel.SetBarScale(k);
+                            byte[] f = null;
+                            R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                            R.CaptureNextFrame((pixels, size) => f = pixels);
+                            R.RenderFrame(() =>
+                            {
+                                R.Clear(RenderClearFlags.Target, Color.Black, 0, 0);
+                                R.PushUIScale(1F);
+                                try { if (k != 1F) R.SetUIScale(k, new PointF(0, 500)); root.Draw(); }
+                                finally { R.PopUIScale(); }
+                            });
+                            if (f == null) return -1;
+                            int left = int.MaxValue, right = -1;
+                            for (int y = 500 + (int)(120 * k); y < 500 + (int)(144 * k); y++)
+                                for (int x = (int)(660 * k); x < (int)(714 * k); x++)
+                                {
+                                    int i = (y * bw + x) * 4;
+                                    if (f[i + 2] > 200 && f[i + 1] > 180 && f[i] > 120) { left = Math.Min(left, x); right = Math.Max(right, x); }
+                                }
+                            return right < 0 ? 0 : right - left + 1;
+                        }
+                        int plain = TextWidth(1F), bigger = TextWidth(1.25F);
+                        var mailButton = (Client.Controls.DXControl)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicMailButton", flags).GetValue(panel);
+                        Rectangle mailShown = mailButton.ScreenArea;
+                        Check(plain > 10 && Math.Abs(bigger / (float)plain - 1.25F) < 0.15F && Math.Abs(mailShown.X - 742 * 1.25F) <= 2 && Math.Abs(mailShown.Y - (500 + (18 + 61) * 1.25F)) <= 2,
+                            $"1.45 bar stretched: its text grows with it ({plain} -> {bigger} px wide), a button's hint goes where the button really is ({mailShown})");
+                        acLabel.Text = string.Empty;
                         panel.SetBarScale(1F);
                         panel.Location = at;
                     }

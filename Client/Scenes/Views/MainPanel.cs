@@ -574,6 +574,19 @@ namespace Client.Scenes.Views
 
         public override bool IsMouseOver(Point p) => base.IsMouseOver(ToBar(p));
 
+        public override float ContentScale => BarScale;
+
+        protected override Rectangle MapFromContent(Rectangle area)
+        {
+            if (BarScale == 1F) return area;
+            Point corner = DisplayArea.Location;
+            return new Rectangle(corner.X + (int)Math.Round((area.X - corner.X) * BarScale), corner.Y + (int)Math.Round((area.Y - corner.Y) * BarScale),
+                (int)Math.Round(area.Width * BarScale), (int)Math.Round(area.Height * BarScale));
+        }
+
+        /// <summary>The largest scale a 1.45 bar is drawn at now (HD art is worth it from about 2x).</summary>
+        public static float DrawnBarScale => GameScene.Game?.MainPanel?.BarScale ?? 1F;
+
         public override void OnMouseMove(MouseEventArgs e)
         {
             if (BarScale != 1F)
