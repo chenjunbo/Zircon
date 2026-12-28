@@ -534,6 +534,7 @@ namespace Client.Envir
         private static void ResetWaits()
         {
             NextSkill = NextSwap = NextToggle = NextPoisonSwap = NextPractice = DateTime.MinValue;
+            QuitArmed = false;
             Array.Fill(NextTimed, DateTime.MinValue);
             SkillWait.Clear();
             PetSeen.Clear();
@@ -902,6 +903,8 @@ namespace Client.Envir
         }
 
         private static DateTime NextQuit, NextQuitHint;
+        /// <summary>Health was at or above the 自动小退 line since entering the game.</summary>
+        private static bool QuitArmed;
 
         /// <summary>自动下线: health below the line → back to the character list. The game refuses that within 10 seconds of a
         /// fight (on the server too), so it waits for that and says so; never while dead or watching.</summary>
@@ -911,7 +914,11 @@ namespace Client.Envir
             if (quit == 0 || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null || MapObject.User.Dead) return;
             UserObject user = MapObject.User;
             int max = user.Stats[Stat.Health];
-            if (max <= 0 || user.CurrentHP * 100L >= max * (long)quit) return;
+            if (max <= 0) return;
+            // Only after health was seen above the line since entering the game: a character saved at low health would
+            // otherwise leave again on every login (health does not come back at the character list).
+            if (user.CurrentHP * 100L >= max * (long)quit) { QuitArmed = true; return; }
+            if (!QuitArmed || user.InSafeZone) return;
             if (CEnvir.Now < user.CombatTime.AddSeconds(10))
             {
                 if (CEnvir.Now < NextQuitHint) return;

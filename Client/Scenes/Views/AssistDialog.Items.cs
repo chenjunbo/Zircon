@@ -70,7 +70,7 @@ namespace Client.Scenes.Views
                 new AssistTable<ItemInfo>.Column { Title = Assist.Text("类别", "Type"), Width = 84, Text = i => PickupFilterDialog.TypeName(i.ItemType), Colour = i => Color.Gray },
                 new AssistTable<ItemInfo>.Column
                 {
-                    Title = Assist.Text("极品提示", "Alert"), Width = 64,
+                    Title = Assist.Text("极品提示", "Alert"), Width = 64, Applies = i => Assist.Rules.Display,
                     Hint = Assist.Text("附近地上出现它时在聊天框提示（高级、稀世的本来就提示）", "Tells you when it lies nearby (superior and elite always do)"),
                     Get = i => Assist.Settings.AlertItems.Contains(i.Index),
                     Set = (i, v) => Assist.Set(s => { if (v) s.AlertItems.Add(i.Index); else s.AlertItems.Remove(i.Index); }),
@@ -83,14 +83,14 @@ namespace Client.Scenes.Views
                 },
                 new AssistTable<ItemInfo>.Column
                 {
-                    Title = Assist.Text("不显名", "No name"), Width = 58,
+                    Title = Assist.Text("不显名", "No name"), Width = 58, Applies = i => Assist.Rules.Display,
                     Hint = Assist.Text("地上不显示它的名字", "Its name is not shown on the ground"),
                     Get = i => Assist.Settings.HideItemNames.Contains(i.Index),
                     Set = (i, v) => { Assist.Set(s => { if (v) s.HideItemNames.Add(i.Index); else s.HideItemNames.Remove(i.Index); }); Assist.HiddenNamesChanged(); },
                 },
                 new AssistTable<ItemInfo>.Column
                 {
-                    Title = Assist.Text("宠物不拾取", "Pet leaves"), Width = 76,
+                    Title = Assist.Text("宠物不拾取", "Pet leaves"), Width = 76, Applies = i => PickupFilterDialog.ServerKeepsCompanionList,
                     Hint = Assist.Text("伙伴不捡它（存在服务器上）", "The companion leaves it (kept on the server)"),
                     Get = i => CompanionList.Contains(i.Index), Set = (i, v) => SendPickup(CompanionList, i.Index, v, null),
                 });
@@ -165,7 +165,6 @@ namespace Client.Scenes.Views
             if (ItemTable == null) return;
             if ((Globals.ItemInfoList?.Binding?.Count ?? 0) != ItemListCount) FillItems();
             else ItemTable.Refresh();
-            ItemTable.Editable = Assist.Rules.Display;
             AutoPickupBox.Checked = PickupFilterDialog.Last.AutoPickup;
             AutoPickupOffLabel.Visible = !PickupFilterDialog.Last.AutoPickupAllowed;
         }

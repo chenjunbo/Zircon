@@ -356,7 +356,7 @@ namespace Server.Models
                 AutoHuntNewTarget(null);
                 AutoHuntPath = null;
                 AutoHuntLastExp = SEnvir.Now;
-                Connection.ReceiveChat($"{reason}，用随机卷换了个地方。", MessageType.System);
+                if (reason != "定时随机") Connection.ReceiveChat($"{reason}，用随机卷换了个地方。", MessageType.System); // timed jumps are expected: no line each time
                 return true;
             }
             if (SEnvir.Now >= AutoHuntRandomNote) // at most once a minute

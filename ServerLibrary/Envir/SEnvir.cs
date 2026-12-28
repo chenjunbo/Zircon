@@ -4411,7 +4411,9 @@ namespace Server.Envir
 
         public static S.ZWeaponRefineLimit WeaponRefineLimitPacket() => new() { Cap = Config.WeaponRefineCap, RarityStep = Config.WeaponRefineCapRarityStep };
 
-        public static S.ZZZCastSettings CastSettingsPacket() => new() { FastFireMagic = Config.FastFireMagic, MagicMaxLevel = Config.MagicMaxLevel };
+        /// <summary>[Players] MagicMaxLevel kept to 4..10 (a hand-edited Server.ini may hold anything).</summary>
+        public static int MagicMaxLevel => Math.Clamp(Config.MagicMaxLevel, Globals.MagicMaxLevel, 10);
+        public static S.ZZZCastSettings CastSettingsPacket() => new() { FastFireMagic = Config.FastFireMagic, MagicMaxLevel = MagicMaxLevel };
 
         /// <summary>P6-1 大补帖: which assist groups players may use.</summary>
         public static S.ZZZZAssistRules AssistRulesPacket() => new()

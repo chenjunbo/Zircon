@@ -272,8 +272,8 @@ namespace Server.WebAdmin
         {
             PlayerObject player = Find(index);
             if (player == null) return NotOnline();
-            if (body == null || body.Level < 0 || body.Level > Config.MagicMaxLevel)
-                return GameThread.Invalid($"Level must be 0–{Config.MagicMaxLevel}.");
+            if (body == null || body.Level < 0 || body.Level > SEnvir.MagicMaxLevel)
+                return GameThread.Invalid($"Level must be 0–{SEnvir.MagicMaxLevel}.");
             MagicInfo info = FindMagic(body.Magic);
             if (info == null) return GameThread.NotFound("Magic");
             if (info.RequiredClass != RequiredClass.None && ((int)info.RequiredClass & (1 << (int)player.Class)) == 0)

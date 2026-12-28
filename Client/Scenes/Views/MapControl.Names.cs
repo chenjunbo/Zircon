@@ -30,7 +30,7 @@ namespace Client.Scenes.Views
                 Client.Platform.PlatformServices.Window.WindowScale, Client.Platform.PlatformServices.Window.TextRasterScale);
             // World names have individual scale origins; the cache covers the viewport.
             Rectangle bounds = new Rectangle(Point.Empty, renderKey.BackBuffer);
-            var settings = (Config.ShowPlayerNames, Config.ShowNPCNames, Config.ShowMonsterNames, Config.DenseLoot, Assist.HiddenNamesVersion);
+            var settings = (Config.ShowPlayerNames, Config.ShowNPCNames, Config.ShowMonsterNames, Config.DenseLoot, Assist.Rules.Display ? Assist.HiddenNamesVersion : -1);
             if (renderKey != worldNamesRenderKey)
                 ReleaseWorldNames();
 

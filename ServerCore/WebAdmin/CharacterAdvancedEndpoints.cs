@@ -102,7 +102,7 @@ namespace Server.WebAdmin
                 },
                 skills = ch.Magics.Where(m => m?.Info != null).OrderBy(m => m.Info.Name)
                     .Select(m => new { index = m.Info.Index, name = m.Info.Name, magic = m.Info.Magic.ToString(), school = m.Info.School.ToString(), level = m.Level, experience = m.Experience }).ToList(),
-                maxSkillLevel = Config.MagicMaxLevel,
+                maxSkillLevel = SEnvir.MagicMaxLevel,
                 buffs = Buffs(ch).Where(b => !b.Hidden).Select(b => new
                 {
                     index = b.Index,
@@ -307,7 +307,7 @@ namespace Server.WebAdmin
         {
             CharacterInfo ch = Find(index);
             if (ch == null) return GameThread.NotFound("Character");
-            if (body == null || body.Level < 0 || body.Level > Config.MagicMaxLevel) return GameThread.Invalid($"Level must be 0–{Config.MagicMaxLevel}.");
+            if (body == null || body.Level < 0 || body.Level > SEnvir.MagicMaxLevel) return GameThread.Invalid($"Level must be 0–{SEnvir.MagicMaxLevel}.");
             if (ch.Deleted) return GameThread.Error(StatusCodes.Status409Conflict, "deleted", "Restore the character first.");
             if (ch.Player != null)
             {

@@ -7253,7 +7253,7 @@ namespace Server.Models
 
                         if (magic.Level < 3) return;
 
-                        if (magic.Level >= Config.MagicMaxLevel)
+                        if (magic.Level >= SEnvir.MagicMaxLevel)
                         {
                             Connection.ReceiveChatWithObservers(con => string.Format(con.Language.MagicMaxLevelReached, con.Language.Show(GameText.Magics, magic.Info.Name)), MessageType.System);
 
@@ -8717,13 +8717,15 @@ namespace Server.Models
         {
             var types = (p.SkipTypes ?? new()).Where(t => Enum.IsDefined(t)).Distinct().OrderBy(t => t).ToList();
             var rarities = (p.SkipRarities ?? new()).Where(r => Enum.IsDefined(r)).Distinct().OrderBy(r => r).ToList();
-            var items = (p.SkipItems ?? new()).Distinct().Where(i => SEnvir.ItemInfoList.Binding.Any(x => x.Index == i)).OrderBy(i => i).Take(PickupFilter.MaxItems).ToList();
+            // At most a few hundred distinct numbers are looked at (a modified client may send far more).
+            var known = SEnvir.ItemInfoList.Binding.Select(x => x.Index).ToHashSet();
+            var items = (p.SkipItems ?? new()).Distinct().Take(PickupFilter.MaxItems * 2).Where(known.Contains).OrderBy(i => i).Take(PickupFilter.MaxItems).ToList();
 
             Character.PickupSkipTypes = PickupFilter.Join(types);
             Character.PickupSkipRarities = PickupFilter.Join(rarities);
             Character.PickupSkipItems = PickupFilter.Join(items);
             if (p.CompanionSkipItems != null) // an older client does not send it: kept
-                Character.CompanionSkipItems = PickupFilter.Join(p.CompanionSkipItems.Distinct().Where(i => SEnvir.ItemInfoList.Binding.Any(x => x.Index == i)).OrderBy(i => i).Take(PickupFilter.MaxItems));
+                Character.CompanionSkipItems = PickupFilter.Join(p.CompanionSkipItems.Distinct().Take(PickupFilter.MaxItems * 2).Where(known.Contains).OrderBy(i => i).Take(PickupFilter.MaxItems));
             Character.AutoPickup = p.AutoPickup;
             LoadPickupFilter();
 

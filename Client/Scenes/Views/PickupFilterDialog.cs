@@ -121,13 +121,16 @@ namespace Client.Scenes.Views
             Update(new S.ZPickupFilter());
         }
 
-        /// <summary>Shows what the server keeps (on entering the game and after every change).</summary>
         /// <summary>The filter as the server last sent it (the 大补帖 拾取 table changes it from here).</summary>
         public static S.ZPickupFilter Last { get; private set; } = new S.ZPickupFilter();
+        /// <summary>The server keeps a companion list (an older one sends none).</summary>
+        public static bool ServerKeepsCompanionList { get; private set; }
 
+        /// <summary>Shows what the server keeps (on entering the game and after every change).</summary>
         public void Update(S.ZPickupFilter p)
         {
             Last = p ?? new S.ZPickupFilter();
+            ServerKeepsCompanionList = Last.CompanionSkipItems != null;
             GameScene.Game?.AssistBox?.PickupChanged();
             AutoAllowed = p.AutoPickupAllowed;
             AutoBox.Checked = p.AutoPickup;
