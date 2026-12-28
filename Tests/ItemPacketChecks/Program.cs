@@ -334,8 +334,8 @@ Check(reloadedMove.Character?.Index == characterIndex && reloadedMove.Account ==
     Check(cLogin >= 0 && sLogin == cLogin + 1, $"packet order: C.Login ({cLogin}) comes right before S.Login ({sLogin})");
     // P6-1: the newest packet comes last, so every older one keeps its number; a number this program does not know
     // (from a newer program) is skipped and the packets after it are still read.
-    Check(all.Last() == typeof(Library.Network.ServerPackets.ZZZZAssistRules) && !all.Contains(typeof(UnknownPacket)),
-        $"packet order: the assist rules packet is the last one ({all.Last().Name}) and the skip marker has no number");
+    Check(all.Last() == typeof(Library.Network.ServerPackets.ZZZZZMonsterKilled) && !all.Contains(typeof(UnknownPacket)),
+        $"packet order: the newest packet (the kill counter) is the last one ({all.Last().Name}) and the skip marker has no number");
     byte[] unknown = { 6, 0, 0, 0, (byte)(all.Count & 0xFF), (byte)(all.Count >> 8) };
     byte[] known = new Library.Network.ServerPackets.ZZZZAssistRules { Display = true, Protect = true }.GetPacketBytes();
     Packet first = Packet.ReceivePacket(unknown.Concat(known).ToArray(), out byte[] afterUnknown);

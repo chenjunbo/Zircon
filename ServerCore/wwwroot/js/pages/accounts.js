@@ -24,6 +24,31 @@
     bar.append(q, filter, go);
     root.appendChild(bar);
 
+    // ---- hunting time for every account (shown when hunting time is limited) ----
+    (async () => {
+      let s;
+      try { s = await Api.get('api/auto-hunt-time'); } catch { return; }
+      if (!s.limited) return;
+      const box = el('details', 'panel');
+      box.appendChild(el('summary', null, t('aht.title')));
+      box.appendChild(el('p', 'muted', t('aht.info', { schedule: s.scheduleText, next: s.nextReset ? dateTime(s.nextReset) : '—',
+        free: Math.floor(s.freeSeconds / 60), gold: s.goldPerHour ? t('aht.gold', { n: s.goldPerHour }) : t('aht.noGold') })));
+      const row = el('div', 'toolbar');
+      const mins = el('input', 'filter'); mins.type = 'number'; mins.value = '60'; mins.setAttribute('aria-label', t('aht.addMinutes'));
+      const add = button(t('aht.addAll'), 'btn');
+      const reset = button(t('aht.resetAll'), 'btn');
+      const out = el('span', 'action-result');
+      async function all(body) {
+        try { const r = await Api.post('api/auto-hunt-time/all', body); out.classList.remove('error'); out.textContent = t('aht.done', { n: r.accounts }); }
+        catch (err) { out.classList.add('error'); out.textContent = Api.errorText(err); }
+      }
+      add.addEventListener('click', () => all({ addSeconds: Math.round(Number(mins.value) * 60) }));
+      reset.addEventListener('click', () => all({ reset: true }));
+      row.append(el('span', null, t('aht.addMinutes')), mins, add, reset, out);
+      box.append(row, el('p', 'muted small', t('aht.hint')));
+      bar.after(box);
+    })();
+
     // ---- list ----
     const listPanel = el('section', 'panel');
     const summary = el('p', 'log-info');
@@ -395,6 +420,10 @@
         const fieldOf = (label, node) => { const w = el('div', 'db-field'); w.append(el('label', null, t(label)), node); form.appendChild(w); return node; };
         const st = fieldOf('aa.storage', el('input', 'filter')); st.type = 'number'; st.min = String(v.minStorageSize); st.max = String(v.maxStorageSize); st.value = String(v.storageSize);
         const at = fieldOf('aa.autoTime', el('input', 'filter')); at.type = 'number'; at.min = '0'; at.value = String(Math.floor(v.autoTimeSeconds / 60));
+        const allowanceMinutes = v.autoTimeAllowanceSeconds > 0 ? Math.floor(v.autoTimeAllowanceSeconds / 60) : v.autoTimeAllowanceSeconds;
+        const al = fieldOf('aa.allowance', el('input', 'filter')); al.type = 'number'; al.min = '-1'; al.value = String(allowanceMinutes);
+        al.title = t('aa.allowanceHint');
+        const addT = fieldOf('aa.addTime', el('input', 'filter')); addT.type = 'number'; addT.value = '0';
         const hs = fieldOf('aa.horse', el('select', 'select'));
         for (const h of v.horses) { const o = el('option', null, t('aa.horse.' + h)); o.value = h; if (h === v.horse) o.selected = true; hs.appendChild(o); }
         const save = button(t('ud.save'), 'btn btn-primary');
@@ -402,6 +431,8 @@
           const body = {};
           if (Number(st.value) !== v.storageSize) body.storageSize = Number(st.value);
           if (Number(at.value) !== Math.floor(v.autoTimeSeconds / 60)) body.autoTimeSeconds = Number(at.value) * 60;
+          if (Number(al.value) !== allowanceMinutes) body.autoTimeAllowanceSeconds = Number(al.value) > 0 ? Number(al.value) * 60 : Number(al.value);
+          if (Number(addT.value)) body.addAutoTimeSeconds = Math.round(Number(addT.value) * 60);
           if (hs.value !== v.horse) body.horse = hs.value;
           if (!Object.keys(body).length) { result.classList.add('error'); result.textContent = t('ca.nothing'); return; }
           try { await Api.put('api/accounts/' + a.index + '/advanced', body); await loadDetail(); const r = detail.querySelector('.action-result'); if (r) r.textContent = t('ie.saved'); }
@@ -409,10 +440,21 @@
         });
         const row1 = el('div', 'button-row'); row1.append(save);
         const facts = el('dl', 'facts');
+        if (v.autoTimeLimited) {
+          const ah = el('div'); ah.append(el('dt', null, t('aa.autoReset')), el('dd', null, t('aa.autoResetInfo', {
+            schedule: v.autoTime.scheduleText, next: v.autoTime.nextReset ? dateTime(v.autoTime.nextReset) : '—',
+            last: v.autoTimeLastReset ? dateTime(v.autoTimeLastReset) : '—', gets: Math.floor(v.autoTimeEffectiveAllowance / 60) })));
+          facts.appendChild(ah);
+        }
         const cd = el('div'); cd.append(el('dt', null, t('aa.guildCooldown')), el('dd', null, v.guildCooldownUntil ? dateTime(v.guildCooldownUntil) : t('aa.noCooldown'))); facts.appendChild(cd);
         const clear = button(t('aa.clearCooldown')); clear.disabled = !v.guildCooldownUntil;
         clear.addEventListener('click', () => act('guild-cooldown/clear', {}, t('aa.cooldownCleared')));
-        const row2 = el('div', 'button-row'); row2.append(clear);
+        const resetT = button(t('aa.resetTime')); resetT.hidden = !v.autoTimeLimited;
+        resetT.addEventListener('click', async () => {
+          try { await Api.put('api/accounts/' + a.index + '/advanced', { resetAutoTime: true }); await loadDetail(); }
+          catch (err) { result.classList.add('error'); result.textContent = Api.errorText(err); }
+        });
+        const row2 = el('div', 'button-row'); row2.append(clear, resetT);
         const comp = el('div', 'db-flags');
         for (const c of v.companions) {
           const lab = el('label', 'check');

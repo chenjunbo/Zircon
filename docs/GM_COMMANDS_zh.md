@@ -62,7 +62,7 @@
 | `@退还赏金 角色 数量` | `@REFUNDHUNTGOLD`（P2-5 新增：退还赏金） |
 | `@给坐骑`、`@创建行会`、`@清除PK值`、`@去掉称号` | `@GIVEHORSE`、`@CREATEGUILD`、`@REMOVEPKPOINTS`、`@REMOVECAPTION` |
 | `@伙伴等级`、`@伙伴状态` | `@SETCOMPANIONLEVEL`、`@SETCOMPANIONSTAT` |
-| 玩家：`@离开行会`、`@允许交易`、`@允许召唤`、`@允许入会`、`@组队召唤`、`@掷骰子`、`@屏蔽私聊`、`@清空快捷栏` | `@LEAVEGUILD`、`@ALLOWTRADE`、`@ALLOWRECALL`、`@ALLOWGUILD`、`@RECALLGROUP`、`@ROLL`、`@BLOCKWHISPER`、`@CLEARBELT` |
+| 玩家：`@离开行会`、`@允许交易`、`@允许召唤`、`@允许入会`、`@组队召唤`、`@掷骰子`、`@屏蔽私聊`、`@清空快捷栏`、`@挂机充值 小时数`（元宝买挂机时间，要设置 AutoHuntGoldPerHour） | `@LEAVEGUILD`、`@ALLOWTRADE`、`@ALLOWRECALL`、`@ALLOWGUILD`、`@RECALLGROUP`、`@ROLL`、`@BLOCKWHISPER`、`@CLEARBELT`、`@BUYHUNTTIME` |
 
 `@!内容`（全服公告）上游原来就有。
 

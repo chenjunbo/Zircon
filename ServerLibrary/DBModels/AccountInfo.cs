@@ -563,6 +563,23 @@ namespace Server.DBModels
         }
         private long _AutoTime;
 
+        /// <summary>This account's own free hunting time per reset, in seconds (<see cref="Server.Envir.AutoHuntTime"/>):
+        /// 0 = the server's (Config.AutoHuntFreeTime), -1 = none, more = its own.</summary>
+        public long AutoTimeAllowance
+        {
+            get { return _AutoTimeAllowance; }
+            set
+            {
+                if (_AutoTimeAllowance == value) return;
+
+                var oldValue = _AutoTimeAllowance;
+                _AutoTimeAllowance = value;
+
+                OnChanged(oldValue, value, "AutoTimeAllowance");
+            }
+        }
+        private long _AutoTimeAllowance;
+
         public DateTime FlashTime
         {
             get { return _FlashTime; }

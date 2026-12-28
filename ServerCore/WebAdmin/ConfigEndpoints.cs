@@ -24,7 +24,7 @@ namespace Server.WebAdmin
 
         /// <summary>Never sent to the browser; a new value may be written.</summary>
         public static readonly HashSet<string> Secrets = new(StringComparer.Ordinal)
-            { nameof(Config.MasterPassword), nameof(Config.SyncKey), nameof(Config.MailPassword), nameof(Config.EncryptionKey), nameof(Config.UsersEncryptionKey), nameof(Config.WebHookUrl) };
+            { nameof(Config.MasterPassword), nameof(Config.SyncKey), nameof(Config.MailPassword), nameof(Config.EncryptionKey), nameof(Config.UsersEncryptionKey), nameof(Config.WebHookUrl), nameof(Config.ServerUpdateKey) };
 
         /// <summary>Database encryption is changed through its own flow (P1-13), never as a plain setting.</summary>
         public static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal)

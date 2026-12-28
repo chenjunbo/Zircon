@@ -161,6 +161,7 @@ namespace Server.WebAdmin
             ItemEndpoints.Map(app);
             ClientDataEndpoints.Map(app);
             PatchEndpoints.Map(app);
+            ServerUpdateEndpoints.Map(app);
             PluginEndpoints.Map(app); // P3-5
             GmCommandEndpoints.Map(app); // P5-13 item 7
             AdminAudit.Map(app); // P5-13 item 8

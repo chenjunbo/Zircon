@@ -47,6 +47,7 @@
       { id: 'audit', label: 'nav.audit' },
       { id: 'backup', label: 'nav.backup' },
       { id: 'patch', label: 'nav.patch' },
+      { id: 'serverupdate', label: 'nav.serverupdate' },
       { id: 'plugins', label: 'nav.plugins' },
     ] },
   ];

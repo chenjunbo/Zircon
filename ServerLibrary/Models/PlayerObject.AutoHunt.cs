@@ -326,16 +326,9 @@ namespace Server.Models
 
         private DateTime AutoHuntTimeTick;
 
-        /// <summary>P2-17 ⑩ (fork ProcessDetectionMonth): hunting time is cleared when a new month starts. An account that never
-        /// had the month recorded only gets it recorded (so time bought before is kept). True when it was cleared.</summary>
-        public static bool AutoHuntMonthReset(AccountInfo account, DateTime now)
-        {
-            if (account.FlashTime == DateTime.MinValue || account.FlashTime == DateTime.MaxValue) { account.FlashTime = now; return false; }
-            if (account.FlashTime.Year == now.Year && account.FlashTime.Month == now.Month) return false;
-            account.AutoTime = 0;
-            account.FlashTime = now;
-            return true;
-        }
+        /// <summary>P2-17 ⑩ (fork ProcessDetectionMonth): hunting time is reset on its schedule (monthly by default). An account that never
+        /// had a reset recorded only gets it recorded (so time bought before is kept). True when it was reset.</summary>
+        public static bool AutoHuntMonthReset(AccountInfo account, DateTime now) => AutoHuntTime.Apply(account, now); // the schedule and free time: AutoHuntTime
 
         /// <summary>"1 小时 5 分" style text of hunting time.</summary>
         public static string AutoHuntTimeText(long seconds) =>
@@ -346,8 +339,9 @@ namespace Server.Models
         {
             AutoHuntMonthReset(Character.Account, SEnvir.Now);
             Character.Account.AutoTime += Math.Max(0, seconds);
+            Enqueue(AutoHuntPacket()); // the panel's time left
             Connection.ReceiveChatWithObservers(con => Config.AutoHuntTimeLimited
-                ? $"挂机时间增加 {AutoHuntTimeText(seconds)}，现在还有 {AutoHuntTimeText(Character.Account.AutoTime)}（每月 1 日清零）"
+                ? $"挂机时间增加 {AutoHuntTimeText(seconds)}，现在还有 {AutoHuntTimeText(Character.Account.AutoTime)}（{AutoHuntTime.ScheduleText(AutoHuntTime.Current)}）"
                 : $"挂机时间增加 {AutoHuntTimeText(seconds)}（这个服务器的挂机现在不限时）", MessageType.System);
         }
 

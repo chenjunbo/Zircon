@@ -12,6 +12,21 @@ namespace Server
     {
         static int Main(string[] args)
         {
+            // Server update (ServerUpdater): the new version copying itself over the server and starting it again, and a
+            // development machine publishing a version (the package and server-update.json) from a build folder.
+            if (args.Length >= 3 && args[0] == "--apply-update")
+                return ServerUpdater.Apply(args[1], int.TryParse(args[2], out int old) ? old : 0, args[3..]);
+            if (args.Length >= 1 && args[0] == "--publish-update")
+            {
+                if (args.Length < 3) { Console.Error.WriteLine("Usage: ServerCore --publish-update <server build folder> <output folder> [version] [notes]"); return 2; }
+                try
+                {
+                    var m = ServerUpdater.Publish(PathUtil.Native(args[1]), PathUtil.Native(args[2]), args.Length > 3 ? args[3] : null, args.Length > 4 ? args[4] : null);
+                    Console.WriteLine($"Published {m.Version}: {ServerUpdater.PackageName} ({m.Size / 1048576.0:0.0} MB, sha256 {m.Sha256}) and {ServerUpdater.ManifestName} in {args[2]}");
+                    return 0;
+                }
+                catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+            }
             // ServerCore --extract-maps <folder with .map files> [<output folder>]: write the server-only collision files.
             if (args.Length >= 2 && args[0] == "--extract-maps") return ExtractMaps(args[1], args.Length >= 3 ? args[2] : args[1]);
             // ServerCore --build-patch <clean client folder> <output folder>: the Launcher's HTTP patch (decision 17).
@@ -107,6 +122,9 @@ namespace Server
             WebAdminHost.Stop();
 
             ConfigReader.Save(typeof(Config).Assembly);
+            // A downloaded version asked for from the web admin: its program takes over once this one has exited.
+            if (ServerUpdater.ApplyOnExit && ServerUpdater.StartApply(args))
+                SEnvir.Log("[Server update] Exiting; the new version copies itself in and starts the server again.");
             return 0;
         }
 

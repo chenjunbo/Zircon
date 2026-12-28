@@ -502,7 +502,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
             .SelectMany(sec => sec.GetProperty("fields").EnumerateArray()).First(f => f.GetProperty("name").GetString() == name);
         int sectionCount = cfg.GetProperty("sections").GetArrayLength();
         int fieldCount = cfg.GetProperty("sections").EnumerateArray().Sum(sec => sec.GetProperty("fields").GetArrayLength());
-        Check(sectionCount == 16 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
+        Check(sectionCount == 17 && fieldCount >= 125, $"settings list every section and field ({sectionCount} sections, {fieldCount} fields)");
         {
             // The settings page shows each section and field by its Chinese name (ClientData and Patch once showed in English).
             string i18nJs = File.ReadAllText(Path.Combine(serverCoreDir, "wwwroot", "js", "i18n.js"));
@@ -1680,6 +1680,99 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         Check(a4 == "good", $"after a new Mac build is put in its patch folder and the patch is built, that client is let in at once ({a4})");
     }
     try { Directory.Delete(vdir, true); } catch { }
+}
+
+// ---------- Server update: publish, check, download, apply (ServerUpdater) ----------
+Console.WriteLine("Server update: publish, check, download, apply");
+{
+    string udir = Path.Combine(Path.GetTempPath(), "zircon-serverupdate-" + Guid.NewGuid().ToString("N"));
+    string build = Path.Combine(udir, "build"), pub = Path.Combine(udir, "pub"), live = Path.Combine(udir, "live");
+    Directory.CreateDirectory(Path.Combine(build, "wwwroot", "js")); Directory.CreateDirectory(Path.Combine(build, "Database"));
+    File.WriteAllText(Path.Combine(build, "ServerCore.dll"), "new core"); File.WriteAllText(Path.Combine(build, "ServerLibrary.dll"), "new lib");
+    File.WriteAllText(Path.Combine(build, "ServerCore.deps.json"), "{}"); File.WriteAllText(Path.Combine(build, "wwwroot", "js", "app.js"), "new js");
+    File.WriteAllText(Path.Combine(build, "Server.ini"), "build ini"); File.WriteAllText(Path.Combine(build, "Database", "System.db"), "build db");
+    File.WriteAllText(Path.Combine(build, "Plugin.Sample.dll"), "a plugin");
+    var files = Server.Envir.ServerUpdater.ProgramFiles(build);
+    Check(files.SequenceEqual(new[] { "ServerCore.deps.json", "ServerCore.dll", "ServerLibrary.dll", "wwwroot/js/app.js" }),
+          $"server update: a package holds only program files, never Server.ini, databases or plugins ({string.Join(", ", files)})");
+    var m = Server.Envir.ServerUpdater.Publish(build, pub, "2026.12.28.1200", "notes");
+    var fetched = await Server.Envir.ServerUpdater.FetchManifest(pub);
+    Check(fetched.Version == "2026.12.28.1200" && fetched.Sha256 == Server.Envir.ServerUpdater.Sha256Of(Path.Combine(pub, Server.Envir.ServerUpdater.PackageName)) && fetched.Notes == "notes",
+          "server update: publishing writes the package and server-update.json, and a folder address reads it back");
+    Check(Server.Envir.ServerUpdater.Compare("2026.12.28.1200", "2026.12.28.959") > 0 && Server.Envir.ServerUpdater.Compare("2026.12.28", "2026.12.28.0") == 0
+          && Server.Envir.ServerUpdater.Compare("2026.1.2", "2026.01.10") < 0,
+          "server update: versions compare part by part as numbers");
+    Check(Server.Envir.ServerUpdater.ManifestAddress("https://github.com/o/r/releases/latest/download/") == "https://github.com/o/r/releases/latest/download/server-update.json"
+          && Server.Envir.ServerUpdater.PackageAddress("http://h:1/server-update", m) == "http://h:1/server-update/ZirconServer.zip"
+          && Server.Envir.ServerUpdater.PackageAddress("http://h/x/server-update.json", m) == "http://h/x/ZirconServer.zip",
+          "server update: an address may be a folder (web or path) or the manifest itself");
+    string staged = Path.Combine(udir, "staged");
+    Server.Envir.ServerUpdater.Unpack(Path.Combine(pub, Server.Envir.ServerUpdater.PackageName), staged);
+    string evil = Path.Combine(udir, "evil.zip");
+    using (var z = System.IO.Compression.ZipFile.Open(evil, System.IO.Compression.ZipArchiveMode.Create))
+    { using (var w = new StreamWriter(z.CreateEntry("ServerCore.dll").Open())) w.Write("x"); using (var w = new StreamWriter(z.CreateEntry("Database/System.db").Open())) w.Write("x"); }
+    bool refused = false;
+    try { Server.Envir.ServerUpdater.Unpack(evil, Path.Combine(udir, "evil")); } catch (InvalidDataException) { refused = true; }
+    Check(refused, "server update: a package with anything but program files (a database here) is refused");
+
+    Directory.CreateDirectory(Path.Combine(live, "Database")); Directory.CreateDirectory(Path.Combine(live, "wwwroot", "js"));
+    File.WriteAllText(Path.Combine(live, "ServerCore.dll"), "old core"); File.WriteAllText(Path.Combine(live, "wwwroot", "js", "app.js"), "old js");
+    File.WriteAllText(Path.Combine(live, "Server.ini"), "live ini"); File.WriteAllText(Path.Combine(live, "Database", "System.db"), "live db");
+    int applied = Server.Envir.ServerUpdater.Apply(live, 0, null, staged);
+    Check(applied == 0 && File.ReadAllText(Path.Combine(live, "ServerCore.dll")) == "new core" && File.ReadAllText(Path.Combine(live, "ServerLibrary.dll")) == "new lib"
+          && File.ReadAllText(Path.Combine(live, "wwwroot", "js", "app.js")) == "new js" && File.ReadAllText(Path.Combine(live, "Server.ini")) == "live ini"
+          && File.ReadAllText(Path.Combine(live, "Database", "System.db")) == "live db" && Server.Envir.ServerUpdater.CurrentVersion(live) == "2026.12.28.1200",
+          "server update: applying copies the new program files over the server and keeps its Server.ini and database");
+
+    // The web admin: a server offering its published versions (with a key), and another checking and downloading them.
+    await using (var server = await TestServer.StartWithSectionsAsync(serverCoreDir, $"MasterPassword={MasterPassword}\r\n", "",
+        $"[ServerUpdate]\r\nServerUpdateUrl={pub}\r\nServerUpdateKey=k123\r\nServerUpdateServe=True\r\nServerUpdateServeFolder={pub}\r\n", admin))
+    {
+        string token = (await Master(server.Http, MasterPassword)).Token!;
+        async Task<JsonElement> Su(HttpMethod method, string path)
+        {
+            var req = new HttpRequestMessage(method, path); req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (method == HttpMethod.Post) req.Content = JsonContent.Create(new { });
+            var res = await server.Http.SendAsync(req); string text = await res.Content.ReadAsStringAsync();
+            return string.IsNullOrEmpty(text) ? default : JsonDocument.Parse(text).RootElement.Clone();
+        }
+        var noKey = await server.Http.GetAsync("server-update/server-update.json");
+        var keyed = new HttpRequestMessage(HttpMethod.Get, "server-update/server-update.json"); keyed.Headers.Add("X-Update-Key", "k123");
+        var withKey = await server.Http.SendAsync(keyed);
+        var other = new HttpRequestMessage(HttpMethod.Get, "server-update/Server.ini"); other.Headers.Add("X-Update-Key", "k123");
+        var otherFile = await server.Http.SendAsync(other);
+        Check(noKey.StatusCode == HttpStatusCode.Forbidden && withKey.StatusCode == HttpStatusCode.OK && (await withKey.Content.ReadAsStringAsync()).Contains("2026.12.28.1200")
+              && otherFile.StatusCode == HttpStatusCode.NotFound,
+              $"server update: /server-update/ serves the published version only with the key, and nothing else ({noKey.StatusCode}, {withKey.StatusCode}, {otherFile.StatusCode})");
+        var anon = await server.Http.GetAsync("api/server-update");
+        var st = await Su(HttpMethod.Post, "api/server-update/check");
+        Check(anon.StatusCode == HttpStatusCode.Unauthorized && st.GetProperty("latest").GetProperty("version").GetString() == "2026.12.28.1200" && st.GetProperty("keySet").GetBoolean()
+              && st.GetProperty("served").GetProperty("version").GetString() == "2026.12.28.1200",
+              $"server update: the web admin checks the address (signed in only) and shows the version found: {st.GetProperty("message")}");
+        var applyEarly = await server.Http.SendAsync(new HttpRequestMessage(HttpMethod.Post, "api/server-update/apply")
+        { Content = JsonContent.Create(new { seconds = 0 }), Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) } });
+        await Su(HttpMethod.Post, "api/server-update/download");
+        JsonElement after = default;
+        for (int i = 0; i < 50; i++) { after = await Su(HttpMethod.Get, "api/server-update"); if (!after.GetProperty("busy").GetBoolean()) break; await Task.Delay(200); }
+        Check(applyEarly.StatusCode == HttpStatusCode.Conflict && after.GetProperty("downloaded").GetBoolean()
+              && File.ReadAllText(Path.Combine(server.Folder, "Updates", "next", "ServerCore.dll")) == "new core",
+              $"server update: restarting is refused until a version is downloaded; the download is checked and unpacked ({after.GetProperty("message")})");
+    }
+    // Hunting time resets (AutoHuntTime): the period each reset starts.
+    {
+        var S2 = Server.Envir.AutoHuntTime.Schedule.Daily; var now = new DateTime(2026, 12, 28, 3, 0, 0); // a Monday
+        var d1 = Server.Envir.AutoHuntTime.PeriodStart(now, S2, 4, 1);
+        var w = Server.Envir.AutoHuntTime.PeriodStart(new DateTime(2026, 12, 30, 12, 0, 0), Server.Envir.AutoHuntTime.Schedule.Weekly, 0, 1);
+        var w7 = Server.Envir.AutoHuntTime.PeriodStart(now, Server.Envir.AutoHuntTime.Schedule.Weekly, 5, 1);
+        var mo = Server.Envir.AutoHuntTime.PeriodStart(now, Server.Envir.AutoHuntTime.Schedule.Monthly, 0, 1);
+        var never = Server.Envir.AutoHuntTime.PeriodStart(now, Server.Envir.AutoHuntTime.Schedule.Never, 0, 1);
+        Check(d1 == new DateTime(2026, 12, 27, 4, 0, 0) && w == new DateTime(2026, 12, 28) && w7 == new DateTime(2026, 12, 21, 5, 0, 0)
+              && mo == new DateTime(2026, 12, 1) && never == null
+              && Server.Envir.AutoHuntTime.Parse("每天") == Server.Envir.AutoHuntTime.Schedule.Daily && Server.Envir.AutoHuntTime.Parse("weekly") == Server.Envir.AutoHuntTime.Schedule.Weekly
+              && Server.Envir.AutoHuntTime.Parse("") == Server.Envir.AutoHuntTime.Schedule.Monthly,
+              $"hunting time resets: daily at 4 before 4 o'clock is yesterday's, weekly on Monday, monthly on the 1st, never ({d1}, {w}, {w7}, {mo})");
+    }
+    try { Directory.Delete(udir, true); } catch { }
 }
 
 // ---------- Run B: default master password, short token lifetime ----------
@@ -4337,6 +4430,27 @@ async Task RunGameChecks(TestServer server)
     Check((await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { storageSize = aa.GetProperty("minStorageSize").GetInt32() - 1 })).Status == HttpStatusCode.BadRequest
           && (await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { horse = "Dragon" })).Status == HttpStatusCode.BadRequest,
         "storage smaller than the minimum and an unknown horse are refused");
+    {
+        // Hunting time: the account's own allowance, adding time, a reset now (the panel is told), and every account at once.
+        bot.Drain<S.ZZAutoHunt>();
+        var add = await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { autoTimeAllowanceSeconds = 7200, addAutoTimeSeconds = 1800 });
+        var told = await bot.WaitAsync<S.ZZAutoHunt>(p => p.TimeLeft == 5400, TimeSpan.FromSeconds(5));
+        var reset = await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { resetAutoTime = true });
+        var less = await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { addAutoTimeSeconds = -99999 });
+        var bad = await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { autoTimeAllowanceSeconds = -2 });
+        Check(add.Status == HttpStatusCode.OK && add.Body.GetProperty("autoTimeSeconds").GetInt64() == 5400 && add.Body.GetProperty("autoTimeAllowanceSeconds").GetInt64() == 7200 && told != null
+              && reset.Body.GetProperty("autoTimeSeconds").GetInt64() == 7200 && reset.Body.GetProperty("autoTimeEffectiveAllowance").GetInt64() == 7200
+              && less.Body.GetProperty("autoTimeSeconds").GetInt64() == 0 && bad.Status == HttpStatusCode.BadRequest,
+            $"hunting time: an account's own allowance, +30 min (the panel is told), reset now gives the allowance, taking away stops at 0, a bad allowance is refused");
+        var all = await ItemCall(HttpMethod.Post, "api/auto-hunt-time/all", new { addSeconds = 600 });
+        var after = (await ItemCall(HttpMethod.Get, $"api/accounts/{accountIdx}/advanced")).Body;
+        var summary = (await ItemCall(HttpMethod.Get, "api/auto-hunt-time")).Body;
+        var none = await ItemCall(HttpMethod.Post, "api/auto-hunt-time/all", new { addSeconds = 0 });
+        Check(all.Status == HttpStatusCode.OK && all.Body.GetProperty("accounts").GetInt32() >= 1 && after.GetProperty("autoTimeSeconds").GetInt64() == 600
+              && summary.GetProperty("schedule").GetString() == "Monthly" && none.Status == HttpStatusCode.BadRequest,
+            $"hunting time: 10 minutes given to every account; the schedule is monthly by default; nothing to do is refused ({summary})");
+        await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { autoTimeAllowanceSeconds = 0, autoTimeSeconds = 3600 });
+    }
     var lockedType = aa.GetProperty("companions").EnumerateArray().FirstOrDefault(c => !c.GetProperty("available").GetBoolean() && !c.GetProperty("unlocked").GetBoolean());
     int lockedIdx = lockedType.ValueKind == JsonValueKind.Object ? lockedType.GetProperty("index").GetInt32() : -1;
     if (lockedIdx >= 0)

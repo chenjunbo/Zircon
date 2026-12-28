@@ -235,6 +235,17 @@ namespace Server.Envir
         /// <summary>P2-17 ⑩ (fork 挂机时长): auto-hunt uses up the account's hunting time, bought with consumables of shape 29
         /// (Durability = seconds added) and cleared at the start of each month. Off: no time limit (decision 18).</summary>
         public static bool AutoHuntTimeLimited { get; set; } = false;
+        /// <summary>When hunting time is reset (see <see cref="AutoHuntTime"/>): Monthly (the fork's, on the 1st), Weekly, Daily or
+        /// Never. At a reset each account's time becomes its allowance (bought time left over is not kept).</summary>
+        public static string AutoHuntTimeReset { get; set; } = "Monthly";
+        /// <summary>The hour (0-23, server time) a reset happens at.</summary>
+        public static int AutoHuntResetHour { get; set; } = 0;
+        /// <summary>Weekly resets: the day, 1 = Monday ... 7 = Sunday.</summary>
+        public static int AutoHuntResetWeekday { get; set; } = 1;
+        /// <summary>Free hunting time every account gets at each reset (an account may have its own). 0: none (the fork's).</summary>
+        public static TimeSpan AutoHuntFreeTime { get; set; } = TimeSpan.Zero;
+        /// <summary>Game gold (元宝) for one hour of hunting time, bought by players with @挂机充值 &lt;hours&gt;. 0: not sold.</summary>
+        public static int AutoHuntGoldPerHour { get; set; } = 0;
         /// <summary>P2-10 (fork 挖出的黑铁矿最小/最大纯度): purity range of ore from mining. Both 0: the item's own random purity.</summary>
         public static int MineOrePurityMin { get; set; } = 0;
         public static int MineOrePurityMax { get; set; } = 0;
@@ -401,6 +412,19 @@ namespace Server.Envir
         public static int WebHookHighThreshold { get; set; } = 0;
         /// <summary>Send once when the online count falls below this. 0: off.</summary>
         public static int WebHookLowThreshold { get; set; } = 0;
+
+        [ConfigSection("ServerUpdate")]
+        /// <summary>
+        /// Where this server looks for its own new versions (see <see cref="ServerUpdater"/>): a folder holding
+        /// server-update.json and the package, as an http(s) address (another server's /server-update/, a GitHub release's
+        /// .../releases/latest/download/, any web or file host) or a folder path (a share, a synced cloud folder). Empty: off.
+        /// </summary>
+        public static string ServerUpdateUrl { get; set; } = "";
+        /// <summary>Sent as X-Update-Key when fetching, and required from others when this server offers updates. Empty: none.</summary>
+        public static string ServerUpdateKey { get; set; } = "";
+        /// <summary>Offer the packages in this folder at /server-update/ (a development machine serving its published versions).</summary>
+        public static bool ServerUpdateServe { get; set; } = false;
+        public static string ServerUpdateServeFolder { get; set; } = @".\ServerUpdates";
 
         public static void LoadVersion()
         {

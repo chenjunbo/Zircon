@@ -79,6 +79,7 @@ namespace Server.Envir.Commands
             ["允许入会"] = "ALLOWGUILD",
             ["组队召唤"] = "RECALLGROUP",
             ["掷骰子"] = "ROLL",
+            ["挂机充值"] = "BUYHUNTTIME",
             ["屏蔽私聊"] = "BLOCKWHISPER",
             ["清空快捷栏"] = "CLEARBELT",
             ["属性提取"] = "EXTRACTORLOCK", // the fork's name
