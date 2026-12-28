@@ -67,7 +67,7 @@ if (args.Length < 5)
 
 string forkDir = Path.GetFullPath(args[0]), targetDir = Path.GetFullPath(args[1]), outDir = Path.GetFullPath(args[2]);
 string namesPath = Path.GetFullPath(args[3]);
-string[] mapFiles = args[4].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+string[] mapFiles = args[4].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 foreach (string dir in new[] { forkDir, targetDir })
     if (!File.Exists(Path.Combine(dir, "System.db"))) { Console.Error.WriteLine($"No System.db in {dir}"); return 2; }
 if (Directory.Exists(outDir) && Directory.EnumerateFileSystemEntries(outDir).Any()) { Console.Error.WriteLine($"The output folder {outDir} is not empty"); return 2; }
@@ -89,6 +89,14 @@ target.Initialize(assemblies);
 Globals.CurrencyInfoList = target.GetCollection<CurrencyInfo>();
 
 // A failure after this point leaves nothing behind: the output folder was empty and the fork copy is ours.
+bool finished = false;
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+    if (finished) return;
+    Console.Error.WriteLine($"Import failed: {e.ExceptionObject}");
+    try { Directory.Delete(outDir, true); } catch { }
+    try { Directory.Delete(forkCopy, true); } catch { }
+};
 int Fail(string message, int code)
 {
     Console.Error.WriteLine(message);
@@ -157,16 +165,20 @@ var monsterMap = new Dictionary<MonsterInfo, MonsterInfo>();
 var itemMap = new Dictionary<ItemInfo, ItemInfo>();
 var respawnMap = new Dictionary<RespawnInfo, RespawnInfo>();
 var setMap = new Dictionary<SetInfo, SetInfo>();
+var addedItems = new HashSet<ItemInfo>();
+var addedMonsters = new HashSet<MonsterInfo>();
+var emptyBefore = targetMaps.Binding.Where(x => x.Regions.Count == 0).ToHashSet(); // placeholder maps, before this run adds regions
 var existing = new HashSet<DBObject>(); // target rows the import changes (rather than adds): unmapped references keep their value
 int monstersAdded = 0, monstersMatched = 0, dropsAdded = 0, dropsLeftOut = 0, itemsAdded = 0, setsAdded = 0;
 
-T ByName<T>(DBCollection<T> collection, Func<T, string> name, string section, string forkName) where T : DBObject, new()
+T ByName<T>(DBCollection<T> collection, Func<T, string> name, string section, string forkName, Func<T, bool> fits = null) where T : DBObject, new()
 {
-    T exact = collection.Binding.FirstOrDefault(x => name(x) == forkName);
+    fits ??= _ => true;
+    T exact = collection.Binding.FirstOrDefault(x => name(x) == forkName && fits(x));
     if (exact != null) return exact;
     if (zhToEn[section].TryGetValue(forkName, out var english))
     {
-        var found = collection.Binding.Where(x => english.Contains(name(x))).ToList();
+        var found = collection.Binding.Where(x => english.Contains(name(x)) && fits(x)).ToList();
         if (found.Count == 1) return found[0];
     }
     return null;
@@ -177,7 +189,7 @@ ItemInfo MapItem(ItemInfo f)
     if (f == null) return null;
     if (itemMap.TryGetValue(f, out var t)) return t;
     t = targetItems.Binding.FirstOrDefault(x => x.Index == f.Index && x.ItemType == f.ItemType && x.Image == f.Image && x.Shape == f.Shape)
-        ?? ByName(targetItems, x => x.ItemName, "item", f.ItemName);
+        ?? ByName(targetItems, x => x.ItemName, "item", f.ItemName, x => x.ItemType == f.ItemType);
     if (t != null || !addItems) return itemMap[f] = t;
 
     t = targetItems.CreateNewObject();
@@ -186,6 +198,7 @@ ItemInfo MapItem(ItemInfo f)
     foreach (ItemInfoStat s in f.ItemStats.ToList())
         Copy(s, target.GetCollection<ItemInfoStat>().CreateNewObject());
     itemsAdded++;
+    addedItems.Add(t);
     notes.Add($"item {f.ItemName} added ({f.ItemType})");
     return t;
 }
@@ -195,7 +208,8 @@ SetInfo MapSet(SetInfo f)
     if (f == null) return null;
     if (setMap.TryGetValue(f, out var t)) return t;
     var sets = target.GetCollection<SetInfo>();
-    t = sets.Binding.FirstOrDefault(x => x.SetName == f.SetName);
+    t = sets.Binding.FirstOrDefault(x => x.SetName == f.SetName)
+        ?? sets.Binding.FirstOrDefault(x => x.Index == f.Index && SetStatsKey(x) == SetStatsKey(f)); // same row and bonuses, name translated
     if (t != null) return setMap[f] = t;
     t = sets.CreateNewObject();
     setMap[f] = t;
@@ -227,6 +241,7 @@ MonsterInfo MapMonster(MonsterInfo f)
         dropsAdded++;
     }
     monstersAdded++;
+    addedMonsters.Add(t);
     notes.Add($"monster {f.MonsterName} added ({f.Image}, level {f.Level})");
     return t;
 }
@@ -280,11 +295,15 @@ DBObject Ref(DBObject f)
     }
 }
 
+static string SetStatsKey(SetInfo set) =>
+    string.Join(";", set.SetStats.Select(x => $"{x.Stat}:{x.Amount}:{x.Class}").OrderBy(x => x));
+
 static bool SameShape(MapRegion a, MapRegion b) =>
     a.Size == b.Size &&
     (a.PointRegion ?? Array.Empty<System.Drawing.Point>()).SequenceEqual(b.PointRegion ?? Array.Empty<System.Drawing.Point>()) &&
     (a.BitRegion?.Cast<bool>() ?? Enumerable.Empty<bool>()).SequenceEqual(b.BitRegion?.Cast<bool>() ?? Enumerable.Empty<bool>());
 
+var Mappable = new HashSet<Type> { typeof(MapInfo), typeof(MapRegion), typeof(MonsterInfo), typeof(ItemInfo), typeof(RespawnInfo), typeof(SetInfo) };
 void Copy(DBObject src, DBObject dst)
 {
     bool keep = existing.Contains(dst);
@@ -296,9 +315,10 @@ void Copy(DBObject src, DBObject dst)
         object value = p.GetValue(src);
         if (typeof(DBObject).IsAssignableFrom(p.PropertyType))
         {
+            object forkValue = value;
             value = Ref((DBObject)value);
-            // Something the import cannot map (an instance, ...): a row of the target keeps what it had.
-            if (value == null && p.GetValue(src) != null && keep) continue;
+            // Something the import cannot map (an instance, ...): a row of the target keeps what it had, whether the fork has one or not.
+            if (keep && value == null && (forkValue != null || !Mappable.Contains(p.PropertyType))) continue;
         }
         else if (value is BitArray bits) value = new BitArray(bits);
         else if (value is Array array) value = array.Clone();
@@ -341,6 +361,10 @@ foreach (MapInfo f in groupFork)
 // 3. Spawns: replaced on every imported region.
 int spawnsRemoved = 0, spawnsAdded = 0, safeZones = 0, mines = 0;
 var cleared = new HashSet<MapRegion>();
+var keptSpawns = new HashSet<RespawnInfo>();
+foreach (MapInfo f in groupFork)
+    foreach (MapRegion old in mapMap[f].Regions.Where(x => !regionMap.ContainsValue(x) && x.Respawns.Count > 0))
+        notes.Add($"WARNING: {f.FileName} region '{old.Description}' matches no fork region and keeps its {old.Respawns.Count} spawn(s)");
 foreach (MapInfo f in groupFork)
     foreach (MapRegion r in f.Regions.ToList())
     {
@@ -349,13 +373,16 @@ foreach (MapInfo f in groupFork)
             foreach (RespawnInfo old in t.Respawns.ToList())
             {
                 var users = ReferencedBy(old);
-                if (users.Count > 0) { notes.Add($"spawn {old.Index} ({old.Monster?.MonsterName}) on {t.ServerDescription} kept: {string.Join(", ", users)} needs it"); continue; }
+                if (users.Count > 0) { keptSpawns.Add(old); notes.Add($"spawn {old.Index} ({old.Monster?.MonsterName}) on {t.ServerDescription} kept: {string.Join(", ", users)} needs it"); continue; }
                 old.Delete();
                 spawnsRemoved++;
             }
         foreach (RespawnInfo sp in r.Respawns.ToList())
         {
             if (sp.Monster == null) { Dropped("spawn without monster"); continue; }
+            // A kept spawn of the same monster is the fork's spawn: it takes the fork's settings instead of a second one being added.
+            RespawnInfo same = t.Respawns.FirstOrDefault(x => keptSpawns.Contains(x) && !respawnMap.ContainsValue(x) && x.Monster == MapMonster(sp.Monster));
+            if (same != null) { respawnMap[sp] = same; existing.Add(same); Copy(sp, same); continue; }
             var n = target.GetCollection<RespawnInfo>().CreateNewObject();
             respawnMap[sp] = n;
             Copy(sp, n);
@@ -390,7 +417,7 @@ foreach (MovementInfo mv in fork.GetCollection<MovementInfo>().Binding.ToList())
     if (!fromGroup && !toGroup) continue;
     if (!forkSeen.Add((mv.SourceRegion, mv.DestinationRegion, mv.NeedItem, mv.NeedSpawn, mv.RequiredClass))) { movesTwice++; continue; }
     MapInfo outside = !fromGroup ? Ref(mv.SourceRegion?.Map) as MapInfo : !toGroup ? Ref(mv.DestinationRegion?.Map) as MapInfo : null;
-    if (outside != null && outside.Regions.Count == 0)
+    if (outside != null && emptyBefore.Contains(outside) && !mapMap.ContainsValue(outside))
     {
         notes.Add($"movement left out (the target's map {outside.FileName} is empty, no regions): {mv.SourceRegion?.Map?.FileName} -> {mv.DestinationRegion?.Map?.FileName}");
         continue;
@@ -416,6 +443,7 @@ foreach (MovementInfo mv in fork.GetCollection<MovementInfo>().Binding.ToList())
 }
 
 // 5b. Ways in that the fork does not have (--link).
+var linkMoves = new List<MovementInfo>();
 foreach (var link in linkSpecs)
 {
     MapInfo sm = targetMaps.Binding.FirstOrDefault(x => string.Equals(x.FileName, link.SrcMap, StringComparison.OrdinalIgnoreCase));
@@ -430,12 +458,17 @@ foreach (var link in linkSpecs)
         src = targetRegions.CreateNewObject();
         src.Map = sm;
         src.Description = name;
-        src.PointRegion = new[] { new System.Drawing.Point(link.X, link.Y) };
+        var cell = new System.Drawing.Point(link.X, link.Y);
+        var busy = sm.Regions.FirstOrDefault(x => x.SourceMovements.Count > 0 && (x.PointRegion?.Contains(cell) ?? false));
+        if (busy != null) return Fail($"--link {link.Text}: that cell already leads somewhere ({busy.Description})", 2);
+        src.PointRegion = new[] { cell };
+        src.Size = 1;
     }
     else if (!src.PointRegion.SequenceEqual(new[] { new System.Drawing.Point(link.X, link.Y) }))
         return Fail($"--link {link.Text}: the target already has this way in at another cell", 2);
     if (src.SourceMovements.Any(x => x.DestinationRegion == dr)) { movesIn++; continue; }
     var mv = target.GetCollection<MovementInfo>().CreateNewObject();
+    linkMoves.Add(mv);
     mv.SourceRegion = src;
     mv.DestinationRegion = dr;
     mv.Icon = MapIcon.Cave;
@@ -506,8 +539,12 @@ foreach (MapInfo f in groupFork)
     foreach (var (index, want) in spawnsWanted)
     {
         var got = checkRegions[index].Respawns.Select(x => (x.Monster?.Index ?? -1, x.Count, x.Delay)).ToList();
-        var missing = want.Where(w => !got.Contains(w)).ToList();
-        if (missing.Count > 0) Problem($"{missing.Count} spawn(s) of {f.FileName} {checkRegions[index].Description} missing");
+        var gotLeft = got.ToList();
+        int missing = 0;
+        foreach (var w in want) if (!gotLeft.Remove(w)) missing++;
+        int kept = gotLeft.Count(g => keptSpawns.Any(k => k.Monster?.Index == g.Item1 && k.Region?.Index == index));
+        if (missing > 0) Problem($"{missing} spawn(s) of {f.FileName} {checkRegions[index].Description} missing");
+        if (gotLeft.Count > kept) Problem($"{gotLeft.Count - kept} spawn(s) too many on {f.FileName} {checkRegions[index].Description}");
     }
 }
 foreach (var (f, t) in copiedMoves)
@@ -515,8 +552,25 @@ foreach (var (f, t) in copiedMoves)
     if (!checkMoves.TryGetValue(t.Index, out MovementInfo c)) { Problem($"movement {f.SourceRegion.Description} -> {f.DestinationRegion.Description} missing"); continue; }
     if (c.SourceRegion?.Index != regionMap[f.SourceRegion].Index || c.DestinationRegion?.Index != regionMap[f.DestinationRegion].Index)
         Problem($"movement {f.SourceRegion.Description} -> {f.DestinationRegion.Description} leads elsewhere");
-    if ((f.NeedItem != null) != (c.NeedItem != null) || (f.NeedSpawn != null) != (c.NeedSpawn != null)) Problem($"movement {f.SourceRegion.Description} -> {f.DestinationRegion.Description} lost a requirement");
+    int? wantItem = f.NeedItem == null ? null : itemMap[f.NeedItem].Index, wantSpawn = f.NeedSpawn == null ? null : respawnMap[f.NeedSpawn].Index;
+    if (c.NeedItem?.Index != wantItem || c.NeedSpawn?.Index != wantSpawn
+        || c.RequiredClass != f.RequiredClass || c.Icon != f.Icon || c.Effect != f.Effect)
+        Problem($"movement {f.SourceRegion.Description} -> {f.DestinationRegion.Description} differs from the fork's (requirement, class, icon or effect)");
 }
+foreach (MovementInfo l in linkMoves)
+    if (!checkMoves.TryGetValue(l.Index, out MovementInfo c) || c.SourceRegion?.Index != l.SourceRegion.Index || c.DestinationRegion?.Index != l.DestinationRegion.Index)
+        Problem($"the --link movement {l.SourceRegion.Description} is not there");
+var checkMonsters = check.GetCollection<MonsterInfo>().Binding.ToDictionary(x => x.Index);
+foreach (var (f, t) in monsterMap)
+{
+    if (t == null || !checkMonsters.TryGetValue(t.Index, out MonsterInfo c)) { Problem($"monster {f.MonsterName} missing"); continue; }
+    if (addedMonsters.Contains(t) && (c.Drops.Count != f.Drops.Count(d => itemMap.GetValueOrDefault(d.Item) != null) || c.MonsterInfoStats.Count != f.MonsterInfoStats.Count))
+        Problem($"monster {f.MonsterName}: drops or stats differ from the fork's");
+}
+var checkItems = check.GetCollection<ItemInfo>().Binding.ToDictionary(x => x.Index);
+foreach (var (f, t) in itemMap.Where(x => x.Value != null && addedItems.Contains(x.Value)))
+    if (!checkItems.TryGetValue(t.Index, out ItemInfo c) || c.ItemStats.Count != f.ItemStats.Count || (f.Set == null) != (c.Set == null))
+        Problem($"item {f.ItemName}: stats or set differ from the fork's");
 foreach (var before in requirementsBefore)
 {
     if (!checkMoves.TryGetValue(before.Index, out MovementInfo c)) { Problem($"the target's movement {before.Index} is gone"); continue; }
@@ -524,6 +578,7 @@ foreach (var before in requirementsBefore)
         Problem($"the target's movement {before.Index} lost a requirement");
 }
 Directory.Delete(forkCopy, true);
+finished = true;
 if (problems > 0)
 {
     File.Move(Path.Combine(outDir, "System.db"), Path.Combine(outDir, "System.db.failed"));
