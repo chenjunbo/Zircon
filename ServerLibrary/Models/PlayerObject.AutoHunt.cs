@@ -7,6 +7,7 @@ using Library.SystemModels;
 using Server.DBModels;
 using Server.Envir;
 using Server.Models.AutoPath;
+using Server.Models.Monsters;
 using C = Library.Network.ClientPackets;
 using S = Library.Network.ServerPackets;
 
@@ -256,7 +257,7 @@ namespace Server.Models
                         return $"遇到玩家 {player.Name}";
             if (Character.AutoHuntBossRandom)
                 foreach (MapObject ob in VisibleObjects)
-                    if (ob is MonsterObject mob && mob.MonsterInfo != null && mob.MonsterInfo.IsBoss && !mob.Dead && mob.PetOwner == null
+                    if (ob is MonsterObject mob && AutoHuntIsRealBoss(mob) && !mob.Dead && mob.PetOwner == null
                         && Functions.InRange(CurrentLocation, mob.CurrentLocation, AutoHuntReach))
                         return $"遇到 Boss {mob.MonsterInfo.MonsterName}";
             // Few monsters: not while fighting one, and not again soon after a jump (the new place gets a chance first).
@@ -266,6 +267,15 @@ namespace Server.Models
                 if (count < Character.AutoHuntFewMonsters) return $"附近的怪少于 {Character.AutoHuntFewMonsters} 只";
             }
             return null;
+        }
+
+        /// <summary>A boss worth running from: ticked Boss in the monster data, gives experience (the leftover 防挂机使者 gives none),
+        /// and is not a building such as a castle gate or flag, a gate, a blocking object or a decoration.</summary>
+        public static bool AutoHuntIsRealBoss(MonsterObject mob)
+        {
+            if (mob?.MonsterInfo == null || !mob.MonsterInfo.IsBoss || mob.MonsterInfo.Experience <= 0) return false;
+            return mob is not (CastleObject or BlockingObject or JinamStoneGate or NetherworldGate or TreeMonster
+                or ChristmasMonster or Doll or Puppet or MirrorImage);
         }
 
         /// <summary>Checked once a second, only with no area and no patrol (a random scroll would leave them). True when it moved.</summary>

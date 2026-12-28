@@ -190,6 +190,17 @@ Check(Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monster
     Check(companionMp == null && companionNone == "蓝药用完了"
           && Server.Models.PlayerObject.AutoHuntRandomWait >= 10 && Server.Models.PlayerObject.AutoHuntFewMonstersWait >= 30 && Server.Models.PlayerObject.AutoHuntPoisonMaxTries == 2,
           $"大补帖 hunt+: potions in the companion's bag count for town return; random jumps wait {Server.Models.PlayerObject.AutoHuntRandomWait}/{Server.Models.PlayerObject.AutoHuntFewMonstersWait} s; poison gives up after 2 casts that do not take ({companionMp}/{companionNone})");
+    Library.SystemModels.MonsterInfo Mon(string name, bool boss, decimal xp) { var m = Info(0); m.MonsterName = name; m.IsBoss = boss; m.Experience = xp; return m; }
+    var bossInfo = Mon("Boss", true, 1000);
+    var noXpInfo = Mon("防挂机使者", true, 0);
+    var plainInfo = Mon("鸡", false, 10);
+    bool realBoss = Server.Models.PlayerObject.AutoHuntIsRealBoss(new Server.Models.MonsterObject { MonsterInfo = bossInfo });
+    bool noXp = Server.Models.PlayerObject.AutoHuntIsRealBoss(new Server.Models.MonsterObject { MonsterInfo = noXpInfo });
+    bool plain = Server.Models.PlayerObject.AutoHuntIsRealBoss(new Server.Models.MonsterObject { MonsterInfo = plainInfo });
+    bool gate = Server.Models.PlayerObject.AutoHuntIsRealBoss(new Server.Models.Monsters.NetherworldGate { MonsterInfo = bossInfo });
+    bool flag = Server.Models.PlayerObject.AutoHuntIsRealBoss(new Server.Models.Monsters.CastleFlag { MonsterInfo = bossInfo });
+    Check(realBoss && !noXp && !plain && !gate && !flag,
+          $"大补帖 hunt+: 「Boss随机」 runs from a real boss only, not from one without experience (防挂机使者), a gate or a castle flag ({realBoss}/{noXp}/{plain}/{gate}/{flag})");
 }
 
 // P2-15: the fork database converter, on the fork's 2022 database when it is there (ZIRCON_TEST_DATA or D:\code\ZirconTestData).
