@@ -579,7 +579,7 @@ namespace Shared.Rendering.SilkD3D11
 
         public void Clear(RenderClearFlags flags, GdiColor colour, float z, int stencil, params Rectangle[] regions)
         {
-            if ((flags & RenderClearFlags.Target) == 0 || _currentTarget == null)
+            if ((flags & RenderClearFlags.Target) == 0 || _currentTarget == null || _currentTarget.RenderTargetView.Handle == null)
                 return;
 
             EndSpriteBatch();
@@ -1258,6 +1258,7 @@ namespace Shared.Rendering.SilkD3D11
 
         private void UploadTexture(SilkD3D11TextureResource resource)
         {
+            if (resource.Texture.Handle == null) return; // released: nothing to write to
             fixed (byte* data = resource.Data)
             {
                 _deviceContext.UpdateSubresource((ID3D11Resource*)resource.Texture.Handle, 0, (Box*)null, data, (uint)GetRowPitch(resource), 0);
@@ -1266,6 +1267,7 @@ namespace Shared.Rendering.SilkD3D11
 
         private void ReadTexture(SilkD3D11TextureResource resource)
         {
+            if (resource.Texture.Handle == null) return; // released: reads as empty
             EnsureStagingTexture(resource);
             _deviceContext.CopyResource((ID3D11Resource*)resource.StagingTexture.Handle, (ID3D11Resource*)resource.Texture.Handle);
             MappedSubresource mapped = default;
@@ -2094,13 +2096,13 @@ namespace Shared.Rendering.SilkD3D11
             public SilkD3D11RenderTarget(SilkD3D11TextureResource texture, ComPtr<ID3D11RenderTargetView> renderTargetView, Size size, bool isBackBuffer)
             {
                 Texture = texture;
-                RenderTargetView = renderTargetView;
                 Size = size;
                 IsBackBuffer = isBackBuffer;
             }
 
             public SilkD3D11TextureResource Texture { get; }
-            public ComPtr<ID3D11RenderTargetView> RenderTargetView;
+            /// <summary>The texture's own view (it owns and frees it): a released target then sees null, not freed memory.</summary>
+            public ComPtr<ID3D11RenderTargetView> RenderTargetView => Texture.RenderTargetView;
             public Size Size { get; }
             public bool IsBackBuffer { get; }
 
