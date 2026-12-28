@@ -1618,6 +1618,20 @@ namespace Library.Network.ServerPackets
         public bool RepairAllowed { get; set; }
         public int RepairCostPercent { get; set; }
     }
+    /// <summary>技能导师: the prices, sent with an NPC page that opens the skill tutor. Row i is the price of level i + 1;
+    /// a material is "" when the game data has no such item.</summary>
+    public sealed class ZZZZZZZSkillUpgradeInfo : Packet
+    {
+        public ZZZZZZZSkillUpgradeInfo() { ObserverPacket = false; }
+        public bool Enabled { get; set; }
+        public string Item1 { get; set; } = "";
+        public string Item2 { get; set; } = "";
+        public List<long> Gold { get; set; } = new List<long>();
+        public List<int> Item1Count { get; set; } = new List<int>();
+        public List<int> Item2Count { get; set; } = new List<int>();
+        public List<int> GameGold { get; set; } = new List<int>();
+        public List<MagicType> Advanced { get; set; } = new List<MagicType>();
+    }
     /// <summary>P6-12 大补帖统计: the player was credited with a monster kill (experience from it, alone or in a group).
     /// Named to sort after every older packet.</summary>
     public sealed class ZZZZZMonsterKilled : Packet

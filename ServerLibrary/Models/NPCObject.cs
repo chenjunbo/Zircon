@@ -71,6 +71,8 @@ namespace Server.Models
                 ob.NPC = this;
                 ob.NPCPage = page;
 
+                if (page.DialogType == NPCDialogType.SkillUpgrade) ob.Enqueue(SkillUpgrade.InfoPacket()); // the prices, before the window opens
+
                 ob.Enqueue(new S.NPCResponse { ObjectID = ObjectID, Index = page.Index, Values = values });
                 break;
             }

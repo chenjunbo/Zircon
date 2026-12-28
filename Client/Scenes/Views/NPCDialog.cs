@@ -90,6 +90,9 @@ namespace Client.Scenes.Views
             if (GameScene.Game.NPCItemFragmentBox != null && !IsVisible)
                 GameScene.Game.NPCItemFragmentBox.Visible = false;
 
+            if (GameScene.Game.NPCSkillUpgradeBox != null && !IsVisible)
+                GameScene.Game.NPCSkillUpgradeBox.Visible = false;
+
             if (GameScene.Game.NPCAccessoryUpgradeBox != null && !IsVisible)
                 GameScene.Game.NPCAccessoryUpgradeBox.Visible = false;
 
@@ -359,6 +362,7 @@ namespace Client.Scenes.Views
             GameScene.Game.ConsignmentBox.Visible = false;
             GameScene.Game.NPCWeddingRingBox.Visible = false;
             GameScene.Game.NPCItemFragmentBox.Visible = false;
+            GameScene.Game.NPCSkillUpgradeBox.Visible = false;
             GameScene.Game.NPCAccessoryUpgradeBox.Visible = false;
             GameScene.Game.NPCAccessoryLevelBox.Visible = false;
             GameScene.Game.NPCMasterRefineBox.Visible = false;
@@ -445,6 +449,10 @@ namespace Client.Scenes.Views
                 case NPCDialogType.WeddingRing:
                     GameScene.Game.NPCWeddingRingBox.Visible = true;
                     GameScene.Game.NPCWeddingRingBox.Location = new Point(Size.Width - GameScene.Game.NPCWeddingRingBox.Size.Width, Size.Height);
+                    break;
+                case NPCDialogType.SkillUpgrade:
+                    GameScene.Game.NPCSkillUpgradeBox.Visible = true;
+                    GameScene.Game.NPCSkillUpgradeBox.Location = new Point(Size.Width - GameScene.Game.NPCSkillUpgradeBox.Size.Width, Size.Height);
                     break;
                 case NPCDialogType.ItemFragment:
                     GameScene.Game.NPCItemFragmentBox.Visible = true;

@@ -38,6 +38,7 @@
       { id: 'store', label: 'nav.store' },
       { id: 'magics', label: 'nav.magics' },
       { id: 'quests', label: 'nav.quests' },
+      { id: 'skillupgrade', label: 'nav.skillupgrade' },
       { id: 'economy', label: 'nav.economy' },
     ] },
     { group: 'nav.system', pages: [

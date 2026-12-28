@@ -104,7 +104,8 @@
   "npc": {
     "Chief Yonghyeon": "族长容贤",
     "Know-It-All": "万事通",
-    "Daily Know-It-All": "每日万事通"
+    "Daily Know-It-All": "每日万事通",
+    "Skill Tutor": "技能导师"
   },
   "instance": {
     "Test": "测试副本"

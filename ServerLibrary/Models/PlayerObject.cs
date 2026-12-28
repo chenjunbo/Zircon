@@ -3301,6 +3301,16 @@ namespace Server.Models
             unlock.CompanionInfo = info;
         }
 
+        /// <summary>技能导师: only at an NPC whose page opens the skill tutor; the answer is the new level or a chat line.</summary>
+        public void SkillUpgrade(int magicIndex, bool gameGold)
+        {
+            if (Dead || NPC == null || NPCPage == null || NPCPage.DialogType != NPCDialogType.SkillUpgrade) return;
+
+            string why = Server.Envir.SkillUpgrade.Upgrade(this, magicIndex, gameGold);
+            UserMagic magic = Character.Magics.FirstOrDefault(m => m.Info?.Index == magicIndex);
+            Connection.ReceiveChatWithObservers(con => why ?? $"{Server.Envir.SkillUpgrade.Zh(GameText.Magics, magic?.Info.Name)} 升到了 {magic?.Level} 级。", why == null ? MessageType.System : MessageType.Hint);
+        }
+
         public void CompanionAdopt(C.CompanionAdopt p)
         {
             S.CompanionAdopt result = new S.CompanionAdopt();

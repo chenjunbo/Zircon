@@ -45,6 +45,8 @@ namespace Server.WebAdmin
             /// installing makes them the daily pool (<see cref="DailyKnowItAllEndpoints"/>).
             /// </summary>
             public bool Daily { get; set; }
+            /// <summary>The NPC page's dialog (NPCDialogType name), e.g. SkillUpgrade for the skill tutor; empty: none.</summary>
+            public string Dialog { get; set; }
             public List<PackTown> Towns { get; set; } = new();
         }
 
@@ -171,6 +173,8 @@ namespace Server.WebAdmin
                 if (Installed(s, pack, town) == null && map != null && anchor != null) towns.Add((town, map, anchor.Value));
             }
             ItemInfo expItem = Item("Experience");
+            NPCDialogType dialog = NPCDialogType.None;
+            if (!string.IsNullOrEmpty(pack.Dialog) && !Enum.TryParse(pack.Dialog, out dialog)) problems.Add($"dialog {pack.Dialog}");
             if (problems.Count > 0)
             {
                 string lacks = "This game's data lacks: " + string.Join(", ", problems.Distinct().Take(20));
@@ -239,6 +243,7 @@ namespace Server.WebAdmin
                 NPCPage page = New<NPCPage>();
                 page.Description = $"{pack.Npc.Name} ({town.Map})";
                 page.Say = pack.Page;
+                page.DialogType = dialog;
 
                 NPCInfo npc = New<NPCInfo>();
                 npc.Region = region;

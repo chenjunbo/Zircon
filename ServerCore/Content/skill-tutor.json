@@ -1,0 +1,73 @@
+{
+  "key": "skill-tutor",
+  "title": "Skill Tutor",
+  "titleZh": "技能导师",
+  "intro": "Puts a Skill Tutor in each town. Players raise a learnt skill one level there for gold and materials or for game gold; prices, materials and the skills only game gold raises are set on the Skill Tutor page. It stays off until it is switched on there.",
+  "introZh": "每个城镇放一个技能导师，玩家在那里花金币加材料或元宝把学会的技能升一级；价格、材料和只能用元宝升的技能在「技能导师」页设置。装好后默认关闭，在那一页打开。",
+  "dialog": "SkillUpgrade",
+  "npc": {
+    "name": "Skill Tutor",
+    "nameZh": "技能导师",
+    "image": 31
+  },
+  "page": "Pay me and I will raise one of your skills by a level: gold with Night Pearls and Thunder Seals, or game gold. Some skills only game gold can raise.\r\n\r\n[Exit:0]",
+  "pageZh": "交钱给我，我帮你把技能升一级：金币加夜明珠和震天魔印，或者元宝。有些高级技能只能用元宝升。\r\n\r\n[退出:0]",
+  "progress": "",
+  "progressZh": "",
+  "completed": "",
+  "completedZh": "",
+  "archive": "",
+  "archiveZh": "",
+  "towns": [
+    {
+      "map": "Bichon Town",
+      "near": "Notice Board",
+      "quests": []
+    },
+    {
+      "map": "Banya Village",
+      "near": "Notice Board",
+      "quests": []
+    },
+    {
+      "map": "Lost Paradise",
+      "near": "Notice Board",
+      "quests": []
+    },
+    {
+      "map": "Numa Village",
+      "near": "Notice Board",
+      "quests": []
+    },
+    {
+      "map": "Taoist Temple",
+      "near": "Notice Board",
+      "quests": []
+    },
+    {
+      "map": "Banya Island",
+      "near": "Notice Board",
+      "quests": []
+    },
+    {
+      "map": "Sabuk Keep",
+      "near": "Mark",
+      "quests": []
+    },
+    {
+      "map": "Desert Mud Fortress",
+      "near": "Marshal",
+      "quests": []
+    },
+    {
+      "map": "Bichon Castle",
+      "near": "Notice Board",
+      "quests": []
+    },
+    {
+      "map": "Frost Village",
+      "near": "Chief Yonghyeon",
+      "quests": []
+    }
+  ]
+}

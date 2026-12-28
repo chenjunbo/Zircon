@@ -1935,10 +1935,16 @@ namespace Client.Envir
             GameScene.Game.MagicBox?.CreateTabs();
         }
 
+        public void Process(S.ZZZZZZZSkillUpgradeInfo p)
+        {
+            GameScene.Game?.NPCSkillUpgradeBox?.Update(p);
+        }
+
         public void Process(S.MagicLeveled p)
         {
             MapObject.User.Magics[p.Info].Level = p.Level;
             MapObject.User.Magics[p.Info].Experience = p.Experience;
+            if (GameScene.Game.NPCSkillUpgradeBox?.IsVisible == true) GameScene.Game.NPCSkillUpgradeBox.RefreshList();
 
             if (GameScene.Game.MagicBox.Magics.ContainsKey(p.Info))
                 GameScene.Game.MagicBox.Magics[p.Info].Refresh();

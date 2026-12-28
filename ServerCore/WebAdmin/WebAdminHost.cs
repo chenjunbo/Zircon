@@ -151,6 +151,7 @@ namespace Server.WebAdmin
             DbEditorEndpoints.Map(app);
             ContentPacks.Map(app); // P5-19
             DailyKnowItAllEndpoints.Map(app); // P5-19 ②
+            SkillUpgradeEndpoints.Map(app); // 技能导师 (2026-12-28)
             CharacterSettingsEndpoints.Map(app); // P5-20
             DiagnosticsEndpoints.Map(app);
             BackupEndpoints.Map(app);

@@ -265,6 +265,7 @@ namespace Client.Scenes
         public NPCCompanionStorageDialog NPCCompanionStorageBox;
         public NPCWeddingRingDialog NPCWeddingRingBox;
         public NPCItemFragmentDialog NPCItemFragmentBox;
+        public NPCSkillUpgradeDialog NPCSkillUpgradeBox;
         public NPCAccessoryUpgradeDialog NPCAccessoryUpgradeBox;
         public NPCAccessoryLevelDialog NPCAccessoryLevelBox;
         public NPCAccessoryResetDialog NPCAccessoryResetBox;
@@ -751,6 +752,11 @@ namespace Client.Scenes
                 Visible = false,
             };
             NPCItemFragmentBox = new NPCItemFragmentDialog()
+            {
+                Parent = this,
+                Visible = false,
+            };
+            NPCSkillUpgradeBox = new NPCSkillUpgradeDialog
             {
                 Parent = this,
                 Visible = false,
@@ -5158,6 +5164,14 @@ namespace Client.Scenes
                         NPCItemFragmentBox.Dispose();
 
                     NPCItemFragmentBox = null;
+                }
+
+                if (NPCSkillUpgradeBox != null)
+                {
+                    if (!NPCSkillUpgradeBox.IsDisposed)
+                        NPCSkillUpgradeBox.Dispose();
+
+                    NPCSkillUpgradeBox = null;
                 }
 
                 if (NPCAccessoryUpgradeBox != null)

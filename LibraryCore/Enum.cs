@@ -611,6 +611,7 @@ namespace Library
         SocketCombine,
 
         KuijiaFenjie, // P2-15: the fork's armour-breakdown dialog name (unused by its code), kept for converted NPC pages
+        SkillUpgrade, // 技能导师 (2026-12-28): raise a learnt skill for gold and materials or for game gold
     }
 
     public enum MagicSchool

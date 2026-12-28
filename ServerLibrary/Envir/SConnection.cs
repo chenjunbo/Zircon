@@ -1628,6 +1628,13 @@ namespace Server.Envir
             Player.SmartPotionMana = Math.Clamp(p.Mana, 0, 1_000_000);
         }
 
+        public void Process(C.ZZZZZZZSkillUpgrade p)
+        {
+            if (Stage != GameStage.Game) return;
+
+            Player.SkillUpgrade(p.MagicIndex, p.GameGold);
+        }
+
         public void Process(C.ZZAutoHuntSet p)
         {
             if (Stage != GameStage.Game) return;

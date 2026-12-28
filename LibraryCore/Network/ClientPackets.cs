@@ -925,6 +925,13 @@ namespace Library.Network.ClientPackets
         public int Health { get; set; }
         public int Mana { get; set; }
     }
+    /// <summary>技能导师: raise this learnt skill (MagicInfo index) one level, with 元宝 or with gold and materials.</summary>
+    public sealed class ZZZZZZZSkillUpgrade : Packet
+    {
+        public ZZZZZZZSkillUpgrade() { ObserverPacket = false; }
+        public int MagicIndex { get; set; }
+        public bool GameGold { get; set; }
+    }
     /// <summary>Decision 12: the data version the client is using (its loaded System.db); sent before entering the game
     /// and after loading new data in game. The server shows rows added later only to clients that have them.</summary>
     public sealed class ZZClientDataVersion : Packet

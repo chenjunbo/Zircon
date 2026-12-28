@@ -2340,7 +2340,8 @@
   "Your Item has been crafted successfully.\n\n\r\n\r\n[Again:2]\r\n\r\n[Main:1]\n\n\r\n\r\n[Exit:0]": "您的物品制作成功。\r\n\r\n[再次:2]\r\n\r\n[返回:1]\r\n\r\n[退出:0]",
   "Your weapon has not leveled.\r\n\r\nPlease come back when you have a weapon that's leveled.\r\n\r\n\r\n[Exit:0]": "你的武器没有拉平。\r\n\r\n当你的武器被夷为平地时请回来。\r\n\r\n[退出:0]",
   "Your weapon has not reached the maximum level.\r\n\r\nPlease come back when you have a weapon that's fully leveled up.\r\n\r\n\r\n[Exit:0]": "你的武器还没有达到最高等级。\r\n\r\n当你的武器完全升级后请回来。\r\n\r\n[退出:0]",
-  "Your weapon has recently been reset.\r\n\r\nPlease come back when the reset cooldown has finished\r\n\r\n\r\n[Exit:0]": "你的武器最近被重置。\r\n\r\n请在复位冷却时间结束后再回来\r\n\r\n[退出:0]"
+  "Your weapon has recently been reset.\r\n\r\nPlease come back when the reset cooldown has finished\r\n\r\n\r\n[Exit:0]": "你的武器最近被重置。\r\n\r\n请在复位冷却时间结束后再回来\r\n\r\n[退出:0]",
+  "Pay me and I will raise one of your skills by a level: gold with Night Pearls and Thunder Seals, or game gold. Some skills only game gold can raise.\r\n\r\n[Exit:0]": "交钱给我，我帮你把技能升一级：金币加夜明珠和震天魔印，或者元宝。有些高级技能只能用元宝升。\r\n\r\n[退出:0]"
  },
  "npcs": {
   "Abbott": "武器店",
@@ -2441,7 +2442,8 @@
   "Willex": "物品分解大师",
   "Wizard Teacher": "潘夜村法师教头",
   "Wooroy": "材料商",
-  "Wooshas": "首饰店"
+  "Wooshas": "首饰店",
+  "Skill Tutor": "技能导师"
  },
  "questTexts": {
   "At the request from [STARTNAME] You defeated the Arachnid Broodmother.": "应 [STARTNAME] 的请求，您打败了蜘蛛怪物。",
