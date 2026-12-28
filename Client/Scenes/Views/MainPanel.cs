@@ -697,7 +697,6 @@ namespace Client.Scenes.Views
                 ClassicPaneFill.Visible = classic;
                 if (!classic) ClassicModeLabel.Visible = false; // it sits on the bar itself, not in the classic layer
                 if (!classic) SetBarScale(1F);
-                GameScene.Game?.BeltBox?.ApplyTheme();
             }
 
             if (classic && GameScene.Game?.ChatTextBox != null && _chatBoxBefore == null)
@@ -708,6 +707,7 @@ namespace Client.Scenes.Views
                 if (chat != null) { _dockedChat = chat; _chatBefore = new Rectangle(chat.Location, chat.Size); }
             }
             GameScene.Game?.PlaceMainPanel();
+            GameScene.Game?.BeltBox?.ApplyTheme(); // after the bar has its place: the 1.45 belt stands on its right end
             DockClassicChat();
             DXWindow.InvalidateFrames(); // windows draw the 1.45 frame or Zircon's
         }
@@ -822,8 +822,8 @@ namespace Client.Scenes.Views
             {
                 Parent = ClassicChatFrame,
                 AutoSize = false,
-                Location = new Point(206, 8),
-                Size = new Size(36, 24),
+                Location = new Point(207, 11), // the black ball inside the gold ring is centred at about (224.5, 23)
+                Size = new Size(35, 24),
                 ForeColour = Color.FromArgb(255, 220, 120),
                 Outline = true,
                 OutlineColour = Color.Black,

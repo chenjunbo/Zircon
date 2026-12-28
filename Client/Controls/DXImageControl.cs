@@ -354,7 +354,7 @@ namespace Client.Controls
             BlendMode previousBlendMode = RenderingPipelineManager.GetBlendMode();
             float previousOpacity = RenderingPipelineManager.GetOpacity();
 
-            if (!Library.TryGetTexture(Index, ImageType.Image, out MirImage image, out RenderTexture texture, out Rectangle? sourceRectangle))
+            if (Library == null || !Library.TryGetTexture(Index, ImageType.Image, out MirImage image, out RenderTexture texture, out Rectangle? sourceRectangle))
             {
                 return;
             }

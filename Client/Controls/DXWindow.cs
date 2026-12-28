@@ -754,13 +754,16 @@ namespace Client.Controls
             UpdateSettings();
         }
 
+        /// <summary>The size kept in the window's settings (the 1.45 belt keeps the Zircon belt's, not its fixed strip).</summary>
+        protected virtual Size SavedSize => Size;
+
         public void UpdateSettings()
         {
             Settings ??= CEnvir.WindowSettings.CreateNewObject();
 
             Settings.Resolution = Config.GameSize;
             Settings.Window = Type;
-            Settings.Size = Size;
+            Settings.Size = SavedSize;
             Settings.Visible = Visible;
             Settings.Location = Location;
         }

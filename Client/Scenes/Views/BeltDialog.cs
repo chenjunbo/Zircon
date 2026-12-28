@@ -27,6 +27,9 @@ namespace Client.Scenes.Views
 
             int cols = Math.Max(1, (ClientArea.Width) / (DXItemCell.CellWidth - 1));
             int rows = Math.Max(1, (ClientArea.Height) / (DXItemCell.CellHeight - 1));
+            // One row or one column, never more cells than the belt has links (a size saved by mistake made 12 and crashed).
+            if (cols >= rows) { cols = Math.Min(cols, Globals.MaxBeltCount); rows = 1; }
+            else { rows = Math.Min(rows, Globals.MaxBeltCount); cols = 1; }
             if (_classic) { cols = Globals.MaxBeltCount; rows = 1; }
 
             Grid = new DXItemGrid
@@ -76,20 +79,25 @@ namespace Client.Scenes.Views
         public const int ClassicEnd = 14, ClassicSlot = 42;
         private bool _classic;
         private Size? _zirconSize;
+        private Size _zirconDefault;
+        private Color _zirconBack;
+
+        protected override Size SavedSize => _classic ? _zirconSize ?? _zirconDefault : Size;
 
         public override void ApplySettings()
         {
             base.ApplySettings();
             if (!_classic) return;
-            // The saved size is the Zircon belt's (the 1.45 strip cannot be resized, so it never saves one): keep it for later.
+            // The saved size is the Zircon belt's (SavedSize): keep it for later. The strip stands on the bar.
             _zirconSize = Size;
             Size = ClassicSize(Globals.MaxBeltCount);
+            PlaceOnBar();
         }
 
         public static Size ClassicSize(int slots) => new Size(ClassicEnd * 2 + ClassicSlot * slots, ClassicStripHeight);
         public static Point ClassicCell(int slot) => new Point(ClassicEnd + 3 + ClassicSlot * slot, 6);
 
-        public static bool ClassicStyleAvailable => Config.UITheme == 1
+        public static bool ClassicStyleAvailable => Config.UITheme == 1 && MainPanel.ClassicAvailable
             && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library) && library.HasImage(ClassicStripIndex);
 
         public bool IsClassic => _classic;
@@ -104,13 +112,16 @@ namespace Client.Scenes.Views
             {
                 _zirconSize = Size;
                 AllowResize = false;
+                _zirconBack = BackColour;
+                BackColour = Color.FromArgb(0); // no window fill under the strip's see-through bits
                 Size = ClassicSize(Globals.MaxBeltCount);
                 PlaceOnBar();
             }
             else
             {
                 AllowResize = true;
-                Size = _zirconSize ?? GetAcceptableResize(Size.Empty);
+                BackColour = _zirconBack;
+                Size = _zirconSize ?? _zirconDefault;
                 _zirconSize = null;
             }
             OnClientAreaChanged(ClientArea, ClientArea); // rebuild the cells for the new layout
@@ -166,6 +177,7 @@ namespace Client.Scenes.Views
                 Links[i] = new ClientBeltLink { Slot = i };
 
             Size = GetAcceptableResize(Size.Empty);
+            _zirconDefault = Size;
 
             Grid = new DXItemGrid
             {

@@ -424,11 +424,11 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                             $"1.45 bar with its chat box: the solid ends start at the bar, below the chat box's rise ({tall[0]}, {tall[1]})");
                     }
                     {
-                        // The level shows in the black orb on top of the chat box (between the dragons).
+                        // The level shows in the black ball inside the gold ring on top of the chat box (between the dragons), centred on it.
                         var level = (Client.Controls.DXLabel)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicLevelLabel", flags).GetValue(panel);
                         var chatFrame = (Client.Controls.DXControl)typeof(Client.Scenes.Views.MainPanel).GetField("ClassicChatFrame", flags).GetValue(panel);
                         Point centre = new Point(level.Location.X + level.Size.Width / 2, level.Location.Y + level.Size.Height / 2);
-                        Check(level.Parent == chatFrame && Math.Abs(centre.X - 224) <= 2 && Math.Abs(centre.Y - 20) <= 2 && !level.IsControl,
+                        Check(level.Parent == chatFrame && Math.Abs(centre.X - 224) <= 2 && Math.Abs(centre.Y - 23) <= 1 && Math.Abs(centre.X - 224) <= 1 && !level.IsControl,
                             $"1.45 bar: the level label sits in the chat box's black orb ({level.Location}/{level.Size})");
                     }
                     {
@@ -610,11 +610,17 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         int L(int x, int y) => f == null ? -1 : f[(y * bw + x) * 4] + f[(y * bw + x) * 4 + 1] + f[(y * bw + x) * 4 + 2];
                         // The frame between slots 7 and 8 (the repeated part) and the right end are drawn.
                         bool stripDrawn = L(200 + 17 + 6 * 42 + 38, 300 + 24) > 60 && L(200 + 448 - 8, 300 + 24) > 30 && L(200 + 4, 300 + 24) > 30;
+                        // What goes into the settings while it is the strip: the Zircon belt's size, never the strip's.
+                        Size saved = (Size)typeof(Client.Scenes.Views.BeltDialog).GetProperty("SavedSize", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(belt);
                         Client.Envir.Config.UITheme = 0;
                         belt.ApplyTheme();
-                        bool back = !belt.IsClassic && belt.Size != new Size(448, 48) && belt.AllowResize;
+                        bool back = !belt.IsClassic && belt.Size != new Size(448, 48) && belt.AllowResize && saved == belt.Size;
+                        Size zirconBelt = belt.Size;
+                        belt.Size = new Size(448, 48); // a strip size restored on the Zircon belt (saved by an older build)
+                        back &= belt.Grid.Grid.Length <= 10;
+                        belt.Size = zirconBelt;
                         Check(classicBelt && stripDrawn && back,
-                            $"1.45 belt: the quick item strip with ten slots in its frames ({classicBelt}, drawn {stripDrawn}: {L(200 + 17 + 6 * 42 + 38, 324)} {L(640, 324)} {L(204, 324)}), the Zircon belt again after ({back})");
+                            $"1.45 belt: the quick item strip with ten slots in its frames ({classicBelt}, drawn {stripDrawn}: {L(200 + 17 + 6 * 42 + 38, 324)} {L(640, 324)} {L(204, 324)}), the Zircon belt again after, its size saved meanwhile, never more than ten cells ({back}: saved {saved})");
                         belt.Dispose();
                         Client.Envir.Config.UITheme = 1;
                     }
