@@ -1038,7 +1038,6 @@ namespace Client.Scenes
                 if (!BarNeighbour(control, uiSize) || MainPanel.IsDocked(control)) continue;
                 control.Location = FollowBar(new Rectangle(control.Location, control.Size), oldTop, shift);
             }
-            MainPanel.PlaceClassicWings();
             KeepWindowsAboveMainPanel();
             MainPanel.DockClassicChat();
         }
@@ -1063,7 +1062,7 @@ namespace Client.Scenes
         }
 
         private bool BarNeighbour(DXControl control, Size uiSize) =>
-            control != MainPanel && control != MapControl && !MainPanel.IsClassicWing(control) && control.Size.Width < uiSize.Width && control.Size.Height < uiSize.Height;
+            control != MainPanel && control != MapControl && control.Size.Width < uiSize.Width && control.Size.Height < uiSize.Height;
 
         /// <summary>Moves up whatever overlaps the main bar (window positions saved under a smaller bar).</summary>
         private void KeepWindowsAboveMainPanel()
@@ -1072,14 +1071,10 @@ namespace Client.Scenes
             Size uiSize = UISize;
             Rectangle bar = new Rectangle(MainPanel.Location, MainPanel.Size);
             Rectangle[] solid = SolidParts(bar, MainPanel.PassThrough);
-            // The 1.45 wings beside the bar: windows rest on their top (lower than the chat box's rise).
-            Rectangle[] wings = MainPanel.ClassicWingAreas;
-            int wingTop = wings.Length > 0 ? wings.Min(w => w.Y) : bar.Y;
             foreach (DXControl control in Controls)
             {
                 if (!BarNeighbour(control, uiSize) || MainPanel.IsDocked(control)) continue;
                 control.Location = AboveBar(new Rectangle(control.Location, control.Size), solid, bar.Y);
-                control.Location = AboveBar(new Rectangle(control.Location, control.Size), wings, wingTop);
             }
         }
 
