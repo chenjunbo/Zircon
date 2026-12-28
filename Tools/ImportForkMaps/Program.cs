@@ -77,6 +77,18 @@ Assembly[] assemblies = { typeof(ItemInfo).Assembly, typeof(AccountInfo).Assembl
 
 // The fork database is read from a throw-away copy, so nothing can write to the original.
 string forkCopy = Path.Combine(Path.GetTempPath(), "ZirconForkMaps-" + Guid.NewGuid().ToString("N"));
+
+// A failure from here on leaves nothing behind: the output folder was empty and the fork copy is ours.
+bool finished = false;
+void CleanUp()
+{
+    if (finished) return;
+    try { Directory.Delete(outDir, true); } catch { }
+    try { Directory.Delete(forkCopy, true); } catch { }
+}
+AppDomain.CurrentDomain.UnhandledException += (_, e) => { Console.Error.WriteLine($"Import failed: {e.ExceptionObject}"); CleanUp(); };
+Console.CancelKeyPress += (_, _) => { Console.Error.WriteLine("Import stopped"); CleanUp(); };
+
 Directory.CreateDirectory(forkCopy);
 File.Copy(Path.Combine(forkDir, "System.db"), Path.Combine(forkCopy, "System.db"));
 Directory.CreateDirectory(outDir);
@@ -88,20 +100,10 @@ var target = new Session(SessionMode.System, outDir + Path.DirectorySeparatorCha
 target.Initialize(assemblies);
 Globals.CurrencyInfoList = target.GetCollection<CurrencyInfo>();
 
-// A failure after this point leaves nothing behind: the output folder was empty and the fork copy is ours.
-bool finished = false;
-AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-{
-    if (finished) return;
-    Console.Error.WriteLine($"Import failed: {e.ExceptionObject}");
-    try { Directory.Delete(outDir, true); } catch { }
-    try { Directory.Delete(forkCopy, true); } catch { }
-};
 int Fail(string message, int code)
 {
     Console.Error.WriteLine(message);
-    try { Directory.Delete(outDir, true); } catch { }
-    try { Directory.Delete(forkCopy, true); } catch { }
+    CleanUp();
     return code;
 }
 
@@ -381,7 +383,8 @@ foreach (MapInfo f in groupFork)
         {
             if (sp.Monster == null) { Dropped("spawn without monster"); continue; }
             // A kept spawn of the same monster is the fork's spawn: it takes the fork's settings instead of a second one being added.
-            RespawnInfo same = t.Respawns.FirstOrDefault(x => keptSpawns.Contains(x) && !respawnMap.ContainsValue(x) && x.Monster == MapMonster(sp.Monster));
+            // (On any region of the map: the fork may spawn that boss on another region; the kept spawn then moves there.)
+            RespawnInfo same = keptSpawns.FirstOrDefault(x => x.Region?.Map == t.Map && !respawnMap.ContainsValue(x) && x.Monster == MapMonster(sp.Monster));
             if (same != null) { respawnMap[sp] = same; existing.Add(same); Copy(sp, same); continue; }
             var n = target.GetCollection<RespawnInfo>().CreateNewObject();
             respawnMap[sp] = n;
@@ -409,30 +412,31 @@ foreach (MapInfo f in groupFork)
 var group = new HashSet<MapInfo>(groupFork);
 int moves = 0, movesIn = 0, movesOut = 0, movesKept = 0, movesTwice = 0;
 var copiedMoves = new List<(MovementInfo Fork, MovementInfo Target)>();
-var forkSeen = new HashSet<(MapRegion, MapRegion, ItemInfo, RespawnInfo, RequiredClass)>();
+var forkSeen = new HashSet<(MapRegion, MapRegion, ItemInfo, RespawnInfo, InstanceInfo, RequiredClass)>();
 foreach (MovementInfo mv in fork.GetCollection<MovementInfo>().Binding.ToList())
 {
     bool fromGroup = mv.SourceRegion?.Map != null && group.Contains(mv.SourceRegion.Map);
     bool toGroup = mv.DestinationRegion?.Map != null && group.Contains(mv.DestinationRegion.Map);
     if (!fromGroup && !toGroup) continue;
-    if (!forkSeen.Add((mv.SourceRegion, mv.DestinationRegion, mv.NeedItem, mv.NeedSpawn, mv.RequiredClass))) { movesTwice++; continue; }
+    if (!forkSeen.Add((mv.SourceRegion, mv.DestinationRegion, mv.NeedItem, mv.NeedSpawn, mv.NeedInstance, mv.RequiredClass))) { movesTwice++; continue; }
     MapInfo outside = !fromGroup ? Ref(mv.SourceRegion?.Map) as MapInfo : !toGroup ? Ref(mv.DestinationRegion?.Map) as MapInfo : null;
     if (outside != null && emptyBefore.Contains(outside) && !mapMap.ContainsValue(outside))
     {
         notes.Add($"movement left out (the target's map {outside.FileName} is empty, no regions): {mv.SourceRegion?.Map?.FileName} -> {mv.DestinationRegion?.Map?.FileName}");
         continue;
     }
-    MapRegion src = FindRegion(mv.SourceRegion), dst = FindRegion(mv.DestinationRegion);
     string name = $"{mv.SourceRegion?.Map?.FileName} {mv.SourceRegion?.Description} -> {mv.DestinationRegion?.Map?.FileName} {mv.DestinationRegion?.Description}";
     if (mv.SourceRegion == null || mv.DestinationRegion == null) { notes.Add($"movement left out (no source or destination region in the fork): {name}"); continue; }
-    if (src == null || dst == null) { notes.Add($"movement left out (map not in the target): {name}"); continue; }
-    ItemInfo needItem = MapItem(mv.NeedItem);
+    // Everything that can leave the movement out is looked at before a region or an item is added for it.
+    if (Ref(mv.SourceRegion.Map) == null || Ref(mv.DestinationRegion.Map) == null) { notes.Add($"movement left out (map not in the target): {name}"); continue; }
     RespawnInfo needSpawn = mv.NeedSpawn == null ? null : respawnMap.GetValueOrDefault(mv.NeedSpawn);
-    string lost = mv.NeedItem != null && needItem == null ? $"item {mv.NeedItem.ItemName}"
-        : mv.NeedSpawn != null && needSpawn == null ? $"spawn {mv.NeedSpawn.Monster?.MonsterName} on {mv.NeedSpawn.Region?.Map?.FileName} (outside the group)"
-        : mv.NeedInstance != null ? $"instance {mv.NeedInstance.Name}" : null;
+    string lost = mv.NeedInstance != null ? $"instance {mv.NeedInstance.Name}"
+        : mv.NeedSpawn != null && needSpawn == null ? $"spawn {mv.NeedSpawn.Monster?.MonsterName} on {mv.NeedSpawn.Region?.Map?.FileName} (outside the group)" : null;
+    ItemInfo needItem = lost == null ? MapItem(mv.NeedItem) : null;
+    if (lost == null && mv.NeedItem != null && needItem == null) lost = $"item {mv.NeedItem.ItemName}";
     if (lost != null) { notes.Add($"movement left out (its requirement is not in the target: {lost}): {name}"); continue; }
-    if (src.SourceMovements.Any(x => x.DestinationRegion == dst && x.NeedItem == needItem && x.NeedSpawn == needSpawn && x.RequiredClass == mv.RequiredClass)) { movesKept++; continue; }
+    MapRegion src = FindRegion(mv.SourceRegion), dst = FindRegion(mv.DestinationRegion);
+    if (src.SourceMovements.Any(x => x.DestinationRegion == dst && x.NeedItem == needItem && x.NeedSpawn == needSpawn && x.NeedInstance == null && x.RequiredClass == mv.RequiredClass)) { movesKept++; continue; }
     var copied = target.GetCollection<MovementInfo>().CreateNewObject();
     Copy(mv, copied);
     copiedMoves.Add((mv, copied));
@@ -542,7 +546,7 @@ foreach (MapInfo f in groupFork)
         var gotLeft = got.ToList();
         int missing = 0;
         foreach (var w in want) if (!gotLeft.Remove(w)) missing++;
-        int kept = gotLeft.Count(g => keptSpawns.Any(k => k.Monster?.Index == g.Item1 && k.Region?.Index == index));
+        int kept = keptSpawns.Count(k => !respawnMap.ContainsValue(k) && k.Region?.Index == index); // kept and not standing in for a fork spawn
         if (missing > 0) Problem($"{missing} spawn(s) of {f.FileName} {checkRegions[index].Description} missing");
         if (gotLeft.Count > kept) Problem($"{gotLeft.Count - kept} spawn(s) too many on {f.FileName} {checkRegions[index].Description}");
     }
@@ -564,7 +568,7 @@ var checkMonsters = check.GetCollection<MonsterInfo>().Binding.ToDictionary(x =>
 foreach (var (f, t) in monsterMap)
 {
     if (t == null || !checkMonsters.TryGetValue(t.Index, out MonsterInfo c)) { Problem($"monster {f.MonsterName} missing"); continue; }
-    if (addedMonsters.Contains(t) && (c.Drops.Count != f.Drops.Count(d => itemMap.GetValueOrDefault(d.Item) != null) || c.MonsterInfoStats.Count != f.MonsterInfoStats.Count))
+    if (addedMonsters.Contains(t) && (c.Drops.Count != f.Drops.Count(d => d.Item != null && itemMap.GetValueOrDefault(d.Item) != null) || c.MonsterInfoStats.Count != f.MonsterInfoStats.Count))
         Problem($"monster {f.MonsterName}: drops or stats differ from the fork's");
 }
 var checkItems = check.GetCollection<ItemInfo>().Binding.ToDictionary(x => x.Index);
