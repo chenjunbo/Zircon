@@ -2974,11 +2974,12 @@ async Task RunGameChecks(TestServer server)
                 var nFull = (await ItemCall(HttpMethod.Get, $"api/db/NPCInfo/{n.GetProperty("index").GetInt32()}")).Body;
                 if (nFull.GetProperty("children").EnumerateArray().Any(c => c.GetProperty("name").GetString() == "Requirements" && c.GetProperty("count").GetInt32() > 0)) continue;
                 if (RefQ((await ItemCall(HttpMethod.Get, $"api/db/MapRegion/{nRegion}")).Body.GetProperty("row"), "Map") is not int nMap) continue;
+                // Emptied before the map move: the NPC may already come into view there (no second packet when the bot steps next to it).
+                bot.Drain<S.ObjectNPC>();
                 await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + nMap });
                 var nLive = (await ItemCall(HttpMethod.Get, $"api/mapview/{nMap}/live")).Body;
                 var nSpot = nLive.TryGetProperty("npcs", out var nList) ? nList.EnumerateArray().FirstOrDefault(x => x.GetProperty("name").GetString() == n.GetProperty("NPCName").GetString()) : default;
                 if (nSpot.ValueKind != JsonValueKind.Object) continue;
-                bot.Drain<S.ObjectNPC>();
                 int qx = nSpot.GetProperty("x").GetInt32(), qy = nSpot.GetProperty("y").GetInt32();
                 foreach (var (dx, dy) in new[] { (0, 2), (2, 0), (0, -2), (-2, 0), (1, 1), (2, 2), (-2, -2) })
                     if ((await ItemCall(HttpMethod.Post, $"api/players/{meIdx}/teleport", new { map = "#" + nMap, x = qx + dx, y = qy + dy })).Status == HttpStatusCode.OK) break;
@@ -4021,12 +4022,15 @@ async Task RunGameChecks(TestServer server)
         string left = moved?.GetProperty("mapFile").GetString() ?? "";
         var notLoaded = (await ReadJson(await Get(http, "api/diagnostics/maps", token))).GetProperty("items").EnumerateArray()
             .Where(i => !i.GetProperty("loaded").GetBoolean()).Select(i => i.GetProperty("fileName").GetString()!).Take(30).ToList();
+        // Up to three such maps: one whose monsters summoned others (kept loaded, blocker "monster") is skipped below.
+        var visited = new List<string>();
         foreach (string file in notLoaded)
         {
             if ((await Post($"api/players/{idx}/teleport", new { map = file })).Status != HttpStatusCode.OK) continue;
             await Task.Delay(1500);
-            if ((await Copy(file))?.GetProperty("monsters").GetInt32() > 0) { left = file; break; }
+            if ((await Copy(file))?.GetProperty("monsters").GetInt32() > 0) { visited.Add(file); if (visited.Count == 3) break; }
         }
+        if (visited.Count > 0) left = visited[0];
         await Post($"api/players/{idx}/teleport", new { town = true });
         int leftIndex = (await MapItem(left)).GetProperty("index").GetInt32();
         string townFile = (await Me()).GetProperty("mapFile").GetString()!;
@@ -4036,6 +4040,9 @@ async Task RunGameChecks(TestServer server)
         Check(townCopy?.GetProperty("unloadBlocker").GetString() == "players" && keepTown.Status == HttpStatusCode.Conflict && keepTown.Body.GetProperty("reason").GetString() == "players",
               $"the map with the bot on it cannot be unloaded (got {(int)keepTown.Status})");
         await Task.Delay(1500); // spawns fill once a second after a map loads
+        foreach (string file in visited)
+            if ((await Copy(file))?.GetProperty("unloadBlocker").ValueKind == JsonValueKind.Null) { left = file; break; }
+        leftIndex = (await MapItem(left)).GetProperty("index").GetInt32();
         var before = await Copy(left);
         string blocker = before?.GetProperty("unloadBlocker").GetString() ?? "(none)";
         var unload = await Post($"api/diagnostics/maps/{leftIndex}/unload", new { });
