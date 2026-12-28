@@ -35,6 +35,7 @@ ZIRCON_MASTER_PASSWORD='至少8位的私有密码' docker compose up -d --build
 
 - `docker compose stop`：容器收到 SIGTERM，服务端会先存档再退出（compose 里给了 60 秒）。
 - 更新代码后 `docker compose up -d --build`：只替换程序，`data/` 不受影响。
+- **在网页后台更新**（「服务端更新」页，更新地址在 `[ServerUpdate] ServerUpdateUrl`）：下载的新版本放在 `data/Updates/next`，点「更新并重启」后服务器存档退出（退出码 75），`restart: unless-stopped` 让 Docker 重新启动容器，启动脚本把新版本装进 `data/app` 再从那里运行。因为在数据卷里，重建容器也保留；插件（`Plugin.*.dll`）会带过去。之后换了比它新的镜像（`--build` 或 `pull`），就用镜像里的程序并删掉 `data/app`。需要 `docker-compose.yml` 里的 `restart: unless-stopped` 和 `ZIRCON_UPDATE_RESTART: "1"`（自带的已经写好；改了要重新创建容器），没有的话网页上不让点。版本号在 `ServerVersion.txt`，镜像构建时写入。新版本起不来时，删掉 `data/app` 再 `docker compose restart`，就回到镜像里的版本。
 - 控制台命令（`save`、`exit` 等）：`docker attach zircon`，用 Ctrl+P Ctrl+Q 退出，不要用 Ctrl+C。
 
 ## 权限

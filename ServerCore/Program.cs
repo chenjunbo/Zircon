@@ -123,6 +123,12 @@ namespace Server
 
             ConfigReader.Save(typeof(Config).Assembly);
             // A downloaded version asked for from the web admin: its program takes over once this one has exited.
+            if (ServerUpdater.ApplyOnExit && ServerUpdater.InContainer)
+            {
+                // The container's entrypoint installs data/Updates/next when Docker starts the container again.
+                SEnvir.Log("[Server update] Exiting; Docker restarts the container and its entrypoint installs the new version.");
+                return ServerUpdater.ContainerUpdateExitCode;
+            }
             if (ServerUpdater.ApplyOnExit && ServerUpdater.StartApply(args))
                 SEnvir.Log("[Server update] Exiting; the new version copies itself in and starts the server again.");
             return 0;

@@ -47,8 +47,10 @@
       notes.textContent = s.latest && s.latest.notes ? s.latest.notes : '';
       btnCheck.disabled = s.busy || s.restarting || !s.url;
       btnDownload.disabled = s.busy || s.restarting || !s.latest;
-      btnApply.disabled = s.busy || s.restarting || !s.downloaded || s.inContainer;
-      if (s.inContainer) message.textContent = t('su.container');
+      const blocked = s.inContainer && !s.containerCanRestart;
+      btnApply.disabled = s.busy || s.restarting || !s.downloaded || blocked;
+      if (blocked) message.textContent = t('su.container');
+      else if (s.inContainer && !s.message && !s.restarting) message.textContent = t('su.containerOk');
 
       serveFacts.textContent = '';
       fact(serveFacts, 'su.serve', s.serve ? t('su.serveOn', { url: location.origin + '/server-update/' }) : t('su.serveOff'));

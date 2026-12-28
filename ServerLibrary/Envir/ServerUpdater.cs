@@ -59,6 +59,15 @@ namespace Server.Envir
         /// <summary>Set when the server is to exit for an update; the program starts the new version once it has exited.</summary>
         public static volatile bool ApplyOnExit;
 
+        /// <summary>The exit code in a container: Docker's restart policy starts it again and the entrypoint installs the update.</summary>
+        public const int ContainerUpdateExitCode = 75;
+
+        public static bool InContainer => Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true";
+
+        /// <summary>In a container, updating needs a restart policy, which the container cannot see: docker-compose.yml sets
+        /// ZIRCON_UPDATE_RESTART=1 next to restart: unless-stopped.</summary>
+        public static bool ContainerCanRestart => Environment.GetEnvironmentVariable("ZIRCON_UPDATE_RESTART") == "1";
+
         public static string BaseFolder => AppContext.BaseDirectory;
         public static string StagingFolder => Path.Combine(BaseFolder, UpdatesFolder, NextFolder);
 

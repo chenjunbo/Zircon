@@ -1758,6 +1758,47 @@ Console.WriteLine("Server update: publish, check, download, apply");
               && File.ReadAllText(Path.Combine(server.Folder, "Updates", "next", "ServerCore.dll")) == "new core",
               $"server update: restarting is refused until a version is downloaded; the download is checked and unpacked ({after.GetProperty("message")})");
     }
+    // Docker: the entrypoint installs a downloaded update into data/app and runs it; a newer image wins (needs a POSIX sh).
+    {
+        string? sh = new[] { "/bin/sh", @"C:\Program Files\Git\bin\sh.exe", @"C:\Program Files\Git\usr\bin\sh.exe" }.FirstOrDefault(File.Exists);
+        string script = Path.GetFullPath(Path.Combine(serverCoreDir, "..", "..", "Zircon", "ServerCore", "docker-entrypoint.sh"));
+        if (!File.Exists(script))
+        {
+            var repo = new DirectoryInfo(AppContext.BaseDirectory);
+            while (repo != null && !File.Exists(Path.Combine(repo.FullName, "Zircon Server.sln"))) repo = repo.Parent;
+            script = repo == null ? "" : Path.Combine(repo.FullName, "ServerCore", "docker-entrypoint.sh");
+        }
+        if (sh == null || !File.Exists(script)) Console.WriteLine("  skip docker entrypoint check (no sh or script)");
+        else
+        {
+            string root = Path.Combine(udir, "docker").Replace('\\', '/');
+            Directory.CreateDirectory(Path.Combine(root, "data")); Directory.CreateDirectory(Path.Combine(root, "Map"));
+            File.WriteAllText(Path.Combine(root, "ServerCore.dll"), "image core"); File.WriteAllText(Path.Combine(root, "ServerVersion.txt"), "2026.12.01.0000");
+            File.WriteAllText(Path.Combine(root, "Plugin.Sample.dll"), "plugin"); File.WriteAllText(Path.Combine(root, "Map", "0.map"), "map");
+            string Run()
+            {
+                var info = new ProcessStartInfo(sh, $"\"{script.Replace('\\', '/')}\"") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+                info.Environment["ZIRCON_ROOT"] = root; info.Environment["ZIRCON_DRY_RUN"] = "1";
+                using var proc = Process.Start(info)!;
+                string text = proc.StandardOutput.ReadToEnd() + proc.StandardError.ReadToEnd();
+                proc.WaitForExit();
+                return proc.ExitCode + " " + text;
+            }
+            string first = Run();
+            Server.Envir.ServerUpdater.Unpack(Path.Combine(pub, Server.Envir.ServerUpdater.PackageName), Path.Combine(root, "data", "Updates", "next"));
+            string install = Run(), again = Run();
+            string app = Path.Combine(root, "data", "app");
+            bool installed = File.ReadAllText(Path.Combine(app, "ServerCore.dll")) == "new core" && File.Exists(Path.Combine(app, "Plugin.Sample.dll"))
+                && File.Exists(Path.Combine(app, "Map", "0.map")) && File.Exists(Path.Combine(app, "Server.ini")) && !Directory.Exists(Path.Combine(root, "data", "Updates", "next"));
+            File.WriteAllText(Path.Combine(root, "ServerVersion.txt"), "2027.01.02.0300");
+            string image = Run();
+            Check(first.StartsWith("0 ") && first.Contains($"RUN {root}/ServerCore.dll") && install.StartsWith("0 ") && install.Contains("Installed server update 2026.12.28.1200")
+                  && install.Contains($"RUN {root}/data/app/ServerCore.dll") && installed && again.Contains($"RUN {root}/data/app/ServerCore.dll")
+                  && image.Contains("is newer than the update") && image.Contains($"RUN {root}/ServerCore.dll") && !Directory.Exists(app),
+                  $"docker: the entrypoint installs the downloaded update into data/app (plugins kept, data and maps linked), runs it after a restart too, and a newer image wins ({install.Trim()} | {image.Trim()})");
+        }
+    }
+
     // Hunting time resets (AutoHuntTime): the period each reset starts.
     {
         var S2 = Server.Envir.AutoHuntTime.Schedule.Daily; var now = new DateTime(2026, 12, 28, 3, 0, 0); // a Monday

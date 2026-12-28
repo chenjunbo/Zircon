@@ -8,6 +8,8 @@ COPY LibraryCore/ LibraryCore/
 COPY ServerLibrary/ ServerLibrary/
 COPY ServerCore/ ServerCore/
 RUN dotnet publish ServerCore/ServerCore.csproj -c Release -o /out --nologo
+# The version the web admin shows and compares updates with (ServerUpdater).
+RUN date -u +%Y.%m.%d.%H%M > /out/ServerVersion.txt
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /zircon
@@ -18,7 +20,7 @@ COPY ServerCore/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # its program files, so they are links into the volume. Maps are a separate (read-only) volume at /zircon/Map.
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
  && mkdir -p data Map \
- && for d in Database Backup Config Errors Translations; do ln -s data/$d $d; done \
+ && for d in Database Backup Config Errors Translations Logs Updates; do ln -s data/$d $d; done \
  && for f in Server.ini Logs.txt "Chat Logs.txt" Errors.txt; do ln -s "data/$f" "$f"; done \
  && chown -R $APP_UID:$APP_UID /zircon
 

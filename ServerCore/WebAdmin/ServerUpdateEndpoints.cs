@@ -22,7 +22,7 @@ namespace Server.WebAdmin
 
         public static string ServeFolder => Path.GetFullPath(PathUtil.Native(string.IsNullOrWhiteSpace(Config.ServerUpdateServeFolder) ? "ServerUpdates" : Config.ServerUpdateServeFolder));
 
-        public static bool InContainer => Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true";
+        public static bool InContainer => ServerUpdater.InContainer;
 
         public static void Map(IEndpointRouteBuilder app)
         {
@@ -57,6 +57,7 @@ namespace Server.WebAdmin
                 s.Current, s.Url, s.Latest, s.NewerAvailable, s.Downloaded, s.Busy, s.Message, s.CheckedAt,
                 restarting = _restarting,
                 inContainer = InContainer,
+                containerCanRestart = ServerUpdater.ContainerCanRestart,
                 serve = Config.ServerUpdateServe,
                 serveFolder = ServeFolder,
                 served = Served(),
@@ -78,8 +79,8 @@ namespace Server.WebAdmin
 
         private static IResult Apply(ApplyRequest body, HttpContext c)
         {
-            if (InContainer)
-                return Results.Conflict(new { error = "container", message = "在 Docker 里运行时请换新的镜像来更新（程序文件在镜像里）。" });
+            if (InContainer && !ServerUpdater.ContainerCanRestart)
+                return Results.Conflict(new { error = "container", message = "在 Docker 里更新要设置 restart: unless-stopped 和环境变量 ZIRCON_UPDATE_RESTART=1（见 docker/docker-compose.yml）。" });
             if (!ServerUpdater.ReadyToApply())
                 return Results.Conflict(new { error = "not_ready", message = "还没有下载好的新版本。" });
             if (_restarting) return Results.Ok(Status());
