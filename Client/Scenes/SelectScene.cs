@@ -152,6 +152,7 @@ namespace Client.Scenes
                     RenderingPipelineManager.DrawTexture(texture, LoginScene.ClassicPictureCrop(from, backdrop.DisplayArea.Size), backdrop.DisplayArea, Color.White);
                 };
                 SelectBox.UseClassicStyle(this, classic);
+                CharacterBox.UseClassicStyle(this, classic);
             }
 
             foreach (DXWindow window in DXWindow.Windows)
@@ -629,6 +630,22 @@ namespace Client.Scenes
                 VisibleChanged += (o, e) => row.Visible = Visible;
                 row.Visible = Visible;
                 HasFooter = false;
+
+                // No window: the characters' plates stand in the cave, edged in 1.45's bronze rather than Zircon's colour.
+                Frameless = true;
+                Movable = false;
+                BackColour = Color.Empty;
+                Border = false;
+                DrawTexture = false;
+                TitleLabel.Visible = false;
+                CloseButton.Visible = false;
+                foreach (SelectButton button in SelectButtons)
+                {
+                    if (button == null) continue;
+                    button.BorderColour = Color.FromArgb(150, 120, 70);
+                    foreach (DXControl part in button.Controls)
+                        if (part is DXLabel label && label.Border) { label.BorderColour = Color.FromArgb(110, 88, 52); label.BackColour = Color.FromArgb(160, 12, 8, 6); }
+                }
             }
 
             private void CreateButton_MouseClick(object sender, MouseEventArgs e)
@@ -1257,6 +1274,7 @@ namespace Client.Scenes
                     BorderColour = Constants.PrimaryColour,
                 };
                 previewPanel.AfterDraw += PreviewPanel_AfterDraw;
+                PreviewPanel = previewPanel;
 
                 label = new DXLabel
                 {
@@ -1300,6 +1318,109 @@ namespace Client.Scenes
 
                 HairNumberBox.Value = 1;
             }
+
+            /// <summary>
+            /// P7: 1.45's way of making a character: no window, the character stands on the temple floor (Interface1c 80 behind
+            /// it) above 1.45's stone (81): the name in its slot, the three class buttons on its circles (91-99), and the
+            /// ok / cancel buttons (85-90) beside it. Gender and the assassin (not in 1.45) are words beside the stone.
+            /// Hair and colours stay as they start.
+            /// </summary>
+            public void UseClassicStyle(DXControl scene, MirLibrary library)
+            {
+                Frameless = true;
+                Movable = false;
+                BackColour = Color.Empty;
+                Border = false;
+                DrawTexture = false;
+                foreach (DXControl control in Controls.ToArray())
+                    control.Visible = false;
+                Location = Point.Empty;
+                Size = scene.Size;
+
+                var layer = new DXControl { Parent = this, Size = scene.Size, PassThrough = true };
+                Point stone = new Point((Size.Width - 164) / 2, Size.Height - 88 - 70);
+                var rock = new DXImageControl { Parent = layer, LibraryFile = LibraryFile.Classic145Interface1c, Index = 81, Location = stone, IsControl = false };
+
+                // The character, on the floor above the stone.
+                PreviewPanel.Parent = layer;
+                PreviewPanel.BackColour = Color.Empty;
+                PreviewPanel.Border = false;
+                PreviewPanel.DrawTexture = false;
+                PreviewPanel.Location = new Point(Size.Width / 2 - 70, stone.Y - 240);
+                PreviewPanel.Visible = true;
+
+                CharacterNameTextBox.Parent = layer;
+                CharacterNameTextBox.Location = new Point(stone.X + 43, stone.Y + 18);
+                CharacterNameTextBox.Size = new Size(71, 18);
+                CharacterNameTextBox.BackColour = Color.Empty;
+                CharacterNameTextBox.Visible = true;
+                CharacterNameHelpLabel.Parent = layer;
+                CharacterNameHelpLabel.Location = new Point(stone.X - 40, stone.Y - 22);
+
+                void ClassButton(int index, int x, MirClass mirClass)
+                {
+                    var button = new DXButton
+                    {
+                        Parent = layer,
+                        LibraryFile = LibraryFile.Classic145Interface1c,
+                        Index = index,
+                        HoverIndex = index + 1,
+                        PressedIndex = index + 2,
+                        Location = new Point(stone.X + x, stone.Y + 38),
+                        Hint = GameText.EnumText(mirClass),
+                    };
+                    button.MouseClick += (o, e) => SelectedClass = mirClass;
+                    button.BeforeDraw += (o, e) => button.Index = SelectedClass == mirClass ? index + 2 : index;
+                }
+                ClassButton(97, 17, MirClass.Taoist);
+                ClassButton(91, 61, MirClass.Warrior);
+                ClassButton(94, 104, MirClass.Wizard);
+
+                var ok = new DXButton
+                {
+                    Parent = layer, LibraryFile = LibraryFile.Classic145Interface1c, Index = 85, HoverIndex = 86, PressedIndex = 87,
+                    Location = new Point(stone.X + 170, stone.Y + 16), Hint = CreateButton.Label.Text,
+                };
+                ok.MouseClick += (o, e) => { if (CanCreate) Create(); };
+                ok.BeforeDraw += (o, e) => ok.Enabled = CanCreate;
+                var cancel = new DXButton
+                {
+                    Parent = layer, LibraryFile = LibraryFile.Classic145Interface1c, Index = 88, HoverIndex = 89, PressedIndex = 90,
+                    Location = new Point(stone.X + 170, stone.Y + 50), Hint = CEnvir.Language.CommonControlClose,
+                };
+                cancel.MouseClick += (o, e) => Close();
+
+                DXLabel Word(string text, Point at, Func<bool> chosen, Action click, Func<bool> shown = null)
+                {
+                    var word = new DXLabel
+                    {
+                        Parent = layer,
+                        Text = text,
+                        Location = at,
+                        Font = new Font(Config.FontName, CEnvir.FontSize(11F), FontStyle.Bold),
+                        Outline = true,
+                        OutlineColour = Color.Black,
+                        Sound = SoundIndex.ButtonA,
+                    };
+                    bool over = false;
+                    word.MouseEnter += (o, e) => over = true;
+                    word.MouseLeave += (o, e) => over = false;
+                    word.MouseClick += (o, e) => click();
+                    word.BeforeDraw += (o, e) =>
+                    {
+                        if (shown != null) word.Visible = shown();
+                        word.ForeColour = chosen() ? Color.Gold : over ? Color.White : Color.FromArgb(170, 150, 110);
+                    };
+                    return word;
+                }
+                Word(GameText.EnumText(MirGender.Male), new Point(stone.X - 44, stone.Y + 22), () => SelectedGender == MirGender.Male, () => SelectedGender = MirGender.Male);
+                Word(GameText.EnumText(MirGender.Female), new Point(stone.X - 44, stone.Y + 50), () => SelectedGender == MirGender.Female, () => SelectedGender = MirGender.Female);
+                Word(GameText.EnumText(MirClass.Assassin), new Point(stone.X + 60, stone.Y + 90), () => SelectedClass == MirClass.Assassin,
+                    () => SelectedClass = MirClass.Assassin);
+                layer.Visible = true;
+            }
+            /// <summary>The character as it will look (the window's preview).</summary>
+            public DXControl PreviewPanel;
 
             #region Method
 

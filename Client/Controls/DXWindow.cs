@@ -473,8 +473,12 @@ namespace Client.Controls
             DrawBorder();
             OnAfterDraw();
         }
+        /// <summary>No window frame or background is drawn: the window's controls stand on the scene (a 1.45 screen).</summary>
+        public bool Frameless { get; set; }
+
         protected void DrawWindow()
         {
+            if (Frameless) return;
             if (!WindowValid) ApplyClassicCloseButton();
             if (InterfaceLibrary == null && !UseClassicFrame) return;
 
