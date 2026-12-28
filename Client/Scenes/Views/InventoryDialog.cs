@@ -22,6 +22,7 @@ namespace Client.Scenes.Views
         public DXButton CloseButton, SortButton, TrashButton, SellButton;
 
         public List<DXItemCell> SelectedItems = new();
+        private DXControl WeightBar;
 
         public List<ItemType> SellableItemTypes = new();
 
@@ -169,6 +170,93 @@ namespace Client.Scenes.Views
 
         #endregion
 
+        #region 1.45 style (P7)
+
+        // GameInter 1220 is 1.45's bag: a 282x466 picture at (114,23) of its texture. Six by eight slots of 38 from (17,58),
+        // a black box top left (the weight here), a button top right (sort), the gold box at the bottom (a line splits it in
+        // two: gold above, the second currency below), a small square beside it (trash, or sell at a shop) and the close button.
+        public static readonly Rectangle ClassicPage = new Rectangle(114, 23, 282, 466);
+        public static readonly Point ClassicGridAt = new Point(18, 59);
+
+        private bool _classic;
+        private int _zirconIndex;
+        private readonly Dictionary<DXControl, (Point Location, Size Size, bool Visible)> _zirconPlaces = new();
+        private DXControl ClassicLayer, ClassicTrash;
+
+        public bool IsClassic => _classic;
+
+        public void ApplyTheme()
+        {
+            bool classic = Views.ClassicPage.Available(1220);
+            if (classic == _classic) return;
+            _classic = classic;
+            if (classic) EnterClassic(); else LeaveClassic();
+        }
+
+        private void Remember(DXControl control)
+        {
+            if (control != null && !_zirconPlaces.ContainsKey(control)) _zirconPlaces[control] = (control.Location, control.Size, control.Visible);
+        }
+
+        private void EnterClassic()
+        {
+            if (ClassicLayer == null)
+            {
+                BeforeDraw += (o, e) => { if (_classic) Views.ClassicPage.Draw(this, 1220, ClassicPage, Point.Empty); };
+                ClassicLayer = new DXControl { Parent = this, Size = ClassicPage.Size, PassThrough = true, Visible = false };
+                Views.ClassicPage.Spot(ClassicLayer, new Rectangle(225, 11, 44, 26), CEnvir.Language.InventoryDialogSortButtonHint, () => SortButton.InvokeMouseClick());
+                ClassicTrash = Views.ClassicPage.Spot(ClassicLayer, new Rectangle(200, 398, 34, 34), CEnvir.Language.InventoryDialogTrashButtonHint,
+                    () => (SellButton.Visible ? SellButton : TrashButton).InvokeMouseClick());
+                Views.ClassicPage.Spot(ClassicLayer, new Rectangle(242, 421, 30, 30), CEnvir.Language.CommonControlClose, () => Visible = false);
+                ClassicLayer.BeforeDraw += (o, e) => ClassicTrash.Hint = SellButton.Visible ? CEnvir.Language.ViewsUiInventorySellAll : CEnvir.Language.InventoryDialogTrashButtonHint;
+            }
+            _zirconPlaces.Clear();
+            _zirconIndex = Index;
+            DrawImage = false;
+            FixedSize = true;
+            Size = ClassicPage.Size;
+
+            foreach (DXControl control in new DXControl[] { CloseButton, TitleLabel, SortButton, TrashButton, SellButton, PrimaryCurrencyTitle, SecondaryCurrencyTitle })
+            {
+                Remember(control);
+                control.Visible = false;
+            }
+            // The sell button is shown at shops: kept hidden here (the square does its work), its own place restored later.
+            SellButton.VisibleChanged += KeepSellHidden;
+
+            Remember(Grid); Grid.SetPitch(38); Grid.Location = ClassicGridAt;
+            Remember(WeightBar); WeightBar.Location = new Point(12, 10); WeightBar.Size = new Size(76, 28);
+            Remember(WeightLabel); WeightLabel.Location = new Point(WeightBar.Location.X + (WeightBar.Size.Width - WeightLabel.Size.Width) / 2, WeightBar.Location.Y + (WeightBar.Size.Height - WeightLabel.Size.Height) / 2);
+            Remember(PrimaryCurrencyLabel); PrimaryCurrencyLabel.Location = new Point(64, 397); PrimaryCurrencyLabel.Size = new Size(112, 19);
+            Remember(SecondaryCurrencyLabel); SecondaryCurrencyLabel.Location = new Point(64, 418); SecondaryCurrencyLabel.Size = new Size(112, 19);
+            Remember(WalletLabel); WalletLabel.Location = new Point(16, 388); WalletLabel.Size = new Size(44, 34);
+            ClassicLayer.Visible = true;
+        }
+
+        private void KeepSellHidden(object sender, EventArgs e)
+        {
+            if (_classic && SellButton.Visible) SellButton.Visible = false;
+        }
+
+        private void LeaveClassic()
+        {
+            SellButton.VisibleChanged -= KeepSellHidden;
+            DrawImage = true;
+            FixedSize = false;
+            Index = _zirconIndex;
+            Grid.SetPitch(null);
+            foreach (var pair in _zirconPlaces)
+            {
+                pair.Key.Location = pair.Value.Location;
+                pair.Key.Size = pair.Value.Size;
+                pair.Key.Visible = pair.Value.Visible;
+            }
+            _zirconPlaces.Clear();
+            if (ClassicLayer != null) ClassicLayer.Visible = false;
+        }
+
+        #endregion
+
         public InventoryDialog()
         {
             LibraryFile = LibraryFile.Interface;
@@ -213,7 +301,7 @@ namespace Client.Scenes.Views
 
             CEnvir.LibraryList.TryGetValue(LibraryFile.GameInter, out MirLibrary library);
 
-            DXControl WeightBar = new DXControl
+            WeightBar = new DXControl
             {
                 Parent = this,
                 Location = new Point(53, 355),
@@ -221,7 +309,7 @@ namespace Client.Scenes.Views
             };
             WeightBar.BeforeDraw += (o, e) =>
             {
-                if (library == null) return;
+                if (library == null || _classic) return;
 
                 if (MapObject.User.Stats[Stat.BagWeight] == 0) return;
 

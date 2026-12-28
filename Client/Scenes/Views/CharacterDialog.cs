@@ -2797,6 +2797,8 @@ namespace Client.Scenes.Views
         private DXLabel[] ClassicColumn, ClassicBoxes;
         private DXControl[,] ClassicElementIcons;
         private DXLabel ClassicStatusText;
+        /// <summary>The STATUS page's buttons to the Zircon pages, shown when the page is (hermit and discipline can be off).</summary>
+        private List<(DXButton Button, DXTab Tab)> ClassicPageButtons;
 
         public bool IsClassic => _classic;
 
@@ -2871,6 +2873,13 @@ namespace Client.Scenes.Views
             }
             ClassicLayer.Visible = true;
             ClassicStatusLayer.Visible = _classicStatusOpen;
+            int shown = 0;
+            foreach (var (button, tab) in ClassicPageButtons)
+            {
+                bool available = _zirconPlaces.TryGetValue(tab.TabButton, out var was) && was.Visible;
+                button.Visible = available;
+                if (available) button.Location = new Point(16 + shown++ * 66, 428);
+            }
         }
 
         private void LeaveClassic()
@@ -2969,16 +2978,28 @@ namespace Client.Scenes.Views
             var closeAll = new DXControl { Parent = ClassicStatusLayer, Location = new Point(204, 426), Size = new Size(30, 30), Hint = CEnvir.Language.CommonControlClose };
             closeAll.MouseClick += (o, e) => Visible = false;
             ClassicStatusText = ClassicLabel(ClassicStatusLayer, new Rectangle(16, 112, 210, 300), TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak);
-            var zircon = new DXButton
+            // Hermit, discipline and crafting: the Zircon window's pages (1.45 has none), opened at that page until it is closed.
+            ClassicPageButtons = new List<(DXButton, DXTab)>();
+            foreach (DXTab tab in new[] { HermitTab, DisciplineTab, CraftingTab })
             {
-                Parent = ClassicStatusLayer,
-                ButtonType = ButtonType.SmallButton,
-                Location = new Point(16, 428),
-                Size = new Size(150, SmallButtonHeight),
-                Label = { Text = Assist.Text("修行、学艺、制作…", "Hermit, discipline, crafting...") },
-                Hint = Assist.Text("换成 Zircon 的人物窗口（关掉窗口后回到 1.45）", "The Zircon character window (1.45 again once closed)"),
-            };
-            zircon.MouseClick += (o, e) => { _zirconForNow = true; ApplyTheme(); };
+                var open = new DXButton
+                {
+                    Parent = ClassicStatusLayer,
+                    ButtonType = ButtonType.SmallButton,
+                    Location = new Point(16 + ClassicPageButtons.Count * 66, 428),
+                    Size = new Size(62, SmallButtonHeight),
+                    Label = { Text = tab.TabButton.Label.Text },
+                    Hint = Assist.Text("打开 Zircon 人物窗口的这一页（关掉窗口后回到 1.45）", "This page of the Zircon character window (1.45 again once closed)"),
+                };
+                open.MouseClick += (o, e) =>
+                {
+                    _zirconForNow = true;
+                    ApplyTheme();
+                    TabControl.SelectedTab = tab;
+                    tab.TabButton.InvokeMouseClick();
+                };
+                ClassicPageButtons.Add((open, tab));
+            }
 
             ClassicLayer.BeforeDraw += (o, e) => UpdateClassicText();
         }

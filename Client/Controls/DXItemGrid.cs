@@ -326,8 +326,23 @@ namespace Client.Controls
 
                     cell.Visible = true;
 
-                    cell.Location = new Point((int)((x * (DXItemCell.CellWidth - 1 + (GridPadding * 2))) + GridPadding), (int)(((y - ScrollValue) * (DXItemCell.CellHeight - 1 + (GridPadding * 2))) + GridPadding));
+                    cell.Location = _pitch is float pitch
+                        ? new Point((int)(x * pitch + GridPadding), (int)((y - ScrollValue) * pitch + GridPadding))
+                        : new Point((int)((x * (DXItemCell.CellWidth - 1 + (GridPadding * 2))) + GridPadding), (int)(((y - ScrollValue) * (DXItemCell.CellHeight - 1 + (GridPadding * 2))) + GridPadding));
                 }
+        }
+
+        private float? _pitch;
+        /// <summary>
+        /// Cells this far apart (null: from the padding, as always), keeping the cells themselves: a 1.45 window's slots.
+        /// Changing <see cref="GridPadding"/> instead would make new cells and lose what other code hooked onto them.
+        /// </summary>
+        public void SetPitch(float? pitch)
+        {
+            _pitch = pitch;
+            float step = pitch ?? (DXItemCell.CellWidth - 1 + GridPadding * 2);
+            Size = new Size((int)(GridSize.Width * step + 1), (int)(Math.Min(GridSize.Height, VisibleHeight) * step + 1));
+            UpdateGridDisplay();
         }
 
         protected override void OnBeforeChildrenDraw()

@@ -432,6 +432,19 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                             $"1.45 login/select picture: fills the area cut to its shape ({wide}, {tall})");
                     }
                     {
+                        // A 1.45 window's slots: cells moved to its pitch (38) and back, the same cells (hooks on them stay).
+                        var grid = new Client.Controls.DXItemGrid { GridSize = new Size(6, 8), GridPadding = 1 };
+                        var first = grid.Grid[7];
+                        Point zirconAt = first.Location;
+                        grid.SetPitch(38);
+                        Point classic = first.Location;
+                        Size classicSize = grid.Size;
+                        grid.SetPitch(null);
+                        Check(ReferenceEquals(grid.Grid[7], first) && classic == new Point(39, 39) && classicSize == new Size(229, 305) && first.Location == zirconAt,
+                            $"1.45 bag: slots 38 apart on the same cells, back after ({zirconAt} -> {classic}, {classicSize})");
+                        grid.Dispose();
+                    }
+                    {
                         // A small minimap picture is drawn bigger (same shape) until it fills the window; a big one is left alone.
                         Size small = Client.Scenes.Views.MiniMapDialog.CoverSize(new Size(100, 50), new Size(200, 200));
                         Size big = Client.Scenes.Views.MiniMapDialog.CoverSize(new Size(500, 400), new Size(200, 200));
