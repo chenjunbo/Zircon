@@ -23,19 +23,32 @@ namespace Library
 
         public static string VersionPath(string systemDbPath) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(systemDbPath))!, "ClientData.version");
 
-        /// <summary>The data version written by the last update, or null.</summary>
+        /// <summary>
+        /// The data version written by the last update, or null. Also null when System.db itself holds another version
+        /// (it was replaced, for example copied from another client) or cannot be read: the client then asks again.
+        /// </summary>
         public static string LocalVersion(string systemDbPath)
         {
             string path = VersionPath(systemDbPath);
-            return File.Exists(systemDbPath) && File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+            if (!File.Exists(systemDbPath) || !File.Exists(path)) return null;
+            try
+            {
+                string version = File.ReadAllText(path).Trim();
+                return SystemDbFile.Parse(SystemDbFile.ReadPlain(systemDbPath)).DataVersion() == version ? version : null;
+            }
+            catch (Exception ex) when (IsUnreadable(ex)) { return null; }
         }
+
+        /// <summary>What reading a damaged file, or one encrypted with another key, throws.</summary>
+        private static bool IsUnreadable(Exception ex) => ex is IOException || ex is InvalidDataException || ex is FormatException || ex is ArgumentException
+            || ex is ApplicationException || ex is UnauthorizedAccessException || ex is System.Security.Cryptography.CryptographicException;
 
         /// <summary>The request to send: hashes of the local file (empty when missing or unreadable, which asks for the whole file).</summary>
         public static C.ZClientDataRequest Request(string systemDbPath)
         {
             string fingerprint = "";
             try { if (File.Exists(systemDbPath)) fingerprint = SystemDbFile.Parse(SystemDbFile.ReadPlain(systemDbPath)).Fingerprint(); }
-            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is ApplicationException || ex is System.Security.Cryptography.CryptographicException) { }
+            catch (Exception ex) when (IsUnreadable(ex)) { }
             return new C.ZClientDataRequest { Fingerprint = fingerprint };
         }
 

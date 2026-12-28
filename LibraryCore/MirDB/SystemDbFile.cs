@@ -74,6 +74,44 @@ namespace MirDB
             return ms.ToArray();
         }
 
+        /// <summary>The data version stored in the file (its SystemDatabaseInfo row), or null when it has none.</summary>
+        public string DataVersion()
+        {
+            int table = Tables.IndexOf(nameof(Library.SystemModels.SystemDatabaseInfo));
+            if (table < 0) return null;
+
+            var fields = new List<(string Name, string Type)>();
+            using (var header = new BinaryReader(new MemoryStream(Header), Encoding.UTF8))
+            {
+                header.ReadInt32();
+                for (int i = 0; i <= table; i++)
+                {
+                    header.ReadString();
+                    int count = header.ReadInt32();
+                    fields.Clear();
+                    for (int f = 0; f < count; f++) fields.Add((header.ReadString(), header.ReadString()));
+                }
+            }
+
+            using var rows = new BinaryReader(new MemoryStream(Blocks[table]), Encoding.UTF8);
+            rows.ReadInt32(); // last index
+            for (int n = rows.ReadInt32(); n > 0; n--)
+            {
+                using var row = new BinaryReader(new MemoryStream(rows.ReadBytes(rows.ReadInt32())), Encoding.UTF8);
+                string name = null, version = null;
+                foreach (var (field, type) in fields)
+                {
+                    if (type == typeof(int).FullName) { row.ReadInt32(); continue; }
+                    if (type != typeof(string).FullName) throw new InvalidDataException($"SystemDatabaseInfo has an unexpected field type {type}.");
+                    string value = row.ReadString();
+                    if (field == nameof(Library.SystemModels.SystemDatabaseInfo.Name)) name = value;
+                    else if (field == nameof(Library.SystemModels.SystemDatabaseInfo.Version)) version = value;
+                }
+                if (name == Session.SystemDatabaseInfoName) return version;
+            }
+            return null;
+        }
+
         public static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
         public string HeaderHash => Hash(Header);
         public Dictionary<string, string> TableHashes() => Tables.Select((t, i) => (t, i)).ToDictionary(x => x.t, x => Hash(Blocks[x.i]));

@@ -121,6 +121,39 @@ try
     Check(pkgFile.DeltaFrom(SystemDbFile.ParseFingerprint(srcFile.Fingerprint()), out _) == null || srcFile.HeaderHash == pkgFile.HeaderHash,
         "a client with another table layout gets no delta (whole file instead)");
 
+    // Decision 29: a System.db replaced under an unchanged ClientData.version is noticed, so the client downloads again.
+    {
+        Check((srcFile.DataVersion() ?? src.SystemDatabaseVersion) == src.SystemDatabaseVersion && pkgFile.DataVersion() == manifest.DataVersion && !string.IsNullOrEmpty(manifest.DataVersion),
+            $"the data version is read from the file itself ({pkgFile.DataVersion()})");
+        string swapDir = Path.Combine(work, "swap"); Directory.CreateDirectory(swapDir);
+        string swapDb = Path.Combine(swapDir, "System.db");
+        File.Copy(pkg, swapDb);
+        Check(ClientDataReceiver.LocalVersion(swapDb) == null, "no ClientData.version: the client asks for data");
+        File.WriteAllText(ClientDataReceiver.VersionPath(swapDb), manifest.DataVersion);
+        Check(ClientDataReceiver.LocalVersion(swapDb) == manifest.DataVersion, "matching file and ClientData.version: nothing to download");
+        string otherDir = Path.Combine(work, "other"); Directory.CreateDirectory(otherDir);
+        File.Copy(pkg, Path.Combine(otherDir, "System.db"));
+        var other = new Session(SessionMode.System, otherDir + Path.DirectorySeparatorChar, Path.Combine(otherDir, "bk") + Path.DirectorySeparatorChar) { BackUp = false };
+        other.Initialize(typeof(ItemInfo).Assembly);
+        other.BumpSystemVersion();
+        other.RewriteAll();
+        File.Copy(Path.Combine(otherDir, "System.db"), swapDb, true);
+        Check(other.SystemDatabaseVersion != manifest.DataVersion && ClientDataReceiver.LocalVersion(swapDb) == null, $"System.db replaced by version {other.SystemDatabaseVersion}: the client asks again");
+        File.WriteAllBytes(swapDb, Enumerable.Range(0, 5000).Select(i => (byte)(i * 37)).ToArray());
+        Check(ClientDataReceiver.LocalVersion(swapDb) == null && ClientDataReceiver.Request(swapDb).Fingerprint == "", "an unreadable System.db: the client asks for the whole file");
+        File.WriteAllBytes(swapDb, Array.Empty<byte>());
+        bool replaced = ClientDataReceiver.LocalVersion(swapDb) == null && ClientDataReceiver.Request(swapDb).Fingerprint == "";
+        try { SystemDbFile.WritePlain(swapDb, pkgPlain); } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { replaced = false; }
+        Check(replaced && ClientDataReceiver.LocalVersion(swapDb) == manifest.DataVersion, "an empty System.db is not left open: the downloaded file takes its place");
+        Encryption.SetKey(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
+        SystemDbFile.WritePlain(swapDb, pkgPlain);
+        bool rightKey = ClientDataReceiver.LocalVersion(swapDb) == manifest.DataVersion;
+        Encryption.SetKey(Enumerable.Range(2, 32).Select(i => (byte)i).ToArray());
+        bool wrongKey = ClientDataReceiver.LocalVersion(swapDb) == null && ClientDataReceiver.Request(swapDb).Fingerprint == "";
+        Encryption.SetKey(null);
+        Check(rightKey && wrongKey, "an encrypted System.db: read with its key; with another key the client asks for the whole file");
+    }
+
     // Decision 12 ③: new rows of newer data are added to the data the client uses, in game; nothing else changes.
     {
         var inUse = Open(pkg, SessionMode.Users);

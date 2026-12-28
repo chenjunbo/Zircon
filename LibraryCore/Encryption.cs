@@ -89,13 +89,17 @@ namespace Library
 
         public static BinaryReader GetReader(Stream stream, byte[] key)
         {
+            // On an error the caller never gets a reader to dispose; do not leave the file locked.
+            try { return OpenReader(stream, key); }
+            catch { stream.Dispose(); throw; }
+        }
+
+        private static BinaryReader OpenReader(Stream stream, byte[] key)
+        {
             var isEncrypted = IsEncrypted(stream);
 
             if (isEncrypted && !HasKey(key))
-            {
-                stream.Dispose(); // the caller never gets a reader to dispose; do not leave the file locked
                 throw new ApplicationException("Database is encrypted but not specified Crypto Key");
-            }
 
             stream.Seek(0, SeekOrigin.Begin);
 

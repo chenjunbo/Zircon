@@ -20,10 +20,10 @@
 | T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6741） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
-| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 920，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
+| T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 939，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器；可以加 `-- --part A`、`B`、`C` 只跑其中一次，三个同时跑约 5 分钟）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
 | T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 67）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
-| T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 29）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
+| T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 37）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
 | T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 117）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
 | T-FORK | `dotnet run --project Tests/ForkContentChecks` | 输出 `Passed N fork content checks`（当前 49）。分支怪物 AI 和技能的编号、两个分支玩家技能的属性、P2-17 的开关默认值、二手货耐久、封号移出排行榜；有分支库（`D:\code\ZirconTestData\fork-db-2022` 或 `ZIRCON_TEST_DATA`）时再跑转换工具，核对行数、货币、外形改号、原库不动；有分支作者的 2025 库（`fork-server\datas\Database`）时也转换它，核对没有文件的地图音乐变成无音乐、它的每张地图在服务器包里都有 |
@@ -748,7 +748,7 @@
 26. **【已决定 2026-12-25：都先关，需要时在网页「服务器设置」里手动开】P2-17/P2-18 里改变玩法的分支功能默认关闭**（2026-12-25，按 2026-12-22「开关默认关」做的）：大 BOSS 暴击率默认 1%（原版，分支是 5%）、怪物用自己的暴击属性默认关（分支是开，转换来的分支库建议打开）、施法速度按等级加和宠物血量按转生加默认关、火系技能施法更快默认关、玩家输错密码封号时间递增默认关、NPC 卖二手货默认关、挂机时长卡默认关（和决定 18「挂机不限时」相反）。封号的账号移出排行榜不改变玩法，默认开。要和分支一样的话，在网页「服务器设置」里改即可。
 27. **【已决定并完成 2026-12-25：按建议，官方优先、官方没有的用分支的（备用图库）】分支物品图标、小地图、怪物法术特效的图**（2026-12-25，P2-14 剩余）：分支在 7 个和官方同名的图库里多出一些图（物品 `Equip` 112 张、地上物品 `Ground` 48、小地图 `MiniMap` 39、界面 `GameInter` 17、`CBIcons` 11、怪物法术特效 `MonMagicEx26` 1182，另有少量同一位置的图两边不同）。分支的物品、地图如果用到这些编号，在我们的客户端里会显示空白或官方的图。**建议**：客户端读图时，官方图库里没有的编号再去 `Data\Fork\` 里同名的分支图库找（官方有的仍用官方的，不影响官方内容），补充包里带上这 7 个分支图库（约 1GB）。另一个做法是用图库编辑器把分支多出的图合并进官方图库，但每次官方更新素材都要重新合并。
 28. **【已决定并完成 2026-12-25：先借用月河红爬虾；同日按你的要求改为自己画（`Tools/PangolinArt`，见 `docs/FORK_ASSETS_zh.md` 第 7 节）】月河穿山甲的外形**（2026-12-25，P2-14）：分支的「月河穿山甲」（`Yuehe06`，2022 库 #397、2025 库 #460，都刷在月河村，有掉落）用 `Mon-31` 第 6 个形状，但分支和官方的 `Mon-31` 都只有 0–5 号形状，分支里它就是隐形的。分支没用过的 6 个图库（`Mon-62`、`Mon-64`～`68`，约 60 个怪物）里没有穿山甲，网上也没找到。**建议**：先借用同一图库里外形相近的「月河红爬虾」（`Mon-31` 第 5 个形状），以后找到图再换；也可以保持隐形（和分支一样）。
-29. **【待你决定】客户端数据库版本对不上时自动重新下载**（2026-12-29，你问「检查更新会更新数据库吗」时我提的）：现在客户端连上服务器时，比较 `Data\ClientData.version` 和服务器版本，不同就下载。但如果 `System.db` 被换掉（例如从别的客户端复制过来），版本文件却没变，就会显示「数据库已过期」而不去下载（你遇到过一次：三个测试客户端的版本文件是硬链接，互相影响）。可选：①维持现状；②再比较一下客户端实际读到的数据库版本，和服务器的不一样也重新下载。**建议②**，改动小，只多下载一次。
+29. **【已做 2026-12-29：按建议②】客户端数据库版本对不上时自动重新下载**（客户端连上服务器时，除了 `ClientData.version`，还读出 `System.db` 文件里自己存的版本；两个不一致、或文件读不出来，就重新下载）。原记录：（2026-12-29，你问「检查更新会更新数据库吗」时我提的）：现在客户端连上服务器时，比较 `Data\ClientData.version` 和服务器版本，不同就下载。但如果 `System.db` 被换掉（例如从别的客户端复制过来），版本文件却没变，就会显示「数据库已过期」而不去下载（你遇到过一次：三个测试客户端的版本文件是硬链接，互相影响）。可选：①维持现状；②再比较一下客户端实际读到的数据库版本，和服务器的不一样也重新下载。**建议②**，改动小，只多下载一次。
 
 ---
 
@@ -756,6 +756,7 @@
 
 | 日期 | 任务 | 做了什么 | 测试结果 |
 |---|---|---|---|
+| 2026-12-29 | 决定 29：`System.db` 被换掉时自动重新下载 | `SystemDbFile.DataVersion` 直接从文件里读数据版本；`ClientDataReceiver.LocalVersion` 发现它和 `ClientData.version` 不一致、或文件损坏/密钥不对时返回空，客户端就重新要数据（只下载不同的表）。Windows、Mac、Linux 共用同一段代码。独立审查后又修：①下载到一半断线，重连后不再一直停在「正在更新游戏数据」；②`System.db` 是空文件时不再占着文件导致换不掉；③正在写新文件时又收到更新通知，不再去读它。已知限制：两台服务器的数据版本号碰巧一样时（版本只有日期加序号）仍认不出。网页测试加 `--part A/B/C`，三段可以同时跑 | T-CDATA 37（+8）；T-WEB 939（414 + 6 + 519）；T-PLAT 123；T-WIN 117；T-PATCH 67；T-ENC 30；T-MIRDB 12；解决方案 0 错误。真实客户端换库待实测 |
 | 2026-12-22 | P0-1、P0-2 | 新建 `headless-web-admin` 分支；盘点上游和分支的差异，写出本路线图 | T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常 |
 | 2026-12-22 | P1-1 | 新增 `MainThreadDispatcher` 并接入 `SEnvir.EnvirLoop`（改动 3 行）；新增 `Tests/DispatcherChecks` | T-DISP：通过 14 项；T-BUILD：0 错误 / 55 警告；T-ITEM：通过 6735 项；T-LOOT：正常；**T-SRV 未执行**：缺测试数据（P0-3） |
 | 2026-12-22 | P0-3 | 在网上查找数据来源（上游不公开数据）；新增 `Tools/SeedTestDatabase` 生成最小测试库 | 空库启动会因为找不到 Gold 货币而崩溃（已确认）；生成测试库后 T-SRV 通过，日志出现 `Network Started. Listen: 127.0.0.1:7000` |

@@ -76,6 +76,7 @@ namespace Client.Envir
         public static readonly string SystemDbPath = Library.PathUtil.Native(@".\Data\System.db");
         public static ClientDataReceiver ClientData;
         public static bool ClientDataUpdating => ClientData != null;
+        private static volatile bool _clientDataApplying; // all of it arrived; being written to System.db
         private static bool _clientDataReloadAfter;
         private static volatile bool _clientDataReloadPending;
         private static volatile string _clientDataMessage;
@@ -95,6 +96,15 @@ namespace Client.Envir
             Task.Run(() => connection.Enqueue(ClientDataReceiver.Request(SystemDbPath)));
         }
 
+        /// <summary>
+        /// The connection closed: forget a half-received update, so the next connection can ask again (it stayed on
+        /// "updating game data" until the client was restarted). One that arrived completely finishes by itself.
+        /// </summary>
+        public static void CancelClientDataUpdate()
+        {
+            if (!_clientDataApplying) ClientData = null;
+        }
+
         public static void ClientDataPart(Library.Network.ServerPackets.ZClientDataPart p)
         {
             ClientDataReceiver receiver = ClientData;
@@ -103,6 +113,7 @@ namespace Client.Envir
             try { done = receiver.Add(p); }
             catch (Exception ex) { FinishClientData(false, ex.Message); return; }
             if (!done) return;
+            _clientDataApplying = true;
             Task.Run(() =>
             {
                 try { receiver.ApplyTo(SystemDbPath); FinishClientData(true, null); }
@@ -114,6 +125,7 @@ namespace Client.Envir
         {
             string version = ClientData?.DataVersion;
             ClientData = null;
+            _clientDataApplying = false;
             bool read = false; // the new file was read for the main thread (not the shared field: the main thread may take it at once)
             if (!ok) _clientDataMessage = string.Format(Language.ClientDataUpdateFailed, error);
             else if (_clientDataMergeInGame || !_clientDataReloadAfter)

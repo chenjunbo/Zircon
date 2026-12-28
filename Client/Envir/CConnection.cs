@@ -52,6 +52,7 @@ namespace Client.Envir
             if (CEnvir.Connection == this)
             {
                 CEnvir.Connection = null;
+                CEnvir.CancelClientDataUpdate();
 
                 LoginScene scene = DXControl.ActiveScene as LoginScene;
                 if (scene != null)
@@ -161,12 +162,13 @@ namespace Client.Envir
         {
             Encryption.SetKey(p.DatabaseKey);
             CEnvir.ServerSystemDatabaseVersion = p.SystemDatabaseVersion;
-            ClientLog.Write($"Version accepted (handshake 3/3); server game data version {p.SystemDatabaseVersion}, ours {ClientDataReceiver.LocalVersion(CEnvir.SystemDbPath)}");
+            string localVersion = ClientDataReceiver.LocalVersion(CEnvir.SystemDbPath);
+            ClientLog.Write($"Version accepted (handshake 3/3); server game data version {p.SystemDatabaseVersion}, ours {localVersion ?? "(none, or System.db was replaced)"}");
 
             LoginScene scene = DXControl.ActiveScene as LoginScene;
 
             // P1-23: fetch the server's game data first when ours is from another version (then load it).
-            if (scene != null && !string.IsNullOrWhiteSpace(p.SystemDatabaseVersion) && ClientDataReceiver.LocalVersion(CEnvir.SystemDbPath) != p.SystemDatabaseVersion)
+            if (scene != null && !string.IsNullOrWhiteSpace(p.SystemDatabaseVersion) && localVersion != p.SystemDatabaseVersion)
                 CEnvir.BeginClientDataUpdate(reloadAfter: true);
             else
                 scene?.LoadDatabase();
@@ -206,6 +208,7 @@ namespace Client.Envir
         {
             // New game data was saved on the server: fetch the changed tables now; in game they are used from the next login.
             CEnvir.ServerSystemDatabaseVersion = p.DataVersion;
+            if (CEnvir.ClientDataUpdating) return; // System.db may be being replaced just now: do not hold it open
             if (ClientDataReceiver.LocalVersion(CEnvir.SystemDbPath) == p.DataVersion) return;
             bool atLogin = DXControl.ActiveScene is LoginScene;
             // Decision 12 ③: with the server's switch on, new rows are loaded in game at once.

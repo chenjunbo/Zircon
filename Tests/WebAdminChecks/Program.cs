@@ -56,6 +56,17 @@ void Check(bool condition, string name)
     Console.WriteLine($"  FAIL {name}");
 }
 
+// "--part A" (or B, C) runs one of the three server runs only: they share nothing, so three processes can run them side
+// by side. Without it all three run.
+string onlyPart = "";
+if (args.Length >= 2 && args[0] == "--part")
+{
+    onlyPart = args[1].ToUpperInvariant();
+    args = args[2..];
+    if (onlyPart is not ("A" or "B" or "C")) { Console.Error.WriteLine("--part takes A, B or C."); return 2; }
+}
+bool Part(string name) => onlyPart == "" || onlyPart == name;
+
 string serverCoreDir = args.Length > 0 ? Path.GetFullPath(args[0]) : FindDefaultServerCoreDir();
 // P3-5: the sample plugin goes next to every test server.
 string samplePlugin = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "PluginSample", "bin", "Debug", "net10.0", "Plugin.Sample.dll"));
@@ -82,6 +93,8 @@ var inactive = new TestAccount("inactive@test.local", "Inactive1", Admin: true, 
 var keptFolders = new List<string>();
 
 // ---------- Run A: full feature set ----------
+if (Part("A"))
+{
 Console.WriteLine("Run A: health, auth flow, shutdown");
 await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPassword={MasterPassword}\r\n", "StatsSampleSeconds=5\r\n", admin, admin2, player, banned, inactive))
 {
@@ -1816,9 +1829,13 @@ Console.WriteLine("Server update: publish, check, download, apply");
     try { Directory.Delete(udir, true); } catch { }
 }
 
+} // Part A
+
 // ---------- Run B: default master password, short token lifetime ----------
-Console.WriteLine("Run B: default master password refused, token expiry");
 int failuresBefore = failures;
+if (Part("B"))
+{
+Console.WriteLine("Run B: default master password refused, token expiry");
 await using (var server = await TestServer.StartAsync(serverCoreDir, "", "WebAdminTokenLifetime=00:00:03\r\n", admin))
 {
     try
@@ -1850,6 +1867,8 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, "", "WebAdm
     if (failures > failuresBefore) { server.DumpOutput(); keptFolders.Add(server.Folder); server.KeepFolder = true; }
 }
 
+} // Part B
+
 // ---------- Run C: real game data + a protocol-level bot, for actions on online players ----------
 // Needs the official System.db and the client's Map folder (see docs/ROADMAP_zh.md, P0-3). Skipped when absent;
 // set ZIRCON_TEST_DATA to the folder holding official-db-20251014/ and client-2019/.
@@ -1857,9 +1876,11 @@ string testData = Environment.GetEnvironmentVariable("ZIRCON_TEST_DATA") ?? @"D:
 string officialDb = Path.Combine(testData, "official-db-20251014", "Database", "System.db");
 string mapDir = Path.Combine(testData, "client-2019", "Map") + Path.DirectorySeparatorChar;
 int gameChecks = 0;
-if (!File.Exists(officialDb) || !Directory.Exists(mapDir))
+if (!Part("C")) { }
+else if (!File.Exists(officialDb) || !Directory.Exists(mapDir))
 {
     Console.WriteLine($"Run C: SKIPPED (no official data under {testData})");
+    if (onlyPart == "C") return 2; // nothing was checked
 }
 else
 {
