@@ -266,7 +266,7 @@ namespace Server.Models
             Character.AutoHuntRepairMinutes = p.RepairMinutes <= 0 ? 0 : Math.Clamp(p.RepairMinutes, AutoHuntMinRepairMinutes, AutoHuntMaxRepairMinutes);
         }
 
-        private static bool IsHpPotion(UserItem item) => item?.Info != null && item.Info.ItemType == ItemType.Consumable && item.Info.Shape == 0 && item.Info.Stats[Stat.Health] > 0;
+        private static bool IsHpPotion(UserItem item) => item?.Info != null && item.Info.ItemType == ItemType.Consumable && item.Info.Shape == 0 && item.Info.CanAutoPot && item.Info.Stats[Stat.Health] > 0;
         private static bool IsMpPotion(UserItem item) => item?.Info != null && item.Info.ItemType == ItemType.Consumable && item.Info.Shape == 0 && item.Info.Stats[Stat.Mana] > 0;
 
         /// <summary>大补帖 hunt+ 自动回城: why the hunter should go back to town now (out of potions it started with, bag full), else null.</summary>
@@ -503,6 +503,7 @@ namespace Server.Models
             }
 
             if (AutoPath != null) CancelAutoPath();
+            bool wasHunting = AutoHunting; // a start while already hunting must not restart the time charge (it counts whole seconds)
             AutoHunting = true;
             AutoHuntCenter = CurrentLocation;
             string centreNote = "";
@@ -556,7 +557,7 @@ namespace Server.Models
             AutoHuntCentreProgress = SEnvir.Now;
             AutoHuntCentreBest = int.MaxValue;
             AutoHuntNextStep = SEnvir.Now;
-            AutoHuntTimeTick = SEnvir.Now;
+            if (!wasHunting) AutoHuntTimeTick = SEnvir.Now;
             AutoHuntLastExp = SEnvir.Now;
             string left = Config.AutoHuntTimeLimited ? $"剩余挂机时间 {AutoHuntTimeText(Character.Account.AutoTime)}。" : "";
             Enqueue(AutoHuntPacket(centreNote + (AutoHuntPatrolling ? "开始挂机。" : Character.AutoHuntRange > 0 ? $"开始挂机：在 ({AutoHuntCenter.X},{AutoHuntCenter.Y}) 周围 {Character.AutoHuntRange} 格内。" : "开始挂机。") + left));

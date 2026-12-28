@@ -2591,6 +2591,7 @@ namespace Client.Envir
         {
             MapObject.User.HermitPoints = p.HermitPoints;
             MapObject.User.Stats = p.Stats;
+            Assist.StatsReceived = true;
             MapObject.User.HermitStats = p.HermitStats;
             // Hidden stats count (Stats) but the character panel shows them without (ShownStats).
             MapObject.User.ShownStats = p.HiddenStats == null || p.HiddenStats.Count == 0 ? p.Stats : p.Stats.Without(p.HiddenStats);

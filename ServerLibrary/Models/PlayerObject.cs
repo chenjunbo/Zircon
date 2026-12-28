@@ -547,7 +547,8 @@ namespace Server.Models
 
                 for (int i = 0; i < Inventory.Length; i++)
                 {
-                    if (Inventory[i] == null || Inventory[i].Info.Index != link.LinkInfoIndex) continue;
+                    // Not CanAutoPot (rows saved before the check, or an item unticked since): never drunk by itself.
+                    if (Inventory[i] == null || Inventory[i].Info.Index != link.LinkInfoIndex || !Inventory[i].Info.CanAutoPot) continue;
 
                     if ((Inventory[i].Info.Stats[Stat.Health] == 0 || CurrentHP == Stats[Stat.Health]) &&
                         (Inventory[i].Info.Stats[Stat.Mana] == 0 || CurrentMP == Stats[Stat.Mana])) continue;

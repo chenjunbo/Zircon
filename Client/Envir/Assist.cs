@@ -266,7 +266,8 @@ namespace Client.Envir
             if (Dirty && CEnvir.Now >= SaveAt) { Dirty = false; Save(); }
             if (CEnvir.Now >= NextLogFlush) { NextLogFlush = CEnvir.Now.AddSeconds(5); FlushSystemLog(); }
             GroupOff();
-            if (MapObject.User != null && GameScene.Game?.Observer == false) MigrateHpPoints(MapObject.User.Stats[Stat.Health]);
+            // Only once the full stats came (with equipment): the start information alone gives a smaller maximum.
+            if (StatsReceived && MapObject.User != null && GameScene.Game?.Observer == false) MigrateHpPoints(MapObject.User.Stats[Stat.Health]);
             SmartPotions(); // also when paused: the server is told to stop
             if (Settings.PauseAll) return; // ⑧ 一键暂停
             Protect();
@@ -1112,8 +1113,12 @@ namespace Client.Envir
 
         /// <summary>Loads the settings of the character entering the game (a fresh set when there is none or the file is broken).
         /// No name (watching another player): defaults, kept for this session only.</summary>
+        /// <summary>The server sent this character's full stats (S.StatsUpdate) since its settings were loaded.</summary>
+        public static bool StatsReceived;
+
         public static void Load(string characterName)
         {
+            StatsReceived = false;
             if (Dirty) { Dirty = false; Save(); } // the last character's typing first
             Alerted.Clear();
             ResetWaits();

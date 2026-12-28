@@ -4151,6 +4151,27 @@ async Task RunGameChecks(TestServer server)
                 var byHand = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
                 Check(!byHand.Active && byHand.Message.Contains("自己移动"), $"moving by hand stops auto-hunt ({byHand.Message})");
 
+                // Limited hunting time (audit 2026-12-29): a client sending "start" again and again while hunting still uses its time
+                // (the charge counts whole seconds; a restart used to begin it again each time).
+                {
+                    await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AutoHuntTimeLimited"] = true } });
+                    await ItemCall(HttpMethod.Put, $"api/accounts/{accountIdx}/advanced", new { autoTimeSeconds = 100 });
+                    bot.Drain<S.ZZAutoHunt>();
+                    bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50 });
+                    var timed = await bot.WaitAsync<S.ZZAutoHunt>(null, TimeSpan.FromSeconds(5));
+                    for (int k = 0; k < 8 && timed.Active; k++)
+                    {
+                        await Task.Delay(600);
+                        bot.Send(new C.ZZAutoHuntSet { Active = true, StopHpPercent = 50 });
+                    }
+                    await Task.Delay(600);
+                    long timeLeft = (await ItemCall(HttpMethod.Get, $"api/accounts/{accountIdx}/advanced")).Body.GetProperty("autoTimeSeconds").GetInt64();
+                    bot.Send(new C.ZZAutoHuntSet { Active = false, StopHpPercent = 50 });
+                    try { await bot.WaitAsync<S.ZZAutoHunt>(h => !h.Active, TimeSpan.FromSeconds(5)); } catch (TimeoutException) { }
+                    await ItemCall(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AutoHuntTimeLimited"] = false } });
+                    Check(timed.Active && timeLeft <= 96, $"limited hunting time goes down while the client keeps sending start (100 s -> {timeLeft} s after ~5 s; {timed.Message})");
+                }
+
                 // P6-10: the new settings come back; a spot that cannot be reached falls back to where the bot is;
                 // no experience for a second moves the hunter on (no random scroll in the bag: another place in reach).
                 bot.Drain<S.ZZAutoHunt>();

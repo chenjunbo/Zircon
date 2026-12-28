@@ -197,7 +197,8 @@ namespace Client.Scenes.Views
             if (rows == null || PotionLines[0] == null) return;
             var choices = PotionChoices();
             string key = string.Join(",", choices.Select(x => x.Index));
-            if (key != PotionListKey)
+            // Not while one of the lists is open (it would be emptied under the mouse): the next refresh does it.
+            if (key != PotionListKey && !PotionLines.Any(l => l.Potion.Showing))
             {
                 PotionListKey = key;
                 foreach (PotionLine line in PotionLines)
