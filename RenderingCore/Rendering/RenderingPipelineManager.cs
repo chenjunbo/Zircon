@@ -79,6 +79,21 @@ namespace Shared.Rendering
             }
         }
 
+        /// <summary>
+        /// Changes the active UI scale scope's scale and origin (one control drawn bigger than the rest, such as the 1.45
+        /// bar stretched across the screen). The caller puts the old values back.
+        /// </summary>
+        public static void SetUIScale(float scale, PointF origin)
+        {
+            if (_uiScaleDepth <= 0)
+                throw new InvalidOperationException("No UI scale scope is active.");
+
+            _uiScale = float.IsFinite(scale) ? Math.Max(1F, scale) : 1F;
+            _uiScaleOrigin = origin;
+        }
+
+        public static PointF CurrentUIScaleOrigin => _uiScaleOrigin;
+
         public static void SetUIScaleOrigin(PointF origin)
         {
             if (_uiScaleDepth <= 0)

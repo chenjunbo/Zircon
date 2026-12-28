@@ -63,6 +63,7 @@ namespace Client.Scenes
                 control.Location = location;
             }
 
+            PlaceMainPanel(); // the 1.45 bar's scale follows the UI's size
             ClampUIControls();
             UpdateClipAreaTree();
         }
@@ -1009,6 +1010,19 @@ namespace Client.Scenes
                     if (control == MapControl || !control.IsVisible || control.DisplayArea.Width <= 0 || control.DisplayArea.Height <= 0)
                         continue;
 
+                    if (control == MainPanel && MainPanel.BarScale != 1F)
+                    {
+                        // The 1.45 bar drawn bigger around its own top-left corner: screen = UI scale x (corner + (p - corner) x bar scale).
+                        float ui = UIScale, k = MainPanel.BarScale, total = ui * k;
+                        PointF corner = MainPanel.DisplayArea.Location;
+                        PointF origin = new PointF(ui * corner.X * (1 - k) / (1 - total), ui * corner.Y * (1 - k) / (1 - total));
+                        PointF oldOrigin = RenderingPipelineManager.CurrentUIScaleOrigin;
+                        RenderingPipelineManager.SetUIScale(total, origin);
+                        try { control.Draw(); }
+                        finally { RenderingPipelineManager.SetUIScale(Math.Max(1F, UIScale), oldOrigin); }
+                        continue;
+                    }
+
                     control.Draw();
                 }
 
@@ -1030,7 +1044,11 @@ namespace Client.Scenes
             if (MainPanel == null) return;
             Size uiSize = UISize;
             int oldTop = MainPanel.Location.Y;
-            MainPanel.Location = new Point((uiSize.Width - MainPanel.Size.Width) / 2, uiSize.Height - MainPanel.Size.Height);
+            // 1.45: the bar spans the screen (scaled up, as at 800x600); the Zircon bar keeps its size.
+            MainPanel.SetBarScale(Views.MainPanel.ClassicBarScale(uiSize));
+            Size shown = MainPanel.VisualBounds.Size;
+            MainPanel.Location = new Point((uiSize.Width - shown.Width) / 2, uiSize.Height - shown.Height);
+            MainPanel.InvalidateChildCache();
             int shift = MainPanel.Location.Y - oldTop;
 
             foreach (DXControl control in Controls)
@@ -1054,11 +1072,12 @@ namespace Client.Scenes
         /// The solid parts of a bar: all of it, or the 1.45 bar's two ends (its middle is open). The 1.45 bar's chat box rises
         /// above it (the bar is the bottom 134 of a taller panel); the ends start at the bar itself.
         /// </summary>
-        public static Rectangle[] SolidParts(Rectangle bar, bool openMiddle)
+        public static Rectangle[] SolidParts(Rectangle bar, bool openMiddle, float scale = 1F)
         {
             if (!openMiddle) return [bar];
-            int top = Math.Max(0, bar.Height - 134);
-            return [new Rectangle(bar.X, bar.Y + top, 178, bar.Height - top), new Rectangle(bar.X + 614, bar.Y + top, bar.Width - 614, bar.Height - top)];
+            int top = Math.Max(0, bar.Height - (int)Math.Round(134 * scale));
+            int left = (int)Math.Round(178 * scale), right = (int)Math.Round(614 * scale);
+            return [new Rectangle(bar.X, bar.Y + top, left, bar.Height - top), new Rectangle(bar.X + right, bar.Y + top, bar.Width - right, bar.Height - top)];
         }
 
         private bool BarNeighbour(DXControl control, Size uiSize) =>
@@ -1069,8 +1088,8 @@ namespace Client.Scenes
         {
             if (MainPanel == null) return;
             Size uiSize = UISize;
-            Rectangle bar = new Rectangle(MainPanel.Location, MainPanel.Size);
-            Rectangle[] solid = SolidParts(bar, MainPanel.PassThrough);
+            Rectangle bar = MainPanel.VisualBounds;
+            Rectangle[] solid = SolidParts(bar, MainPanel.PassThrough, MainPanel.BarScale);
             foreach (DXControl control in Controls)
             {
                 if (!BarNeighbour(control, uiSize) || MainPanel.IsDocked(control)) continue;
@@ -1084,7 +1103,7 @@ namespace Client.Scenes
 
             Size uiSize = UISize;
 
-            MenuBox.Location = new Point(uiSize.Width - MenuBox.Size.Width, uiSize.Height - MenuBox.Size.Height - MainPanel.Size.Height);
+            MenuBox.Location = new Point(uiSize.Width - MenuBox.Size.Width, uiSize.Height - MenuBox.Size.Height - MainPanel.VisualBounds.Height);
 
             ConfigBox.Location = new Point((uiSize.Width - ConfigBox.Size.Width) / 2, (uiSize.Height - ConfigBox.Size.Height) / 2);
 
@@ -1106,11 +1125,12 @@ namespace Client.Scenes
 
             MapControl.Size = Size;
 
-            MainPanel.Location = new Point((uiSize.Width - MainPanel.Size.Width) / 2, uiSize.Height - MainPanel.Size.Height);
+            MainPanel.SetBarScale(Views.MainPanel.ClassicBarScale(uiSize));
+            MainPanel.Location = new Point((uiSize.Width - MainPanel.VisualBounds.Width) / 2, uiSize.Height - MainPanel.VisualBounds.Height);
 
             ChatTextBox.Location = new Point((uiSize.Width - ChatTextBox.Size.Width) / 2, (uiSize.Height - ChatTextBox.Size.Height) / 2);
 
-            BeltBox.Location = new Point(MainPanel.Location.X + MainPanel.Size.Width - BeltBox.Size.Width, MainPanel.Location.Y - BeltBox.Size.Height);
+            BeltBox.Location = new Point(MainPanel.Location.X + MainPanel.VisualBounds.Width - BeltBox.Size.Width, MainPanel.Location.Y - BeltBox.Size.Height);
 
             NPCBox.Location = Point.Empty;
 
@@ -1166,7 +1186,7 @@ namespace Client.Scenes
 
             FishingCatchBox.Location = new Point(((uiSize.Width - FishingCatchBox.Size.Width) / 2), ((uiSize.Height - FishingCatchBox.Size.Height) / 2) + 200);
 
-            TimerBox.Location = new Point(MainPanel.DisplayArea.Right - 115, uiSize.Height - 170);
+            TimerBox.Location = new Point(MainPanel.VisualBounds.Right - 115, uiSize.Height - 170);
 
             BundleBox.Location = new Point((uiSize.Width - BundleBox.Size.Width) / 2, (uiSize.Height - BundleBox.Size.Height) / 2);
 

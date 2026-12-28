@@ -539,6 +539,51 @@ namespace Client.Scenes.Views
             MirClass.Taoist => 654,
             _ => -1,
         } is int i && i >= 0 ? i + (gender == MirGender.Female ? 1 : 0) : -1;
+        /// <summary>
+        /// 1.45: how much bigger the bar is drawn, so it spans the screen as it did at 800x600 (1 under the Zircon style).
+        /// Its controls keep their 800-wide layout; drawing and the mouse are scaled around <see cref="DXControl.Location"/>.
+        /// </summary>
+        public float BarScale { get; private set; } = 1F;
+
+        /// <summary>
+        /// The scale that makes the 1.45 bar as wide as the screen, kept to a third of its height (a very wide, low
+        /// screen would otherwise lose half the game to it); never smaller than the art.
+        /// </summary>
+        public static float ClassicBarScale(Size ui) =>
+            Math.Max(1F, Math.Min(ui.Width / 800F, ui.Height / 3F / (ClassicChatRise + 134)));
+
+        /// <summary>Where the bar is on screen (UI coordinates): its size times <see cref="BarScale"/>.</summary>
+        public Rectangle VisualBounds => new Rectangle(Location, new Size((int)Math.Round(Size.Width * BarScale), (int)Math.Round(Size.Height * BarScale)));
+
+        /// <summary>A part of the bar (its own coordinates) on screen.</summary>
+        public Rectangle FromBar(Rectangle part) => new Rectangle(
+            Location.X + (int)Math.Round(part.X * BarScale), Location.Y + (int)Math.Round(part.Y * BarScale),
+            (int)Math.Round(part.Width * BarScale), (int)Math.Round(part.Height * BarScale));
+
+        /// <summary>A screen point (UI coordinates) in the bar's unscaled layout.</summary>
+        public Point ToBar(Point p) => BarScale == 1F ? p : new Point(
+            Location.X + (int)Math.Floor((p.X - Location.X) / BarScale), Location.Y + (int)Math.Floor((p.Y - Location.Y) / BarScale));
+
+        public void SetBarScale(float scale)
+        {
+            scale = ClassicLayer?.Visible == true ? Math.Max(1F, scale) : 1F;
+            if (Math.Abs(scale - BarScale) < 0.0001F) return;
+            BarScale = scale;
+            InvalidateChildCache();
+        }
+
+        public override bool IsMouseOver(Point p) => base.IsMouseOver(ToBar(p));
+
+        public override void OnMouseMove(MouseEventArgs e)
+        {
+            if (BarScale != 1F)
+            {
+                Point at = ToBar(e.Location);
+                e = new MouseEventArgs(e.Button, e.Clicks, at.X, at.Y, e.Delta);
+            }
+            base.OnMouseMove(e);
+        }
+
         /// <summary>How far the 1.45 chat box rises above the bar (1161 is 152 high, the bar 134).</summary>
         public const int ClassicChatRise = 18;
 
@@ -569,8 +614,9 @@ namespace Client.Scenes.Views
                 if (_dockedChat != chat || _chatBefore == null || _chatDockedAt is Point at && chat.Location != at)
                     _chatBefore = new Rectangle(chat.Location, chat.Size);
                 _dockedChat = chat;
-                chat.Size = new Size(344, 82);
-                chat.Location = new Point(Location.X + 172 + 6, Location.Y + 38);
+                Rectangle log = FromBar(new Rectangle(172 + 6, 38, 344, 82));
+                chat.Size = log.Size;
+                chat.Location = log.Location;
                 _chatDockedAt = chat.Location;
             }
 
@@ -580,7 +626,7 @@ namespace Client.Scenes.Views
                     _chatBoxBefore = game.ChatTextBox.Location;
                 game.ChatTextBox.Movable = false;
                 game.ChatTextBox.AllowResize = false; // held in place: moving or resizing it would save the docked place
-                game.ChatTextBox.Location = new Point(Location.X + 172 + 6, Location.Y - game.ChatTextBox.Size.Height);
+                game.ChatTextBox.Location = new Point(FromBar(new Rectangle(172 + 6, 0, 1, 1)).X, Location.Y - game.ChatTextBox.Size.Height);
                 _chatBoxDockedAt = game.ChatTextBox.Location;
             }
         }
@@ -639,6 +685,7 @@ namespace Client.Scenes.Views
                 ClassicChatFrame.Visible = classic;
                 ClassicPaneFill.Visible = classic;
                 if (!classic) ClassicModeLabel.Visible = false; // it sits on the bar itself, not in the classic layer
+                if (!classic) SetBarScale(1F);
             }
 
             if (classic && GameScene.Game?.ChatTextBox != null && _chatBoxBefore == null)

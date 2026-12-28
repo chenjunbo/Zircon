@@ -473,6 +473,40 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                           && BarLum(100 + 300, 500 + 80) is > 0 and < 90 && BarLum(100 + 570, 500 + 80) is > 0 and < 90,
                         $"1.45 bar drawn: ends, chat box and its dark log show, its right pane is dark too (the map showed through it) (left {BarLum(120, 578)}, oval {BarLum(820, 568)}, ornament {BarLum(492, 520)}, log {BarLum(400, 580)}, pane {BarLum(670, 580)})");
 
+                    {
+                        // 1.45 on a wider screen: the whole bar is drawn bigger (as wide as the screen, at most a third of its height).
+                        float wide = Client.Scenes.Views.MainPanel.ClassicBarScale(new Size(1440, 900));
+                        float low = Client.Scenes.Views.MainPanel.ClassicBarScale(new Size(2560, 1080));
+                        float small = Client.Scenes.Views.MainPanel.ClassicBarScale(new Size(800, 600));
+                        Point at = panel.Location;
+                        panel.SetBarScale(1.25F);
+                        panel.Location = new Point(0, 500);
+                        Rectangle shown = panel.VisualBounds;
+                        Point back = panel.ToBar(new Point(900, 585));
+                        Rectangle log = panel.FromBar(new Rectangle(178, 38, 344, 82));
+                        bool mouse = panel.IsMouseOver(new Point(25, 550)) && !panel.IsMouseOver(new Point(400, 600));
+                        var solid = Client.Scenes.GameScene.SolidParts(shown, true, 1.25F);
+                        byte[] big = null;
+                        R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                        R.CaptureNextFrame((pixels, size) => big = pixels);
+                        R.RenderFrame(() =>
+                        {
+                            R.Clear(RenderClearFlags.Target, Color.Black, 0, 0);
+                            R.PushUIScale(1F);
+                            try { R.SetUIScale(1.25F, new PointF(0, 500)); root.Draw(); }
+                            finally { R.PopUIScale(); }
+                        });
+                        int Lum(int x, int y) => big == null ? -1 : big[(y * bw + x) * 4] + big[(y * bw + x) * 4 + 1] + big[(y * bw + x) * 4 + 2];
+                        // The oval at (720,68) of the bar is at 900,585 now; where it was unscaled (720,568) is the chat box's dark pane.
+                        bool bigDrawn = Lum(900, 585) > 60 && Lum(720, 568) is >= 0 and < 90;
+                        Check(Math.Abs(wide - 1.8F) < 0.01F && Math.Abs(low - 1080 / 3F / 152) < 0.01F && small == 1F
+                              && shown == new Rectangle(0, 500, 1000, 190) && back == new Point(720, 568) && log == new Rectangle(222, 548, 430, 102)
+                              && mouse && solid[0] == new Rectangle(0, 522, 222, 168) && solid[1] == new Rectangle(768, 522, 232, 168) && bigDrawn,
+                            $"1.45 bar stretched across the screen: scale (1440x900 {wide}, 2560x1080 {low}, 800 {small}), on screen {shown}, mouse back {back} {mouse}, chat log {log}, solid ends {solid[0]} {solid[1]}, drawn (oval {Lum(900, 585)}, pane {Lum(720, 568)})");
+                        panel.SetBarScale(1F);
+                        panel.Location = at;
+                    }
+
                     // P7: windows are framed with 1.45 art under the classic style.
                     string interfaceData = @"D:\code\ZirconTestData\client-latest\Data\Interface.Zl";
                     var interfaceLib = new MirLibrary(interfaceData); interfaceLib.ReadLibrary();

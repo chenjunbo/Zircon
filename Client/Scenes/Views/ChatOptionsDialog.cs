@@ -256,7 +256,7 @@ namespace Client.Scenes.Views
             ChatTab systemTab = AddNewTab(null);
 
             systemTab.CurrentTabControl.Size = new Size(350, 104);
-            systemTab.CurrentTabControl.Location = new Point(GameScene.Game.MainPanel.Location.X + GameScene.Game.MainPanel.Size.Width - 350, GameScene.Game.MainPanel.Location.Y - 104);
+            systemTab.CurrentTabControl.Location = new Point(GameScene.Game.MainPanel.Location.X + GameScene.Game.MainPanel.VisualBounds.Width - 350, GameScene.Game.MainPanel.Location.Y - 104);
 
             systemTab.Panel.LocalCheckBox.Checked = false;
             systemTab.Panel.WhisperCheckBox.Checked = false;
