@@ -101,6 +101,40 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 Check(!window.CanCreateVulkanSurface && Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.SurfaceSource == "Win32",
                     $"a window made without Vulkan support: the surface comes from its Win32 handle ({Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.SurfaceSource})");
             }
+            // A texture, its view and a render target are freed when released: Silk.NET's ComPtr constructor AddRefs, so
+            // wrapping new D3D objects with it kept every picture in memory for good (the HD art grew the client to 27 GB).
+            if (pipeline == RenderingPipelineIds.SilkDXD3D11)
+            {
+                RenderTexture texture = R.CreateTexture(new Size(64, 64), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed);
+                using (R.LockTexture(texture, TextureLockMode.Discard)) { }
+                R.RenderFrame(() => R.DrawTexture(texture, new Rectangle(0, 0, 64, 64), new RectangleF(0, 0, 64, 64), Color.White));
+                var held = ComRefs.Hold(texture.NativeHandle, "Texture", "ShaderResourceView");
+                R.ReleaseTexture(texture);
+                string left = ComRefs.Drop(held);
+                RenderTargetResource target = R.CreateRenderTarget(new Size(64, 64));
+                var heldTarget = ComRefs.Hold(target.Texture.NativeHandle, "Texture", "ShaderResourceView", "RenderTargetView");
+                R.ReleaseRenderTarget(target);
+                string targetLeft = ComRefs.Drop(heldTarget);
+                Check(left == "0 0" && targetLeft == "0 0 0",
+                    $"{pipeline}: a released texture and its view are freed (references left: {left}), a render target too ({targetLeft})");
+                void Batch()
+                {
+                    for (int i = 0; i < 3000; i++)
+                    {
+                        RenderTexture t = R.CreateTexture(new Size(256, 256), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed);
+                        using (R.LockTexture(t, TextureLockMode.Discard)) { }
+                        R.ReleaseTexture(t);
+                        if (i % 500 == 0) R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                    }
+                    R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                }
+                // The driver keeps freed memory to reuse it: the first batch sets that level, later ones must stay there.
+                Batch();
+                long before = ComRefs.Private();
+                Batch(); Batch();
+                long grown = ComRefs.Private() - before;
+                Check(grown < 100L * 1024 * 1024, $"{pipeline}: twice more 3000 pictures of 256 KB made and released grow the process by {grown / 1024 / 1024} MB (before the fix: 3 GB)");
+            }
             // P8-5 borderless: the window covers the whole monitor (no display mode change) and keeps it when the game size is
             // set again; switched off it is the game size again.
             {
@@ -1051,4 +1085,34 @@ static class AtlasBudget
             MirLibrary.GetTextureMemoryBudget = budget;
         }
     }
+}
+
+/// <summary>Reference counts of a D3D11 texture's COM objects (AddRef then Release returns the count).</summary>
+static unsafe class ComRefs
+{
+    public static (IntPtr pointer, int)[] Hold(object resource, params string[] fields)
+    {
+        var held = new (IntPtr, int)[fields.Length];
+        for (int i = 0; i < fields.Length; i++)
+        {
+            object com = resource.GetType().GetField(fields[i]).GetValue(resource);
+            void* p = System.Reflection.Pointer.Unbox(com.GetType().GetField("Handle").GetValue(com));
+            ((delegate* unmanaged[Stdcall]<void*, uint>)(*(void***)p)[1])(p);
+            held[i] = ((IntPtr)p, 0);
+        }
+        return held;
+    }
+    /// <summary>Lets go of the references Hold took: what is left besides them, per object.</summary>
+    public static string Drop((IntPtr pointer, int)[] held)
+    {
+        var left = new List<uint>();
+        // Views first: each keeps a reference on its texture.
+        for (int i = held.Length - 1; i >= 0; i--)
+        {
+            void* p = (void*)held[i].pointer;
+            left.Insert(0, ((delegate* unmanaged[Stdcall]<void*, uint>)(*(void***)p)[2])(p));
+        }
+        return string.Join(" ", left);
+    }
+    public static long Private() { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); var p = System.Diagnostics.Process.GetCurrentProcess(); p.Refresh(); return p.PrivateMemorySize64; }
 }

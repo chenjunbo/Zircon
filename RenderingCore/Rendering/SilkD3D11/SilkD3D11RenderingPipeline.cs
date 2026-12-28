@@ -1082,8 +1082,8 @@ namespace Shared.Rendering.SilkD3D11
                 Check(_d3d.CreateDevice(null, D3DDriverType.Hardware, IntPtr.Zero, (uint)CreateDeviceFlag.BgraSupport, levelPtr, (uint)levels.Length, D3D11.SdkVersion, &device, &selected, &context), "create D3D11 device");
             }
 
-            _device = new ComPtr<ID3D11Device>(device);
-            _deviceContext = new ComPtr<ID3D11DeviceContext>(context);
+            _device = Own(device);
+            _deviceContext = Own(context);
             _factory = _dxgi.CreateDXGIFactory1<IDXGIFactory1>();
         }
 
@@ -1213,7 +1213,7 @@ namespace Shared.Rendering.SilkD3D11
             ID3D11Resource* resource = (ID3D11Resource*)texture.Texture.Handle;
             ID3D11RenderTargetView* viewPtr = null;
             Check(_device.CreateRenderTargetView(resource, (RenderTargetViewDesc*)null, &viewPtr), "create D3D11 render target view");
-            ComPtr<ID3D11RenderTargetView> view = new(viewPtr);
+            ComPtr<ID3D11RenderTargetView> view = Own(viewPtr);
             texture.RenderTargetView = view;
             return new SilkD3D11RenderTarget(texture, view, size, isBackBuffer);
         }
@@ -1244,12 +1244,12 @@ namespace Shared.Rendering.SilkD3D11
 
             ID3D11Texture2D* texturePtr = null;
             Check(_device.CreateTexture2D(ref desc, null, &texturePtr), "create D3D11 texture");
-            ComPtr<ID3D11Texture2D> texture = new(texturePtr);
+            ComPtr<ID3D11Texture2D> texture = Own(texturePtr);
             ComPtr<ID3D11ShaderResourceView> srv = default;
             ID3D11Resource* resource = (ID3D11Resource*)texture.Handle;
             ID3D11ShaderResourceView* srvPtr = null;
             Check(_device.CreateShaderResourceView(resource, (ShaderResourceViewDesc*)null, &srvPtr), "create D3D11 shader resource view");
-            srv = new ComPtr<ID3D11ShaderResourceView>(srvPtr);
+            srv = Own(srvPtr);
             return new SilkD3D11TextureResource(safeSize, format, dxFormat, texture, srv, default, null);
         }
 
@@ -1336,13 +1336,13 @@ namespace Shared.Rendering.SilkD3D11
                 Check(_device.CreatePixelShader(shadowPointer, (nuint)shadowBlob.Length, (ID3D11ClassLinkage*)null, &dropShadowPixelShader), "create D3D11 shadow shader");
                 Check(_device.CreatePixelShader(solidShadowFillPointer, (nuint)solidShadowFillBlob.Length, (ID3D11ClassLinkage*)null, &solidShadowFillPixelShader), "create D3D11 solid shadow fill shader");
             }
-            _vertexShader = new ComPtr<ID3D11VertexShader>(vertexShader);
-            _pixelShader = new ComPtr<ID3D11PixelShader>(pixelShader);
-            _outlinePixelShader = new ComPtr<ID3D11PixelShader>(outlinePixelShader);
-            _grayscalePixelShader = new ComPtr<ID3D11PixelShader>(grayscalePixelShader);
-            _colourGradePixelShader = new ComPtr<ID3D11PixelShader>(colourGradePixelShader);
-            _dropShadowPixelShader = new ComPtr<ID3D11PixelShader>(dropShadowPixelShader);
-            _solidShadowFillPixelShader = new ComPtr<ID3D11PixelShader>(solidShadowFillPixelShader);
+            _vertexShader = Own(vertexShader);
+            _pixelShader = Own(pixelShader);
+            _outlinePixelShader = Own(outlinePixelShader);
+            _grayscalePixelShader = Own(grayscalePixelShader);
+            _colourGradePixelShader = Own(colourGradePixelShader);
+            _dropShadowPixelShader = Own(dropShadowPixelShader);
+            _solidShadowFillPixelShader = Own(solidShadowFillPixelShader);
 
             CreateInputLayout(vsBlob);
             CreateBuffer((uint)(sizeof(SpriteVertex) * MaxVertices), BindFlag.VertexBuffer, ref _vertexBuffer);
@@ -1437,7 +1437,7 @@ namespace Shared.Rendering.SilkD3D11
                 ID3D11InputLayout* inputLayout = null;
                 fixed (byte* vsPointer = vsBlob)
                     Check(_device.CreateInputLayout(elements, 6, vsPointer, (nuint)vsBlob.Length, &inputLayout), "create D3D11 input layout");
-                _inputLayout = new ComPtr<ID3D11InputLayout>(inputLayout);
+                _inputLayout = Own(inputLayout);
             }
             finally
             {
@@ -1474,6 +1474,19 @@ namespace Shared.Rendering.SilkD3D11
             return Marshal.PtrToStringAnsi(pointer, size) ?? "Unknown shader compiler error.";
         }
 
+        /// <summary>
+        /// Takes over the reference a D3D Create* call hands back. Silk.NET's ComPtr constructor and its implicit conversion
+        /// from a pointer both AddRef, so wrapping a new object that way left it one reference too many: Dispose never freed it.
+        /// Every picture texture and its view stayed in video and driver memory after release, so the HD art, read and released
+        /// over and over, grew the client to 27 GB.
+        /// </summary>
+        private static ComPtr<T> Own<T>(T* pointer) where T : unmanaged, IComVtbl<T>
+        {
+            ComPtr<T> owned = default;
+            owned.Handle = pointer;
+            return owned;
+        }
+
         private static void ReleaseComObject(object comObject)
         {
             if (comObject != null)
@@ -1494,11 +1507,11 @@ namespace Shared.Rendering.SilkD3D11
             };
             ID3D11SamplerState* pointSampler = null;
             Check(_device.CreateSamplerState(ref desc, &pointSampler), "create D3D11 point sampler");
-            _pointSampler = new ComPtr<ID3D11SamplerState>(pointSampler);
+            _pointSampler = Own(pointSampler);
             desc.Filter = Filter.MinMagMipLinear;
             ID3D11SamplerState* linearSampler = null;
             Check(_device.CreateSamplerState(ref desc, &linearSampler), "create D3D11 linear sampler");
-            _linearSampler = new ComPtr<ID3D11SamplerState>(linearSampler);
+            _linearSampler = Own(linearSampler);
         }
 
         private void CreateBlendStates()
@@ -1537,7 +1550,7 @@ namespace Shared.Rendering.SilkD3D11
 
             ID3D11BlendState* blendStatePtr = null;
             Check(_device.CreateBlendState(ref desc, &blendStatePtr), "create D3D11 blend state");
-            ComPtr<ID3D11BlendState> blendState = new(blendStatePtr);
+            ComPtr<ID3D11BlendState> blendState = Own(blendStatePtr);
             _blendStates[mode] = blendState;
         }
 
