@@ -760,27 +760,30 @@ namespace Shared.Rendering.SilkD3D11
             _scratchTarget?.Dispose();
             _backBufferTarget?.Dispose();
 
-            foreach (ComPtr<ID3D11BlendState> blendState in _blendStates.Values)
-                blendState.Dispose();
+            foreach (BlendMode mode in _blendStates.Keys.ToArray())
+            {
+                ComPtr<ID3D11BlendState> blendState = _blendStates[mode];
+                Free(ref blendState);
+            }
             _blendStates.Clear();
 
-            _pointSampler.Dispose();
-            _linearSampler.Dispose();
-            _effectBuffer.Dispose();
-            _matrixBuffer.Dispose();
-            _vertexBuffer.Dispose();
-            _inputLayout.Dispose();
-            _dropShadowPixelShader.Dispose();
-            _solidShadowFillPixelShader.Dispose();
-            _grayscalePixelShader.Dispose();
-            _colourGradePixelShader.Dispose();
-            _outlinePixelShader.Dispose();
-            _pixelShader.Dispose();
-            _vertexShader.Dispose();
-            _swapChain.Dispose();
-            _factory.Dispose();
-            _deviceContext.Dispose();
-            _device.Dispose();
+            Free(ref _pointSampler);
+            Free(ref _linearSampler);
+            Free(ref _effectBuffer);
+            Free(ref _matrixBuffer);
+            Free(ref _vertexBuffer);
+            Free(ref _inputLayout);
+            Free(ref _dropShadowPixelShader);
+            Free(ref _solidShadowFillPixelShader);
+            Free(ref _grayscalePixelShader);
+            Free(ref _colourGradePixelShader);
+            Free(ref _outlinePixelShader);
+            Free(ref _pixelShader);
+            Free(ref _vertexShader);
+            Free(ref _swapChain);
+            Free(ref _factory);
+            Free(ref _deviceContext);
+            Free(ref _device);
 #if WINDOWS
             _graphics?.Dispose();
             _measurementBitmap?.Dispose();
@@ -1162,7 +1165,7 @@ namespace Shared.Rendering.SilkD3D11
             // Window sizing belongs to the caller. Rebuild resources for the current
             // target without reapplying the saved game resolution.
 
-            _swapChain.Dispose();
+            Free(ref _swapChain);
             _swapChain = default;
             CreateSwapChain();
             CreateTargets();
@@ -1485,6 +1488,14 @@ namespace Shared.Rendering.SilkD3D11
             ComPtr<T> owned = default;
             owned.Handle = pointer;
             return owned;
+        }
+
+        /// <summary>Releases a COM pointer once and clears it, so releasing it again does nothing.</summary>
+        private static void Free<T>(ref ComPtr<T> pointer) where T : unmanaged, IComVtbl<T>
+        {
+            if (pointer.Handle == null) return;
+            pointer.Dispose();
+            pointer = default;
         }
 
         private static void ReleaseComObject(object comObject)
@@ -2070,10 +2081,11 @@ namespace Shared.Rendering.SilkD3D11
                     RenderingStats.Texture(_bytes, _target, -1);
                     if (_stagingCounted) RenderingStats.StagingCopy(_bytes, -1);
                 }
-                RenderTargetView.Dispose();
-                ShaderResourceView.Dispose();
-                StagingTexture.Dispose();
-                Texture.Dispose();
+                // Free clears each pointer: Silk's ComPtr.Dispose does not, so a second Dispose would release it again.
+                Free(ref RenderTargetView);
+                Free(ref ShaderResourceView);
+                Free(ref StagingTexture);
+                Free(ref Texture);
             }
         }
 

@@ -110,13 +110,15 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
                 R.RenderFrame(() => R.DrawTexture(texture, new Rectangle(0, 0, 64, 64), new RectangleF(0, 0, 64, 64), Color.White));
                 var held = ComRefs.Hold(texture.NativeHandle, "Texture", "ShaderResourceView");
                 R.ReleaseTexture(texture);
+                R.ReleaseTexture(texture); // a second release (a stale copy of the handle) must not release it again
                 string left = ComRefs.Drop(held);
                 RenderTargetResource target = R.CreateRenderTarget(new Size(64, 64));
                 var heldTarget = ComRefs.Hold(target.Texture.NativeHandle, "Texture", "ShaderResourceView", "RenderTargetView");
                 R.ReleaseRenderTarget(target);
+                R.ReleaseRenderTarget(target);
                 string targetLeft = ComRefs.Drop(heldTarget);
                 Check(left == "0 0" && targetLeft == "0 0 0",
-                    $"{pipeline}: a released texture and its view are freed (references left: {left}), a render target too ({targetLeft})");
+                    $"{pipeline}: a released texture and its view are freed, released twice only once (references left: {left}), a render target too ({targetLeft})");
                 void Batch()
                 {
                     for (int i = 0; i < 3000; i++)
