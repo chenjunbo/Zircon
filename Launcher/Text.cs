@@ -2,10 +2,25 @@ using System.Globalization;
 
 namespace Launcher
 {
-    /// <summary>The window's words, in Chinese when the system language is Chinese, else English.</summary>
+    /// <summary>
+    /// The window's words in Chinese or English: the launcher's own choice (its language box, [Launcher] Language), else the
+    /// game's (Zircon.ini), else the system's.
+    /// </summary>
     static class Text
     {
-        static readonly bool Zh = CultureInfo.CurrentUICulture.Name.StartsWith("zh");
+        public static bool Zh { get; private set; } = CultureInfo.CurrentUICulture.Name.StartsWith("zh");
+
+        public static void Choose(string clientFolder)
+        {
+            string language = Library.GameLanguage.Normalise(Config.Language) ?? Library.GameLanguage.Read(clientFolder);
+            Zh = language != null ? language == Library.GameLanguage.Chinese : CultureInfo.CurrentUICulture.Name.StartsWith("zh");
+        }
+
+        public static void Set(bool chinese) => Zh = chinese;
+
+        public static string Language => Zh ? "语言：" : "Language:";
+        public static string LanguageSaved => Zh ? "语言已改，游戏下次启动也用中文" : "Language changed; the game uses English too from its next start";
+        public static string LanguageNotSaved => Zh ? "语言已改，但游戏设置没写进去（游戏开着？）" : "Language changed, but the game's settings could not be written (is it running?)";
         public static string Title => Zh ? "Zircon 启动器" : "Zircon Launcher";
         public static string Status => Zh ? "状态：" : "Status:";
         public static string Download => Zh ? "下载：" : "Download:";

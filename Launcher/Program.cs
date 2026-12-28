@@ -76,6 +76,7 @@ namespace Launcher
             LauncherLog.Write($"Client folder {ClientFolder}, patch site {(host ?? Config.HostForThisSystem)}");
             if (host != null) { Config.Host = host; Config.MacHost = Config.LinuxHost = ""; }
             PatchUpdater.CleanUp(ClientFolder);
+            Text.Choose(ClientFolder);
 
             if (args.Contains("--update"))
             {

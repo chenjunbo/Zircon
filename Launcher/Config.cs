@@ -37,6 +37,8 @@ namespace Launcher
         public static string PatchNotesUrl { get; set; } = "https://www.zirconserver.com";
         /// <summary>Check for updates as soon as the window opens.</summary>
         public static bool CheckOnStart { get; set; } = true;
+        /// <summary>The window's language (Chinese / English); empty follows the game's, then the system's.</summary>
+        public static string Language { get; set; } = "";
 
         [ConfigSection("Packs")]
         /// <summary>P8-6 optional packs (the player ticks them in the window): the interface's HD art, the world's HD art.</summary>

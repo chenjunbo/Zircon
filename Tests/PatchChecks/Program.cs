@@ -475,6 +475,35 @@ async Task LauncherChecks()
     File.Delete(ini);
 }
 
+// The launcher's language box sets the game's language too (Zircon.ini [Graphics] Language, UTF-16 as the client writes
+// it): the line replaced and the rest kept in the same encoding, added where missing, a file made when there is none.
+{
+    string dir = Path.Combine(Path.GetTempPath(), "zircon-language-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        string ini = Library.GameLanguage.FilePath(dir);
+        File.WriteAllText(ini, "[Window]\r\nSize=1024, 768\r\n[Graphics]\r\nFullScreen=False\r\nLanguage=English\r\n[Sound]\r\nVolume=50\r\n", System.Text.Encoding.Unicode);
+        bool read = Library.GameLanguage.Read(dir) == "English";
+        bool wrote = Library.GameLanguage.Write(dir, "Chinese");
+        byte[] bytes = File.ReadAllBytes(ini);
+        string text = File.ReadAllText(ini);
+        bool kept = bytes[0] == 0xFF && bytes[1] == 0xFE && text.Contains("Size=1024, 768") && text.Contains("FullScreen=False") && text.Contains("Volume=50")
+                    && text.Contains("Language=Chinese") && !text.Contains("Language=English") && Library.GameLanguage.Read(dir) == "Chinese";
+
+        File.WriteAllText(ini, "[Window]\r\nSize=800, 600\r\n[Graphics]\r\nFullScreen=True\r\n", System.Text.Encoding.Unicode);
+        bool added = Library.GameLanguage.Read(dir) == null && Library.GameLanguage.Write(dir, "en") && Library.GameLanguage.Read(dir) == "English"
+                     && File.ReadAllText(ini).Contains("FullScreen=True");
+
+        File.Delete(ini);
+        bool made = Library.GameLanguage.Read(dir) == null && Library.GameLanguage.Write(dir, "中文") && Library.GameLanguage.Read(dir) == "Chinese";
+        bool refused = !Library.GameLanguage.Write(dir, "Klingon") && Library.GameLanguage.Read(dir) == "Chinese";
+        Check(read && wrote && kept && added && made && refused,
+            $"Launcher language: the game's Zircon.ini language read and written, other settings and UTF-16 kept, added or made when missing (read {read}, kept {kept}, added {added}, made {made}, refused {refused})");
+    }
+    finally { Directory.Delete(dir, true); }
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} patch checks." : $"{failures} of {checks} patch checks failed.");
 return failures == 0 ? 0 : 1;
 

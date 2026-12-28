@@ -16,19 +16,34 @@ namespace Launcher
     /// <summary>The launcher window, laid out like the upstream LMain: header picture, status, download, speed, progress, buttons.</summary>
     public sealed class MainWindow : Window
     {
-        private readonly TextBlock _status = new(), _size = new(), _speed = new();
-        private readonly ProgressBar _bar = new() { Minimum = 0, Maximum = 100, Height = 18 };
-        private readonly Button _start = new() { Content = Text.Start }, _repair = new() { Content = Text.Repair }, _check = new() { Content = Text.Check };
+        // Made again when the language is changed (the window's words all come from Text).
+        private TextBlock _status, _size, _speed;
+        private ProgressBar _bar;
+        private Button _start, _repair, _check;
         private DateTime _lastTime = DateTime.UtcNow;
         private long _lastDone;
         private bool _running;
 
         public MainWindow()
         {
-            Title = Text.Title;
             Width = 620; Height = 410; CanResize = false;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             try { Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Launcher/Zircon.ico"))); } catch { }
+            Build();
+            _status.Text = Text.Idle; _size.Text = "–"; _speed.Text = "–";
+            Opened += (_, _) => { if (Config.CheckOnStart) Update(false); };
+        }
+
+        /// <summary>The window's controls, in the language chosen; what they showed is kept.</summary>
+        private void Build()
+        {
+            string status = _status?.Text, size = _size?.Text, speed = _speed?.Text;
+            double done = _bar?.Value ?? 0;
+            _status = new TextBlock(); _size = new TextBlock(); _speed = new TextBlock();
+            _bar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 18, Value = done };
+            _start = new Button { Content = Text.Start }; _repair = new Button { Content = Text.Repair }; _check = new Button { Content = Text.Check };
+            _start.IsEnabled = _repair.IsEnabled = _check.IsEnabled = !_running;
+            Title = Text.Title;
 
             var root = new DockPanel { Margin = new Thickness(0) };
             try
@@ -66,6 +81,24 @@ namespace Launcher
             grid.Children.Add(packsLabel);
             grid.Children.Add(packs);
 
+            // The language, for this window and the game alike (written into the game's settings too).
+            var language = new ComboBox { ItemsSource = new[] { "中文", "English" }, SelectedIndex = Text.Zh ? 0 : 1, MinWidth = 96 };
+            language.SelectionChanged += (_, _) =>
+            {
+                bool chinese = language.SelectedIndex == 0;
+                if (chinese == Text.Zh) return;
+                Text.Set(chinese);
+                Config.Language = chinese ? GameLanguage.Chinese : GameLanguage.English;
+                bool saved = GameLanguage.Write(Program.ClientFolder, Config.Language);
+                LauncherLog.Write($"Language {Config.Language}{(saved ? "" : " (the game's settings not written)")}");
+                Dispatcher.UIThread.Post(() => { Build(); _status.Text = saved ? Text.LanguageSaved : Text.LanguageNotSaved; });
+            };
+            var languageRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            languageRow.Children.Add(new TextBlock { Text = Text.Language, Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center });
+            languageRow.Children.Add(language);
+            Grid.SetRow(languageRow, 6);
+            grid.Children.Add(languageRow);
+
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
             if (!string.IsNullOrWhiteSpace(Config.PatchNotesUrl))
             {
@@ -81,12 +114,11 @@ namespace Launcher
             root.Children.Add(grid);
             Content = root;
 
-            _status.Text = Text.Idle; _size.Text = "–"; _speed.Text = "–";
+            _status.Text = status; _size.Text = size; _speed.Text = speed;
             _start.Classes.Add("accent");
             _start.Click += (_, _) => StartGame();
             _repair.Click += (_, _) => Update(true);
             _check.Click += (_, _) => Update(false);
-            Opened += (_, _) => { if (Config.CheckOnStart) Update(false); };
         }
 
         private async void Update(bool repair)
