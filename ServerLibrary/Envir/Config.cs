@@ -121,6 +121,17 @@ namespace Server.Envir
         public static int MaxOnlinePerDevice { get; set; } = 0;
         public static int MaxChatPer10Seconds { get; set; } = 12;
         public static int ChatFloodMuteMinutes { get; set; } = 5;
+        /// <summary>P9-17: a picture of digits to type in before an account is made. Needs a client that knows it: update the players' clients first.</summary>
+        public static bool HumanCheckRegister { get; set; } = false;
+        /// <summary>The same of suspicious players in the game (below, and chat floods); who does not answer is disconnected.</summary>
+        public static bool HumanCheckInGame { get; set; } = false;
+        public static int HumanCheckPlayersPerDevice { get; set; } = 3;
+        public static int HumanCheckPlayersPerIP { get; set; } = 5;
+        /// <summary>Everybody, each so many minutes in the game (0: only the suspicious). It also hits players who hunt automatically and are away.</summary>
+        public static int HumanCheckEveryMinutes { get; set; } = 0;
+        /// <summary>Who passed is not asked again for being suspicious in this time.</summary>
+        public static int HumanCheckValidHours { get; set; } = 24;
+        public static int HumanCheckSeconds { get; set; } = 180;
 
         [ConfigSection("Mail")]
         public static string MailServer { get; set; } = @"smtp.gmail.com";

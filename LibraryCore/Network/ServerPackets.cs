@@ -1632,6 +1632,20 @@ namespace Library.Network.ServerPackets
         public List<int> GameGold { get; set; } = new List<int>();
         public List<MagicType> Advanced { get; set; } = new List<MagicType>();
     }
+    public enum HumanCheckState : byte { Ask, Passed, Failed }
+    /// <summary>P9-17: a picture of digits (one byte of brightness for each point) that a person has to type in, or how it ended.</summary>
+    public sealed class ZZZZZZZZHumanCheck : Packet
+    {
+        public ZZZZZZZZHumanCheck() { ObserverPacket = false; }
+        public HumanCheckState State { get; set; }
+        /// <summary>Before an account is made; otherwise in the game.</summary>
+        public bool Registering { get; set; }
+        public byte[] Picture { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public int TriesLeft { get; set; }
+        public int Seconds { get; set; }
+    }
     /// <summary>P6-12 大补帖统计: the player was credited with a monster kill (experience from it, alone or in a group).
     /// Named to sort after every older packet.</summary>
     public sealed class ZZZZZMonsterKilled : Packet

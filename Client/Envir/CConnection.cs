@@ -197,6 +197,7 @@ namespace Client.Envir
             CEnvir.FastFireMagic = p.FastFireMagic;
             CEnvir.MagicMaxLevel = p.MagicMaxLevel > 0 ? p.MagicMaxLevel : Globals.MagicMaxLevel;
         }
+        public void Process(S.ZZZZZZZZHumanCheck p) => HumanCheckDialog.Handle(p); // P9-17
         public void Process(S.ZZZZAssistRules p) => Assist.SetRules(p); // P6-1
 
         public void Process(S.ZWeaponRefineLimit p)

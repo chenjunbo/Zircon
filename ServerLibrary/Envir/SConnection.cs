@@ -32,6 +32,11 @@ namespace Server.Envir
         public string IPAddress { get; }
         public int SessionID { get; }
 
+        // P9-17, see HumanCheck
+        public HumanCheck.Question Human;
+        public bool HumanPassed;
+        public DateTime InGameSince;
+
         public SConnection Observed;
         public List<SConnection> Observers = new List<SConnection>();
 
@@ -1633,6 +1638,8 @@ namespace Server.Envir
             Player.SmartPotionHealth = Math.Clamp(p.Health, 0, 1_000_000);
             Player.SmartPotionMana = Math.Clamp(p.Mana, 0, 1_000_000);
         }
+
+        public void Process(C.ZZZZZZZZHumanAnswer p) => HumanCheck.Answer(this, p);
 
         public void Process(C.ZZZZZZZSkillUpgrade p)
         {

@@ -175,6 +175,11 @@
       });
       mBox.append(mText, mBtn);
 
+      // P9-17: is this a person?
+      const hBox = box('ply.human'), hBtn = button(t('ply.humanAsk'));
+      hBtn.addEventListener('click', () => act('api/players/' + p.index + '/human-check', {}, r => t('ply.humanDone', { s: r.seconds })));
+      hBox.append(hBtn, el('p', 'muted small', t('ply.humanHint')));
+
       // teleport
       const tBox = box('ply.teleport');
       const map = lookupInput('api/lookup/maps', t('ply.map'), r => r.fileName, r => Names.map(r.description) + ' (' + r.fileName + ')');

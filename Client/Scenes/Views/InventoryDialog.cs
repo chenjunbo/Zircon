@@ -121,7 +121,12 @@ namespace Client.Scenes.Views
             switch (e.KeyCode)
             {
                 case Keys.Escape:
-                    if (CloseButton.Visible)
+                    if (_classic && Visible) // Zircon's close button is hidden then
+                    {
+                        Visible = false;
+                        if (!Config.EscapeCloseAll) e.Handled = true;
+                    }
+                    else if (CloseButton.Visible)
                     {
                         CloseButton.InvokeMouseClick();
                         if (!Config.EscapeCloseAll)

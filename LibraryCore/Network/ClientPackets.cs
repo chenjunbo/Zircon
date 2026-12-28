@@ -932,6 +932,13 @@ namespace Library.Network.ClientPackets
         public int MagicIndex { get; set; }
         public bool GameGold { get; set; }
     }
+    /// <summary>P9-17: what the player read in the picture; empty: another picture; Cancel: the window was closed.</summary>
+    public sealed class ZZZZZZZZHumanAnswer : Packet
+    {
+        public ZZZZZZZZHumanAnswer() { ObserverPacket = false; }
+        public string Answer { get; set; }
+        public bool Cancel { get; set; }
+    }
     /// <summary>Decision 12: the data version the client is using (its loaded System.db); sent before entering the game
     /// and after loading new data in game. The server shows rows added later only to clients that have them.</summary>
     public sealed class ZZClientDataVersion : Packet

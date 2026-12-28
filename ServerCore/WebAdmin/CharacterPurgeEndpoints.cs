@@ -102,7 +102,9 @@ namespace Server.WebAdmin
                 if (_job is { Finished: false }) return GameThread.Error(StatusCodes.Status409Conflict, "purge_busy", "Characters are already being removed.");
                 _job = job;
             }
-            _ = Task.Run(() => Work(job, days, GameThread.Who(context)));
+            string who = GameThread.Who(context); // now: the request is over when the work runs
+            SEnvir.Log($"[Web Admin] Removing {job.Total} characters deleted over {days} days ago started; by {who}");
+            _ = Task.Run(() => Work(job, days, who));
             return Results.Accepted("/api/characters/purge/progress", View(job));
         }
 
@@ -150,7 +152,7 @@ namespace Server.WebAdmin
                     await Task.Delay(20); // the game's turn
                 }
             }
-            catch (OperationCanceledException) { job.Message = "The game world stopped before all were removed."; }
+            catch (Exception ex) when (ex is OperationCanceledException || ex is InvalidOperationException && !MainThreadDispatcher.IsRunning) { job.Message = "The game world stopped before all were removed."; }
             catch (Exception ex) { job.Message = ex.Message; SEnvir.Log($"[Web Admin] Removing characters failed: {ex}"); }
             finally
             {

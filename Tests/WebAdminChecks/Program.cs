@@ -2148,6 +2148,39 @@ if (Part("E"))
             await Call(HttpMethod.Put, "api/name-words", new { words = Array.Empty<string>() });
         }
 
+        // P9-17 are you a person?
+        {
+            await Set(("BotGuardExemptLocal", true)); await Lift();
+            await Set(("HumanCheckRegister", true), ("HumanCheckSeconds", 30));
+            var ask = new Library.Network.ClientPackets.NewAccount { EMailAddress = "human9@test.local", Password = "Robot1234", BirthDate = new DateTime(2000, 1, 1), RealName = "", Referral = "", CheckSum = "" };
+            await using var robot = await GameBot.ConnectAsync(server.GamePort);
+            robot.Send(ask);
+            var asked = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
+            robot.Send(new C.ZZZZZZZZHumanAnswer { Answer = "" });
+            var other = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
+            Check(asked is { State: S.HumanCheckState.Ask, Registering: true, TriesLeft: 3 } && asked.Seconds is > 20 and <= 30 && asked.Picture.Length == asked.Width * asked.Height && !other.Picture.SequenceEqual(asked.Picture) && other.TriesLeft == 3
+                  && robot.Drain<S.NewAccount>().Count == 0, "registering waits for the digits in a picture; another picture can be asked for");
+            var answers = new List<(S.HumanCheckState, int)>();
+            for (int i = 0; i < 3; i++) { robot.Send(new C.ZZZZZZZZHumanAnswer { Answer = "nope" }); var r = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(); answers.Add((r.State, r.TriesLeft)); }
+            robot.Send(new C.ZZZZZZZZHumanAnswer { Answer = "nope" }); // nothing to answer any more
+            Check(answers.SequenceEqual(new[] { (S.HumanCheckState.Ask, 2), (S.HumanCheckState.Ask, 1), (S.HumanCheckState.Failed, 0) }) && (await Refused()).ContainsKey("human-register")
+                  && (await LogIn("human9@test.local", "Robot1234")).Result == LoginResult.AccountNotExists, $"three wrong answers: no account is made, and it is listed ({string.Join(", ", answers)})");
+            int pictures = 0; bool ended = false;
+            for (int i = 0; i < 12 && !ended; i++) { robot.Send(ask); var r = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(); if (r.State == S.HumanCheckState.Ask) pictures++; else ended = true; }
+            Check(ended && pictures == Server.Envir.HumanCheck.Pictures, $"asking again and again gives no endless pictures ({pictures})");
+            robot.Send(ask); await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
+            robot.Send(new C.ZZZZZZZZHumanAnswer { Cancel = true }); robot.Send(new C.ZZZZZZZZHumanAnswer { Answer = "" });
+            bool silent = false; try { await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(1)); } catch (TimeoutException) { silent = true; }
+            Check(silent && !robot.Closed, "closing the window ends it");
+            robot.Send(ask); await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
+            var late = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(40));
+            Check(late.State == S.HumanCheckState.Failed && !robot.Closed, "no answer in time ends it too");
+            await Set(("HumanCheckRegister", false));
+            robot.Send(ask);
+            Check((await robot.WaitAsync<S.NewAccount>()).Result == NewAccountResult.Success, "switched off, registering needs no answer");
+        }
+        await HumanCheckAnswers();
+
         // P9-11 characters deleted long ago
         {
             int Id(JsonElement e, string n) => e.GetProperty("items").EnumerateArray().FirstOrDefault(c => c.GetProperty("name").GetString() == n) is { ValueKind: JsonValueKind.Object } c ? c.GetProperty("index").GetInt32() : -1;
@@ -2367,6 +2400,24 @@ async Task RunPatchChecks(TestServer server)
         }
         finally { await SetCheck(false); }
         Check((await http.PostAsync("api/patch/notify", null)).StatusCode == HttpStatusCode.Unauthorized, "telling players needs sign-in");
+
+        // P9-17: a player in the game who does not know the digits is disconnected, and asked again after coming back.
+        await Task.Delay(4000);
+        for (int round = 0; round < 2; round++)
+        {
+            await using var player = await GameBot.ConnectAsync(server.GamePort);
+            var login = await player.LoginAsync(GameEmail, GamePassword);
+            var ch = login.Characters[0];
+            var into = await player.StartGameAsync(ch.CharacterIndex);
+            var sent = round == 0 ? await Call(HttpMethod.Post, $"api/players/{ch.CharacterIndex}/human-check", JsonContent.Create(new { })) : default;
+            var again = round == 0 ? await Call(HttpMethod.Post, $"api/players/{ch.CharacterIndex}/human-check", JsonContent.Create(new { })) : default;
+            var asked = await player.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(30));
+            for (int i = 0; i < 3; i++) player.Send(new C.ZZZZZZZZHumanAnswer { Answer = "nope" });
+            bool gone = await player.WaitClosedAsync(TimeSpan.FromSeconds(20));
+            Check(into.Result == StartGameResult.Success && asked is { State: S.HumanCheckState.Ask, Registering: false } && gone && (round == 1 || sent.Status == HttpStatusCode.OK && again.Status == HttpStatusCode.Conflict),
+                round == 0 ? $"a player picked on the web is asked once and leaves the game after three wrong answers ({sent.Status}, {again.Status}, closed {gone})" : $"it is asked again by itself at the next log-in (closed {gone})");
+            await Task.Delay(4000);
+        }
     }
     await Call(HttpMethod.Put, "api/config", JsonContent.Create(new { values = new Dictionary<string, object> { ["PatchServeHttp"] = false, ["PatchClientFolder"] = "" } }));
 }
@@ -5927,6 +5978,41 @@ static async Task<JsonElement> ReadJson(HttpResponseMessage response)
     string text = await response.Content.ReadAsStringAsync();
     if (string.IsNullOrWhiteSpace(text)) return default;
     try { return JsonDocument.Parse(text).RootElement.Clone(); } catch { return default; }
+}
+
+// P9-17 the right answer: only the server knows it (that is the point), so this part runs the server's code here.
+async Task HumanCheckAnswers()
+{
+    foreach (Type language in new[] { typeof(Server.Envir.Translations.EnglishMessages), typeof(Server.Envir.Translations.ChineseMessages) })
+        Library.ConfigReader.ConfigObjects.TryAdd(language, Activator.CreateInstance(language)!);
+    var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    using var client = new System.Net.Sockets.TcpClient();
+    var accept = listener.AcceptTcpClientAsync();
+    await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+    var con = new Server.Envir.SConnection(await accept);
+    bool allowed = Server.Envir.Config.AllowNewAccount, on = Server.Envir.Config.HumanCheckRegister;
+    try
+    {
+        Server.Envir.Config.HumanCheckRegister = true; Server.Envir.Config.AllowNewAccount = false; // the registration itself stops at once: there is no world here
+        var account = new C.NewAccount { EMailAddress = "x@test.local" };
+        bool held = Server.Envir.HumanCheck.Holds(con, account);
+        string code = con.Human.Code;
+        Server.Envir.HumanCheck.Answer(con, new C.ZZZZZZZZHumanAnswer { Answer = " " + string.Concat(code.Select(c => (char)(c - '0' + '０'))) + " " }); // typed with full-width digits
+        bool passed = con.Human == null && con.HumanPassed, once = !Server.Envir.HumanCheck.Holds(con, account) && Server.Envir.HumanCheck.Holds(con, account);
+        string second = con.Human.Code;
+        Server.Envir.HumanCheck.Answer(con, new C.ZZZZZZZZHumanAnswer { Answer = second == "00000" ? "11111" : "00000" });
+        Check(held && code.Length == 5 && passed && once && con.Human is { TriesLeft: 2 } && !con.HumanPassed, $"the right digits let the registration go on, for one account ({held} {passed} {once})");
+
+        // The picture is not the same twice, dark enough to read, and no digit stands where a program could expect it.
+        var twice = new[] { Server.Envir.HumanCheck.Draw("80315"), Server.Envir.HumanCheck.Draw("80315") };
+        double dark = twice[0].Count(b => b < 110) / (double)twice[0].Length;
+        Check(!twice[0].SequenceEqual(twice[1]) && dark is > .05 and < .5, $"the same digits are drawn differently each time ({dark:P0} dark)");
+        if (Environment.GetEnvironmentVariable("HUMANCHECK_SHOTS") is string dir)
+            foreach (string digits in new[] { "01234", "56789", "80315", "47126", "93508", "66891" })
+                File.WriteAllBytes(Path.Combine(dir, $"human-{digits}.pgm"), Encoding.ASCII.GetBytes($"P5 {Server.Envir.HumanCheck.Width} {Server.Envir.HumanCheck.Height} 255\n").Concat(Server.Envir.HumanCheck.Draw(digits)).ToArray());
+    }
+    finally { Server.Envir.Config.AllowNewAccount = allowed; Server.Envir.Config.HumanCheckRegister = on; listener.Stop(); }
 }
 
 static async Task<bool> WaitUntil(Func<Task<bool>> condition, TimeSpan timeout)

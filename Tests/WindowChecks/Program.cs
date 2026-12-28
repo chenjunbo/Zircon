@@ -22,6 +22,14 @@ void Check(bool ok, string what)
 
 System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
 
+if (Environment.GetEnvironmentVariable("HUMANCHECK_PICTURE") != null) // for a look at the P9-17 window as players see it: the sizes come from the art when the first control is made
+{
+    foreach (Type messages in new[] { typeof(Client.Envir.Translations.EnglishMessages), typeof(Client.Envir.Translations.ChineseMessages) }) Library.ConfigReader.ConfigObjects.TryAdd(messages, Activator.CreateInstance(messages));
+    Client.Envir.Config.Language = "CHINESE";
+    var early = new MirLibrary(@"D:\code\ZirconTestData\client-latest\Data\Interface.Zl"); early.ReadLibrary();
+    Client.Envir.CEnvir.LibraryList[Library.LibraryFile.Interface] = early;
+}
+
 using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: true))
 {
     Check(window.Handle != IntPtr.Zero, "the SDL window has a Win32 handle (the D3D11 swap chain needs it)");
@@ -686,6 +694,34 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         Client.Envir.Config.UITheme = 1;
                     }
                     ClassicWindows.Run(Check, root, bw);
+                    {
+                        // P9-17: the picture of digits, 160x56 points drawn at 320x112; here the left half dark, the right half light.
+                        var before = Client.Controls.DXControl.ActiveScene;
+                        using var humanScene = new RecordingScene(new Size(1024, 768));
+                        Client.Controls.DXControl.ActiveScene = humanScene;
+                        string file = Environment.GetEnvironmentVariable("HUMANCHECK_PICTURE");
+                        byte[] points = file == null ? Enumerable.Range(0, 160 * 56).Select(i => (byte)(i % 160 < 80 ? 20 : 220)).ToArray() : System.IO.File.ReadAllBytes(file)[^(160 * 56)..];
+                        void Say(Library.Network.ServerPackets.HumanCheckState state, int tries) => Client.Scenes.Views.HumanCheckDialog.Handle(new Library.Network.ServerPackets.ZZZZZZZZHumanCheck
+                        { State = state, Picture = points, Width = 160, Height = 56, TriesLeft = tries, Seconds = 90 });
+                        Say(Library.Network.ServerPackets.HumanCheckState.Ask, 3);
+                        var human = Client.Scenes.Views.HumanCheckDialog.Current;
+                        human.Process();
+                        var picture = (Client.Controls.DXControl)typeof(Client.Scenes.Views.HumanCheckDialog).GetField("Picture", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(human);
+                        byte[] seen = null;
+                        for (int i = 0; i < 2; i++) R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); human.Draw(); });
+                        R.CaptureNextFrame((pixels, size) => seen = pixels);
+                        R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.Black, 0, 0); human.Draw(); });
+                        int At(int x, int y) => seen == null ? -1 : seen[((picture.DisplayArea.Y + y) * bw + picture.DisplayArea.X + x) * 4];
+                        if (seen != null && Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string humanShots)
+                            System.IO.File.WriteAllBytes(System.IO.Path.Combine(humanShots, $"human-{bw}x{seen.Length / 4 / bw}.bgra"), seen);
+                        int left = At(40, 56), right = At(280, 56);
+                        Check(!human.CloseButton.Visible && (file != null || left is > 10 and < 30 && right is > 210 and < 230), $"the human check shows the server's picture and has no close button in the game (left {left}, right {right})");
+                        Say(Library.Network.ServerPackets.HumanCheckState.Ask, 2);
+                        bool same = ReferenceEquals(human, Client.Scenes.Views.HumanCheckDialog.Current);
+                        Say(Library.Network.ServerPackets.HumanCheckState.Passed, 0);
+                        Check(same && Client.Scenes.Views.HumanCheckDialog.Current == null && human.IsDisposed, "a wrong answer brings a new picture into the same window; it goes when passed");
+                        Client.Controls.DXControl.ActiveScene = before;
+                    }
                     window.Dispose();
                     typeof(Client.Controls.DXControl).GetField("InterfaceLibrary", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.SetValue(null, null);
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Interface);

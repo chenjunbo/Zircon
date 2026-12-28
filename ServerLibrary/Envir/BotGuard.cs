@@ -207,6 +207,7 @@ namespace Server.Envir
             if (limit > 0 && Config.BotGuardStrict) limit = Math.Max(limit, Math.Min(StrictChat, Config.MaxChatPer10Seconds));
             if (!TooMany("chat", account.Index.ToString(), limit, TimeSpan.FromSeconds(10))) return true;
             Note("chat", con.IPAddress, account.EMailAddress);
+            HumanCheck.Suspect(account);
             if (Config.ChatFloodMuteMinutes > 0 && SEnvir.Now >= account.ChatBanExpiry)
             {
                 account.ChatBanExpiry = SEnvir.Now.AddMinutes(Config.ChatFloodMuteMinutes);

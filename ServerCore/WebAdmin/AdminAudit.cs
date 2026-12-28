@@ -35,7 +35,8 @@ namespace Server.WebAdmin
         {
             string method = context.Request.Method;
             bool changes = context.Request.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method) && !HttpMethods.IsOptions(method)
-                           && !context.Request.Path.StartsWithSegments("/api/auth/refresh"); // token renewal is no operation
+                           && !context.Request.Path.StartsWithSegments("/api/auth/refresh") // token renewal is no operation
+                           && !(context.Request.Path.StartsWithSegments("/api/db") && context.Request.Path.Value.EndsWith("/rows", StringComparison.OrdinalIgnoreCase)); // only reads rows
             if (!changes) { await next(); return; }
 
             long before = SEnvir.SystemLog.LastSeq;

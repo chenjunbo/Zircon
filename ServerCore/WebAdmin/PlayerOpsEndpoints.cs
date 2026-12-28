@@ -57,6 +57,7 @@ namespace Server.WebAdmin
             p.MapGet("/{index:int}/state", (int index) => GameThread.Run(() => State(index)));
             p.MapPost("/{index:int}/currency", (int index, CurrencyOps.CurrencyRequest body, HttpContext c) => GameThread.Run(() => Currency(index, body, c)));
             p.MapPost("/{index:int}/pk", (int index, PkRequest body, HttpContext c) => GameThread.Run(() => Pk(index, body, c)));
+            p.MapPost("/{index:int}/human-check", (int index, HttpContext c) => GameThread.Run(() => AskHuman(index, c)));
             p.MapPost("/{index:int}/revive", (int index, HttpContext c) => GameThread.Run(() => Revive(index, c)));
             p.MapPost("/{index:int}/buffs", (int index, BuffRequest body, HttpContext c) => GameThread.Run(() => AddBuff(index, body, c)));
             p.MapPost("/{index:int}/buffs/remove", (int index, BuffRemoveRequest body, HttpContext c) => GameThread.Run(() => RemoveBuff(index, body, c)));
@@ -115,6 +116,17 @@ namespace Server.WebAdmin
             if (body.Points > 0) player.IncreasePKPoints(body.Points);
             SEnvir.Log($"[Web Admin] PK points of {player.Name}: {before} -> {body.Points}; by {GameThread.Who(context)}");
             return Results.Ok(Snapshot(player));
+        }
+
+        /// <summary>P9-17: shows this player the picture of digits; who does not answer in time is disconnected.</summary>
+        private static IResult AskHuman(int index, HttpContext context)
+        {
+            PlayerObject player = Find(index);
+            if (player == null) return GameThread.NotFound("Online player");
+            if (Server.Envir.Commands.CommandLevels.Rank(player.Character.Account) > Server.Envir.Commands.GMLevel.None) return GameThread.Error(StatusCodes.Status409Conflict, "human_gm", "Game masters are not asked.");
+            if (!HumanCheck.Ask(player)) return GameThread.Error(StatusCodes.Status409Conflict, "human_asked", "This player is being asked already.");
+            SEnvir.Log($"[Web Admin] Human check: {player.Name}; by {GameThread.Who(context)}");
+            return Results.Ok(new { seconds = Math.Clamp(Config.HumanCheckSeconds, 30, 3600) });
         }
 
         private static IResult Revive(int index, HttpContext context)

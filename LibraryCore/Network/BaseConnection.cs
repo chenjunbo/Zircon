@@ -239,7 +239,7 @@ namespace Library.Network
                 return;
             }
 
-            while (!ReceiveList.IsEmpty && !Disconnecting)
+            while (ReceiveList is { IsEmpty: false } && !Disconnecting) // a packet may end the connection, which clears the lists
             {
                 try
                 {
@@ -259,6 +259,8 @@ namespace Library.Network
                     throw;
                 }
             }
+
+            if (!Connected) return;
 
             if (Time.Now >= TimeOutTime)
             {

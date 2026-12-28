@@ -164,6 +164,7 @@ namespace Client.Scenes.Views
             int right = Location.X + Size.Width;
             Size = classic ? ClassicPage.Size : new Size(419, 511);
             Location = new Point(Math.Max(0, right - Size.Width), Location.Y);
+            if (Settings != null) Settings.Location = Location;
 
             if (GameScene.Game?.User != null) CreateTabs();
         }

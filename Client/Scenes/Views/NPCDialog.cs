@@ -222,7 +222,7 @@ namespace Client.Scenes.Views
             CloseButton.Location = new Point(380 - CloseButton.Size.Width - 3, 3);
             CloseButton.MouseClick += (o, e) => Visible = false;
 
-            ClassicClose = ClassicPage.Spot(this, Rectangle.Empty, CEnvir.Language.CommonControlClose, () => Visible = false);
+            ClassicClose = ClassicPage.Spot(this, Rectangle.Empty, CEnvir.Language.CommonControlClose, () => { if (GameScene.Game?.Observer != true) Visible = false; });
             ClassicClose.Visible = false;
 
             ApplyTheme();
@@ -240,8 +240,17 @@ namespace Client.Scenes.Views
             ClassicClose.Visible = classic;
             PageTextContainer.Location = _TextAt;
             ScrollBar.Location = classic ? new Point(354, 20) : new Point(350, 45);
+            Size before = Size;
             SetSize(0);
             RefreshTextLayoutForScale();
+            if (!IsVisible || GameScene.Game == null) return;
+
+            // What stands on this window's edges goes with them: the shop, repair or quest window under it, the character window beside it.
+            foreach (DXWindow window in Windows)
+                if (window != this && window.IsVisible && window.Location.Y == before.Height && window.Location.X < before.Width)
+                    window.Location = new Point(window.Location.X, Size.Height);
+            if (GameScene.Game.CharacterBox?.Location.X == before.Width)
+                GameScene.Game.CharacterBox.Location = new Point(Size.Width, GameScene.Game.CharacterBox.Location.Y);
         }
 
         private void DrawClassicFrame()
@@ -725,6 +734,7 @@ namespace Client.Scenes.Views
             switch (e.KeyCode)
             {
                 case Keys.Escape:
+                    if (Visible && !Config.EscapeCloseAll) e.Handled = true; // one window at a time, also without Zircon's close button
                     Visible = false;
                     break;
             }

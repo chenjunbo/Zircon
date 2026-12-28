@@ -1509,6 +1509,8 @@ namespace Server.Envir
                     if (delay > conDelay)
                         conDelay = delay;
 
+                    HumanCheck.Tick(); // P9-17
+
                     for (int i = Players.Count - 1; i >= 0; i--)
                         Players[i].StartProcess();
 
@@ -3682,6 +3684,8 @@ namespace Server.Envir
                     return;
                 }
             }
+
+            if (HumanCheck.Holds(con, p)) return; // P9-17: goes on when the picture is answered
 
             if (!BotGuard.MayRegister(con, p.CheckSum)) // P9-16
             {
