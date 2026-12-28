@@ -3358,6 +3358,8 @@ namespace Client.Scenes
 
             if (horseMagic != (User.Horse != HorseType.None)) return;
 
+            Assist.PrepareMagicItem(magic.Info.Magic); // 大补帖 魔法 page: the chosen amulet or poison goes on first
+
             if (magic.ItemRequired)
             {
                 var magicItem = Equipment.FirstOrDefault(x => x != null && x.Info.ItemEffect == ItemEffect.MagicRing && x.Info.Shape == magic.Info.Index);
@@ -3606,27 +3608,27 @@ namespace Client.Scenes
                 case MagicType.Hemorrhage:
                 case MagicType.FlamingDaggers:
                 case MagicType.Shredding:
-                    if (CanAttackTarget(MagicObject))
+                    if (CanAttackTarget(MagicObject) && Assist.UsesLock(magic.Info.Magic, MagicObject))
                         target = MagicObject;
 
                     if (CanAttackTarget(MouseObject))
                     {
                         target = MouseObject;
 
-                        if ((MouseObject.Race == ObjectType.Monster && ((MonsterObject)MouseObject).MonsterInfo.AI >= 0) || (MouseObject.Race == ObjectType.Player && Assist.LockPlayers))
+                        if ((MouseObject.Race == ObjectType.Monster && ((MonsterObject)MouseObject).MonsterInfo.AI >= 0 && Assist.LocksMonsters(magic.Info.Magic)) || (MouseObject.Race == ObjectType.Player && Assist.LocksPlayers(magic.Info.Magic)))
                             MapObject.MagicObject = target;
                         else
                             MapObject.MagicObject = null;
                     }
                     break;
                 case MagicType.HundredFist:
-                    if (CanAttackTarget(MagicObject))
+                    if (CanAttackTarget(MagicObject) && Assist.UsesLock(magic.Info.Magic, MagicObject))
                         target = MagicObject;
                     if (CanAttackTarget(MouseObject))
                     {
                         target = MouseObject;
 
-                        if ((MouseObject.Race == ObjectType.Monster && ((MonsterObject)MouseObject).MonsterInfo.AI >= 0) || (MouseObject.Race == ObjectType.Player && Assist.LockPlayers))
+                        if ((MouseObject.Race == ObjectType.Monster && ((MonsterObject)MouseObject).MonsterInfo.AI >= 0 && Assist.LocksMonsters(magic.Info.Magic)) || (MouseObject.Race == ObjectType.Player && Assist.LocksPlayers(magic.Info.Magic)))
                             MapObject.MagicObject = target;
                         else
                             MapObject.MagicObject = null;

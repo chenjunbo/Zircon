@@ -145,7 +145,7 @@ namespace Client.Models
             DieSound = SoundIndex.None;
             //OtherSounds
 
-            Image = MonsterInfo.Image;
+            Image = Assist.LookOf(MonsterInfo); // 大补帖 怪物 page: drawn with another monster's look when the player chose one
 
             switch (Image)
             {

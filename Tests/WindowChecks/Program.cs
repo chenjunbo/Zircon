@@ -943,9 +943,16 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
             bool classFits = assist.ClassOffText.Location.Y + assist.ClassOffText.Size.Height <= assist.ClassPage.Size.Height;
             bool displayFits = assist.DisplayOffText.Location.Y + assist.DisplayOffText.Size.Height <= assist.DisplayPage.Size.Height;
             bool logRow = assist.NotesHeadingText.Location.X + assist.NotesHeadingText.Size.Width <= assist.LogSwitch.Location.X
-                          && assist.LogToggle.Location.X + assist.LogToggle.Size.Width <= assist.Pages[7].Size.Width;
-            ok = inside && clear && page && stats && classFits && displayFits && logRow && buttons.Count == 8 && tabsRight <= assist.TabControl.Size.Width;
-            why = $"inside {inside} {string.Join("; ", bad)}, labels clear {clear}, panel in page {page} ({assist.HuntPage.Size}), {buttons.Count} tabs to {tabsRight} of {assist.TabControl.Size.Width}, three stats lines {assist.StatsText.Location}/{assist.StatsText.Size} fit {stats}, class page with practice fits {classFits} ({assist.ClassOffText.Location.Y}), display page {displayFits} ({assist.DisplayOffText.Location.Y}), notes row {logRow}";
+                          && assist.LogToggle.Location.X + assist.LogToggle.Parent.Location.X + assist.LogToggle.Size.Width <= assist.RecordPage.Size.Width;
+            // 大补帖 third round: every control of every page (frames, tables, rows) lies inside its page.
+            Point Abs(Client.Controls.DXControl c, Client.Controls.DXControl page) { var p = c.Location; for (var q = c.Parent; q != null && q != page; q = q.Parent) p.Offset(q.Location); return p; }
+            IEnumerable<Client.Controls.DXControl> All(Client.Controls.DXControl c) { foreach (var k in ((List<Client.Controls.DXControl>)typeof(Client.Controls.DXControl).GetProperty("Controls", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(c)!).ToList()) { yield return k; foreach (var d in All(k)) yield return d; } }
+            var spill = assist.Pages.SelectMany(pg => All(pg).Where(c => !(c is Client.Controls.DXListBox) && !(c.Parent is Client.Controls.DXListBox) && !(c is Client.Controls.DXListBoxItem))
+                .Where(c => { var a = Abs(c, pg); return a.X < 0 || a.Y < -8 || a.X + c.Size.Width > pg.Size.Width || a.Y + c.Size.Height > pg.Size.Height; })
+                .Select(c => $"{pg.TabButton.Label.Text}:{c.GetType().Name} {Abs(c, pg)}/{c.Size} {(c as Client.Controls.DXLabel)?.Text}")).Take(8).ToList();
+            why = $"tabs scroll {tabsRight}; inside {inside} {string.Join("; ", bad)}, labels clear {clear}, panel in page {page} ({assist.HuntPage.Size}), {buttons.Count} tabs to {tabsRight} of {assist.TabControl.Size.Width}, three stats lines {assist.StatsText.Location}/{assist.StatsText.Size} fit {stats}, class page with practice fits {classFits} ({assist.ClassOffText.Location.Y}), display page {displayFits} ({assist.DisplayOffText.Location.Y}), notes row {logRow}";
+            ok = inside && clear && page && stats && classFits && displayFits && logRow && buttons.Count == 9 && spill.Count == 0;
+            why += $"; controls outside their page: [{string.Join("; ", spill)}]";
             {
                 // The spell lists are filled when the hunt page comes into view (opening the window, choosing the tab):
                 // the panel's own Visible never changes on a tab, so they stayed empty in the 大补帖.
@@ -966,7 +973,66 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
             try { assist.Dispose(); panel.Dispose(); } catch (NullReferenceException) { }
         }
         catch (Exception ex) { why = ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
-        Check(ok, $"assist window: the auto-hunt page (single, group and support spells, patrol), the practice row and three stats lines fit, and all eight tabs fit ({why})");
+        Check(ok, $"assist window: the auto-hunt page (single, group and support spells, patrol), the practice row and three stats lines fit, and all nine pages keep their controls inside ({why})");
+    }
+
+    // 大补帖 third round: in both languages, nothing in a frame runs past the frame or over the next control on its row;
+    // the table shows its rows, ticks change the item, scrolling moves the rows, cells that mean nothing stay empty.
+    {
+        string why = "";
+        bool ok = true;
+        var before = Client.Envir.CEnvir.Language;
+        List<Client.Controls.DXControl> Kids(Client.Controls.DXControl c) => (List<Client.Controls.DXControl>)typeof(Client.Controls.DXControl).GetProperty("Controls", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(c)!;
+        IEnumerable<Client.Controls.DXControl> Deep(Client.Controls.DXControl c) { foreach (var k in Kids(c).ToList()) { yield return k; foreach (var d in Deep(k)) yield return d; } }
+        try
+        {
+            foreach (bool english in new[] { false, true })
+            {
+                Client.Envir.CEnvir.Language = english ? new Client.Envir.Translations.EnglishMessages() : new Client.Envir.Translations.ChineseMessages();
+                var assist = new Client.Scenes.Views.AssistDialog();
+                var bad = new List<string>();
+                foreach (var group in assist.Pages.SelectMany(Deep).OfType<Client.Scenes.Views.AssistGroup>())
+                {
+                    var parts = Kids(group).Where(c => c.Visible && !(c is Client.Controls.DXListBox)).ToList();
+                    foreach (var c in parts)
+                        if (c.Location.X + c.Size.Width > group.Size.Width - 2 || c.Location.Y + c.Size.Height > group.Size.Height)
+                            bad.Add($"{group.Title.Text.Trim()}: {(c as Client.Controls.DXLabel)?.Text ?? c.GetType().Name} {c.Location}/{c.Size} past {group.Size}");
+                    foreach (var a in parts) foreach (var b in parts)
+                        if (a != b && Math.Abs(a.Location.Y - b.Location.Y) <= 4 && a.Location.X < b.Location.X && a.Location.X + a.Size.Width > b.Location.X + 1)
+                            bad.Add($"{group.Title.Text.Trim()}: {(a as Client.Controls.DXLabel)?.Text ?? a.GetType().Name} over {(b as Client.Controls.DXLabel)?.Text ?? b.GetType().Name}");
+                }
+                ok &= bad.Count == 0;
+                why += (english ? " | English: " : "Chinese: ") + string.Join("; ", bad.Take(6));
+                try { assist.Dispose(); } catch (NullReferenceException) { }
+            }
+
+            var ticked = new HashSet<string>();
+            var host = new Client.Controls.DXControl { Size = new Size(400, 400) };
+            var table = new Client.Scenes.Views.AssistTable<string>(host, new Rectangle(0, 0, 300, 22 + 5 * 18),
+                new Client.Scenes.Views.AssistTable<string>.Column { Title = "name", Width = 100, Text = x => x },
+                new Client.Scenes.Views.AssistTable<string>.Column { Title = "on", Width = 40, Get = ticked.Contains, Set = (x, v) => { if (v) ticked.Add(x); else ticked.Remove(x); }, Applies = x => x != "b" });
+            int changed = 0;
+            table.Changed += x => changed++;
+            var items = Enumerable.Range(0, 12).Select(i => i == 1 ? "b" : "item" + i).ToList();
+            table.SetItems(items);
+            int rows = table.VisibleRows;
+            table.Tick("item0", 1, true);
+            bool tick = ticked.Contains("item0") && changed == 1;
+            table.Scroll.Value = 3;
+            bool scrolled = table.Start == 3 && table.RowOf("item3") == 0 && table.RowOf("item0") == -1;
+            table.Editable = false;
+            table.Scroll.Value = 0;
+            table.Tick("item2", 1, true);
+            bool locked = !ticked.Contains("item2");
+            table.SetItems(items.Take(2));
+            bool shrink = table.Start == 0 && table.RowOf("item0") == 0;
+            ok &= rows == 5 && tick && scrolled && locked && shrink;
+            why += $" | table: {rows} rows, tick {tick}, scroll {scrolled}, read-only {locked}, shorter list {shrink}";
+            host.Dispose();
+        }
+        catch (Exception ex) { ok = false; why += " " + ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
+        finally { Client.Envir.CEnvir.Language = before; }
+        Check(ok, $"大补帖 frames: nothing runs past its frame or over its neighbour in Chinese or English; tables tick, scroll and lock ({why})");
     }
 
     // 大补帖 hunt+: the 「更多」 page of the hunt panel: its controls fit, labels clear their boxes, only one page shows at a time,

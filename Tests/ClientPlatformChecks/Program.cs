@@ -1,4 +1,4 @@
-// // // T-PLAT (ROADMAP P4-1): the client's own input / text / timer types (Client/Platform) must behave exactly like the WinForms
+﻿// // // T-PLAT (ROADMAP P4-1): the client's own input / text / timer types (Client/Platform) must behave exactly like the WinForms
 // types they replaced, because key binds are saved as numbers and every control compares these values.
 using System;
 using System.Linq;
@@ -411,8 +411,18 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
               && mapSource.Contains("CEnvir.Shift || Assist.NoShiftAttack(MapButtons)")
               && assistSource.Contains("!AutoReply || Settings.PauseAll")
               && assistSource.Contains("GroupBox.Members.Count > 0")
-              && System.Text.RegularExpressions.Regex.Matches(scene, "MouseObject.Race == ObjectType.Player && Assist.LockPlayers").Count == 2,
-            "assist operation: pause comes before every automatic part and stops replies, group invites go off only outside a group, and no Shift and player lock are wired in");
+              && System.Text.RegularExpressions.Regex.Matches(scene, @"MouseObject.Race == ObjectType.Player && Assist.LocksPlayers\(magic.Info.Magic\)").Count == 2
+              && System.Text.RegularExpressions.Regex.Matches(scene, @"Assist.LocksMonsters\(magic.Info.Magic\)").Count == 2
+              && System.Text.RegularExpressions.Regex.Matches(scene, @"CanAttackTarget\(MagicObject\) && Assist.UsesLock\(magic.Info.Magic, MagicObject\)").Count == 2
+              && scene.Contains("Assist.PrepareMagicItem(magic.Info.Magic);"),
+            "assist operation: pause comes before every automatic part and stops replies, group invites go off only outside a group, and no Shift and the per-spell player and monster locks and amulet choice are wired in");
+        {
+            // 大补帖 魔法 page: the spells whose lock can be set are exactly the ones the game makes remember a target.
+            int from = scene.IndexOf("case MagicType.FireBall:", StringComparison.Ordinal), to = scene.IndexOf("case MagicType.WraithGrip:", from, StringComparison.Ordinal);
+            var cased = System.Text.RegularExpressions.Regex.Matches(scene.Substring(from, to - from), @"case MagicType\.(\w+):").Select(m => Enum.Parse<Library.MagicType>(m.Groups[1].Value)).ToHashSet();
+            Check(cased.SetEquals(Client.Envir.Assist.LockableSpells),
+                $"assist spells page: the lockable spells are the ones that remember a target ({cased.Count} in the game, {Client.Envir.Assist.LockableSpells.Count} listed; differ: {string.Join(",", cased.Except(Client.Envir.Assist.LockableSpells).Concat(Client.Envir.Assist.LockableSpells.Except(cased)))})");
+        }
 
         {
             string root = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Client/");

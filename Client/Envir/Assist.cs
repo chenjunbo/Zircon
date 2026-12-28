@@ -91,6 +91,20 @@ namespace Client.Envir
         public bool AutoShout { get; set; }
         public string ShoutText { get; set; } = "";
         public int ShoutSeconds { get; set; } = 120;
+
+        // 大补帖 third round: 怪物 page
+        /// <summary>Monster index → Boss alert on or off, where the player changed it (the rest follow <see cref="Assist.DefaultBossAlert"/>).</summary>
+        public Dictionary<int, bool> BossAlertMonsters { get; set; } = new();
+        /// <summary>Monster index → the monster whose look it is drawn with (only on this screen).</summary>
+        public Dictionary<int, int> MonsterLooks { get; set; } = new();
+
+        // 大补帖 third round: 魔法 page
+        /// <summary>Spell → whether it keeps hitting a player it hit (the rest follow <see cref="LockPlayers"/>).</summary>
+        public Dictionary<MagicType, bool> MagicLockPlayer { get; set; } = new();
+        /// <summary>Spell → whether it keeps hitting a monster it hit (the rest: on, as the game does).</summary>
+        public Dictionary<MagicType, bool> MagicLockMonster { get; set; } = new();
+        /// <summary>Spell → the amulet or poison (item index) put on before it is cast.</summary>
+        public Dictionary<MagicType, int> MagicItem { get; set; } = new();
     }
 
     public static class Assist
@@ -906,6 +920,8 @@ namespace Client.Envir
                 if (File.Exists(FilePath))
                     Settings = JsonSerializer.Deserialize<AssistSettings>(File.ReadAllText(FilePath)) ?? new AssistSettings();
                 Settings.AutoSkills ??= new List<MagicType>();
+                Settings.BossAlertMonsters ??= new(); Settings.MonsterLooks ??= new();
+                Settings.MagicLockPlayer ??= new(); Settings.MagicLockMonster ??= new(); Settings.MagicItem ??= new();
             }
             catch (Exception ex)
             {
@@ -961,7 +977,7 @@ namespace Client.Envir
         /// <summary>A boss came into view: once per monster, in the chat box with where it is.</summary>
         public static void MonsterAppeared(MonsterObject monster)
         {
-            if (!BossAlert || monster?.MonsterInfo == null || !monster.MonsterInfo.IsBoss || monster.Dead) return;
+            if (!BossAlert || monster?.MonsterInfo == null || !BossAlertFor(monster.MonsterInfo) || monster.Dead) return;
             if (!string.IsNullOrEmpty(monster.PetOwner) || !Alerted.Add(monster.ObjectID)) return;
             GameScene.Game?.ReceiveChat(Text($"[大补帖] 发现 Boss：{monster.MonsterInfo.MonsterName}（{monster.CurrentLocation.X}, {monster.CurrentLocation.Y}）",
                 $"[Assist] Boss in sight: {monster.MonsterInfo.MonsterName} ({monster.CurrentLocation.X}, {monster.CurrentLocation.Y})"), MessageType.System);
@@ -985,6 +1001,81 @@ namespace Client.Envir
             if (!HideCompanionChat) return false;
             MapObject ob = GameScene.Game?.MapControl?.Objects.FirstOrDefault(x => x.ObjectID == objectID);
             return ob is MonsterObject monster && monster.CompanionObject != null;
+        }
+
+        // 大补帖 third round: 怪物 page
+        /// <summary>A real boss by default: ticked Boss and gives experience (gates, flags and the leftover 防挂机使者 give none).</summary>
+        public static bool DefaultBossAlert(MonsterInfo info) => info != null && info.IsBoss && info.Experience > 0;
+        public static bool BossAlertFor(MonsterInfo info) => info != null && (Settings.BossAlertMonsters.TryGetValue(info.Index, out bool on) ? on : DefaultBossAlert(info));
+        /// <summary>AIs that never attack first (the server's Passive monsters: chickens, deer, wild horses and the like).</summary>
+        public static readonly HashSet<int> PassiveAI = new() { 1, 2, 86, 129, 135, 136 };
+        /// <summary>Attacks first: not passive, not a guard, and able to fight (gates and trees have no AI of their own that attacks).</summary>
+        public static bool Aggressive(MonsterInfo info) => info != null && info.AI >= 0 && !PassiveAI.Contains(info.AI) && info.AI != 4;
+        /// <summary>The look a monster is drawn with: the player's replacement (display only) or its own.</summary>
+        public static MonsterImage LookOf(MonsterInfo info)
+        {
+            if (info == null) return MonsterImage.None;
+            if (Rules.Display && Settings.MonsterLooks.TryGetValue(info.Index, out int other))
+            {
+                MonsterInfo look = Globals.MonsterInfoList?.Binding?.FirstOrDefault(x => x.Index == other);
+                if (look != null) return look.Image;
+            }
+            return info.Image;
+        }
+
+        // 大补帖 third round: 魔法 page
+        /// <summary>Spells that remember the monster (and, with the lock, the player) they hit and keep casting at it (GameScene.CastMagic).</summary>
+        public static readonly HashSet<MagicType> LockableSpells = new()
+        {
+            MagicType.FireBall, MagicType.IceBolt, MagicType.LightningBall, MagicType.GustBlast, MagicType.ElectricShock, MagicType.AdamantineFireBall,
+            MagicType.FireBounce, MagicType.ThunderBolt, MagicType.ChainLightning, MagicType.IceBlades, MagicType.Cyclone, MagicType.ExpelUndead,
+            MagicType.LightningStrike, MagicType.IceRain, MagicType.IceDragon,
+            MagicType.PoisonDust, MagicType.ExplosiveTalisman, MagicType.EvilSlayer, MagicType.GreaterEvilSlayer, MagicType.ImprovedExplosiveTalisman,
+            MagicType.Parasite, MagicType.Neutralize, MagicType.SearingLight, MagicType.BindingTalisman, MagicType.BrainStorm,
+            MagicType.Hemorrhage, MagicType.FlamingDaggers, MagicType.Shredding, MagicType.HundredFist,
+        };
+        /// <summary>Whether this spell keeps hitting the player it hit (its own choice, else the 「锁人」 option on the common page).</summary>
+        public static bool LocksPlayers(MagicType type) => Rules.Display && GameScene.Game?.User != null && !MapObject.User.InSafeZone
+            && (MapObject.MouseObject == null || !GameScene.Game.IsAlly(MapObject.MouseObject.ObjectID))
+            && (Settings.MagicLockPlayer.TryGetValue(type, out bool on) ? on : Settings.LockPlayers);
+        /// <summary>Whether this spell keeps hitting the monster it hit (the game's way; the player can turn it off per spell).</summary>
+        public static bool LocksMonsters(MagicType type) => !Rules.Display || !Settings.MagicLockMonster.TryGetValue(type, out bool on) || on;
+        /// <summary>Whether this spell uses the remembered target at all (a monster, or a player when it locks players).</summary>
+        public static bool UsesLock(MagicType type, MapObject remembered) => remembered == null
+            || (remembered.Race == ObjectType.Player ? LocksPlayers(type) : LocksMonsters(type));
+
+        private static DateTime NextMagicItem;
+
+        /// <summary>The 魔法 page's 毒符设定: before the spell goes out, the chosen amulet or poison from the bag goes on (when the slot
+        /// holds another one). Used as a click on it would; the server handles the move before the spell.</summary>
+        public static void PrepareMagicItem(MagicType type)
+        {
+            if (!Rules.ClassSkills || Settings.PauseAll || GameScene.Game == null || GameScene.Game.Observer || MapObject.User == null) return;
+            if (!Settings.MagicItem.TryGetValue(type, out int index) || index <= 0 || CEnvir.Now < NextMagicItem) return;
+            ItemInfo info = Globals.ItemInfoList?.Binding?.FirstOrDefault(x => x.Index == index);
+            if (info == null || (info.ItemType != ItemType.Amulet && info.ItemType != ItemType.Poison)) return;
+            EquipmentSlot slot = info.ItemType == ItemType.Amulet ? EquipmentSlot.Amulet : EquipmentSlot.Poison;
+            ClientUserItem worn = GameScene.Game.CharacterBox?.Grid?[(int)slot]?.Item;
+            if (worn?.Info?.Index == index) return;
+            DXItemCell cell = GameScene.Game.InventoryBox?.Grid?.Grid?.FirstOrDefault(x => x?.Item?.Info?.Index == index && !x.Locked && GameScene.Game.CanUseItem(x.Item));
+            if (cell == null) return;
+            NextMagicItem = CEnvir.Now.AddMilliseconds(500);
+            if (slot == EquipmentSlot.Poison) LastPoisonShape = info.Shape; else LastAmuletShape = info.Shape;
+            cell.UseItem();
+        }
+
+        /// <summary>The spell key a learnt spell has in the spell set in use, as the key's name ("" when none).</summary>
+        public static string SpellKeyText(ClientUserMagic magic)
+        {
+            int set = GameScene.Game?.MagicBarBox?.SpellSet ?? 1;
+            SpellKey key = set switch { 2 => magic.Set2Key, 3 => magic.Set3Key, 4 => magic.Set4Key, _ => magic.Set1Key };
+            if (key == SpellKey.None) return "";
+            if (Enum.TryParse($"SpellUse{(int)key - (int)SpellKey.Spell01 + 1:00}", out UserModels.KeyBindAction action))
+            {
+                string text = CEnvir.GetKeyBindLabel(action);
+                if (!string.IsNullOrEmpty(text) && text != Keys.None.ToString()) return text;
+            }
+            return key.ToString();
         }
 
         public static bool Chinese => CEnvir.Language is Translations.ChineseMessages;
