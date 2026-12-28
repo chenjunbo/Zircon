@@ -502,6 +502,9 @@ namespace Client.Controls
 
 #if WINDOWS
             SynchronizeNativeBounds();
+            // A box with no area yet (a page shown for the first time, a window being laid out): nothing to draw. A bitmap of
+            // no size throws "Parameter is not valid" (user 2026-12-29: 「回复」 on a mail opens the send page).
+            if (Native.Width <= 0 || Native.Height <= 0) return;
             if (!ControlTexture.IsValid || Native.Size != TextureSize)
             {
                 DisposeTexture();
@@ -513,9 +516,10 @@ namespace Client.Controls
             }
 
             using (TextureLock textureLock = RenderingPipelineManager.LockTexture(_textBoxTextureHandle, TextureLockMode.Discard))
-            using (Bitmap image = new Bitmap(TextureSize.Width, TextureSize.Height, textureLock.Pitch, PixelFormat.Format32bppArgb, textureLock.DataPointer))
             {
-                Native.DrawToBitmap(image, new Rectangle(Point.Empty, TextureSize));
+                if (textureLock.DataPointer == IntPtr.Zero || textureLock.Pitch < TextureSize.Width * 4) return; // not locked: next frame
+                using (Bitmap image = new Bitmap(TextureSize.Width, TextureSize.Height, textureLock.Pitch, PixelFormat.Format32bppArgb, textureLock.DataPointer))
+                    Native.DrawToBitmap(image, new Rectangle(Point.Empty, TextureSize));
             }
 #endif
 
