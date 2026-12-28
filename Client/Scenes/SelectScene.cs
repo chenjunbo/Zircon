@@ -162,8 +162,17 @@ namespace Client.Scenes
 
         #region Methods
 
-        /// <summary>1.45's cave: the characters stand on its floor (these points of its 640x480 picture), no list window.</summary>
-        private static readonly Point[] ClassicCaveFeet = { new Point(232, 352), new Point(318, 372), new Point(408, 370), new Point(490, 350) };
+        /// <summary>
+        /// 1.45's cave: the characters stand on its floor, no list window. Where they stand depends on how many there are, as
+        /// in the Mir 3 client (points of the 640x480 picture: one in the middle, two and three staggered); four is ours.
+        /// </summary>
+        private static readonly Point[][] ClassicCaveFeet =
+        {
+            new[] { new Point(310, 310) },
+            new[] { new Point(300, 270), new Point(360, 310) },
+            new[] { new Point(250, 270), new Point(320, 310), new Point(390, 340) },
+            new[] { new Point(230, 270), new Point(300, 305), new Point(370, 330), new Point(440, 290) },
+        };
         private ClassicCaveCharacter[] ClassicCave;
 
         private void UseClassicCave(DXControl backdrop)
@@ -195,11 +204,18 @@ namespace Client.Scenes
         {
             if (ClassicCave == null) return;
             bool listShown = SelectBox.Visible;
+            int count = 0;
+            foreach (SelectButton b in SelectBox.SelectButtons)
+                if (b?.SelectInfo != null && ClassicSelectArt.For(b.SelectInfo.Class, b.SelectInfo.Gender) != null) count++;
+            Point[] places = ClassicCaveFeet[Math.Clamp(count, 1, ClassicCaveFeet.Length) - 1];
+            int shown = 0;
             for (int i = 0; i < ClassicCave.Length; i++)
             {
                 ClassicCaveCharacter character = ClassicCave[i];
                 SelectButton button = SelectBox.SelectButtons[i];
-                character.Feet = ClassicSelectArt.OnScreen(ClassicCaveFeet[i], new Rectangle(Point.Empty, Size), out character.Scale);
+                bool drawn = button?.SelectInfo != null && ClassicSelectArt.For(button.SelectInfo.Class, button.SelectInfo.Gender) != null;
+                Point place = places[Math.Min(drawn ? shown++ : 0, places.Length - 1)];
+                character.Feet = ClassicSelectArt.OnScreen(place, new Rectangle(Point.Empty, Size), out character.Scale);
                 character.SetCharacter(button?.SelectInfo);
                 character.Place();
                 character.Visible = listShown;
@@ -662,25 +678,28 @@ namespace Client.Scenes
             /// </summary>
             public void UseClassicStyle(DXControl scene, MirLibrary library)
             {
-                DXControl row = new DXControl { Parent = scene, PassThrough = true };
-                DXButton exit = new DXButton { Parent = row };
+                // Where the Mir 3 client puts them on its cave (points of the 640x480 picture): start above the middle,
+                // create to the right, delete to the left, exit at the bottom left.
+                DXButton exit = new DXButton();
                 exit.MouseClick += (o, e) => LogOut();
-                int x = 0;
-                foreach ((DXButton button, int index) in new[] { (CreateButton, 51), (DeleteButton, 53), (StartButton, 55), (exit, 57) })
+                var placed = new List<DXButton>();
+                foreach ((DXButton button, int index, Point at) in new[]
                 {
-                    button.Parent = row;
+                    (StartButton, 55, new Point(263, 53)), (CreateButton, 51, new Point(442, 98)),
+                    (DeleteButton, 53, new Point(81, 247)), (exit, 57, new Point(29, 441)),
+                })
+                {
+                    button.Parent = scene;
                     button.LibraryFile = LibraryFile.Classic145Interface1c;
                     button.Index = index;
                     button.HoverIndex = button.PressedIndex = index + 1;
                     button.Label.Text = string.Empty;
                     button.Size = library.GetSize(index);
-                    button.Location = new Point(x, (26 - button.Size.Height) / 2);
-                    x += button.Size.Width + 12;
+                    button.Location = ClassicSelectArt.OnScreen(at, new Rectangle(Point.Empty, scene.Size), out _);
+                    placed.Add(button);
                 }
-                row.Size = new Size(x - 12, 26);
-                row.Location = new Point((scene.Size.Width - row.Size.Width) / 2, scene.Size.Height - row.Size.Height - 24);
-                VisibleChanged += (o, e) => row.Visible = Visible;
-                row.Visible = Visible;
+                VisibleChanged += (o, e) => { foreach (DXButton button in placed) button.Visible = Visible; };
+                foreach (DXButton button in placed) button.Visible = Visible;
                 HasFooter = false;
 
                 // No window: the characters' plates stand in the cave, edged in 1.45's bronze rather than Zircon's colour.
@@ -1390,7 +1409,9 @@ namespace Client.Scenes
                 Size = scene.Size;
 
                 var layer = new DXControl { Parent = this, Size = scene.Size, PassThrough = true };
-                Point stone = new Point((Size.Width - 164) / 2, Size.Height - 88 - 70);
+                // Where the Mir 3 client puts its name box and class buttons (name at (280,400), classes at y 420 from x 280 of
+                // its 640x480 temple): 1.45's stone carries both, so it goes where its slot and circles land there.
+                Point stone = ClassicSelectArt.OnScreen(new Point(260, 382), new Rectangle(Point.Empty, scene.Size), out _);
                 var rock = new DXImageControl { Parent = layer, LibraryFile = LibraryFile.Classic145Interface1c, Index = 81, Location = stone, IsControl = false };
 
                 // The character, on the floor above the stone.
@@ -1398,7 +1419,7 @@ namespace Client.Scenes
                 PreviewPanel.BackColour = Color.Empty;
                 PreviewPanel.Border = false;
                 PreviewPanel.DrawTexture = false;
-                PreviewPanel.Location = new Point(Size.Width / 2 - 70, stone.Y - 240);
+                PreviewPanel.Location = new Point(Math.Max(0, stone.X - 230), Math.Max(0, stone.Y - 240)); // left of the stone, where the large ones stand
                 PreviewPanel.Visible = true;
 
                 // 1.45's large character for the class and gender chosen, moving on the spot; the preview only where 1.45 has none.
@@ -1412,11 +1433,12 @@ namespace Client.Scenes
                     PreviewPanel.Visible = !has;
                     if (!has) return;
                     if (shownFor != (SelectedClass, SelectedGender)) { shownFor = (SelectedClass, SelectedGender); shownSince = CEnvir.Now; }
-                    // As tall against the screen as on 1.45's 800x600 (the temple picture is cut to the screen's shape, so its
-                    // scale would put the head off a wide screen).
-                    float scale = Size.Height / 600F;
+                    // Standing where the Mir 3 client stands its large character (left of the stone), as big as the temple.
+                    Point anchor = SelectedClass == MirClass.Wizard ? new Point(150, 108) : SelectedClass == MirClass.Taoist ? new Point(120, 85) : new Point(120, 88);
+                    Point at = ClassicSelectArt.OnScreen(anchor, new Rectangle(Point.Empty, Size), out float scale);
                     int frame = (int)((CEnvir.Now - shownSince).Ticks / ClassicCaveCharacter.FrameTime.Ticks) % set.Large.Count;
-                    ClassicSelectArt.Draw(set.Large, frame, new Point(large.DisplayArea.X + Size.Width / 2, large.DisplayArea.Y + stone.Y - 6), true, scale);
+                    ClassicSelectArt.Draw(set.Large, frame, new Point(large.DisplayArea.X + at.X + (int)(ClassicSelectArt.LargeMiddle * scale),
+                        large.DisplayArea.Y + at.Y + (int)(ClassicSelectArt.LargeFeet * scale)), true, scale);
                 };
 
                 CharacterNameTextBox.Parent = layer;

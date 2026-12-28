@@ -246,7 +246,7 @@ namespace Client.Scenes
                     RenderingPipelineManager.DrawTexture(texture, ClassicPictureCrop(from, above.Size), above, Color.White);
                 };
                 LoginBox.UseClassicStyle();
-                LoginBox.Location = new Point((Size.Width - LoginBox.Size.Width) / 2, Size.Height - LoginBox.Size.Height - 20);
+                LoginBox.Location = new Point((Size.Width - LoginBox.Size.Width) / 2, Size.Height - LoginBox.Size.Height);
             }
 
             RankingBox = new RankingDialog
@@ -1003,8 +1003,9 @@ namespace Client.Scenes
                 && library.HasImage(0) && library.HasImage(1) && library.HasImage(2) && library.HasImage(10) && library.HasImage(12) && library.HasImage(14) && library.HasImage(16);
 
             /// <summary>
-            /// P7: the 1.45 look: its dark strip (Interface1c 1) with the ID/PASSWORD field (2) on it, and its four buttons
-            /// under it (连接游戏 10/11, 创建账号 12/13, 修改密码 14/15, 结束 16/17: normal and hover). The fields and buttons are
+            /// P7: the 1.45 look, laid out as the Mir 3 client lays out its login (the bottom 108 rows of its 640x480 screen):
+            /// the dark strip (Interface1c 1) with the four buttons on it 8 down (连接游戏 10/11, 创建账号 12/13, 修改密码 14/15,
+            /// 结束 16/17: normal and hover), the ID/PASSWORD field (2) under it 65 down from x 170. The fields and buttons are
             /// the same controls, so everything they do stays.
             /// </summary>
             public void UseClassicStyle()
@@ -1020,7 +1021,7 @@ namespace Client.Scenes
 
                 DXImageControl strip = new DXImageControl { Parent = this, LibraryFile = file, Index = 1, IsControl = false };
                 DXImageControl field = new DXImageControl { Parent = this, LibraryFile = file, Index = 2, IsControl = false };
-                field.Location = new Point((640 - field.Size.Width) / 2, (strip.Size.Height - field.Size.Height) / 2);
+                field.Location = new Point(ClassicFieldAt.X, ClassicFieldAt.Y);
                 foreach (DXControl part in new DXControl[] { field, strip }) { Controls.Remove(part); Controls.Insert(0, part); }
                 strip.Visible = false; // the scene draws it across the whole width
 
@@ -1036,7 +1037,7 @@ namespace Client.Scenes
                 PasswordHelpLabel.Location = new Point(PasswordTextBox.Location.X + PasswordTextBox.Size.Width - 16, PasswordTextBox.Location.Y - 20);
                 TitleLabel.Visible = false;
 
-                int x = (640 - ClassicButtonsWidth(library)) / 2, y = strip.Size.Height + 6;
+                int x = (640 - ClassicButtonsWidth(library)) / 2, y = ClassicButtonsTop;
                 foreach ((DXButton button, int index) in new[] { (LoginButton, 10), (NewAccountButton, 12), (ChangePasswordButton, 14), (ExitButton, 16) })
                 {
                     button.LibraryFile = file;
@@ -1056,13 +1057,14 @@ namespace Client.Scenes
                     button.Size = new Size(64, DefaultHeight);
                     button.Location = new Point(left, (strip.Size.Height - DefaultHeight) / 2);
                 }
-                RememberCheckBox.Location = new Point(640 - RememberCheckBox.Size.Width - 4, y + 4);
-                ForgotPasswordLabel.Location = new Point(4, y + 4);
+                RememberCheckBox.Location = new Point(640 - RememberCheckBox.Size.Width - 4, field.Location.Y + field.Size.Height + 4);
+                ForgotPasswordLabel.Location = new Point(4, field.Location.Y + field.Size.Height + 4);
             }
 
-            public const int ClassicButtonGap = 8;
-            /// <summary>Strip (48), gap, buttons (26).</summary>
-            public const int ClassicHeight = 48 + 6 + 26;
+            public const int ClassicButtonGap = 32;
+            /// <summary>The Mir 3 login: 108 rows (372 to 480), the buttons 8 down on the strip, the field at (170, 65).</summary>
+            public const int ClassicHeight = 108, ClassicButtonsTop = 8;
+            public static readonly Point ClassicFieldAt = new Point(170, 65);
             public static int ClassicButtonsWidth(MirLibrary library) =>
                 new[] { 10, 12, 14, 16 }.Sum(i => library.GetSize(i).Width) + 3 * ClassicButtonGap;
 
