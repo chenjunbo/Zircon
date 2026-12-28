@@ -2835,14 +2835,13 @@ namespace Client.Scenes.Views
             TabControl.Location = new Point(0, -26);
             TabControl.Size = new Size(ClassicPage.Width, ClassicPage.Height + 26);
             foreach (DXTab tab in new[] { CharacterTab, DisciplineTab, HermitTab, CraftingTab })
-            {
                 Remember(tab.TabButton);
-                tab.TabButton.Visible = false;
-            }
+            TabControl.ButtonsHidden = true;
+            TabControl.SelectedTab = CharacterTab;
             Remember(StatsTabControl); StatsTabControl.Visible = false;
             Remember(NamePanel); NamePanel.Location = new Point(96, 12);
-            Remember(MarriageIcon); MarriageIcon.Location = new Point(180, 61);
-            Remember(MarriageLabel); MarriageLabel.Location = new Point(196, 61); MarriageLabel.Size = new Size(110, 18);
+            Remember(MarriageIcon); MarriageIcon.Location = new Point(198, 61);
+            Remember(MarriageLabel); MarriageLabel.Location = new Point(214, 61); MarriageLabel.Size = new Size(92, 18);
             Remember(FameControl); FameControl.Location = new Point(64, 16); FameControl.Size = new Size(22, 58);
             DollAt = new Point(130 + ClassicDollShift.Width, 270 + ClassicDollShift.Height);
 
@@ -2884,6 +2883,7 @@ namespace Client.Scenes.Views
 
         private void LeaveClassic()
         {
+            TabControl.ButtonsHidden = false;
             DrawImage = true;
             FixedSize = false;
             Index = _zirconIndex;
@@ -2933,7 +2933,22 @@ namespace Client.Scenes.Views
             var close = new DXControl { Parent = ClassicLayer, Location = new Point(286, 10), Size = new Size(30, 30), Hint = CEnvir.Language.CommonControlClose };
             close.MouseClick += (o, e) => Visible = false;
             // The small square before the guild row opens 1.45's STATUS page beside the window.
-            var status = new DXControl { Parent = ClassicLayer, Location = new Point(178, 62), Size = new Size(17, 17), Hint = Assist.Text("状态（更多属性、时装等装备栏）", "Status (more stats, costume and other slots)") };
+            // A mark on it so it is seen to be a button (the picture's square is plain).
+            var status = new DXLabel
+            {
+                Parent = ClassicLayer,
+                AutoSize = false,
+                Location = new Point(178, 62),
+                Size = new Size(17, 17),
+                Text = "»",
+                ForeColour = Color.Gold,
+                Font = new Font(Config.FontName, CEnvir.FontSize(10F), FontStyle.Bold),
+                DrawFormat = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter,
+                Hint = Assist.Text("状态（更多属性、时装等装备栏，隐士、修仙、制造）", "Status (more stats, costume and other slots; hermit, discipline, crafting)"),
+            };
+            status.MouseEnter += (o, e) => status.ForeColour = Color.White;
+            status.MouseLeave += (o, e) => status.ForeColour = Color.Gold;
+            status.BeforeDraw += (o, e) => status.Text = _classicStatusOpen ? "«" : "»";
             status.MouseClick += (o, e) => ToggleClassicStatus();
 
             // L/E/H/M/B/P/H/A/D: level, experience, health, mana, bag, wear and hand weight, accuracy, agility.

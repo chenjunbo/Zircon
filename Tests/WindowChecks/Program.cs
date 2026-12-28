@@ -432,6 +432,22 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                             $"1.45 login/select picture: fills the area cut to its shape ({wide}, {tall})");
                     }
                     {
+                        // A 1.45 window shows one tab as its page: buttons out of sight, the tab still shown (hiding the
+                        // buttons themselves left no tab shown: the 1.45 character window had no doll and no slots).
+                        var tabs = new Client.Controls.DXTabControl { Size = new Size(300, 300) };
+                        var one = new Client.Controls.DXTab { Parent = tabs, TabButton = { Label = { Text = "1" } } };
+                        var two = new Client.Controls.DXTab { Parent = tabs, TabButton = { Label = { Text = "2" } } };
+                        tabs.SelectedTab = two;
+                        tabs.ButtonsHidden = true;
+                        bool hiddenOk = tabs.SelectedTab == two && two.Visible && !one.TabButton.Visible && !two.TabButton.Visible;
+                        tabs.TabsChanged();
+                        hiddenOk &= tabs.SelectedTab == two && !two.TabButton.Visible;
+                        tabs.ButtonsHidden = false;
+                        Check(hiddenOk && one.TabButton.Visible && two.TabButton.Visible && tabs.SelectedTab == two,
+                            "1.45 character window: tab buttons hidden, its page still shown, buttons back after");
+                        tabs.Dispose();
+                    }
+                    {
                         // A 1.45 window's slots: cells moved to its pitch (38) and back, the same cells (hooks on them stay).
                         var grid = new Client.Controls.DXItemGrid { GridSize = new Size(6, 8), GridPadding = 1 };
                         var first = grid.Grid[7];

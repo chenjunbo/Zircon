@@ -250,9 +250,40 @@ namespace Client.Controls
             _SelectedTab = null;
         }
 
+        /// <summary>
+        /// The tab buttons out of sight while the tabs still work (a 1.45 window shows one tab as its page). Hiding the buttons
+        /// themselves would count as the tabs being taken away, and no tab would be shown.
+        /// </summary>
+        public bool ButtonsHidden
+        {
+            get => _buttonsHidden;
+            set
+            {
+                if (_buttonsHidden == value) return;
+                _buttonsHidden = value;
+                TabsChanged();
+            }
+        }
+        private bool _buttonsHidden;
+
         public void TabsChanged()
         {
             if (SuppressTabVisibilityTracking) return;
+
+            LayOutTabs();
+
+            if (!ButtonsHidden) return;
+
+            SuppressTabVisibilityTracking = true;
+            foreach (DXButton button in TabButtons)
+                button.Visible = false;
+            LeftTabButton.Visible = false;
+            RightTabButton.Visible = false;
+            SuppressTabVisibilityTracking = false;
+        }
+
+        private void LayOutTabs()
+        {
 
             SuppressTabVisibilityTracking = true;
 
