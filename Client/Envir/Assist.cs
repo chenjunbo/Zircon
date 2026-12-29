@@ -976,7 +976,7 @@ namespace Client.Envir
         private static readonly Dictionary<uint, DateTime> PetSeen = new();
         private static readonly Dictionary<(uint Pet, MagicType Spell), DateTime> PetWait = new();
 
-        private static bool Hostile(MapObject ob) => ob is MonsterObject mon && !mon.Dead && string.IsNullOrEmpty(mon.PetOwner) && mon.CompanionObject == null
+        public static bool Hostile(MapObject ob) => ob is MonsterObject mon && !mon.Dead && string.IsNullOrEmpty(mon.PetOwner) && mon.CompanionObject == null
                                                        && mon.MonsterInfo != null && mon.MonsterInfo.AI >= 0; // guards and still things do not count
 
         /// <summary>⑦ In a fight with a monster next to the player: Swift Blade / Seismic Slam at it, the four flowers, and Half

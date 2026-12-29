@@ -754,6 +754,35 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         Check(same && Client.Scenes.Views.HumanCheckDialog.Current == null && human.IsDisposed, "a wrong answer brings a new picture into the same window; it goes when passed");
                         Client.Controls.DXControl.ActiveScene = before;
                     }
+                    // Phase 10: the phone's buttons as they are drawn (on a 1365x768 phone-shaped scene).
+                    {
+                        using var phoneScene = new RecordingScene(new Size(1024, 768));
+                        var before = Client.Controls.DXControl.ActiveScene;
+                        Client.Controls.DXControl.ActiveScene = phoneScene;
+                        var phoneButtons = new Client.Scenes.Views.PhoneButtons { Parent = phoneScene };
+                        phoneButtons.Arrange(new Size(1024, 768), 768 - 130);
+                        byte[] frame = null; Size frameSize = Size.Empty;
+                        R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.FromArgb(255, 60, 110, 60), 0, 0); phoneButtons.Draw(); });
+                        R.CaptureNextFrame((pixels, size) => { frame = pixels; frameSize = size; });
+                        R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.FromArgb(255, 60, 110, 60), 0, 0); phoneButtons.Draw(); });
+                        var wrong = new List<string>();
+                        foreach (var (kind, index, area) in Client.Scenes.Views.PhoneButtons.Layout(new Size(1024, 768), 768 - 130))
+                        {
+                            int dark = 0, light = 0, all = 0;
+                            for (int y = area.Top + 3; y < area.Bottom - 3 && frame != null; y++)
+                                for (int x = area.Left + 3; x < area.Right - 3; x++)
+                                {
+                                    int g = frame[(y * frameSize.Width + x) * 4 + 1];
+                                    all++; if (g < 90) dark++; if (g > 180) light++;
+                                }
+                            bool words = kind is Client.Scenes.Views.PhoneButtonKind.Attack or Client.Scenes.Views.PhoneButtonKind.PickUp or Client.Scenes.Views.PhoneButtonKind.Skill;
+                            if (all == 0 || dark < all / 2 || words && light < 8) wrong.Add($"{kind}{index}: {dark} dark, {light} light of {all}");
+                        }
+                        if (frame != null && Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string phoneShots && phoneShots.Length > 1)
+                            File.WriteAllBytes(Path.Combine(phoneShots, $"phone-{frameSize.Width}x{frameSize.Height}.bgra"), frame);
+                        Check(wrong.Count == 0, $"phone buttons: each is drawn in its place, see-through dark with its words {string.Join("; ", wrong)}");
+                        Client.Controls.DXControl.ActiveScene = before;
+                    }
                     window.Dispose();
                     typeof(Client.Controls.DXControl).GetField("InterfaceLibrary", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.SetValue(null, null);
                     Client.Envir.CEnvir.LibraryList.Remove(Library.LibraryFile.Interface);

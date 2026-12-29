@@ -794,6 +794,23 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         "phones: pictures may take a tenth of the memory, 256 MB to 1 GB");
 }
 
+// Phase 10: the phone's buttons fit every screen shape and never overlap.
+{
+    var bad = new System.Collections.Generic.List<string>();
+    foreach (var (ui, bar) in new[] { (new System.Drawing.Size(1024, 768), 100), (new System.Drawing.Size(1707, 768), 172), (new System.Drawing.Size(1365, 614), 120), (new System.Drawing.Size(2400, 1080), 400), (new System.Drawing.Size(800, 600), 120) })
+    {
+        var places = Client.Scenes.Views.PhoneButtons.Layout(ui, ui.Height - bar);
+        for (int i = 0; i < places.Count; i++)
+        {
+            var area = places[i].Area;
+            if (area.Left < ui.Width / 2 || area.Right > ui.Width || area.Top < 0 || area.Bottom > ui.Height - bar) bad.Add($"{ui} {places[i].Kind}{places[i].Index} {area} outside");
+            for (int j = 0; j < i; j++) if (area.IntersectsWith(places[j].Area)) bad.Add($"{ui} {places[i].Kind}{places[i].Index} on {places[j].Kind}{places[j].Index}");
+        }
+        if (places.Count(x => x.Kind == Client.Scenes.Views.PhoneButtonKind.Skill) != 8 || places.Count != 15) bad.Add($"{ui}: {places.Count} buttons");
+    }
+    Check(bad.Count == 0, $"phone buttons: 15 on the right half, above the main bar, none on another, on five screen shapes {string.Join("; ", bad)}");
+}
+
 // Phase 10: a finger as the mouse.
 {
     var sent = new System.Collections.Generic.List<string>();
@@ -821,6 +838,17 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     touch.Down(1, P(100, 100), start); touch.Tick(start.AddMilliseconds(100)); touch.Tick(start.AddMilliseconds(260));
     touch.Move(1, P(300, 100), start.AddMilliseconds(300)); touch.Move(2, P(9, 9), start.AddMilliseconds(310)); touch.Up(1, P(300, 100), start.AddMilliseconds(900));
     Check(Sent() == "Move None 100,100 0; Down Right 100,100 1; Move Right 300,100 0; Up Right 300,100 1", $"touch: a finger held on the map runs (right button) and follows the finger; a second finger does nothing ({Sent()})");
+
+    New(); map = true;
+    var buttonsHit = new System.Collections.Generic.List<int>();
+    touch.Button = at => { if (at.X < 900) return false; buttonsHit.Add(at.X); return true; };
+    touch.Down(1, P(100, 100), start); touch.Tick(start.AddMilliseconds(300));
+    touch.Down(2, P(950, 700), start.AddMilliseconds(400)); touch.Move(2, P(960, 700), start.AddMilliseconds(420)); touch.Up(2, P(960, 700), start.AddMilliseconds(450));
+    touch.Move(1, P(200, 100), start.AddMilliseconds(500));
+    touch.Down(2, P(955, 700), start.AddMilliseconds(600)); touch.Up(2, P(955, 700), start.AddMilliseconds(650));
+    touch.Up(1, P(200, 100), start.AddMilliseconds(900));
+    Check(buttonsHit.SequenceEqual(new[] { 950, 955 }) && Sent() == "Move None 100,100 0; Down Right 100,100 1; Move Right 200,100 0; Up Right 200,100 1",
+        $"touch: a second finger presses the buttons while the first keeps running ({Sent()})");
 
     New(); map = false;
     touch.Down(1, P(10, 10), start); touch.Move(1, P(15, 10), start.AddMilliseconds(50)); bool slip = sent.Count == 1;

@@ -881,64 +881,7 @@ namespace Client.Scenes.Views
 
             if (!MapObject.User.Magics.TryGetValue(Info, out magic)) return;
 
-            switch (GameScene.Game.MagicBarBox.SpellSet)
-            {
-                case 1:
-                    magic.Set1Key = key;
-                    break;
-                case 2:
-                    magic.Set2Key = key;
-                    break;
-                case 3:
-                    magic.Set3Key = key;
-                    break;
-                case 4:
-                    magic.Set4Key = key;
-                    break;
-
-            }
-
-            foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in MapObject.User.Magics)
-            {
-                if (pair.Key == magic.Info) continue;
-
-                if (pair.Value.Set1Key == magic.Set1Key && magic.Set1Key != SpellKey.None)
-                {
-                    pair.Value.Set1Key = SpellKey.None;
-
-                    GameScene.Game.MagicBox.RefreshMagic(pair.Key);
-                    GameScene.Game.CharacterBox.RefreshDisciplineMagic(pair.Key);
-                }
-
-                if (pair.Value.Set2Key == magic.Set2Key && magic.Set2Key != SpellKey.None)
-                {
-                    pair.Value.Set2Key = SpellKey.None;
-
-                    GameScene.Game.MagicBox.RefreshMagic(pair.Key);
-                    GameScene.Game.CharacterBox.RefreshDisciplineMagic(pair.Key);
-                }
-
-                if (pair.Value.Set3Key == magic.Set3Key && magic.Set3Key != SpellKey.None)
-                {
-                    pair.Value.Set3Key = SpellKey.None;
-
-                    GameScene.Game.MagicBox.RefreshMagic(pair.Key);
-                    GameScene.Game.CharacterBox.RefreshDisciplineMagic(pair.Key);
-                }
-
-                if (pair.Value.Set4Key == magic.Set4Key && magic.Set4Key != SpellKey.None)
-                {
-                    pair.Value.Set4Key = SpellKey.None;
-
-                    GameScene.Game.MagicBox.RefreshMagic(pair.Key);
-                    GameScene.Game.CharacterBox.RefreshDisciplineMagic(pair.Key);
-                }
-
-            }
-
-            CEnvir.Enqueue(new C.MagicKey { Magic = magic.Info.Magic, Set1Key = magic.Set1Key, Set2Key = magic.Set2Key, Set3Key = magic.Set3Key, Set4Key = magic.Set4Key });
-            Refresh();
-            GameScene.Game.MagicBarBox.UpdateIcons();
+            GameScene.Game.SetMagicKey(magic, key);
         }
 
         public override void OnMouseEnter()

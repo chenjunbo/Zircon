@@ -27,11 +27,16 @@ namespace Client.Platform
         /// <summary>How far (window pixels) a finger may slip and still be a tap.</summary>
         public int Slip { get; set; } = 16;
 
+        /// <summary>The phone's buttons on the screen: true when the finger is theirs. Asked for every finger, so one can hold the
+        /// map while another presses a button; the mouse never sees such a finger.</summary>
+        public Func<Point, bool> Button { get; set; }
+
         /// <param name="onMap">Whether the mouse is over the map (not a window), asked after the move was sent.</param>
         public TouchInput(Action<TouchAction, MirMouseButtons, Point, int> send, Func<bool> onMap) { _send = send; _onMap = onMap; }
 
         public void Down(long finger, Point at, DateTime time)
         {
+            if (Button?.Invoke(at) == true) return;
             if (_finger != null) return; // one finger is the mouse; others do nothing
             _finger = finger;
             _start = _now = at; _downAt = time;

@@ -296,6 +296,8 @@ namespace Client.Scenes
         public CompanionDialog CompanionBox;
         public MonsterDialog MonsterBox;
         public MagicBarDialog MagicBarBox;
+        /// <summary>Phase 10: a phone's buttons on the screen; null on computers.</summary>
+        public PhoneButtons PhoneButtons;
         public EditCharacterDialog EditCharacterBox;
         public FortuneCheckerDialog FortuneCheckerBox;
         public NPCWeaponCraftWindow NPCWeaponCraftBox;
@@ -656,6 +658,7 @@ namespace Client.Scenes
                 Parent = this,
                 Visible = false,
             };
+            if (Client.Platform.PlatformServices.Touch != null) PhoneButtons = new PhoneButtons { Parent = this }; // first: under every window
             BeltBox = new BeltDialog
             {
                 Parent = this,
@@ -3325,37 +3328,48 @@ namespace Client.Scenes
         public void UseMagic(SpellKey key)
         {
             if (Game.Observer || User == null || MagicBarBox == null) return;
+            if (MagicForKey(key) is ClientUserMagic magic) CastMagic(magic);
+        }
 
-            ClientUserMagic magic = null;
+        /// <summary>The spell on <paramref name="key"/> in the current spell set, or null.</summary>
+        public ClientUserMagic MagicForKey(SpellKey key)
+        {
+            if (User == null || MagicBarBox == null || key == SpellKey.None) return null;
+            foreach (ClientUserMagic magic in User.Magics.Values)
+                if (key == MagicBarBox.SpellSet switch { 1 => magic.Set1Key, 2 => magic.Set2Key, 3 => magic.Set3Key, 4 => magic.Set4Key, _ => SpellKey.None })
+                    return magic;
+            return null;
+        }
+
+        /// <summary>Puts a spell on a key of the current set (taking the key from the spell that had it) and tells the server.</summary>
+        public void SetMagicKey(ClientUserMagic magic, SpellKey key)
+        {
+            switch (MagicBarBox.SpellSet)
+            {
+                case 1: magic.Set1Key = key; break;
+                case 2: magic.Set2Key = key; break;
+                case 3: magic.Set3Key = key; break;
+                case 4: magic.Set4Key = key; break;
+            }
 
             foreach (KeyValuePair<MagicInfo, ClientUserMagic> pair in User.Magics)
             {
-                switch (MagicBarBox.SpellSet)
-                {
-                    case 1:
-                        if (pair.Value.Set1Key == key)
-                            magic = pair.Value;
-                        break;
-                    case 2:
-                        if (pair.Value.Set2Key == key)
-                            magic = pair.Value;
-                        break;
-                    case 3:
-                        if (pair.Value.Set3Key == key)
-                            magic = pair.Value;
-                        break;
-                    case 4:
-                        if (pair.Value.Set4Key == key)
-                            magic = pair.Value;
-                        break;
-                }
-
-                if (magic != null) break;
+                ClientUserMagic other = pair.Value;
+                if (pair.Key == magic.Info) continue;
+                bool changed = false;
+                if (other.Set1Key != SpellKey.None && other.Set1Key == magic.Set1Key) { other.Set1Key = SpellKey.None; changed = true; }
+                if (other.Set2Key != SpellKey.None && other.Set2Key == magic.Set2Key) { other.Set2Key = SpellKey.None; changed = true; }
+                if (other.Set3Key != SpellKey.None && other.Set3Key == magic.Set3Key) { other.Set3Key = SpellKey.None; changed = true; }
+                if (other.Set4Key != SpellKey.None && other.Set4Key == magic.Set4Key) { other.Set4Key = SpellKey.None; changed = true; }
+                if (!changed) continue;
+                MagicBox.RefreshMagic(pair.Key);
+                CharacterBox.RefreshDisciplineMagic(pair.Key);
             }
 
-            if (magic == null) return;
-
-            CastMagic(magic);
+            CEnvir.Enqueue(new C.MagicKey { Magic = magic.Info.Magic, Set1Key = magic.Set1Key, Set2Key = magic.Set2Key, Set3Key = magic.Set3Key, Set4Key = magic.Set4Key });
+            MagicBox.RefreshMagic(magic.Info);
+            CharacterBox.RefreshDisciplineMagic(magic.Info);
+            MagicBarBox.UpdateIcons();
         }
 
         /// <summary>The character's level allows the spell, or its ring does at any level, learnt or not (the same rule as the server).</summary>
@@ -3868,7 +3882,7 @@ namespace Client.Scenes
             User.MagicAction = new ObjectAction(MirAction.Spell, direction, MapObject.User.CurrentLocation, magic.Info.Magic, new List<uint> { targetID }, new List<Point> { targetLocation }, false, Element.None);
         }
 
-        private bool CanAttackTarget(MapObject ob)
+        public bool CanAttackTarget(MapObject ob)
         {
             if (ob == null || ob.Dead || !ob.Visible) return false;
 
@@ -5369,6 +5383,14 @@ namespace Client.Scenes
                         MonsterBox.Dispose();
 
                     MonsterBox = null;
+                }
+
+                if (PhoneButtons != null)
+                {
+                    if (!PhoneButtons.IsDisposed)
+                        PhoneButtons.Dispose();
+
+                    PhoneButtons = null;
                 }
 
                 if (MagicBarBox != null)
