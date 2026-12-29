@@ -35,6 +35,15 @@ namespace Client.Platform
 
         public static bool HasData(string folder) => File.Exists(Path.Combine(folder, "Data", "System.db"));
 
+        /// <summary>Whether <paramref name="file"/> exists and holds something else than <paramref name="other"/>.</summary>
+        public static bool Differs(string file, string other)
+        {
+            if (!File.Exists(file) || !File.Exists(other)) return false;
+            if (new FileInfo(file).Length != new FileInfo(other).Length) return true;
+            using FileStream a = File.OpenRead(file), b = File.OpenRead(other);
+            return !System.Security.Cryptography.SHA256.HashData(a).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(b));
+        }
+
         /// <summary>Writes the server into Zircon.ini, which the game reads; the player's other settings stay. false: not an address.</summary>
         public static bool SaveServer(string server, string folder, bool chinese)
         {

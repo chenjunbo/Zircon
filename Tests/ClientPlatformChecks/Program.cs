@@ -758,6 +758,18 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         "phones: the update address is the one typed in, else the server's port 7100, with the phone's own folder");
 }
 
+// Phase 10: a phone installs the app the update brought only when it is another one.
+{
+    string folder = Directory.CreateTempSubdirectory("PhoneStart").FullName, a = Path.Combine(folder, "a"), b = Path.Combine(folder, "b");
+    File.WriteAllText(a, "one");
+    bool missing = PhoneStart.Differs(b, a);
+    File.WriteAllText(b, "one"); bool same = PhoneStart.Differs(b, a);
+    File.WriteAllText(b, "two"); bool other = PhoneStart.Differs(b, a);
+    File.WriteAllText(b, "longer"); bool longer = PhoneStart.Differs(b, a);
+    Check(!missing && !same && other && longer, "phones: the app's new version is one with other contents; none or the same one is left alone");
+    Directory.Delete(folder, true);
+}
+
 // Phase 10: what phones differ in: the screen's shape, its picture format, who spells go to, what lies over the buttons.
 {
     System.Drawing.Size Game(int w, int h) => WindowScaling.PhoneGameSize(new System.Drawing.Size(w, h));

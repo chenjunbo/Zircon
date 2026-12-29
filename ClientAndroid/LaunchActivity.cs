@@ -17,7 +17,7 @@ namespace Client.Phone
     /// Phase 10: the first screen, the phone's Launcher: the server's address, the update (the same patch files and updater as
     /// the desktop Launcher, from the server's patch/android/ site) and the start button.
     /// </summary>
-    [Activity(Label = "Zircon", MainLauncher = true, Exported = true, ScreenOrientation = ScreenOrientation.SensorLandscape,
+    [Activity(Label = "Zircon", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTop, ScreenOrientation = ScreenOrientation.SensorLandscape,
         ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden | ConfigChanges.Keyboard
             | ConfigChanges.UiMode | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.Density | ConfigChanges.Locale
             | ConfigChanges.LayoutDirection | ConfigChanges.FontScale | ConfigChanges.Navigation)]
@@ -86,6 +86,23 @@ namespace Client.Phone
             var scroll = new ScrollView(this);
             scroll.AddView(page);
             SetContentView(scroll);
+            if (state == null) OnNewIntent(Intent);
+        }
+
+        protected override void OnNewIntent(Intent intent)
+        {
+            base.OnNewIntent(intent);
+            if (PackageUpdate.Answer(this, intent, out string error) && error != null)
+                _state.Text = T("新版没有装上：", "The new version was not installed: ") + error;
+        }
+
+        /// <summary>Installs the app's new version when the update brought one: the server refuses the old one.</summary>
+        private async Task InstallNewVersion(string folder)
+        {
+            string package = await Task.Run(() => PackageUpdate.Waiting(this, folder));
+            if (package == null) return;
+            _state.Text = T("游戏程序有新版：请在弹出的窗口里点安装，装好后重新打开。", "The game itself has a new version: press Install in the window that opens, then open the game again.");
+            await Task.Run(() => PackageUpdate.Install(this, package));
         }
 
         protected override void OnResume()
@@ -140,7 +157,11 @@ namespace Client.Phone
                 _state.Text = !result.Ok ? T("更新失败：", "Update failed: ") + result.Error
                     : result.Failed.Count > 0 ? T($"有 {result.Failed.Count} 个文件没下完，再点一次更新。", $"{result.Failed.Count} files failed: press Update again.")
                     : T($"已是最新（检查 {result.Checked} 个，更新 {result.Updated.Count} 个）。", $"Up to date ({result.Checked} checked, {result.Updated.Count} updated).");
-                if (result.Ok && result.Failed.Count == 0) _bar.Progress = _bar.Max;
+                if (result.Ok && result.Failed.Count == 0)
+                {
+                    _bar.Progress = _bar.Max;
+                    await InstallNewVersion(folder);
+                }
             }
             catch (System.OperationCanceledException) { _state.Text = T("已停止，下次接着下载。", "Stopped: the next update goes on from here."); }
             catch (Exception ex) { _state.Text = T("更新失败：", "Update failed: ") + ex.Message; }
