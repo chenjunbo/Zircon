@@ -1145,7 +1145,8 @@ namespace Client.Scenes
 
             ChatTextBox.Location = new Point((uiSize.Width - ChatTextBox.Size.Width) / 2, (uiSize.Height - ChatTextBox.Size.Height) / 2);
 
-            BeltBox.SetZirconLocation(new Point(MainPanel.Location.X + MainPanel.VisualBounds.Width - BeltBox.ZirconSize.Width, MainPanel.Location.Y - BeltBox.ZirconSize.Height));
+            // On a phone the right side has the buttons for the thumb.
+            BeltBox.SetZirconLocation(new Point(PhoneButtons != null ? MainPanel.Location.X : MainPanel.Location.X + MainPanel.VisualBounds.Width - BeltBox.ZirconSize.Width, MainPanel.Location.Y - BeltBox.ZirconSize.Height));
 
             NPCBox.Location = Point.Empty;
 

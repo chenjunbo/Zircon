@@ -46,6 +46,7 @@ namespace Client.Phone
         protected override void OnCreate(Bundle state)
         {
             base.OnCreate(state);
+            RequestWindowFeature(WindowFeatures.NoTitle); // Android 15 on draws the page under a title bar
             string folder = UseDataFolder(this);
             var saved = GetSharedPreferences(Saved, FileCreationMode.Private);
 
@@ -72,7 +73,7 @@ namespace Client.Phone
             page.AddView(row);
             _bar = new ProgressBar(this, null, Android.Resource.Attribute.ProgressBarStyleHorizontal) { Max = 1000 };
             page.AddView(_bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-            _state = new TextView(this) { Text = PhoneStart.HasData(folder) ? "" : T("第一次要先更新：下载约 4 GB，占用约 8 GB，请用 Wi-Fi。", "Update first: about 4 GB to download, 8 GB on the phone. Use Wi-Fi.") };
+            _state = new TextView(this) { Text = PhoneStart.HasData(folder) ? "" : T("第一次要先更新：下载约 3 GB，占用约 8 GB，请用 Wi-Fi。", "Update first: about 3 GB to download, 8 GB on the phone. Use Wi-Fi.") };
             page.AddView(_state);
 
             _update.Click += async (o, e) => { if (_cancel != null) { _cancel.Cancel(); return; } await Update(folder); };
@@ -84,6 +85,7 @@ namespace Client.Phone
                 StartActivity(new Intent(this, typeof(GameActivity)));
             };
             var scroll = new ScrollView(this);
+            scroll.SetFitsSystemWindows(true); // clear of the status bar and a notch
             scroll.AddView(page);
             SetContentView(scroll);
             if (state == null) OnNewIntent(Intent);
@@ -110,6 +112,12 @@ namespace Client.Phone
             base.OnResume();
             // The app's icon while a game runs: back to it (this page would change the settings and files it is using).
             if (GameActivity.Running) StartActivity(new Intent(this, typeof(GameActivity)));
+        }
+
+        protected override void OnPause()
+        {
+            SaveAddresses();
+            base.OnPause();
         }
 
         protected override void OnDestroy()

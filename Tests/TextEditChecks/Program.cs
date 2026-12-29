@@ -252,6 +252,9 @@ foreach (TextEngine engine in new[] { TextEngine.Gdi, TextEngine.Skia })
 }
 MirText.Engine = TextEngine.Gdi;
 
+// Phase 10: a line taller than its box (Android's fonts) hangs over evenly on both sides, a lower one is in the middle as before.
+Check(Client.Controls.DXTextBox.CentredTop(20, 14) == 3 && Client.Controls.DXTextBox.CentredTop(21, 14) == 3 && Client.Controls.DXTextBox.CentredTop(20, 20) == 0 && Client.Controls.DXTextBox.CentredTop(20, 26) == -3,
+    "a single line is centred in its box, also when it is taller");
 // P4-5: the window's input goes through GameInput, whichever window it comes from.
 one.SetFocus(); one.TextBox.Text = "ab"; one.TextBox.SelectionStart = 2;
 GameInput.KeyPress(new KeyPressEventArgs('c'));

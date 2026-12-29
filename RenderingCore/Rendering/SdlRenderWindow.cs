@@ -46,6 +46,8 @@ namespace Shared.Rendering
             Sdl.SetHint(Sdl.HintVideoMinimizeOnFocusLoss, "0");
 
             uint flags = (uint)WindowFlags.Hidden;
+            // A phone shows its status and navigation bars over any window that is not full screen.
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) flags |= (uint)(WindowFlags.Fullscreen | WindowFlags.Borderless);
             int width = Math.Max(1, clientSize.Width), height = Math.Max(1, clientSize.Height);
             if (vulkan)
             {

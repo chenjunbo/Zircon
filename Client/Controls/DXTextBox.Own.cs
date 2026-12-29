@@ -308,7 +308,7 @@ namespace Client.Controls
             using (TextureLock textureLock = RenderingPipelineManager.LockTexture(_textBoxTextureHandle, TextureLockMode.Discard))
             using (ITextCanvas canvas = MirText.OpenCanvas(textureLock.DataPointer, TextureSize.Width, TextureSize.Height, textureLock.Pitch, back))
             {
-                int top = _own.Multiline ? inset : Math.Max(0, (TextureSize.Height - lineHeight) / 2);
+                int top = OwnTop(lineHeight);
                 for (int i = _firstLine; i < lines.Count; i++)
                 {
                     int y = top + (i - _firstLine) * lineHeight;
@@ -336,7 +336,7 @@ namespace Client.Controls
                     int line = OwnLineOf(_own.Caret);
                     int x = inset - _scrollX + OwnX(_own.Caret);
                     int y = top + (line - _firstLine) * lineHeight;
-                    if (y >= 0 && y < TextureSize.Height)
+                    if (y + lineHeight > 0 && y < TextureSize.Height)
                         canvas.FillRectangle(new Rectangle(Math.Min(x, TextureSize.Width - 1), y, 1, lineHeight), ForeColour);
                 }
             }
@@ -346,6 +346,11 @@ namespace Client.Controls
             OwnPlaceInputMethod();
         }
 
+        /// <summary>Where the first line starts. One line sits in the middle, also when a phone's font makes it taller than the box:
+        /// what is over is mostly the empty space above and below the letters.</summary>
+        private int OwnTop(int lineHeight) => _own.Multiline ? OwnInset : CentredTop(TextureSize.Height, lineHeight);
+        public static int CentredTop(int box, int line) => (int)Math.Floor((box - line) / 2F);
+
         /// <summary>The IME shows its composition and candidates at the caret.</summary>
         private void OwnPlaceInputMethod()
         {
@@ -353,7 +358,7 @@ namespace Client.Controls
             float scale = OwnScale;
             int lineHeight = OwnLineHeight();
             int line = OwnLineOf(_own.Caret);
-            int top = _own.Multiline ? OwnInset : Math.Max(0, (TextureSize.Height - lineHeight) / 2);
+            int top = OwnTop(lineHeight);
             int x = (int)Math.Round(DisplayArea.Left * scale) + OwnInset - _scrollX + OwnX(_own.Caret);
             int y = (int)Math.Round(DisplayArea.Top * scale) + top + (line - _firstLine) * lineHeight;
             float ratio = Math.Max(1F, CEnvir.Target?.PixelRatio ?? 1F); // the input method works in window points

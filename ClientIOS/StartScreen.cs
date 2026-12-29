@@ -78,7 +78,7 @@ namespace Client.Phone
             column.AddArrangedSubview(row);
             _bar = new UIProgressView(UIProgressViewStyle.Default);
             column.AddArrangedSubview(_bar);
-            _state = new UILabel { Lines = 0, Text = PhoneStart.HasData(_folder) ? "" : T("第一次要先更新：下载约 4 GB，占用约 8 GB，请用 Wi-Fi。", "Update first: about 4 GB to download, 8 GB on the phone. Use Wi-Fi.") };
+            _state = new UILabel { Lines = 0, Text = PhoneStart.HasData(_folder) ? "" : T("第一次要先更新：下载约 3 GB，占用约 8 GB，请用 Wi-Fi。", "Update first: about 3 GB to download, 8 GB on the phone. Use Wi-Fi.") };
             column.AddArrangedSubview(_state);
 
             View.AddSubview(column);
