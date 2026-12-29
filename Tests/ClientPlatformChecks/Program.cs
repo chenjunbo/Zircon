@@ -881,6 +881,12 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     for (int i = 0; i < 4; i++) touch.Tick(start.AddMilliseconds(270 + i * 16));
     Check(sent.Contains("Click Left 51,61 2"), "touch: two quick taps are a double click");
 
+    New();
+    bool hintBefore = touch.ShowsHint(start);
+    touch.Down(1, P(5, 5), start); bool hintHeld = touch.ShowsHint(start.AddSeconds(9));
+    touch.Up(1, P(5, 5), start.AddSeconds(9));
+    Check(!hintBefore && hintHeld && touch.ShowsHint(start.AddSeconds(10)) && !touch.ShowsHint(start.AddSeconds(11.5)), "touch: a hint goes two seconds after the finger left");
+
     New(); map = true;
     touch.Down(1, P(100, 100), start); touch.Tick(start.AddMilliseconds(100)); touch.Tick(start.AddMilliseconds(260));
     touch.Move(1, P(300, 100), start.AddMilliseconds(300)); touch.Move(2, P(9, 9), start.AddMilliseconds(310)); touch.Up(1, P(300, 100), start.AddMilliseconds(900));

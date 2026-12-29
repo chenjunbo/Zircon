@@ -13,14 +13,14 @@ namespace Client.Platform
     /// </summary>
     public sealed class TouchInput
     {
-        public const int HoldMilliseconds = 250, RightClickMilliseconds = 500, DoubleTapMilliseconds = 350;
+        public const int HoldMilliseconds = 250, RightClickMilliseconds = 500, DoubleTapMilliseconds = 350, HintMilliseconds = 2000;
 
         private readonly Action<TouchAction, MirMouseButtons, Point, int> _send;
         private readonly Func<bool> _onMap;
         private readonly Queue<(TouchAction Action, MirMouseButtons Button, Point At, int Clicks)> _pending = new();
         private long? _finger;
         private Point _start, _now, _lastTap;
-        private DateTime _downAt, _lastTapAt;
+        private DateTime _downAt, _lastTapAt, _upAt;
         private MirMouseButtons _held;
         private bool _done, _seen;
 
@@ -61,6 +61,7 @@ namespace Client.Platform
         {
             if (_finger != finger) return;
             _finger = null;
+            _upAt = time;
             if (_done) return;
             if (_held != MirMouseButtons.None)
             {
@@ -99,6 +100,10 @@ namespace Client.Platform
                 _done = true;
             }
         }
+
+        /// <summary>Whether to show the hint of what is under the "mouse": it stays where the last finger was, so the hint goes
+        /// a moment after the finger left.</summary>
+        public bool ShowsHint(DateTime time) => _finger != null || (time - _upAt).TotalMilliseconds < HintMilliseconds;
 
         /// <summary>The window lost focus: let go of everything.</summary>
         public void Cancel()

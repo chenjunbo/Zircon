@@ -490,7 +490,7 @@ namespace Client.Envir
 
             if (DXControl.MouseControl != null && DXControl.ActiveScene != null)
             {
-                DXControl.HintLabel.Text = DXControl.MouseControl.Hint;
+                DXControl.HintLabel.Text = Client.Platform.PlatformServices.Touch?.ShowsHint(DateTime.UtcNow) == false ? null : DXControl.MouseControl.Hint;
 
                 var c = DXControl.MouseControl;
                 Rectangle shown = c.ScreenArea; // where it really is (the 1.45 bar is drawn bigger than its layout)
