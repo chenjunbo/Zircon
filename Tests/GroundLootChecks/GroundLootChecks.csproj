@@ -10,6 +10,7 @@
     <Compile Include="../../Client/Models/GroundItemLabels.cs" Link="GroundItemLabels.cs" />
     <Compile Include="../../Client/Models/ItemHighlights.cs" Link="ItemHighlights.cs" />
     <Compile Include="../../Client/Models/MirEffect.cs" Link="MirEffect.cs" />
+    <Compile Include="../../Client/Models/EffectQuality.cs" Link="EffectQuality.cs" />
     <Compile Include="../../Client/Models/LootEffect.cs" Link="LootEffect.cs" />
   </ItemGroup>
 </Project>

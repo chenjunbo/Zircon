@@ -3,6 +3,7 @@ namespace Client.Envir
 {
     public static class Config
     {
+        public static int SpellEffectLevel = 0;
         public static string HighlightedItems { get; set; } = string.Empty;
         public static bool DrawEffects { get; set; } = true;
     }
