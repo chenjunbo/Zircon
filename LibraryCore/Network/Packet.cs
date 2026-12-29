@@ -149,8 +149,8 @@ namespace Library.Network
             return p;
         }
 
-        /// <summary>The packet at <paramref name="start"/>, or null when it is not all there yet. A length no packet can have is an error.</summary>
-        public static Packet ReceivePacket(byte[] rawBytes, int start, int count, int maxLength, out int used)
+        /// <summary>The packet at <paramref name="start"/>, or null when it is not all there yet. A length no packet can have is an error, and so is a kind that <paramref name="takes"/> does not want (nothing of it is read).</summary>
+        public static Packet ReceivePacket(byte[] rawBytes, int start, int count, int maxLength, out int used, Predicate<Type> takes = null)
         {
             used = 0;
             Packet p = null;
@@ -172,6 +172,7 @@ namespace Library.Network
                 short id = reader.ReadInt16();
                 if (id >= 0 && id < Packets.Count)
                 {
+                    if (takes != null && !takes(Packets[id])) throw new InvalidDataException("no handler for " + Packets[id].FullName);
                     p = (Packet)Activator.CreateInstance(Packets[id]);
                     p.PacketType = Packets[id];
                     ReadObject(reader, p);
@@ -319,8 +320,12 @@ namespace Library.Network
                 writeAction(item.GetValue(ob), writer);
             }
         }
-        private static void ReadObject(BinaryReader reader, object ob)
+        private const int MaxDepth = 32;
+        private static void ReadObject(BinaryReader reader, object ob, int depth = 0)
         {
+            // An item can hold gems, which are items: made-up packets nest them until the stack is full, and that ends the program.
+            if (depth > MaxDepth) throw new InvalidDataException("A packet nested too deep");
+
             Type type = ob.GetType();
             PropertyInfo[] properties = type.GetProperties();
 
@@ -368,7 +373,7 @@ namespace Library.Network
 
                                         object value = Activator.CreateInstance(genType);
                                         list.Add(value);
-                                        ReadObject(reader, value);
+                                        ReadObject(reader, value, depth + 1);
                                     }
                                 }
                             }
@@ -411,7 +416,7 @@ namespace Library.Network
                                 {
                                     key = Activator.CreateInstance(genKey); //Never Null as it's a key
 
-                                    ReadObject(reader, key);
+                                    ReadObject(reader, key, depth + 1);
                                 }
                                 else
                                     key = keyAction(reader);
@@ -426,7 +431,7 @@ namespace Library.Network
                                     {
                                         value = Activator.CreateInstance(genValue);
 
-                                        ReadObject(reader, value);
+                                        ReadObject(reader, value, depth + 1);
                                     }
                                 }
                                 else
@@ -437,7 +442,7 @@ namespace Library.Network
                         }
                     }
                     else if (item.PropertyType.IsClass)
-                        ReadObject(reader, item.GetValue(ob));
+                        ReadObject(reader, item.GetValue(ob), depth + 1);
                     else
                         throw new NotImplementedException($"Not Implemented Exception: ReadObject: Type: {item.PropertyType}.");
 

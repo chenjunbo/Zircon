@@ -126,7 +126,9 @@ namespace Server.Envir
             expiredListener?.Stop();
             expiredUserListener?.Stop();
 
+            var waiting = NewConnections;
             NewConnections = null;
+            while (waiting != null && waiting.TryDequeue(out SConnection connection)) connection.Disconnect();
 
             try
             {
@@ -150,6 +152,7 @@ namespace Server.Envir
             if (log) Log("Network Stopped.");
         }
 
+        private static int _acceptFails;
         private static void Connection(IAsyncResult result)
         {
             try
@@ -165,13 +168,17 @@ namespace Server.Envir
                     SConnection Connection = new SConnection(client);
 
                     if (Connection.Connected)
-                        NewConnections?.Enqueue(Connection);
+                    {
+                        if (NewConnections is { } waiting) waiting.Enqueue(Connection);
+                        else Connection.Disconnect(); // the network just stopped
+                    }
+                    _acceptFails = 0;
                 }
                 else client.Close();
             }
             catch (SocketException)
             {
-
+                if (++_acceptFails > 10) Thread.Sleep(200); // out of handles, say: it fails again at once
             }
             catch (Exception ex)
             {
@@ -210,6 +217,20 @@ namespace Server.Envir
             {
                 Log(ex.ToString());
                 Task.Delay(1000).ContinueWith(_ => Accept(listener, accepted));
+            }
+        }
+
+        private static readonly Dictionary<string, DateTime> _guardLogged = new();
+        /// <summary>Runs one part of the main loop; an error there is logged (each part once a minute) and the world goes on.</summary>
+        private static void Guard(string part, Action action)
+        {
+            try { action(); }
+            catch (Exception ex)
+            {
+                if (_guardLogged.TryGetValue(part, out DateTime last) && Now < last.AddMinutes(1)) return;
+                _guardLogged[part] = Now;
+                Log($"[Main Loop] Error in: {part}. {ex}");
+                try { File.AppendAllText("./Errors.txt", ex.StackTrace + Environment.NewLine); } catch (Exception) { }
             }
         }
 
@@ -1554,7 +1575,10 @@ namespace Server.Envir
                     if (ServerBuffChanged)
                     {
                         for (int i = Players.Count - 1; i >= 0; i--)
-                            Players[i].ApplyServerBuff();
+                        {
+                            PlayerObject player = Players[i];
+                            Guard("server buff", player.ApplyServerBuff);
+                        }
 
                         ServerBuffChanged = false;
                     }
@@ -1623,7 +1647,7 @@ namespace Server.Envir
                         {
                             UserCountTime = Now.AddMinutes(5);
 
-                            foreach (SConnection conn in Connections)
+                            foreach (SConnection conn in Connections) Guard("user count", () =>
                             {
                                 conn.ReceiveChat(string.Format(conn.Language.OnlineCount, Players.Count, Connections.Count(x => x.Stage == GameStage.Observer)), MessageType.Hint);
 
@@ -1637,7 +1661,7 @@ namespace Server.Envir
                                         conn.ReceiveChat(string.Format(conn.Language.ObserverCount, conn.Observed.Observers.Count), MessageType.Hint);
                                         break;
                                 }
-                            }
+                            });
                         }
 
                         if (Now >= EventTimerTime)
@@ -1648,16 +1672,16 @@ namespace Server.Envir
                             {
                                 if (!timer.Started) continue;
 
-                                EventHandler.Process(timer.Player, "TIMERMINUTE");
+                                Guard("event timer", () => EventHandler.Process(timer.Player, "TIMERMINUTE"));
                             }
                         }
 
-                        CalculateLights();
+                        Guard("lights", CalculateLights);
 
-                        CheckGuildWars();
+                        Guard("guild wars", CheckGuildWars);
 
                         foreach (KeyValuePair<MapInfo, Map> pair in Maps)
-                            pair.Value.Process();
+                            Guard("map", pair.Value.Process);
 
                         foreach (var instance in Instances)
                         {
@@ -1669,7 +1693,7 @@ namespace Server.Envir
 
                                 foreach (KeyValuePair<MapInfo, Map> pair in instance.Value[instanceSequence])
                                 {
-                                    pair.Value.Process();
+                                    Guard("instance map", pair.Value.Process);
 
                                     if (pair.Value.InstanceExpiry != DateTime.MinValue && pair.Value.InstanceExpiry < Now)
                                     {
@@ -1686,12 +1710,15 @@ namespace Server.Envir
                         }
 
                         foreach (SpawnInfo spawn in Spawns)
-                            spawn.DoSpawn(false);
+                            Guard("spawn", () => spawn.DoSpawn(false));
 
-                        UnloadIdleMaps();
+                        Guard("idle maps", UnloadIdleMaps);
 
                         for (int i = ConquestWars.Count - 1; i >= 0; i--)
-                            ConquestWars[i].Process();
+                        {
+                            ConquestWar war = ConquestWars[i];
+                            Guard("conquest", war.Process);
+                        }
 
                         if (Config.EnableWebServer)
                         {
@@ -1727,7 +1754,7 @@ namespace Server.Envir
                             if (nextCount.TimeOfDay < info.StartTime) continue;
                             if (Now.TimeOfDay > info.StartTime) continue;
 
-                            StartConquest(info, false);
+                            Guard("conquest start", () => StartConquest(info, false));
                         }
                     }
                 }

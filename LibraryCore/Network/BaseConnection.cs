@@ -32,15 +32,19 @@ namespace Library.Network
         protected abstract TimeSpan TimeOutDelay { get; }
         public DateTime TimeOutTime { get; set; }
 
-        private bool _disconnecting;
+        private readonly object _timeLock = new object();
+        private volatile bool _disconnecting;
         public bool Disconnecting
         {
             get { return _disconnecting; }
             set
             {
-                if (_disconnecting == value) return;
-                _disconnecting = value;
-                TimeOutTime = Time.Now.AddSeconds(2);
+                lock (_timeLock) // or a receive that ends now could give it the long time again
+                {
+                    if (_disconnecting == value) return;
+                    _disconnecting = value;
+                    TimeOutTime = Time.Now.AddSeconds(2);
+                }
             }
         }
 
@@ -65,6 +69,8 @@ namespace Library.Network
 
         /// <summary>The longest packet the other side may send; a longer one (or a nonsense length) ends the connection.</summary>
         protected virtual int MaxPacketLength => 256 * 1024 * 1024;
+        /// <summary>Whether this side ever reads such a packet; another kind ends the connection before anything of it is read.</summary>
+        protected virtual bool Takes(Type packet) => true;
 
         // On a thread of its own: with data always waiting, the first round would hold up whoever made the connection.
         protected void BeginReceive() => ThreadPool.QueueUserWorkItem(_ => ReceiveNext());
@@ -132,7 +138,7 @@ namespace Library.Network
 
                 int at = 0;
                 Packet p;
-                while ((p = Packet.ReceivePacket(raw, at, _rawCount - at, MaxPacketLength, out int used)) != null)
+                while ((p = Packet.ReceivePacket(raw, at, _rawCount - at, MaxPacketLength, out int used, Takes)) != null)
                 {
                     at += used;
                     list.Enqueue(p);
@@ -172,6 +178,9 @@ namespace Library.Network
         private readonly object _sendLock = new object();
         private byte[] _outgoing, _farewell;
         private int _outgoingAt;
+        private DateTime _farewellBy; // a good-bye waits behind other data: so long the connection stays open for it
+        /// <summary>How much is made ready at once; the rest waits its turn, so one that reads slowly takes neither time nor memory.</summary>
+        private const int SendAtOnce = 1024 * 1024;
 
         /// <summary>A packet could not be handled (an error in the program or a made-up packet). True: this connection was dealt with and the program goes on.</summary>
         protected virtual bool PacketFailed() => false;
@@ -300,6 +309,7 @@ namespace Library.Network
                 if (Sending) // never into the middle of a packet
                 {
                     _farewell = data.ToArray();
+                    _farewellBy = Time.Now.AddSeconds(15);
                     return;
                 }
                 _outgoing = data.ToArray();
@@ -311,6 +321,16 @@ namespace Library.Network
 
         public virtual void Process()
         {
+            // The other side closed right after saying why: the reason may still be waiting here.
+            if (Disconnecting && Connected && ReceiveList is { IsEmpty: false })
+            {
+                Packet reason = null;
+                while (ReceiveList.TryDequeue(out Packet waiting))
+                    if (waiting is G.Disconnect) reason = waiting;
+                if (reason != null) ProcessPacket(reason);
+                if (!Connected) return;
+            }
+
             if (Client == null || !Client.Connected)
             {
                 TryDisconnect();
@@ -347,7 +367,7 @@ namespace Library.Network
             {
                 if (!Disconnecting)
                     TrySendDisconnect(new G.Disconnect { Reason = DisconnectReason.TimedOut });
-                else
+                else if (!Sending || Time.Now >= _farewellBy)
                     TryDisconnect();
 
                 return;
@@ -366,7 +386,7 @@ namespace Library.Network
             if (SendList.IsEmpty || Sending) return;
 
             List<byte> data = new List<byte>();
-            while (!SendList.IsEmpty)
+            while (!SendList.IsEmpty && data.Count < SendAtOnce)
             {
                 Packet p;
 
@@ -460,9 +480,12 @@ namespace Library.Network
 
         public void UpdateTimeOut()
         {
-            if (Disconnecting) return;
+            lock (_timeLock)
+            {
+                if (_disconnecting) return;
 
-            TimeOutTime = Time.Now + TimeOutDelay;
+                TimeOutTime = Time.Now + TimeOutDelay;
+            }
         }
     }
 

@@ -105,6 +105,7 @@ namespace Server.Envir
 
             CleanUp();
         }
+        protected override bool Takes(Type packet) => packet.Namespace != "Library.Network.ServerPackets";
         protected override int MaxPacketLength => 256 * 1024; // far more than any packet of the client's
 
         /// <summary>Tells the player why and closes. In a fight the character stays as long as after any lost connection: this must be no way out of it.</summary>
@@ -245,7 +246,13 @@ namespace Server.Envir
             catch (Exception ex) // whatever failed: the character must not stay in the world without a player
             {
                 Report(ex);
-                try { if (player.Node != null) player.Despawn(); } catch (Exception again) { Report(again); }
+                void Try(Action step) { try { step(); } catch (Exception again) { Report(again); } }
+                Try(player.TradeClose);
+                Try(() => { if (player.GroupMembers != null) player.GroupLeave(); });
+                Try(() => { for (int i = player.Pets.Count - 1; i >= 0; i--) player.Pets[i].Despawn(); });
+                Try(() => { for (int i = Observers.Count - 1; i >= 0; i--) Observers[i].EndObservation(); });
+                Try(player.CompanionDespawn);
+                Try(() => { if (player.Node != null) player.Despawn(); });
                 SEnvir.Players.Remove(player);
                 if (character != null) character.Player = null;
             }
@@ -281,7 +288,7 @@ namespace Server.Envir
                 return;
             }
 
-            if (SendList.Count > 100000) // reads too slowly to ever catch up
+            if (SendList.Count > 100000 && !Disconnecting) // reads too slowly to ever catch up
             {
                 SEnvir.Log($"{IPAddress} Disconnected, reads too slowly");
                 TryDisconnect();
@@ -303,6 +310,7 @@ namespace Server.Envir
             }
 
             base.Process();
+            if (Connected) SendClientData();
         }
 
         public override void Enqueue(Packet p)
@@ -450,11 +458,21 @@ namespace Server.Envir
         public void Process(C.ZClientDataRequest p)
         {
             if (Stage == GameStage.None || Stage == GameStage.Disconnected) return;
-            if (SEnvir.Now < _clientDataNext) return;
-            _clientDataNext = SEnvir.Now.AddSeconds(5);
             string fingerprint = p.Fingerprint ?? "";
             if (fingerprint.Length > 64 * 1024) return;
-            System.Threading.Tasks.Task.Run(() => ClientDataPackage.Send(this, fingerprint));
+            _clientDataWanted = fingerprint;
+        }
+        private string _clientDataWanted;
+        private System.Threading.Tasks.Task _clientDataTask;
+
+        /// <summary>Answers the last request once the answer before has gone out: each is megabytes, and one that asks without reading would fill the memory.</summary>
+        private void SendClientData()
+        {
+            if (_clientDataWanted == null || SEnvir.Now < _clientDataNext || Disconnecting || Sending || !SendList.IsEmpty || _clientDataTask is { IsCompleted: false }) return;
+            string fingerprint = _clientDataWanted;
+            _clientDataWanted = null;
+            _clientDataNext = SEnvir.Now.AddSeconds(5);
+            _clientDataTask = System.Threading.Tasks.Task.Run(() => ClientDataPackage.Send(this, fingerprint));
         }
         public void Process(G.Ping p)
         {

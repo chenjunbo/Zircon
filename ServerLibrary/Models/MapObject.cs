@@ -1149,7 +1149,7 @@ namespace Server.Models
 
             PoisonList?.Clear();
 
-            GroupMembers?.Clear();
+            GroupMembers = null; // the list belongs to the whole group
         }
 
         public virtual void OnBeforeDespawned()

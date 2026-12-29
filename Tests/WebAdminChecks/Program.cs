@@ -2198,15 +2198,35 @@ if (Part("E"))
             }
             var until = DateTime.UtcNow.AddSeconds(60);
             bool bye = false;
-            while (DateTime.UtcNow < until && !to.GotFarewell && to.Connected && to.Error == null)
+            while (DateTime.UtcNow < until && !(to.GotFarewell && to.Parts == parts) && to.Connected && to.Error == null)
             {
                 if (from.Connected) from.Process();
                 if (!bye) { bye = true; from.SendDisconnect(new G.Disconnect { Reason = DisconnectReason.Kicked }); from.TimeOutTime = Library.Time.Now.AddMinutes(1); } // at once: most is still waiting
                 to.Process();
                 await Task.Delay(1);
             }
-            Check(to.Parts == parts && to.GotFarewell && to.Error == null && from.Error == null && sent.GetHashAndReset().SequenceEqual(to.Hash.GetHashAndReset()), $"100 MB in one go arrive whole, the good-bye after them ({to.Parts} of {parts}, {to.Error?.Message ?? "no error"})");
+            Check(to.Parts == parts && to.GotFarewell && to.Error == null && from.Error == null && sent.GetHashAndReset().SequenceEqual(to.Hash.GetHashAndReset()), $"100 MB in one go arrive whole, a good-bye in between does not cut a packet ({to.Parts} of {parts}, {to.Error?.Message ?? "no error"})");
             from.Disconnect(); to.Disconnect();
+
+            // A good-bye behind other data, with the ordinary times: it is waited for, and read although the line is closed right after it.
+            (from, to) = await PipeConnection.PairAsync();
+            for (int i = 0; i < 15; i++) from.Enqueue(new S.ZClientDataPart { DataVersion = "", ContentSha256 = "", Data = new byte[60 * 1024], Offset = i });
+            from.Process();
+            from.SendDisconnect(new G.Disconnect { Reason = DisconnectReason.Kicked });
+            for (int i = 0; i < 400 && from.Connected; i++) { from.Process(); await Task.Delay(10); }
+            await Task.Delay(200);
+            for (int i = 0; i < 100 && to.Connected; i++) { to.Process(); await Task.Delay(10); }
+            Check(!from.Connected && to.GotFarewell && to.Error == null, $"the reason for a disconnect is read even when the line closed before the player's side looked ({to.Parts} parts, {to.GotFarewell}, {to.Error?.Message ?? "no error"})");
+            if (to.Connected) to.Disconnect();
+
+            // Gems in gems in gems.
+            Library.ClientUserItem Nest(int levels) => new() { InfoIndex = 1, Sockets = levels == 0 ? new() : new() { new Library.ClientUserItemSocket { Gem = Nest(levels - 1) } } };
+            byte[] Nested(int levels) => new S.ObjectItem { Item = Nest(levels) }.GetPacketBytes();
+            string Read(int levels) { try { return Library.Network.Packet.ReceivePacket(Nested(levels), out _).GetType().Name; } catch (InvalidDataException e) { return e.Message; } }
+            Check(Read(2) == "ObjectItem" && Read(100) == "A packet nested too deep", $"an item with gems reads, one nested without end does not ({Read(2)} | {Read(100)})");
+            await using var nester = await GameBot.ConnectAsync(server.GamePort);
+            nester.SendRaw(Nested(2));
+            Check(await nester.WaitClosedAsync(TimeSpan.FromSeconds(30)) && await World() == "running", "a packet that only a server sends closes the connection, unread");
         }
 
         // Packets cut off after their number, before logging in: every kind a client can send.
