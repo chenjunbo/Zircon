@@ -647,6 +647,38 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         $"1.45 style: a window drawn over its contents (the minimap) takes the frame's edges only (inside {noWood}, with the wood {wood}; corner {keptCorner})");
                     Check(wood.r > wood.b + 8 && wood.r < 120 && corner.r > 120 && corner.g > 100 && corner.b < corner.r && zircon != corner,
                         $"1.45 style: a window is framed with 1.45 art (wood inside {wood}, gold corner {corner}; Zircon frame there {zircon})");
+                    {
+                        // Shortcuts on the portrait: as big as other windows' text however far the bar is scaled (user 2026-12-29).
+                        var shortcuts = (Client.Controls.DXLabel[])typeof(Client.Scenes.Views.MainPanel).GetField("ClassicPortraitButtons", flags).GetValue(panel);
+                        float scaleBefore = panel.BarScale; Point placeBefore = panel.Location;
+                        bool good = true; string sizes = "";
+                        foreach (float k in new[] { 1F, 1.28F, 1.7F, 2.37F, 3F })
+                        {
+                            panel.SetBarScale(k);
+                            Rectangle pane = Client.Scenes.Views.MainPanel.ClassicPortraitArea;
+                            var at = shortcuts.Select(b => new Rectangle(b.Location, b.Size)).ToArray();
+                            bool inside = at.All(r => r.X >= pane.X && r.Right <= pane.Right && r.Y > pane.Y + pane.Height / 2 && r.Bottom <= pane.Bottom - 8);
+                            bool apart = !at.SelectMany((r, i) => at.Skip(i + 1).Select(o => r.IntersectsWith(o))).Any(x => x);
+                            float text = shortcuts[0].Font.Size * k, full = Client.Envir.CEnvir.FontSize(8F);
+                            good &= panel.BarScale == k && inside && apart && Math.Abs(text - full) < 0.1F && at.All(r => r.Width * k <= 54 && r.Height * k <= 19);
+                            sizes += $"x{k}: {at[0].Width * k:0}x{at[0].Height * k:0} text {text:0.0} inside {inside} apart {apart}; ";
+                            if (Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string dir)
+                            {
+                                panel.Location = new Point(Math.Max(-520, 400 - (int)(560 * k)), 740 - (int)(152 * k)); // the bar's own size must touch the picture, or it is not drawn
+                                bool windowShown = window.Visible; window.Visible = false;
+                                string[] words = shortcuts.Select(b => b.Text).ToArray(), zh = { "大补帖", "设置", "仓库", "菜单" };
+                                for (int i = 0; i < 4; i++) shortcuts[i].Text = zh[i];
+                                byte[] seen = null;
+                                R.CaptureNextFrame((pixels, size) => seen = pixels);
+                                R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.FromArgb(40, 70, 40), 0, 0); R.PushUIScale(1F); if (k > 1F) R.SetUIScale(k, panel.DisplayArea.Location); panel.Draw(); R.PopUIScale(); });
+                                if (seen != null) System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, $"portrait-{k * 100:0}-{seen.Length}.bgra"), seen);
+                                for (int i = 0; i < 4; i++) shortcuts[i].Text = words[i];
+                                window.Visible = windowShown;
+                            }
+                        }
+                        panel.SetBarScale(scaleBefore); panel.Location = placeBefore;
+                        Check(good, $"1.45 bar: the portrait's shortcut buttons keep the size of normal text at every bar scale ({sizes})");
+                    }
                     if (Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string shots)
                     {
                         // For a look by eye: the bar with its chat box and a framed window, as raw BGRA.

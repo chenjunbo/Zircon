@@ -527,7 +527,32 @@ namespace Client.Scenes.Views
 
         private DXControl ZirconLayer, ClassicLayer;
         private static UserObject ClassicUser => GameScene.Game?.User;
-        private DXButton[] ClassicPortraitButtons;
+        private DXLabel[] ClassicPortraitButtons;
+
+        /// <summary>
+        /// The portrait's shortcut buttons (chat box coordinates): the bar grows with the screen, they and their text stay the
+        /// size of other windows' text (user 2026-12-29: far too big at 1920x1080). In one row above the health bar when four
+        /// fit side by side, else two by two.
+        /// </summary>
+        public static Rectangle[] ClassicPortraitButtonPlaces(float scale, int width = 40)
+        {
+            int w = Math.Min(40, (int)Math.Ceiling(width / scale)), h = Math.Min(15, (int)Math.Ceiling(16 / scale));
+            int columns = (w + 1) * 4 - 1 <= ClassicPortraitArea.Width - 2 ? 4 : 2, rows = 4 / columns;
+            int left = ClassicPortraitArea.X + (ClassicPortraitArea.Width - ((w + 1) * columns - 1)) / 2, top = ClassicPortraitArea.Bottom - 8 - (h + 1) * rows;
+            return Enumerable.Range(0, 4).Select(i => new Rectangle(left + i % columns * (w + 1), top + i / columns * (h + 1), w, h)).ToArray();
+        }
+
+        private void LayoutPortraitButtons()
+        {
+            if (ClassicPortraitButtons == null) return;
+            Rectangle[] places = ClassicPortraitButtonPlaces(BarScale, GameText.Chinese ? 40 : 50);
+            for (int i = 0; i < places.Length; i++)
+            {
+                ClassicPortraitButtons[i].Font = new Font(Config.FontName, CEnvir.FontSize(8F / BarScale));
+                ClassicPortraitButtons[i].Location = places[i].Location;
+                ClassicPortraitButtons[i].Size = places[i].Size;
+            }
+        }
 
         private static void ConfirmClassic(string question, string caption, DXButton action)
         {
@@ -577,6 +602,7 @@ namespace Client.Scenes.Views
             scale = ClassicLayer?.Visible == true ? Math.Max(1F, scale) : 1F;
             if (Math.Abs(scale - BarScale) < 0.0001F) return;
             BarScale = scale;
+            LayoutPortraitButtons();
             InvalidateChildCache();
         }
 
@@ -834,7 +860,7 @@ namespace Client.Scenes.Views
             CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145ProgUse, out MirLibrary progUse);
             ClassicPortrait = new DXControl { Parent = ClassicChatFrame, Location = new Point(ClassicPortraitArea.X, ClassicPortraitArea.Y), Size = ClassicPortraitArea.Size, IsControl = false };
             // Shortcuts over the portrait's lower half (the menu's place is taken by 1.45's trade button): 大补帖, settings,
-            // storage and the Zircon menu, two by two above the health bar.
+            // storage and the Zircon menu, above the health bar.
             ClassicPortraitButtons = new[]
             {
                 (Assist.Text("大补帖", "Assist"), (Action)(() => GameScene.Game.AssistBox.Visible = !GameScene.Game.AssistBox.Visible)),
@@ -843,17 +869,19 @@ namespace Client.Scenes.Views
                 (Assist.Text("菜单", "Menu"), () => GameScene.Game.MenuBox.Visible = !GameScene.Game.MenuBox.Visible),
             }.Select((b, i) =>
             {
-                var button = new DXButton
+                var button = new DXLabel
                 {
-                    Parent = ClassicChatFrame,
-                    ButtonType = ButtonType.SmallButton,
-                    Size = new Size(40, 15),
-                    Location = new Point(ClassicPortraitArea.X + 1 + (i % 2) * 42, ClassicPortraitArea.Bottom - 40 + (i / 2) * 17),
-                    Label = { Text = b.Item1 },
+                    Parent = ClassicChatFrame, AutoSize = false, Text = b.Item1, Hint = b.Item1,
+                    DrawFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter,
+                    ForeColour = Color.FromArgb(230, 210, 160), BackColour = Color.FromArgb(45, 28, 16),
+                    Border = true, BorderColour = Color.FromArgb(120, 90, 50), Sound = SoundIndex.ButtonA,
                 };
+                button.MouseEnter += (o, e) => { button.ForeColour = Color.White; button.BackColour = Color.FromArgb(90, 58, 30); };
+                button.MouseLeave += (o, e) => { button.ForeColour = Color.FromArgb(230, 210, 160); button.BackColour = Color.FromArgb(45, 28, 16); };
                 button.MouseClick += (o, e) => b.Item2();
                 return button;
             }).ToArray();
+            LayoutPortraitButtons();
             ClassicPortrait.BeforeDraw += (o, e) =>
             {
                 if (ClassicUser == null || progUse == null) return;
