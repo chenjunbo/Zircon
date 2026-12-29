@@ -220,6 +220,7 @@ namespace Client.Platform
         /// <summary>The player closes the window: in the game, ask first (the exit box). False keeps the window open.</summary>
         public static bool CloseRequested()
         {
+            if (PlatformServices.Ending) return true;
             try
             {
                 if (GameScene.Game != null && !GameScene.Game.ExitBox.Exiting)

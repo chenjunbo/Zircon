@@ -198,7 +198,7 @@ namespace Client.Platform
         public void StartTextInput()
         {
             _composing = false;
-            if (_textInput) return;
+            if (_textInput && PlatformServices.Touch == null) return; // a phone's owner can put the keyboard away: asked for again
             Sdl.StartTextInput();
             _textInput = true;
         }

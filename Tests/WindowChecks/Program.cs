@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using Shared.Rendering;
 using Silk.NET.SDL;
+using VK = Silk.NET.Vulkan;
 using R = Shared.Rendering.RenderingPipelineManager;
 using Point = System.Drawing.Point;
 using Color = System.Drawing.Color;
@@ -780,6 +781,15 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         }
                         if (frame != null && Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string phoneShots && phoneShots.Length > 1)
                             File.WriteAllBytes(Path.Combine(phoneShots, $"phone-{frameSize.Width}x{frameSize.Height}.bgra"), frame);
+                        // The bag is a picture, not a DXWindow: it takes the finger all the same; what is hidden or no control does not.
+                        using (var bag = new Client.Controls.DXControl { Parent = phoneScene, Location = new Point(600, 300), Size = new Size(200, 200) })
+                        {
+                            bool Covered(int x, int y) => Client.Scenes.Views.PhoneButtons.Covered(phoneScene, phoneButtons, new Point(x, y));
+                            bool on = Covered(650, 350), beside = Covered(500, 350);
+                            bag.Visible = false; bool hidden = Covered(650, 350);
+                            bag.Visible = true; bag.IsControl = false; bool picture = Covered(650, 350);
+                            Check(on && !beside && !hidden && !picture, $"phone buttons: any window over them takes the finger ({on}, {beside}, {hidden}, {picture})");
+                        }
                         Check(wrong.Count == 0, $"phone buttons: each is drawn in its place, see-through dark with its words {string.Join("; ", wrong)}");
                         Client.Controls.DXControl.ActiveScene = before;
                     }
@@ -797,6 +807,18 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     zirconLib.Dispose(); classicLib.Dispose();
                 }
             }
+        }
+        // Phase 10: Android's screens are RGBA and often turned on their side.
+        {
+            static VK.SurfaceFormatKHR F(VK.Format format, VK.ColorSpaceKHR space = VK.ColorSpaceKHR.SpaceSrgbNonlinearKhr) => new(format, space);
+            static VK.Format? Pick(params VK.SurfaceFormatKHR[] formats) => Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.PickSurfaceFormat(formats)?.Format;
+            Check(Pick(F(VK.Format.R8G8B8A8Unorm), F(VK.Format.B8G8R8A8Unorm)) == VK.Format.B8G8R8A8Unorm && Pick(F(VK.Format.R8G8B8A8Srgb), F(VK.Format.R5G6B5UnormPack16), F(VK.Format.R8G8B8A8Unorm)) == VK.Format.R8G8B8A8Unorm
+                && Pick(F(VK.Format.R5G6B5UnormPack16)) == null, "phones: a screen with only RGBA is drawn on too, BGRA stays first");
+            Check(Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.ChooseTransform(VK.SurfaceTransformFlagsKHR.IdentityBitKhr | VK.SurfaceTransformFlagsKHR.Rotate90BitKhr, VK.SurfaceTransformFlagsKHR.Rotate90BitKhr) == VK.SurfaceTransformFlagsKHR.IdentityBitKhr
+                && Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.ChooseTransform(VK.SurfaceTransformFlagsKHR.Rotate90BitKhr, VK.SurfaceTransformFlagsKHR.Rotate90BitKhr) == VK.SurfaceTransformFlagsKHR.Rotate90BitKhr
+                && Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.ChooseCompositeAlpha(VK.CompositeAlphaFlagsKHR.InheritBitKhr) == VK.CompositeAlphaFlagsKHR.InheritBitKhr
+                && Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline.ChooseCompositeAlpha(VK.CompositeAlphaFlagsKHR.InheritBitKhr | VK.CompositeAlphaFlagsKHR.OpaqueBitKhr) == VK.CompositeAlphaFlagsKHR.OpaqueBitKhr,
+                "phones: the system turns the picture for a phone held sideways");
         }
         // Phase 10: phones have no shader compiler: the shaders built into the library are the current sources compiled.
         {
@@ -834,6 +856,12 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     vkWindow.ClientSize = new Size(1024, 768);
                     vkWindow.PumpEvents();
                     R.SetResolution(new Size(1024, 768));
+                    if (run == 0 && Environment.GetEnvironmentVariable("ZIRCON_VK_RGBA") == "1") // the whole suite can run in Android's picture format
+                    {
+                        object live = typeof(R).GetField("_activePipeline", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.GetValue(null);
+                        object used = live?.GetType().GetField("_swapchainFormat", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(live);
+                        if (blockSize == 8) Check(used is VK.Format.R8G8B8A8Unorm, $"this run draws in RGBA, as Android does ({used})");
+                    }
                     counted[run] = R.TextureBytes(new Size(side, side), blocks.Length);
                     RenderTexture picture = R.CreateTexture(new Size(side, side), format, RenderTextureUsage.None, RenderTexturePool.Managed);
                     using (TextureLock locked = R.LockTexture(picture, TextureLockMode.Discard))

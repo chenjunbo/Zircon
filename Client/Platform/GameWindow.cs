@@ -23,6 +23,18 @@ namespace Client.Platform
         }
 
         /// <summary>
+        /// Phase 10: the game size on a phone: the interface's smallest layout stretched to the screen's shape, so words and
+        /// buttons are as big as the glass allows (the interface scale enlarges them further).
+        /// </summary>
+        public static Size PhoneGameSize(Size screen)
+        {
+            int wide = Math.Max(screen.Width, screen.Height), high = Math.Min(screen.Width, screen.Height);
+            if (high <= 0) return new Size(1024, 768);
+            double aspect = wide / (double)high;
+            return aspect >= 1024 / 768.0 ? new Size((int)Math.Round(768 * aspect), 768) : new Size(1024, (int)Math.Round(1024 / aspect));
+        }
+
+        /// <summary>
         /// Decision 22 (P4-9): the game size to use in full screen, shaped like the desktop (<paramref name="desktop"/>,
         /// physical pixels) so the frame is not stretched out of shape. Full screen switches the display to the game size
         /// (times <paramref name="monitorScale"/> for the pipelines that size the game in logical pixels), so the result is
@@ -125,6 +137,9 @@ namespace Client.Platform
 
         /// <summary>Phase 10: a phone's touch screen as the mouse; null on computers.</summary>
         public static TouchInput Touch { get; set; }
+
+        /// <summary>Phase 10: the system is taking the game's screen away for good: the game ends without asking.</summary>
+        public static volatile bool Ending;
 
         /// <summary>The system clipboard (text).</summary>
         public static IClipboardText Clipboard { get; set; }

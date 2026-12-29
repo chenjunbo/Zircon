@@ -11,11 +11,25 @@ namespace Client.Phone
     [Activity(Label = "Zircon", ScreenOrientation = ScreenOrientation.SensorLandscape, LaunchMode = LaunchMode.SingleInstance,
         WindowSoftInputMode = SoftInput.AdjustPan, // the keyboard moves the picture up to the box being typed in
         ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.Keyboard
-            | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode | ConfigChanges.Density)]
+            | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode | ConfigChanges.Density
+            | ConfigChanges.SmallestScreenSize | ConfigChanges.Locale | ConfigChanges.LayoutDirection | ConfigChanges.FontScale)]
     public class GameActivity : SilkActivity
     {
+        /// <summary>The game is on: its icon must bring it back, not open the start page over it.</summary>
+        public static bool Running { get; private set; }
+
+        /// <summary>SDL waits here for the game to end: it must not stop to ask.</summary>
+        protected override void OnDestroy()
+        {
+            Client.Platform.PlatformServices.Ending = true;
+            base.OnDestroy();
+            Running = false;
+        }
+
         protected override void OnCreate(Android.OS.Bundle state)
         {
+            Running = true;
+            Client.Platform.PlatformServices.Ending = false;
             LaunchActivity.UseDataFolder(this);
             base.OnCreate(state);
             Window?.AddFlags(WindowManagerFlags.KeepScreenOn | WindowManagerFlags.Fullscreen);

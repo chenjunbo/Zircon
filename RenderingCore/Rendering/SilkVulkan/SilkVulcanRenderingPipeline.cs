@@ -250,7 +250,9 @@ namespace Shared.Rendering.SilkVulkan
                 if (acquire == Result.ErrorOutOfDateKhr || acquire == Result.ErrorSurfaceLostKhr)
                 {
                     _surfaceLost |= acquire == Result.ErrorSurfaceLostKhr;
-                    RecreateSwapchain();
+                    // A lost surface: the next frame asks for a new one (now the phone may have no window to make it from).
+                    if (_surfaceLost) _swapchainPending = true;
+                    else RecreateSwapchain();
                     return false;
                 }
                 Check(acquire, "acquire Vulkan swapchain image", Result.SuboptimalKhr);
@@ -352,8 +354,9 @@ namespace Shared.Rendering.SilkVulkan
                 Result present = _swapchainApi.QueuePresent(_graphicsQueue, in presentInfo);
                 _surfaceLost |= present == Result.ErrorSurfaceLostKhr;
                 if (_surfaceLost) _swapchainPending = true; // the next frame makes both again
-                else if (present == Result.ErrorOutOfDateKhr || present == Result.SuboptimalKhr)
+                else if (present == Result.ErrorOutOfDateKhr || present == Result.SuboptimalKhr && !OperatingSystem.IsAndroid())
                     RecreateSwapchain();
+                else if (present == Result.SuboptimalKhr) { } // Android turns the picture itself and says so after every frame
                 else
                     Check(present, "present Vulkan frame");
 
@@ -1870,8 +1873,8 @@ namespace Shared.Rendering.SilkVulkan
                 // Transfer source too where the surface allows it: screenshots copy the presented image back.
                 ImageUsage = ImageUsageFlags.ColorAttachmentBit | (capabilities.SupportedUsageFlags & ImageUsageFlags.TransferSrcBit),
                 ImageSharingMode = SharingMode.Exclusive,
-                PreTransform = capabilities.CurrentTransform,
-                CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
+                PreTransform = ChooseTransform(capabilities.SupportedTransforms, capabilities.CurrentTransform),
+                CompositeAlpha = ChooseCompositeAlpha(capabilities.SupportedCompositeAlpha),
                 PresentMode = presentMode,
                 Clipped = true,
                 OldSwapchain = _swapchain
@@ -1893,6 +1896,33 @@ namespace Shared.Rendering.SilkVulkan
                 Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, ref actualImageCount, imagePtr), "get Vulkan swapchain images");
         }
 
+        /// <summary>Upright: the system turns the picture for a phone held sideways. The current transform would say the game had turned it.</summary>
+        public static SurfaceTransformFlagsKHR ChooseTransform(SurfaceTransformFlagsKHR supported, SurfaceTransformFlagsKHR current) =>
+            (supported & SurfaceTransformFlagsKHR.IdentityBitKhr) != 0 ? SurfaceTransformFlagsKHR.IdentityBitKhr : current;
+
+        public static CompositeAlphaFlagsKHR ChooseCompositeAlpha(CompositeAlphaFlagsKHR supported) =>
+            (supported & CompositeAlphaFlagsKHR.OpaqueBitKhr) != 0 ? CompositeAlphaFlagsKHR.OpaqueBitKhr
+            : (supported & CompositeAlphaFlagsKHR.InheritBitKhr) != 0 ? CompositeAlphaFlagsKHR.InheritBitKhr
+            : (supported & CompositeAlphaFlagsKHR.PreMultipliedBitKhr) != 0 ? CompositeAlphaFlagsKHR.PreMultipliedBitKhr
+            : CompositeAlphaFlagsKHR.OpaqueBitKhr;
+
+        /// <summary>BGRA, else RGBA (Android has only that); sRGB colour space first. null: neither.</summary>
+        public static SurfaceFormatKHR? PickSurfaceFormat(SurfaceFormatKHR[] formats, bool preferRgba = false)
+        {
+            Format first = preferRgba ? Format.R8G8B8A8Unorm : Format.B8G8R8A8Unorm, second = preferRgba ? Format.B8G8R8A8Unorm : Format.R8G8B8A8Unorm;
+            foreach (Format wanted in new[] { first, second })
+            {
+                foreach (SurfaceFormatKHR format in formats)
+                    if (format.Format == wanted && format.ColorSpace == ColorSpaceKHR.SpaceSrgbNonlinearKhr)
+                        return format;
+                // Same format in another colour space (some Linux compositors list only those): colours stay the same bytes.
+                foreach (SurfaceFormatKHR format in formats)
+                    if (format.Format == wanted)
+                        return format;
+            }
+            return null;
+        }
+
         private SurfaceFormatKHR ChooseSurfaceFormat()
         {
             uint count = 0;
@@ -1901,19 +1931,8 @@ namespace Shared.Rendering.SilkVulkan
             fixed (SurfaceFormatKHR* formatPtr = formats)
                 _surfaceApi.GetPhysicalDeviceSurfaceFormats(_physicalDevice, _surface, ref count, formatPtr);
 
-            foreach (SurfaceFormatKHR format in formats)
-            {
-                if (format.Format == Format.B8G8R8A8Unorm && format.ColorSpace == ColorSpaceKHR.SpaceSrgbNonlinearKhr)
-                    return format;
-            }
-            // Same format in another colour space (some Linux compositors list only those): colours stay the same bytes.
-            foreach (SurfaceFormatKHR format in formats)
-            {
-                if (format.Format == Format.B8G8R8A8Unorm)
-                    return format;
-            }
-
-            throw new InvalidOperationException("The Vulkan surface does not expose B8G8R8A8Unorm, which is required by the current client texture pipeline.");
+            return PickSurfaceFormat(formats, Environment.GetEnvironmentVariable("ZIRCON_VK_RGBA") == "1") // tests: Android's
+                ?? throw new InvalidOperationException("The Vulkan surface offers neither B8G8R8A8Unorm nor R8G8B8A8Unorm.");
         }
 
         private PresentModeKHR ChoosePresentMode()
@@ -2403,10 +2422,10 @@ namespace Shared.Rendering.SilkVulkan
             }
         }
 
-        private SilkVulkanTextureResource CreateTextureCore(Size size, RenderTextureFormat format, bool flipVerticallyWhenSampling = false, bool keepCpuData = false, bool transitionToReadable = true)
+        private SilkVulkanTextureResource CreateTextureCore(Size size, RenderTextureFormat format, bool flipVerticallyWhenSampling = false, bool keepCpuData = false, bool transitionToReadable = true, Format? exact = null)
         {
             Size safeSize = new Size(Math.Max(size.Width, 1), Math.Max(size.Height, 1));
-            Format vulkanFormat = ConvertTextureFormat(format);
+            Format vulkanFormat = exact ?? ConvertTextureFormat(format);
             ImageUsageFlags usage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit;
             if (!IsCompressedTextureFormat(format))
                 usage |= ImageUsageFlags.ColorAttachmentBit;
@@ -2425,7 +2444,7 @@ namespace Shared.Rendering.SilkVulkan
 
         private SilkVulkanRenderTarget CreateRenderTargetCore(Size size)
         {
-            SilkVulkanTextureResource texture = CreateTextureCore(size, RenderTextureFormat.A8R8G8B8);
+            SilkVulkanTextureResource texture = CreateTextureCore(size, RenderTextureFormat.A8R8G8B8, exact: _swapchainFormat); // the one render pass draws on both
             Framebuffer framebuffer = CreateFramebuffer(texture.ImageView, texture.Size);
             return new SilkVulkanRenderTarget(_vk, _device, texture.Size, texture.Image, texture.ImageView, framebuffer, texture, false, 0, false)
             {

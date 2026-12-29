@@ -748,6 +748,30 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(kept && off, $"system message log: only system lines, hints and announcements, the last 300, newest first; off keeps nothing new ({kept} {off}, {lines.Length} lines)");
 }
 
+// Phase 10: the phones' first screen.
+{
+    string Server(string text) => PhoneStart.ParseServer(text, out string host, out int port) ? $"{host}|{port}" : "no";
+    Check(Server(" 192.168.1.10 ") == "192.168.1.10|7000" && Server("play.example.com:7001") == "play.example.com|7001" && Server("") == "no" && Server("a b") == "no"
+        && Server("host:0") == "no" && Server("host:x") == "no" && Server(null) == "no", "phones: a server address with or without a port; nonsense is refused");
+    Check(PhoneStart.PatchSite("", "192.168.1.10:7001", "ios") == "http://192.168.1.10:7100/patch/ios/" && PhoneStart.PatchSite("https://cdn.example.com/p", "", "android") == "https://cdn.example.com/p/android/"
+        && PhoneStart.PatchSite("http://h/patch/android/", "", "android") == "http://h/patch/android/" && PhoneStart.PatchSite("", "", "ios") == null && PhoneStart.PatchSite("ftp://h/", "h", "ios") == null,
+        "phones: the update address is the one typed in, else the server's port 7100, with the phone's own folder");
+}
+
+// Phase 10: what phones differ in: the screen's shape, its picture format, who spells go to, what lies over the buttons.
+{
+    System.Drawing.Size Game(int w, int h) => WindowScaling.PhoneGameSize(new System.Drawing.Size(w, h));
+    Check(Game(2400, 1080) == new System.Drawing.Size(1707, 768) && Game(1080, 2400) == new System.Drawing.Size(1707, 768) && Game(852, 393) == new System.Drawing.Size(1665, 768) && Game(1024, 768) == new System.Drawing.Size(1024, 768)
+        && Game(1180, 820) == new System.Drawing.Size(1105, 768) && Game(1000, 1000) == new System.Drawing.Size(1024, 1024) && Game(0, 0) == new System.Drawing.Size(1024, 768), "phones: the game is laid out 768 high in the screen's shape, never narrower than 1024");
+    bool F(Library.MagicType type) => Client.Scenes.Views.PhoneButtons.ForFriends(type);
+    Check(F(Library.MagicType.Heal) && F(Library.MagicType.MassHeal) && F(Library.MagicType.Purification) && F(Library.MagicType.BloodLust) && F(Library.MagicType.MagicShield) && !F(Library.MagicType.FireBall) && !F(Library.MagicType.PoisonDust) && !F(Library.MagicType.ShoulderDash),
+        "phone buttons: healing, cleansing and helping spells stay with the player and friends, attacks do not");
+    PlatformServices.Ending = true;
+    bool closes = GameInput.CloseRequested();
+    PlatformServices.Ending = false;
+    Check(closes, "phones: when the system takes the game's screen away the game ends without asking");
+}
+
 // Phase 10: the phones' sound mixer.
 {
     var mixer = new MixerAudio();

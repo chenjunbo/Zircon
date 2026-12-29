@@ -553,7 +553,7 @@ namespace Client.Envir
         {
             if (Target.ClientSize.Width == 0 || Target.ClientSize.Height == 0 || Target.Minimized)
             {
-                Thread.Sleep(1);
+                Thread.Sleep(Client.Platform.PlatformServices.Touch != null ? 20 : 1); // a phone in a pocket: save its battery
                 return;
             }
 
@@ -643,7 +643,8 @@ namespace Client.Envir
 
                     IReadOnlyList<Size> supportedResolutions = RenderingPipelineManager.GetSupportedResolutions();
 
-                    if (supportedResolutions.Count > 0)
+                    if (Client.Platform.PlatformServices.Touch != null) { } // a phone's size comes from its screen (below)
+                    else if (supportedResolutions.Count > 0)
                     {
                         if (!supportedResolutions.Contains(Config.GameSize))
                         {
@@ -725,7 +726,9 @@ namespace Client.Envir
         {
             Size size = Config.GameSize;
 
-            if (Config.FullScreen && Config.FullScreenMatchAspect)
+            if (Client.Platform.PlatformServices.Touch != null)
+                size = Client.Platform.WindowScaling.PhoneGameSize(Client.Platform.PlatformServices.Window.ClientSize);
+            else if (Config.FullScreen && Config.FullScreenMatchAspect)
             {
                 Size chosen = Config.WindowedGameSize.IsEmpty ? Config.GameSize : Config.WindowedGameSize;
                 // Full screen switches the display to the game size: the Silk pipelines size the game in logical pixels

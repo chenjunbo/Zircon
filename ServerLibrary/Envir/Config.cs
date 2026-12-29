@@ -508,6 +508,7 @@ namespace Server.Envir
                     candidates.Add(Path.Combine(folder, "Zircon.dll"));
                     candidates.Add(Path.Combine(folder, "Zircon.app", "Contents", "MacOS", "Zircon.dll"));
                     candidates.Add(Path.Combine(folder, "Zircon.apk")); // Android: the package as a whole
+                    candidates.Add(Path.Combine(folder, "ZirconIOS.dll")); // iOS: the game's program file inside the app
                 }
                 foreach (string file in candidates)
                 {

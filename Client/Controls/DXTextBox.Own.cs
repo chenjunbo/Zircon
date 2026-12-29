@@ -373,6 +373,7 @@ namespace Client.Controls
                 };
             }
             _caretTimer.Start();
+            OwnPlaceInputMethod(); // first: a phone's keyboard moves the picture by the place known when it opens
             if (Editable && !ReadOnly) PlatformServices.Window?.StartTextInput();
             OwnRedraw();
             InputGotFocus?.Invoke(this, EventArgs.Empty);
@@ -462,6 +463,7 @@ namespace Client.Controls
         {
             InputMouseDown?.Invoke(this, e);
             if (e.Button != MirMouseButtons.Left || !Editable) return;
+            if (PlatformServices.Touch != null && ActiveTextBox == this && !ReadOnly) PlatformServices.Window?.StartTextInput(); // the keyboard was put away
 
             if (e.Button == Button && ClickTime.AddMilliseconds(PlatformServices.DoubleClickTime) >= CEnvir.Now)
             {

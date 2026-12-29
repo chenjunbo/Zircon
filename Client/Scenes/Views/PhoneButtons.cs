@@ -81,6 +81,10 @@ namespace Client.Scenes.Views
             foreach (Button button in _buttons) button.Refresh(game);
         }
 
+        /// <summary>A window over the buttons takes the finger: the bag, the shops and others are pictures, not all are DXWindows.</summary>
+        public static bool Covered(DXControl scene, DXControl buttons, Point at) =>
+            scene.Controls.Any(c => c != buttons && c is not MapControl && c.IsMouseOver(at));
+
         /// <summary>A finger came down at <paramref name="at"/> (interface coordinates): true when it was a button's.</summary>
         public bool Press(Point at)
         {
@@ -88,8 +92,7 @@ namespace Client.Scenes.Views
             if (!IsVisible || game?.User == null || game.Observer) return false;
             Button button = _buttons.FirstOrDefault(b => b.DisplayArea.Contains(at));
             if (button == null) return false;
-            // A window (or a question box) over the button takes the finger.
-            if (game.Controls.Any(c => c is DXWindow && c.IsVisible && c.DisplayArea.Contains(at)) || MessageBoxList.Any(b => b.IsVisible)) return false;
+            if (Covered(game, this, at) || MessageBoxList.Any(b => b.IsVisible)) return false;
 
             button.PressedAt = CEnvir.Now;
             switch (button.Kind)
@@ -111,7 +114,7 @@ namespace Client.Scenes.Views
                 case PhoneButtonKind.Skill:
                     SpellKey key = KeyOf(button.Index);
                     // The spell last touched in an open magic window goes on this button (the keyboard's "hover and press F1").
-                    if (game.MouseMagic != null && (game.MagicBox.IsVisible || game.CharacterBox.IsVisible)
+                    if (game.MouseMagic != null && (Holds(game.MagicBox, MouseControl) || Holds(game.CharacterBox, MouseControl))
                         && game.User.Magics.TryGetValue(game.MouseMagic, out ClientUserMagic chosen))
                     {
                         game.SetMagicKey(chosen, key);
@@ -129,12 +132,24 @@ namespace Client.Scenes.Views
         /// </summary>
         private static MapObject Target(GameScene game, ClientUserMagic magic)
         {
-            if (Assist.PractisedOnSelf(magic.Info.Magic))
-                return MapObject.MouseObject is PlayerObject player && !player.Dead ? player : game.User;
+            if (ForFriends(magic.Info.Magic))
+                return MapObject.MouseObject is PlayerObject player && !player.Dead && game.IsAlly(player.ObjectID) ? player : game.User;
             foreach (MapObject ob in new[] { MapObject.MagicObject, MapObject.TargetObject })
                 if (ob != null && !ob.Dead && game.CanAttackTarget(ob) && Functions.InRange(ob.CurrentLocation, game.User.CurrentLocation, Globals.MagicRange))
                     return ob;
             return Nearest(game, Globals.MagicRange);
+        }
+
+        /// <summary>Spells for oneself and friends: never at a monster, and at another player only when that is a friend.</summary>
+        public static bool ForFriends(MagicType type) => Assist.PractisedOnSelf(type)
+            || type is MagicType.Purification or MagicType.MassHeal or MagicType.BloodLust or MagicType.MassInvisibility or MagicType.MagicResistance
+                or MagicType.Resilience or MagicType.LifeSteal or MagicType.ElementalSuperiority or MagicType.Transparency;
+
+        private static bool Holds(DXControl window, DXControl control)
+        {
+            for (; control != null; control = control.Parent)
+                if (control == window) return window.IsVisible;
+            return false;
         }
 
         private static MapObject Nearest(GameScene game, int range) => game.MapControl.Objects

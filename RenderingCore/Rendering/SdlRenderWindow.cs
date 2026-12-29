@@ -58,7 +58,7 @@ namespace Shared.Rendering
                         VulkanError = Error();
                 }
                 // macOS: draw at the Retina pixel size (the window keeps its size in points; see DrawableSize).
-                uint highDpi = OperatingSystem.IsMacOS() ? (uint)WindowFlags.AllowHighdpi : 0;
+                uint highDpi = OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? (uint)WindowFlags.AllowHighdpi : 0;
                 _window = Sdl.CreateWindow(title, Sdl.WindowposCentered, Sdl.WindowposCentered, width, height, flags | highDpi | (uint)WindowFlags.Vulkan);
                 if (_window == null)
                     VulkanError = Error();

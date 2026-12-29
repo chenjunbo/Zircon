@@ -21,7 +21,7 @@ namespace Client.Platform
         public AudioEngine Engine => AudioEngine.Mixer;
         public bool RecreateVoicesForBackground => false;
         public bool PlayInBackground { get; set; } = true;
-        public void SetWindowFocused(bool focused) => _focused = focused;
+        public virtual void SetWindowFocused(bool focused) => _focused = focused;
 
         public bool Supports(PcmFormat format) =>
             format.Encoding == PcmFormat.Pcm && format.BitsPerSample is 8 or 16 && format.Channels is 1 or 2 && format.SampleRate > 0;

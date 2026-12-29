@@ -3569,6 +3569,7 @@ namespace Client.Scenes
                     if (CEnvir.Now < User.ServerTime) return;
                     if ((User.Poison & PoisonType.WraithGrip) == PoisonType.WraithGrip) return;
 
+                    if (at != null && at != User) direction = Functions.DirectionFromPoint(User.CurrentLocation, at.CurrentLocation);
                     User.ServerTime = CEnvir.Now.AddSeconds(5);
                     User.NextMagicTime = CEnvir.Now + Globals.MagicDelay;
                     CEnvir.Enqueue(new C.Magic { Direction = direction, Action = MirAction.Spell, Type = magic.Info.Magic });
@@ -3576,8 +3577,8 @@ namespace Client.Scenes
 
                 case MagicType.DanceOfSwallow:
                     if (CEnvir.Now < User.ServerTime) return;
-                    if (CanAttackTarget(MouseObject))
-                        target = MouseObject;
+                    if (CanAttackTarget(at ?? MouseObject))
+                        target = at ?? MouseObject;
 
                     if (target == null) return;
 
@@ -3653,6 +3654,7 @@ namespace Client.Scenes
                         else
                             MapObject.MagicObject = null;
                     }
+                    if (CanAttackTarget(at)) target = at;
                     if (target == null || !Functions.IsStraightEightDirection(User.CurrentLocation, target.CurrentLocation))
                         return;
 
@@ -3670,9 +3672,8 @@ namespace Client.Scenes
                         target = MouseObject;
                     break;
                 case MagicType.MagicCombustion:
-                    if (!CanAttackTarget(MouseObject) || MouseObject.Race != ObjectType.Player) return;
-
-                    target = MouseObject;
+                    target = at ?? MouseObject;
+                    if (!CanAttackTarget(target) || target.Race != ObjectType.Player) return;
                     break;
 
                 case MagicType.Heal:

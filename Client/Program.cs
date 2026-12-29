@@ -170,6 +170,7 @@ namespace Client
                 Config.RenderingPipeline = activePipelineId;
             DXSoundManager.Create();
 
+            if (Client.Platform.PlatformServices.Touch != null) CEnvir.ApplyFullScreenGameSize(); // the login screen in the phone's shape too
             DXControl.ActiveScene = new LoginScene(Config.ExtendedLogin ? Config.GameSize : Config.IntroSceneSize);
 
             RenderingPipelineManager.RunMessageLoop(CEnvir.GameLoop);

@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Phase 10: the iPhone / iPad client. The game's sources are the desktop client's (Client\**), the same set as its macOS build.
+       The C# compiles on Windows (dotnet build -t:Compile); making the app needs a Mac with Xcode. Not in Zircon.sln. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <!-- -p:PhoneRid=iossimulator-arm64 makes the one for the simulator on a Mac. -->
+    <PhoneRid Condition="'$(PhoneRid)' == ''">ios-arm64</PhoneRid>
+    <RuntimeIdentifier>$(PhoneRid)</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Client</RootNamespace>
+    <AssemblyName>ZirconIOS</AssemblyName>
+    <StartupObject>Client.Phone.IosMain</StartupObject>
+    <ApplicationId Condition="'$(ApplicationId)' == ''">org.zircon.client</ApplicationId>
+    <ApplicationTitle>Zircon</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- The settings, packets and game data are read by reflection: only the system's own libraries may be trimmed, and code
+         made while running goes through the interpreter (iOS allows no compiler on the phone). -->
+    <MtouchLink>SdkOnly</MtouchLink>
+    <UseInterpreter>true</UseInterpreter>
+    <MtouchInterpreter>-all</MtouchInterpreter>
+    <NoWarn>1701;1702;CA1416;CA1422</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Client\**\*.cs" LinkBase="Game" Exclude="..\Client\obj\**;..\Client\bin\**;..\Client\TargetForm*.cs;..\Client\Properties\Resources.Designer.cs;..\Client\Properties\Settings.Designer.cs;..\Client\Platform\WinFormsInput.cs;..\Client\Platform\DirectSoundAudio.cs;..\Client\Controls\DirectWriteLabel.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LibraryCore\LibraryCore.csproj" />
+    <ProjectReference Include="..\RenderingCore\RenderingCore.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.Windowing.Sdl" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.MoltenVK.Native" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.OpenAL" Version="2.23.0" />
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="SkiaSharp.NativeAssets.iOS" Version="2.88.9" />
+    <PackageReference Include="NLayer.NAudioSupport" Version="1.4.0" />
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="NAudio.Vorbis" Version="1.5.0" />
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Sentry" Version="4.13.0" />
+    <PackageReference Include="System.Runtime.Serialization.Formatters" Version="10.0.6" />
+  </ItemGroup>
+</Project>

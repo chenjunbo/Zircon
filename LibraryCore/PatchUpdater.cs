@@ -286,7 +286,9 @@ namespace Library
                     // restart here too, or the old launcher would keep running until it is opened again.
                     if (PatchUpdateResult.IsLauncherFile(file.FileName)) result.RestartNeeded = true;
                 }
-                catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException
+                    or System.Net.WebException // Android's: the connection dropped while waiting for the answer
+                    || ex is OperationCanceledException && !cancel.IsCancellationRequested) // the site took too long
                 {
                     // As the upstream Launcher: a failed file is not written to Version.bin as up to date.
                     file.CheckSum = new byte[8];
