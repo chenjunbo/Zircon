@@ -27,7 +27,7 @@ namespace Client.Scenes.Views
         public readonly DXCheckBox KeepDistanceBox, PickupBox;
         public readonly DXButton HereButton, StartButton, PatrolAddButton, PatrolClearButton;
         /// <summary>大补帖 hunt+ (the 「更多」 page): random scrolls, search range, target switch, town return, poison, support gaps, monster lists.</summary>
-        public readonly DXCheckBox PlayerRandomBox, BossRandomBox, TownReturnBox, PoisonBox, PushBox;
+        public readonly DXCheckBox PlayerRandomBox, BossRandomBox, TownReturnBox, PoisonBox, PushBox, SwordBox;
         public readonly DXNumberBox FewMonstersBox, SearchRangeBox, SwitchBox, Support1SecondsBox, Support2SecondsBox, Support3SecondsBox;
         /// <summary>定时随机 (seconds) and 定时特修 (minutes); only usable where the server allows them.</summary>
         public readonly DXNumberBox TimedRandomBox, RepairBox;
@@ -209,7 +209,7 @@ namespace Client.Scenes.Views
                 Assist.Text("开始时带着的红药或蓝药用完、或背包满了：用回城卷回城，然后停止挂机", "Potions you started with run out, or the bag is full: town scroll, then stop"), left, y);
             y += 22;
             PoisonBox = Option(Assist.Text("自动上毒（道士，施毒术）", "Auto poison (Taoist)"),
-                Assist.Text("目标身上没有你毒符的那种毒时先放施毒术", "Poison Dust when the target lacks your poison"), left, y);
+                Assist.Text("目标身上没有你毒符的那种毒时先放施毒术（辅助页勾了「红绿毒轮流」就两种都上）", "Poison Dust when the target lacks your poison (both kinds with \"by turns\" on the class page)"), left, y);
             y += 24;
             Text(Assist.Text("定时随机（秒，0 = 不用）", "Random every s (0: off)"), left, y + 2);
             TimedRandomBox = Number(moreNumber, y, 0, 3600);
@@ -251,6 +251,10 @@ namespace Client.Scenes.Views
                 Assist.Text("战士用野蛮冲撞，法师用抗拒火环，道士用空拳刀法（要学会、蓝够）；推几次还出不去就先不推，下次被堵住再试",
                             "Shoulder Dash, Repulsion or Combat Kick (learned, enough mana); gives up after a few tries until blocked again"), right, y);
             PushBox.Checked = true;
+            y += 20;
+            SwordBox = Option(Assist.Text("自动用剑法（战士、刺客）", "Use the sword skills"),
+                Assist.Text("学会的都用。战士：莲月、翔空、烈火，怪多用十方斩和半月，排成一线用刺杀；刺客：四花。双莲月连招和隔位刺杀按辅助的职业页", "All learnt ones: the Warrior's swords by the monsters around, the Assassin's flowers. The combo and the stab from two cells follow the class page"), right, y);
+            SwordBox.Checked = true;
             MoreParts = Controls.Skip(first).ToList();
             foreach (DXControl part in MoreParts) part.Visible = false;
 
@@ -353,6 +357,10 @@ namespace Client.Scenes.Views
             RandomSeconds = (int)TimedRandomBox.Value,
             RepairMinutes = (int)RepairBox.Value,
             NoPush = !PushBox.Checked,
+            NoSwords = !SwordBox.Checked,
+            SwordCombo = Assist.HuntFlags.Combo,
+            Stab = Assist.HuntFlags.Stab,
+            PoisonBoth = Assist.HuntFlags.PoisonBoth,
         };
 
         private void Send(bool active)
@@ -394,6 +402,7 @@ namespace Client.Scenes.Views
             TownReturnBox.Checked = p.TownReturn;
             PoisonBox.Checked = p.Poison;
             PushBox.Checked = !p.NoPush;
+            SwordBox.Checked = !p.NoSwords;
             Support1SecondsBox.Value = Math.Clamp(p.Support1Seconds, 0, 3600);
             Support2SecondsBox.Value = Math.Clamp(p.Support2Seconds, 0, 3600);
             Support3SecondsBox.Value = Math.Clamp(p.Support3Seconds, 0, 3600);

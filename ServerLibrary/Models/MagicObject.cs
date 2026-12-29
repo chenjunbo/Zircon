@@ -55,18 +55,10 @@ namespace Server.Models
 
         public virtual bool CanUseMagic()
         {
-            if (Magic.ItemRequired)
-            {
-                var magicItem = Player.Equipment.FirstOrDefault(x => x != null && x.Info.ItemEffect == ItemEffect.MagicRing && x.Info.Shape == Magic.Info.Index);
+            if (!Magic.ItemRequired && Player.Level >= Magic.Info.NeedLevel1) return true;
 
-                if (magicItem == null) return false;
-            }
-            else if (Player.Level < Magic.Info.NeedLevel1)
-            {
-                return false;
-            }
-
-            return true;
+            // The spell's ring allows it at any level, learnt or not.
+            return Player.Equipment.Any(x => x != null && x.Info.ItemEffect == ItemEffect.MagicRing && x.Info.Shape == Magic.Info.Index);
         }
 
         public virtual bool CheckCost()
@@ -370,6 +362,19 @@ namespace Server.Models
             orderedKeys = null;
 
             base[key] = value;
+        }
+
+        // The order is kept: without these an attack after @ResetDiscipline looked up a spell that was gone.
+        public new bool Remove(MagicType key)
+        {
+            orderedKeys = null;
+            return base.Remove(key);
+        }
+
+        public new void Clear()
+        {
+            orderedKeys = null;
+            base.Clear();
         }
     }
 

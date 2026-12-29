@@ -1195,7 +1195,7 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
             var sent = panel.Settings(false);
             bool pushDefault = panel.PushBox.Checked && !sent.NoPush;
             panel.PushBox.Checked = false;
-            bool round = pushDefault && panel.Settings(false).NoPush && sent.PlayerRandom && !sent.BossRandom && sent.FewMonsters == 2 && sent.SwitchSeconds == 10 && sent.Support2Seconds == 15 && sent.Poison && !sent.TownReturn && sent.SkipMonsters == "鸡;鹿" && sent.PreferMonsters == "";
+            bool round = pushDefault && panel.Settings(false).NoPush && panel.SwordBox.Checked && !sent.NoSwords && !sent.SwordCombo && sent.PlayerRandom && !sent.BossRandom && sent.FewMonsters == 2 && sent.SwitchSeconds == 10 && sent.Support2Seconds == 15 && sent.Poison && !sent.TownReturn && sent.SkipMonsters == "鸡;鹿" && sent.PreferMonsters == "";
             panel.ShowMore(false);
             bool back = panel.MoreParts.All(c => !c.IsVisible) && panel.MainParts.All(c => c.IsVisible || c is Client.Controls.DXLabel { Text: "" });
             ok &= startHidden && onlyMore && inside && overlaps.Count == 0 && columns && more && round && back;

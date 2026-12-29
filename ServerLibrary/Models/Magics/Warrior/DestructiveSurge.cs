@@ -34,7 +34,7 @@ namespace Server.Models.Magics
         {
             var response = new AttackCast();
 
-            if (attackType != Type || !Player.Character.CanDestructiveSurge)
+            if (attackType != Type || !Player.Character.CanDestructiveSurge && Player.AutoHuntSword != Type)
                 return response;
 
             int cost = Magic.Cost;

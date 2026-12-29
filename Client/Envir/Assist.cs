@@ -75,6 +75,9 @@ namespace Client.Envir
         // ⑦
         public bool PetBuffs { get; set; }
         public bool PoisonAlternate { get; set; }
+        /// <summary>The Warrior's 莲月＋烈火 combo and 隔位刺杀 (a selected monster two cells away in a line is stabbed).</summary>
+        public bool SwordCombo { get; set; }
+        public bool StabFromTwo { get; set; }
         public bool LowHpHeal { get; set; }
         /// <summary>A spell cast every <see cref="TimedSeconds"/> as its key would (None = off).</summary>
         public MagicType TimedSkill { get; set; } = MagicType.None;
@@ -263,6 +266,7 @@ namespace Client.Envir
         {
             if (CEnvir.Now < NextCheck) return;
             NextCheck = CEnvir.Now.AddMilliseconds(250);
+            TellHunt();
             if (Dirty && CEnvir.Now >= SaveAt) { Dirty = false; Save(); }
             if (CEnvir.Now >= NextLogFlush) { NextLogFlush = CEnvir.Now.AddSeconds(5); FlushSystemLog(); }
             GroupOff();
@@ -274,6 +278,23 @@ namespace Client.Envir
             ClassSkills();
             Shout();
             Items();
+        }
+
+        /// <summary>What the server's hunting does by the ticks here.</summary>
+        public static (bool Combo, bool Stab, bool PoisonBoth) HuntFlags => Rules.ClassSkills && !Settings.PauseAll
+            ? (Settings.SwordCombo, Settings.StabFromTwo, Settings.PoisonAlternate) : default;
+        /// <summary>The server takes changes of them while it hunts.</summary>
+        public static bool HuntFollows;
+        private static (bool, bool, bool)? HuntTold;
+
+        /// <summary>The ticks changed while the server hunts: it is told (the start sends them with its settings).</summary>
+        private static void TellHunt()
+        {
+            if (!HuntFollows || GameScene.Game == null || GameScene.Game.Observer || !GameScene.Game.AutoHuntActive) { HuntTold = null; return; }
+            var now = HuntFlags;
+            if (HuntTold == now) return;
+            if (HuntTold != null) CEnvir.Enqueue(new Library.Network.ClientPackets.ZZAutoHuntSet { Active = true, AssistOnly = true, SwordCombo = now.Combo, Stab = now.Stab, PoisonBoth = now.PoisonBoth });
+            HuntTold = now;
         }
 
         private static DateTime NextGroupOff, NextDodge;
@@ -662,7 +683,9 @@ namespace Client.Envir
                 if (ob is MonsterObject mon && !mon.Dead && WildMonster(mon.PetOwner, mon.CompanionObject != null)
                     && Functions.InRange(user.CurrentLocation, mon.CurrentLocation, Globals.MagicRange))
                     return mon;
-            return null;
+            // While the server hunts nothing needs to be selected: the nearest monster.
+            return !GameScene.Game.AutoHuntActive ? null : GameScene.Game.MapControl.Objects.Where(ob => Hostile(ob) && Functions.InRange(user.CurrentLocation, ob.CurrentLocation, Globals.MagicRange))
+                .MinBy(ob => Functions.Distance(user.CurrentLocation, ob.CurrentLocation));
         }
 
         /// <summary>P6-11: the character level the spell's next training level needs (as the server's LevelMagic).</summary>
@@ -698,6 +721,55 @@ namespace Client.Envir
             _ => false,
         };
 
+        private static readonly SwordCombo Combo = new();
+        private static readonly Dictionary<MagicType, DateTime> SwordSince = new();
+
+        /// <summary>Blade Storm when the 莲月＋烈火 combo is on and possible (learnt; ready or with the mana for it), else null.</summary>
+        private static ClientUserMagic ComboStorm(UserObject user)
+        {
+            if (!Settings.SwordCombo || !Rules.ClassSkills || Settings.PauseAll) return null;
+            ClientUserMagic storm = Known(MagicType.BladeStorm);
+            return storm != null && (user.CanBladeStorm || storm.Cost <= user.CurrentMP) ? storm : null;
+        }
+
+        /// <summary>The combo keeps the ready swords: this blow is without them. Only against a wild monster next to the player,
+        /// where it also readies them: against players they are used at once.</summary>
+        public static bool HoldSwords(UserObject user)
+        {
+            if (!Hostile(MapObject.TargetObject) || !Functions.InRange(MapObject.TargetObject.CurrentLocation, user.CurrentLocation, 1)) return false;
+            ClientUserMagic storm = ComboStorm(user);
+            if (storm == null) return false;
+            DateTime end = WeaponSkills.Where(t => Ready(user, t)).Select(t => SwordSince.TryGetValue(t, out DateTime since) ? since : CEnvir.Now).DefaultIfEmpty(CEnvir.Now).Min().AddSeconds(SwordCombo.ChargeSeconds);
+            return Combo.Hold(CEnvir.Now, user.CanBladeStorm, storm.NextCast, end);
+        }
+
+        /// <summary>隔位刺杀: the direction to stab in when the selected monster stands two cells away in a line (with no player or
+        /// pet in between), else null. The player stays there.</summary>
+        public static MirDirection? StabPosition(UserObject user)
+        {
+            if (!Settings.StabFromTwo || !Rules.ClassSkills || Settings.PauseAll || user.Horse != HorseType.None || MapObject.TargetObject is not MonsterObject m || m.Dead
+                || !string.IsNullOrEmpty(m.PetOwner) || m.CompanionObject != null) return null;
+            ClientUserMagic stab = Known(MagicType.Thrusting);
+            if (stab == null || stab.Cost > user.CurrentMP) return null;
+            MirDirection direction = Functions.DirectionFromPoint(user.CurrentLocation, m.CurrentLocation);
+            if (Functions.Move(user.CurrentLocation, direction, 2) != m.CurrentLocation) return null;
+            Point between = Functions.Move(user.CurrentLocation, direction);
+            return GameScene.Game.MapControl.Objects.Any(ob => !ob.Dead && ob.CurrentLocation == between && (ob is PlayerObject || !string.IsNullOrEmpty(ob.PetOwner))) ? null : direction;
+        }
+
+        /// <summary>The same once Thrusting is on; it is switched on when needed.</summary>
+        public static MirDirection? StabDirection(UserObject user)
+        {
+            if (StabPosition(user) is not MirDirection direction) return null;
+            if (user.CanThrusting) return direction;
+            if (CEnvir.Now >= NextToggle)
+            {
+                NextToggle = CEnvir.Now.AddSeconds(1.5);
+                GameScene.Game.CastMagic(Known(MagicType.Thrusting));
+            }
+            return null;
+        }
+
         /// <summary>The user's learnt spell of this type, if any.</summary>
         public static ClientUserMagic Known(MagicType type)
         {
@@ -714,9 +786,12 @@ namespace Client.Envir
             || (buff == BuffType.Defiance && x.Type == BuffType.Might) || (buff == BuffType.Might && x.Type == BuffType.Defiance));
 
         /// <summary>Not taking anything from the player: no spell key waiting, not walking, running, path-finding or mining,
-        /// a second after the last step.</summary>
-        private static bool Idle(UserObject user) =>
-            user.CurrentAction == MirAction.Standing && user.ActionQueue.Count == 0 && user.MagicAction == null
+        /// a second after the last step. While the server hunts it walks and strikes without a pause: then between two of its
+        /// actions is enough (user 2026-12-29: the shield, buffs and pets ticked here hardly ever came while hunting); the server
+        /// lets the player's own spell go first.</summary>
+        private static bool Idle(UserObject user) => GameScene.Game.AutoHuntActive
+            ? user.MagicAction == null && CEnvir.Now >= user.NextMagicTime && user.Horse == HorseType.None
+            : user.CurrentAction == MirAction.Standing && user.ActionQueue.Count == 0 && user.MagicAction == null
             && CEnvir.Now >= user.NextMagicTime && CEnvir.Now >= user.MoveTime.AddSeconds(1)
             && GameScene.Game.MapControl.MapButtons == MouseButtons.None && !GameScene.Game.AutoRun && GameScene.Game.AutoPathRoute == null
             && !GameScene.Game.MapControl.Mining;
@@ -754,13 +829,23 @@ namespace Client.Envir
             bool idle = Idle(user);
 
             // Weapon skills
+            bool hunting = GameScene.Game.AutoHuntActive;
             MapObject target = MapObject.TargetObject;
+            if (hunting && (target == null || target.Dead)) // the server chooses: the monster next to the player
+                target = GameScene.Game.MapControl.Objects.FirstOrDefault(ob => Hostile(ob) && ob.CurrentLocation != user.CurrentLocation && Functions.InRange(ob.CurrentLocation, user.CurrentLocation, 1));
             bool monsterNext = target is MonsterObject m && !m.Dead && string.IsNullOrEmpty(m.PetOwner) && m.CompanionObject == null
                                && Functions.InRange(target.CurrentLocation, user.CurrentLocation, 1);
-            if (monsterNext && !WeaponSkills.Any(t => Ready(user, t)))
+            foreach (MagicType type in WeaponSkills) // when each became ready: they run out after 12 seconds
+                if (!Ready(user, type)) SwordSince.Remove(type); else SwordSince.TryAdd(type, CEnvir.Now);
+            ClientUserMagic storm = ComboStorm(user);
+            // While hunting the server uses the swords.
+            if (monsterNext && !hunting && (storm != null || !WeaponSkills.Any(t => Ready(user, t))))
                 foreach (MagicType type in new[] { MagicType.BladeStorm, MagicType.DragonRise, MagicType.FlamingSword })
                 {
-                    if (!Settings.AutoSkills.Contains(type) || (SkillWait.TryGetValue(type, out DateTime w) && CEnvir.Now < w)) continue;
+                    if (Ready(user, type)) continue;
+                    if (storm != null && type != MagicType.BladeStorm && !Combo.MayReadyOther(CEnvir.Now, user.CanBladeStorm, storm.NextCast)) continue;
+                    // The combo readies Blade Storm and Flaming Sword whether ticked or not.
+                    if (!(Settings.AutoSkills.Contains(type) || storm != null && type != MagicType.DragonRise) || (SkillWait.TryGetValue(type, out DateTime w) && CEnvir.Now < w)) continue;
                     ClientUserMagic magic = Known(type);
                     if (magic == null || CEnvir.Now < magic.NextCast || magic.Cost > user.CurrentMP) continue;
                     GameScene.Game.CastMagic(magic);
@@ -771,7 +856,7 @@ namespace Client.Envir
 
             if (inFight && idle && Dodge(user)) { NextSkill = CEnvir.Now.AddMilliseconds(500); return; }
             if (inFight && monsterNext && FightSkills(user, (MonsterObject)target)) return;
-            if (inFight && Settings.PoisonAlternate) AlternatePoison(target);
+            if (inFight && !hunting && Settings.PoisonAlternate) AlternatePoison(target);
             if (Settings.LowHpHeal && LowHealth(user)) return;
 
             if (!idle) return;
@@ -899,6 +984,8 @@ namespace Client.Envir
                 NextSkill = CEnvir.Now.AddMilliseconds(500);
                 return true;
             }
+
+            if (GameScene.Game.AutoHuntActive) return false; // the flowers, Half Moon and Destructive Surge: the server's own choice for each blow
 
             if (Settings.AutoSkills.Contains(MagicType.FullBloom))
             {

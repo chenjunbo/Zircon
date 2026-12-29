@@ -987,6 +987,14 @@ namespace Library.Network.ClientPackets
         public int RepairMinutes { get; set; }
         /// <summary>Do not push monsters away when blocked (at the end; an older client sends nothing: it pushes).</summary>
         public bool NoPush { get; set; }
+        /// <summary>Hit plainly instead of with the sword skills.</summary>
+        public bool NoSwords { get; set; }
+        /// <summary>As ticked on the assist pages: the 莲月＋烈火 combo, 隔位刺杀, the two poisons by turns.</summary>
+        public bool SwordCombo { get; set; }
+        public bool Stab { get; set; }
+        public bool PoisonBoth { get; set; }
+        /// <summary>Only those three changed, while hunting: nothing else in the packet counts.</summary>
+        public bool AssistOnly { get; set; }
     }
     /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
     public sealed class ZClientDataRequest : Packet

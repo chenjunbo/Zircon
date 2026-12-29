@@ -142,7 +142,7 @@ namespace Server.WebAdmin
             return new
             {
                 index = i.Index,
-                info = i.Info == null ? null : new { index = i.Info.Index, name = i.Info.ItemName, stackSize = i.Info.StackSize, durability = i.Info.Durability },
+                info = i.Info == null ? null : new { index = i.Info.Index, name = i.Info.ItemName, stackSize = i.Info.StackSize, durability = i.Info.Durability, weapon = i.Info.ItemType == ItemType.Weapon },
                 owner = Owner(i),
                 slot = i.Slot,
                 online = live != null || blocked,
@@ -279,6 +279,10 @@ namespace Server.WebAdmin
             return null;
         }
 
+        private static IResult OneElement(UserItem item, Stat has, Stat wanted) => GameThread.Error(StatusCodes.Status409Conflict, "weapon_element",
+            item.AddedStats.Any(s => s.Stat == has) ? $"A weapon has only one attack element; this one has {has}. Change or remove it before adding {wanted}."
+            : $"A weapon has only one attack element; this one's item data gives it {has}.");
+
         private static IResult AddStat(int index, StatRequest body, HttpContext c)
         {
             UserItem item = Find(index);
@@ -291,8 +295,13 @@ namespace Server.WebAdmin
             if (error != null) return GameThread.Invalid(error);
             if (body.Amount is not int amount || amount == 0) return GameThread.Invalid("Amount must be a non-zero whole number.");
 
+            // Taking off a second element it already has is fine.
+            Stat has = amount < 0 && item.AddedStats.Any(s => s.Stat == stat) ? Stat.None : item.OtherWeaponElement(stat);
+            if (has != Stat.None) return OneElement(item, has, stat);
+
             // Same as the game (and @AddStat): adds to an existing stat of the same kind and source, or makes a new one.
             item.AddStat(stat, amount, source);
+            if (amount > 0) item.MarkWeaponElement(stat);
             return StatsChanged(item, live, $"stat {stat} {amount:+#;-#} ({source})", c);
         }
 
@@ -308,9 +317,13 @@ namespace Server.WebAdmin
             if (Listed(item)) return GameThread.Error(StatusCodes.Status409Conflict, "on_market", "The item is listed on the market; take the listing down first.");
             string error = ParseStat(new StatRequest(body?.Stat ?? s.Stat.ToString(), body?.Amount, body?.Source ?? s.StatSource.ToString()), out Stat stat, out StatSource source);
             if (error != null) return GameThread.Invalid(error);
+            Stat has = stat == s.Stat ? Stat.None : item.OtherWeaponElement(stat, s); // a weapon that has two already can still be corrected
+            if (has != Stat.None) return OneElement(item, has, stat);
             int amount = body?.Amount ?? s.Amount;
             string what = $"stat {s.Stat} {s.Amount} ({s.StatSource}) -> {stat} {amount} ({source})";
+            bool newKind = s.Stat != stat;
             s.Stat = stat; s.Amount = amount; s.StatSource = source;
+            if (newKind) item.MarkWeaponElement(stat);
             return StatsChanged(item, live, what, c);
         }
 

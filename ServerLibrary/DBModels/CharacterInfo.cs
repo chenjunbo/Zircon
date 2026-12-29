@@ -1174,6 +1174,20 @@ namespace Server.DBModels
         }
         private bool _AutoHuntNoPush;
 
+        /// <summary>Auto-hunt hits plainly instead of with the Warrior's swords (false: it uses them, also for older clients).</summary>
+        public bool AutoHuntNoSwords
+        {
+            get { return _AutoHuntNoSwords; }
+            set
+            {
+                if (_AutoHuntNoSwords == value) return;
+                var oldValue = _AutoHuntNoSwords;
+                _AutoHuntNoSwords = value;
+                OnChanged(oldValue, value, "AutoHuntNoSwords");
+            }
+        }
+        private bool _AutoHuntNoSwords;
+
         /// <summary>大补帖 hunt+: fewer monsters than this in view: random scroll; 0: off.</summary>
         public int AutoHuntFewMonsters
         {

@@ -344,6 +344,47 @@ Check(reloadedMove.Character?.Index == characterIndex && reloadedMove.Account ==
         "packet reading: an unknown packet number is skipped (not a disconnect) and the next packet is read whole");
 }
 
+// A weapon has one attack element; the mark left by refining follows the one that is put on.
+{
+    var weaponInfo = Definition(ItemType.Weapon, 1);
+    var weapon = SEnvir.UserItemList.CreateNewObject(); weapon.Info = weaponInfo; weapon.Count = 1;
+    weapon.AddStat(Stat.FireAttack, 5, StatSource.Refine); weapon.AddStat(Stat.WeaponElement, (int)Element.Fire, StatSource.Refine); weapon.StatsChanged();
+    Stat refused = weapon.OtherWeaponElement(Stat.IceAttack), same = weapon.OtherWeaponElement(Stat.FireAttack), dc = weapon.OtherWeaponElement(Stat.MaxDC);
+    weapon.AddedStats.First(s => s.Stat == Stat.FireAttack).Delete();
+    Stat free = weapon.OtherWeaponElement(Stat.IceAttack);
+    weapon.AddStat(Stat.IceAttack, 4, StatSource.Added); weapon.MarkWeaponElement(Stat.IceAttack); weapon.StatsChanged();
+    Check(refused == Stat.FireAttack && same == Stat.None && dc == Stat.None && free == Stat.None && weapon.Stats.GetWeaponElement() == Stat.IceAttack && weapon.Stats.GetWeaponElementValue() == 4,
+        "a weapon takes one attack element; with the refined one removed another counts as itself");
+}
+
+// Spells removed from the list leave its order too.
+{
+    var list = new MagicList();
+    MagicObject Fake(MagicType type) { var m = SEnvir.UserMagicList.CreateNewObject(); m.Info = SEnvir.MagicInfoList.CreateNewObject(); m.Info.Magic = type; return new Server.Models.Magics.Slaying(null, m); }
+    list.Add(MagicType.Slaying, Fake(MagicType.Slaying)); list.Add(MagicType.Thrusting, Fake(MagicType.Thrusting));
+    int before = list.OrderedKeys.Count(); list.Remove(MagicType.Slaying); int after = list.OrderedKeys.Count(); list.Clear();
+    Check(before == 2 && after == 1 && !list.OrderedKeys.Any(), "a spell removed from the player's list is gone from its order");
+}
+
+// The same spell twice (made by a book or ring while the first could not be cast): one is left at the log-in, the best.
+{
+    var twice = Player();
+    UserMagic Learn(MagicInfo info, int level, bool ring, SpellKey key)
+    {
+        var m = SEnvir.UserMagicList.CreateNewObject();
+        m.Character = twice.Character; m.Info = info; m.Level = level; m.ItemRequired = ring; m.Set1Key = key;
+        return m;
+    }
+    MagicInfo a = SEnvir.MagicInfoList.CreateNewObject(), b = SEnvir.MagicInfoList.CreateNewObject();
+    a.Name = "Twice"; b.Name = "Once";
+    UserMagic best = Learn(a, 3, true, SpellKey.None), once = Learn(b, 1, false, SpellKey.Spell02);
+    Learn(a, 0, false, SpellKey.Spell01);
+    typeof(PlayerObject).GetMethod("MergeMagics", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(twice, null);
+    Check(twice.Character.Magics.Count == 2 && twice.LearntMagic(a) == best && best.Level == 3 && !best.ItemRequired && best.Set1Key == SpellKey.Spell01
+          && twice.LearntMagic(b) == once && once.Level == 1, "a spell kept twice becomes one: the best level, learnt, its key kept; others untouched");
+    Check(twice.GetCurrency((CurrencyInfo)null!) == null, "a loot box without a currency: none found, no error");
+}
+
 Console.WriteLine($"Passed {checks} item packet regression checks. Disposable database: {root}");
 
 // Stats and world broadcasts are outside these transaction checks; all item and MirDB code is production code.

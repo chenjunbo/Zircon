@@ -266,8 +266,35 @@ namespace Server.Models
             return null;
         }
 
+        /// <summary>The character's own entry for this spell, also when it cannot be cast now (level too low, ring off), which
+        /// GetMagic leaves out: a second entry would hide the first, at level 0.</summary>
+        public UserMagic LearntMagic(MagicInfo info) => Character.Magics.FirstOrDefault(m => m.Info == info);
+
+        /// <summary>Entries of the same spell made by that mistake become one: the best level, and learnt when either was.</summary>
+        private void MergeMagics()
+        {
+            foreach (var same in Character.Magics.Where(m => m.Info != null).GroupBy(m => m.Info).Where(g => g.Count() > 1).ToList())
+            {
+                List<UserMagic> all = same.OrderByDescending(m => m.Level).ThenByDescending(m => m.Experience).ToList();
+                UserMagic keep = all[0];
+                foreach (UserMagic other in all.Skip(1))
+                {
+                    keep.ItemRequired &= other.ItemRequired;
+                    if (keep.Set1Key == SpellKey.None) keep.Set1Key = other.Set1Key;
+                    if (keep.Set2Key == SpellKey.None) keep.Set2Key = other.Set2Key;
+                    if (keep.Set3Key == SpellKey.None) keep.Set3Key = other.Set3Key;
+                    if (keep.Set4Key == SpellKey.None) keep.Set4Key = other.Set4Key;
+                    keep.Discipline ??= other.Discipline;
+                    SEnvir.Log($"[Magic] {Character.CharacterName} had {same.Key.Name} twice: level {keep.Level} kept, level {other.Level} removed.");
+                    other.Delete();
+                }
+            }
+        }
+
         public void SetupMagic()
         {
+            MergeMagics();
+
             foreach (UserMagic magic in Character.Magics)
             {
                 if (magic.Info.School == MagicSchool.None) continue;
@@ -2303,14 +2330,14 @@ namespace Server.Models
 
                     if (info != null && info.School != MagicSchool.None)
                     {
-                        if (!GetMagic(info.Magic, out MagicObject magicObject))
+                        if (LearntMagic(info) == null)
                         {
                             var magic = SEnvir.UserMagicList.CreateNewObject();
                             magic.Character = Character;
                             magic.Info = info;
                             magic.ItemRequired = true;
 
-                            magicObject = SetupMagic(magic);
+                            SetupMagic(magic);
                             Enqueue(new S.NewMagic { Magic = magic.ToClientInfo() });
                             Connection.ReceiveChatWithObservers(con => string.Format(con.Language.LearnBookSuccess, con.Language.Show(GameText.Magics, magic.Info.Name)), MessageType.System);
                         }
@@ -3716,15 +3743,16 @@ namespace Server.Models
                     return;
                 }
 
+                // Marked done before the rewards are given: an error in between must not let them be taken twice.
+                userQuest.Track = false;
+                userQuest.Completed = true;
+                userQuest.DateCompleted = SEnvir.Now;
+
                 foreach (ItemCheck check in checks)
                 {
                     while (check.Count > 0)
                         GainItem(SEnvir.CreateFreshItem(check));
                 }
-
-                userQuest.Track = false;
-                userQuest.Completed = true;
-                userQuest.DateCompleted = SEnvir.Now;
 
                 LogMilestone(MilestoneType.QuestComplete, 1, quest: quest);
 
@@ -7310,19 +7338,18 @@ namespace Server.Models
 
                     MagicInfo info = SEnvir.GetMagicInfo(item.Info.Shape);
 
-                    if (info.School == MagicSchool.None) return;
+                    if (info == null || info.School == MagicSchool.None) return;
 
-                    if (GetMagic(info.Magic, out MagicObject magicObject))
+                    UserMagic learnt = LearntMagic(info);
+                    if (learnt != null && !learnt.ItemRequired) // one from a ring is learnt like a new one, with its level
                     {
-                        var magic = magicObject.Magic;
+                        var magic = learnt;
 
-                        if (magic.ItemRequired)
+                        if (magic.Level < 3)
                         {
-                            magic.ItemRequired = false;
-                            Enqueue(new S.NewMagic { Magic = magic.ToClientInfo() });
+                            Connection.ReceiveChat($"{Connection.Language.Show(GameText.Magics, magic.Info.Name)} 已经学会了（{magic.Level} 级）：练到 3 级以后，技能书才能继续提升它。", MessageType.System);
+                            return;
                         }
-
-                        if (magic.Level < 3) return;
 
                         if (magic.Level >= SEnvir.MagicMaxLevel)
                         {
@@ -7339,9 +7366,9 @@ namespace Server.Models
                         break;
                     }
 
-                    if (magicObject != null)
+                    if (learnt != null && !learnt.ItemRequired)
                     {
-                        var magic = magicObject.Magic;
+                        var magic = learnt;
 
                         int rate = (magic.Level - 2) * 500;
 
@@ -7369,11 +7396,16 @@ namespace Server.Models
                     }
                     else
                     {
-                        var magic = SEnvir.UserMagicList.CreateNewObject();
-                        magic.Character = Character;
-                        magic.Info = info;
+                        var magic = learnt;
+                        if (magic != null) magic.ItemRequired = false;
+                        else
+                        {
+                            magic = SEnvir.UserMagicList.CreateNewObject();
+                            magic.Character = Character;
+                            magic.Info = info;
 
-                        SetupMagic(magic);
+                            SetupMagic(magic);
+                        }
 
                         Enqueue(new S.NewMagic { Magic = magic.ToClientInfo() });
 
@@ -14429,8 +14461,8 @@ namespace Server.Models
 
                                 if (!CanGainItems(false, check)) continue;
 
+                                items.RemoveAt(i); // before it is given: never twice
                                 GainItem(item);
-                                items.Remove(item);
                             }
 
                             if (items.Count == 0)
@@ -17669,7 +17701,7 @@ namespace Server.Models
 
         public UserCurrency GetCurrency(CurrencyInfo info)
         {
-            return Character.Account.Currencies.First(x => x.Info == info);
+            return Character.Account.Currencies.FirstOrDefault(x => x.Info == info); // null (a box without a currency): the callers take game gold
         }
 
         #endregion
@@ -17764,7 +17796,7 @@ namespace Server.Models
                 .OrderBy(x => x.NeedLevel1)
                 .Take(4);
 
-            var mInfo = mInfos.FirstOrDefault(x => x.NeedLevel1 <= nextLevel.RequiredLevel && !GetMagic(x.Magic, out MagicObject _));
+            var mInfo = mInfos.FirstOrDefault(x => x.NeedLevel1 <= nextLevel.RequiredLevel && LearntMagic(x) == null);
 
             if (mInfo != null)
             {
@@ -17976,6 +18008,33 @@ namespace Server.Models
             }
         }
 
+        /// <summary>Takes one of a box or bundle out of the bag: before its contents are given, so an error in between cannot
+        /// let them be taken twice.</summary>
+        private void UseUpBox(UserItem item, int slot)
+        {
+            S.ItemChanged result = new S.ItemChanged
+            {
+                Link = new CellLinkInfo { GridType = GridType.Inventory, Slot = slot },
+                Success = true
+            };
+
+            if (item.Count > 1)
+            {
+                item.Count--;
+                result.Link.Count = item.Count;
+            }
+            else
+            {
+                RemoveItem(item);
+                Inventory[slot] = null;
+                item.Delete();
+
+                result.Link.Count = 0;
+            }
+
+            Enqueue(result);
+        }
+
         public void LootBoxConfirm(LootBoxTakeItems p)
         {
             if (p.Slot < 0 || p.Slot >= Inventory.Length) return;
@@ -18054,33 +18113,13 @@ namespace Server.Models
                 return;
             }
 
+            UseUpBox(item, p.Slot);
+
             foreach (ItemCheck check in itemChecks)
             {
                 while (check.Count > 0)
                     GainItem(SEnvir.CreateFreshItem(check));
             }
-
-            S.ItemChanged result = new S.ItemChanged
-            {
-                Link = new CellLinkInfo { GridType = GridType.Inventory, Slot = p.Slot },
-                Success = true
-            };
-
-            if (item.Count > 1)
-            {
-                item.Count--;
-                result.Link.Count = item.Count;
-            }
-            else
-            {
-                RemoveItem(item);
-                Inventory[p.Slot] = null;
-                item.Delete();
-
-                result.Link.Count = 0;
-            }
-
-            Enqueue(result);
 
             Companion?.RefreshWeight();
             RefreshWeight();
@@ -18186,6 +18225,8 @@ namespace Server.Models
                             return;
                         }
 
+                        UseUpBox(item, p.Slot);
+
                         for (int i = 0; i < itemChecks.Count; i++)
                         {
                             var itemCheck = itemChecks[i];
@@ -18234,6 +18275,8 @@ namespace Server.Models
                             return;
                         }
 
+                        UseUpBox(item, p.Slot);
+
                         for (int i = 0; i < itemChecks.Count; i++)
                         {
                             var itemCheck = itemChecks[i];
@@ -18247,28 +18290,6 @@ namespace Server.Models
                     }
                     break;
             }
-
-            S.ItemChanged result = new S.ItemChanged
-            {
-                Link = new CellLinkInfo { GridType = GridType.Inventory, Slot = p.Slot },
-                Success = true
-            };
-
-            if (item.Count > 1)
-            {
-                item.Count--;
-                result.Link.Count = item.Count;
-            }
-            else
-            {
-                RemoveItem(item);
-                Inventory[p.Slot] = null;
-                item.Delete();
-
-                result.Link.Count = 0;
-            }
-
-            Enqueue(result);
 
             Companion?.RefreshWeight();
             RefreshWeight();

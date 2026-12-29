@@ -166,6 +166,8 @@ namespace Server.Models
             RepairAllowed = Config.AutoHuntRepair,
             RepairCostPercent = Math.Clamp(Config.AutoHuntRepairCostPercent, 100, 1000),
             NoPush = Character.AutoHuntNoPush,
+            NoSwords = Character.AutoHuntNoSwords,
+            FollowsAssist = true,
         };
 
         /// <summary>The shortest intervals: a random scroll every 30 seconds, a field repair every 5 minutes.</summary>
@@ -259,6 +261,7 @@ namespace Server.Models
             Character.AutoHuntTownReturn = p.TownReturn;
             Character.AutoHuntPoison = p.Poison;
             Character.AutoHuntNoPush = p.NoPush;
+            Character.AutoHuntNoSwords = p.NoSwords;
             Character.AutoHuntSupport1Seconds = Math.Clamp(p.Support1Seconds, 0, 3600);
             Character.AutoHuntSupport2Seconds = Math.Clamp(p.Support2Seconds, 0, 3600);
             Character.AutoHuntSupport3Seconds = Math.Clamp(p.Support3Seconds, 0, 3600);
@@ -382,9 +385,17 @@ namespace Server.Models
         {
             if (!Character.AutoHuntPoison || Class != MirClass.Taoist || AutoHuntMeleeOnly || SEnvir.Now < AutoHuntPoisonNext || !CanCast) return false;
             PoisonType type = AutoHuntPoisonType();
-            if (type == PoisonType.None) return false;
-            if (AutoHuntPoisonTarget != target) { AutoHuntPoisonTarget = target; AutoHuntPoisonTries = 0; }
-            if (target.PoisonList.Any(x => x.Type == type)) { AutoHuntPoisonTries = 0; return false; } // it took: again once it wears off
+            if (type == PoisonType.None) { AutoHuntSwapPoison(target, type); return false; }
+            if (AutoHuntPoisonTarget != target) { AutoHuntPoisonTarget = target; AutoHuntPoisonTries = 0; AutoHuntPoisonResisted = PoisonType.None; }
+            if (target.PoisonList.Any(x => x.Type == type)) { AutoHuntPoisonTries = 0; AutoHuntSwapPoison(target, type); return false; } // it took: again once it wears off
+            if (AutoHuntPoisonTries >= AutoHuntPoisonMaxTries && AutoHuntPoisonBoth && AutoHuntPoisonResisted == PoisonType.None)
+            {
+                AutoHuntSwapPoison(target, type);
+                if (AutoHuntPoisonType() == type) return false;
+                AutoHuntPoisonResisted = type;
+                AutoHuntPoisonTries = 0;
+                return false; // the other kind at the next step
+            }
             if (AutoHuntPoisonTries >= AutoHuntPoisonMaxTries) return false; // does not take on this one: no more poison or mana on it
             if (!Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange)) return false;
             if (!GetMagic(MagicType.PoisonDust, out MagicObject magic) || SEnvir.Now < magic.Magic.Cooldown || !magic.CheckCost()) return false;
@@ -472,6 +483,8 @@ namespace Server.Models
 
         public void SetAutoHunt(C.ZZAutoHuntSet p)
         {
+            SetAutoHuntAssist(p);
+            if (p.AssistOnly) return; // changed on the assist pages while hunting: the hunt goes on
             Character.AutoHuntSkill = AutoHuntSpell(p.Skill, false);
             // A client from before P6-14 sends no patrol at all (a new one always sends a string): keep the P6-14 settings.
             if (p.Patrol != null) SetAutoHuntP614(p);
@@ -1060,6 +1073,7 @@ namespace Server.Models
                     && (!AutoHuntSteppedBack || (skill != MagicType.None && !groupReady && (SEnvir.Now < MagicTime || SEnvir.Now < ranged.Magic.Cooldown))) && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
                 // 大补帖 hunt+ 自动上毒: a Taoist poisons the target first when it lacks the poison.
                 if (AutoHuntPoisonStep(target)) return;
+                AutoHuntReadySwords(target);
                 // P6-14: the group spell when enough monsters stand around the target.
                 if (groupReady)
                 {
@@ -1085,9 +1099,15 @@ namespace Server.Models
 
                 if (adjacent)
                 {
-                    if (CanAttack) { Attack(Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation), MagicType.None); AutoHuntAttacking(false); }
+                    if (CanAttack)
+                    {
+                        MirDirection at = Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation);
+                        AutoHuntStrike(at, AutoHuntBlow(at));
+                        AutoHuntAttacking(false);
+                    }
                     return;
                 }
+                if (AutoHuntStabStep(target)) return;
 
                 if (CanMove && !AutoHuntStepTowards(target.CurrentLocation))
                 {

@@ -2434,6 +2434,7 @@ else
             await RunMapViewChecks(server, mapDir);
             await RunHuntPushChecks(server);
             await RunPatchChecks(server);
+            await RunInstanceChecks(server);
         }
     }
     catch (Exception ex)
@@ -2450,6 +2451,121 @@ else
 
 // P1-18: map view (walkable grid from the real map files) and repainting a MapRegion through the editor.
 // Decision 17 ②: client files uploaded to the server, the Launcher patch built in the background and served at /patch/.
+// P5-10: a running copy of an instance, listed and closed from the web with a player inside. The official data has one empty
+// instance ("Test"): it gets an entrance and a map here, then the world starts again with it.
+async Task RunInstanceChecks(TestServer server)
+{
+    var http = server.Http;
+    string token = (await Master(http, MasterPassword)).Token!;
+    async Task<(HttpStatusCode Status, JsonElement Body)> Call(HttpMethod method, string path, object? body = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (body != null) request.Content = JsonContent.Create(body);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await http.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, string.IsNullOrEmpty(text) ? default : JsonDocument.Parse(text).RootElement.Clone());
+    }
+    async Task World(string action, string state)
+    {
+        await Call(HttpMethod.Post, "api/server/" + action);
+        await WaitUntil(async () => (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString() == state, TimeSpan.FromSeconds(120));
+        token = (await Master(http, MasterPassword)).Token!;
+    }
+    // The first town's start area is both the way in (on the copy) and the way out (on the real map).
+    int gate = (await Call(HttpMethod.Get, "api/db/SafeZoneInfo?pageSize=1")).Body.GetProperty("items")[0].GetProperty("BindRegion").GetProperty("index").GetInt32();
+    int gateMap = (await Call(HttpMethod.Get, $"api/db/MapRegion/{gate}")).Body.GetProperty("row").GetProperty("Map").GetProperty("index").GetInt32();
+    int index = (await Call(HttpMethod.Get, "api/instances")).Body.GetProperty("items")[0].GetProperty("index").GetInt32();
+    await World("stop", "stopped");
+    var edit = await Call(HttpMethod.Put, $"api/db/InstanceInfo/{index}", new { values = new Dictionary<string, object> { ["ConnectRegion"] = gate, ["ReconnectRegion"] = gate, ["MaxInstances"] = 2, ["AllowRejoin"] = true, ["TimeLimitInMinutes"] = 30 } });
+    var addMap = await Call(HttpMethod.Post, "api/db/InstanceMapInfo", new { values = new Dictionary<string, object> { ["Instance"] = index, ["Map"] = gateMap } });
+    // The official data has no bundle and no loot box either: two plain items become one of each.
+    var plain = Globals.ItemInfoList.Binding.Where(i => i.ItemType == ItemType.Nothing && i.StackSize >= 5 && i.ItemName != "Runed Emblem" && i.ItemName != "Dark Banya Gem Stone").Take(3).ToList();
+    async Task<int> Add(string type, Dictionary<string, object> values)
+    {
+        var r = await Call(HttpMethod.Post, "api/db/" + type, new { values });
+        if (r.Status != HttpStatusCode.OK) Console.WriteLine($"  {type}: {r.Status} {r.Body}");
+        return r.Status == HttpStatusCode.OK ? r.Body.GetProperty("row").GetProperty("index").GetInt32() : 0;
+    }
+    int bundle = await Add("BundleInfo", new() { ["Description"] = "Web bundle", ["Type"] = "AllOf", ["SlotSize"] = 1 });
+    await Add("BundleItemInfo", new() { ["Bundle"] = bundle, ["Item"] = plain[2].Index, ["Amount"] = 1 });
+    int box = await Add("LootBoxInfo", new() { ["Description"] = "Web box" });
+    for (int i = 0; i < LootBoxInfo.SlotSize; i++) await Add("LootBoxItemInfo", new() { ["LootBox"] = box, ["Item"] = plain[2].Index, ["Amount"] = 1 });
+    await Call(HttpMethod.Put, $"api/db/ItemInfo/{plain[0].Index}", new { values = new Dictionary<string, object> { ["ItemType"] = "Bundle", ["Shape"] = bundle } });
+    await Call(HttpMethod.Put, $"api/db/ItemInfo/{plain[1].Index}", new { values = new Dictionary<string, object> { ["ItemType"] = "LootBox", ["Shape"] = box } });
+    var save = await Call(HttpMethod.Post, "api/db/save");
+    await World("start", "running");
+
+    await using var player = await GameBot.ConnectAsync(server.GamePort);
+    var login = await player.LoginAsync(GameEmail, GamePassword);
+    for (int i = 0; i < 40 && login.Result == LoginResult.AlreadyLoggedIn; i++) { await Task.Delay(500); login = await player.LoginAsync(GameEmail, GamePassword); }
+    int ch = login.Characters[0].CharacterIndex;
+    await player.StartGameAsync(ch);
+
+    // A bundle and a loot box: the box leaves the bag, then its item comes, once; opening the empty place again gives nothing.
+    foreach (bool loot in new[] { false, true })
+    {
+        ItemInfo kind = plain[loot ? 1 : 0];
+        player.Drain<S.ItemsGained>();
+        var given = await Call(HttpMethod.Post, $"api/players/{ch}/give", new { item = kind.ItemName, count = 1 });
+        int slot = -1, gained = 0, gainedAgain = 0;
+        string used = "not used";
+        try
+        {
+            await player.WaitAsync<S.ItemsGained>(g => g.Items.Any(i => i.InfoIndex == kind.Index), TimeSpan.FromSeconds(5));
+            // The packet has no place in the bag (the client finds it itself): the web knows it.
+            foreach (var i in (await Call(HttpMethod.Get, $"api/characters/{ch}")).Body.GetProperty("inventory").EnumerateArray())
+                if (i.GetProperty("name").GetString() == kind.ItemName) slot = (await Call(HttpMethod.Get, $"api/items/{i.GetProperty("index").GetInt32()}")).Body.GetProperty("slot").GetInt32();
+            async Task Take()
+            {
+                if (loot) { player.Send(new C.LootBoxConfirmSelection { Slot = slot }); player.Send(new C.LootBoxReveal { Slot = slot, Choice = 0 }); player.Send(new C.LootBoxTakeItems { Slot = slot }); }
+                else player.Send(new C.BundleConfirm { Slot = slot });
+                await Task.Delay(1000);
+            }
+            int Gained() => player.Drain<S.ItemsGained>().SelectMany(g => g.Items).Where(i => i.InfoIndex == plain[2].Index).Sum(i => (int)i.Count);
+            player.Drain<S.ItemChanged>();
+            await Take();
+            gained = Gained();
+            var gone = player.Drain<S.ItemChanged>().LastOrDefault(c => c.Link.GridType == GridType.Inventory && c.Link.Slot == slot);
+            if (gone != null) used = "left " + gone.Link.Count;
+            await Take();
+            gainedAgain = Gained();
+        }
+        catch (TimeoutException) { }
+        Check(given.Status == HttpStatusCode.OK && slot >= 0 && used == "left 0" && gained == 1 && gainedAgain == 0,
+            $"a {(loot ? "loot box" : "bundle")} is used up and gives its item once ({given.Status}, slot {slot}, {used}, {gained} item, again {gainedAgain})");
+    }
+
+    async Task<JsonElement> Row() => (await Call(HttpMethod.Get, "api/instances")).Body.GetProperty("items").EnumerateArray().First(i => i.GetProperty("index").GetInt32() == index);
+    await Call(HttpMethod.Post, $"api/players/{ch}/teleport", new { town = true });
+
+    player.Send(new C.JoinInstance { Index = index });
+    S.JoinInstance? joined = null;
+    try { joined = await player.WaitAsync<S.JoinInstance>(null, TimeSpan.FromSeconds(15)); } catch (TimeoutException) { }
+    var open = await Row();
+    var copy = open.GetProperty("running").EnumerateArray().FirstOrDefault();
+    bool inside = copy.ValueKind == JsonValueKind.Object && copy.GetProperty("players").GetArrayLength() == 1 && copy.GetProperty("maps").GetArrayLength() == 1
+                  && copy.GetProperty("recorded").GetArrayLength() == 1 && copy.GetProperty("expires").ValueKind == JsonValueKind.String;
+    Check(joined?.Success == true && inside, $"instances: a player inside a running copy is listed with its map and end time (edit {edit.Status}, {addMap.Status}, {save.Status}; join {joined?.Result.ToString() ?? "no answer"}; {copy})");
+
+    player.Drain<S.MapChanged>();
+    int sequence = inside ? copy.GetProperty("sequence").GetInt32() : 0;
+    var closed = await Call(HttpMethod.Post, $"api/instances/{index}/{sequence}/close");
+    bool moved = false;
+    try { await player.WaitAsync<S.MapChanged>(null, TimeSpan.FromSeconds(10)); moved = true; } catch (TimeoutException) { }
+    int left = (await Row()).GetProperty("running").GetArrayLength();
+    bool online = (await Call(HttpMethod.Post, $"api/players/{ch}/message", new { text = "still here" })).Status == HttpStatusCode.NoContent;
+    Check(closed.Status == HttpStatusCode.OK && closed.Body.GetProperty("players").GetInt32() == 1 && left == 0 && moved && online
+          && (await Call(HttpMethod.Post, $"api/instances/{index}/{sequence}/close")).Status == HttpStatusCode.NotFound,
+        $"instances: closing the running copy moves the player out, who stays in the game; a second close is 404 ({closed.Status}, {closed.Body}, left {left}, moved {moved}, online {online})");
+
+    player.Send(new C.JoinInstance { Index = index });
+    S.JoinInstance? again = null;
+    try { again = await player.WaitAsync<S.JoinInstance>(null, TimeSpan.FromSeconds(15)); } catch (TimeoutException) { }
+    Check(again?.Success == true && (await Row()).GetProperty("running").GetArrayLength() == 1, $"instances: a new copy opens after one was closed ({again?.Result.ToString() ?? "no answer"})");
+    await Call(HttpMethod.Post, $"api/instances/{index}/0/close");
+}
+
 // Auto-hunt blocked by monsters (user 2026-12-29), on the running server: each class gets out with its own skill; and it runs.
 async Task RunHuntPushChecks(TestServer server)
 {
@@ -2571,11 +2687,86 @@ async Task RunHuntPushChecks(TestServer server)
                 await Stop();
             }
             Check(moves.StartsWith("1") && moves.Contains('2'), $"auto-hunt runs on its way after a first walked step (cells a step: {moves})");
+
+            // Sword skills (user 2026-12-29: it only hit plainly), at monsters that last.
+            await Call(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AssistClassSkills"] = true } });
+            foreach (MagicType sword in new[] { MagicType.BladeStorm, MagicType.DragonRise, MagicType.FlamingSword, MagicType.Thrusting, MagicType.HalfMoon, MagicType.DestructiveSurge })
+                await Call(HttpMethod.Post, $"api/players/{ch}/skill", new { magic = Globals.MagicInfoList.Binding.First(m => m.Magic == sword).Name, level = 3 });
+            var small = weak;
+            weak = Globals.MonsterInfoList.Binding.Where(m => m.AI == 0 && !m.IsBoss && m.Level is > 0 and <= 60 && m.MonsterInfoStats.Any(s => s.Stat == Stat.Health && s.Amount >= 1500))
+                .OrderBy(m => m.MonsterInfoStats.Where(s => s.Stat == Stat.MaxDC).Sum(s => s.Amount)).First();
+            async Task<List<(double At, MagicType Magic)>> Blows(int seconds, int count, int range, C.ZZAutoHuntSet settings, Func<List<(double At, MagicType Magic)>, bool> enough)
+            {
+                var blows = new List<(double, MagicType)>();
+                if (!await Surround(count, range)) return blows;
+                player.Drain<S.ObjectAttack>();
+                player.Send(settings);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                while (clock.Elapsed.TotalSeconds < seconds && !enough(blows))
+                {
+                    await Task.Delay(50);
+                    foreach (var a in player.Drain<S.ObjectAttack>()) if (a.ObjectID == self) blows.Add((clock.Elapsed.TotalSeconds, a.AttackMagic));
+                }
+                await Stop();
+                return blows;
+            }
+            string Line(List<(double At, MagicType Magic)> blows) => string.Join(", ", blows.Select(b => $"{b.At:0.0} {b.Magic}"));
+            C.ZZAutoHuntSet Hunt() => new() { Active = true, SkipMonsters = "", NoPush = true };
+
+            var many = await Blows(12, 8, 1, Hunt(), b => b.Any(x => x.Magic == MagicType.DestructiveSurge) && b.Any(x => x.Magic is MagicType.BladeStorm or MagicType.DragonRise or MagicType.FlamingSword));
+            Check(many.Any(x => x.Magic == MagicType.DestructiveSurge) && many.Any(x => x.Magic is MagicType.BladeStorm or MagicType.DragonRise or MagicType.FlamingSword),
+                $"auto-hunt: a Warrior among monsters uses the readied swords and Destructive Surge ({weak.MonsterName}: {Line(many)})");
+            var settingsOff = Hunt(); settingsOff.NoSwords = true;
+            var bare = await Blows(5, 3, 1, settingsOff, _ => false);
+            Check(bare.Count > 0 && bare.All(x => x.Magic == MagicType.None), $"auto-hunt hits plainly with the sword skills off ({Line(bare)})");
+
+            bool Combo(List<(double At, MagicType Magic)> b)
+            {
+                var swords = b.Where(x => x.Magic is MagicType.BladeStorm or MagicType.DragonRise or MagicType.FlamingSword).ToList();
+                for (int i = 0; i < swords.Count; i++)
+                {
+                    var run = swords.Skip(i).TakeWhile(x => x.At - swords[i].At <= 6.5).Select(x => x.Magic).ToList();
+                    if (run.Count(x => x == MagicType.BladeStorm) >= 2 && run.Contains(MagicType.FlamingSword)) return true;
+                }
+                return false;
+            }
+            var with = Hunt(); with.SwordCombo = true;
+            var combo = new List<(double At, MagicType Magic)>();
+            for (int tries = 0; tries < 3 && !Combo(combo); tries++) combo = await Blows(30, 6, 1, with, Combo);
+            Check(Combo(combo), $"auto-hunt: Blade Storm twice and Flaming Sword within 6.5 seconds with the combo on ({Line(combo)})");
+
+            // 隔位刺杀, first off, then ticked on the assist page while it hunts: a single monster two cells away is stabbed.
+            weak = small;
+            int alone = 0, stabbed = 0;
+            for (int tries = 0; tries < 12 && stabbed == 0; tries++)
+            {
+                var far = Hunt(); far.NoSwords = true; far.Stab = tries >= 3;
+                var hits = await Blows(4, 1, 3, far, b => b.Count > 0);
+                if (tries < 3) alone += hits.Count(x => x.Magic == MagicType.Thrusting); else stabbed += hits.Count(x => x.Magic == MagicType.Thrusting);
+            }
+            Check(alone == 0 && stabbed > 0, $"auto-hunt stabs a monster two cells away only when ticked (off {alone}, on {stabbed})");
+
+            // A book for a spell that is learnt but cannot be used at this level: the spell keeps its level.
+            await Call(HttpMethod.Post, $"api/characters/{ch}/level", new { level = 35 });
+            var known = Globals.MagicInfoList.Binding.First(m => m.Magic == MagicType.Defiance);
+            var book = Globals.ItemInfoList.Binding.First(i => i.ItemType == ItemType.Book && i.Shape == known.Index);
+            var taught = await Call(HttpMethod.Post, $"api/players/{ch}/skill", new { magic = known.Name, level = 3 });
+            var bought = await Call(HttpMethod.Post, $"api/players/{ch}/give", new { item = book.ItemName, count = 1 });
+            int at = -1;
+            foreach (var i in (await Call(HttpMethod.Get, $"api/characters/{ch}")).Body.GetProperty("inventory").EnumerateArray())
+                if (i.GetProperty("name").GetString() == book.ItemName) at = (await Call(HttpMethod.Get, $"api/items/{i.GetProperty("index").GetInt32()}")).Body.GetProperty("slot").GetInt32();
+            player.Drain<S.NewMagic>();
+            player.Send(new C.ItemUse { Link = new CellLinkInfo { GridType = GridType.Inventory, Slot = at, Count = 1 } });
+            await Task.Delay(1500);
+            bool shown = player.Drain<S.NewMagic>().Any(m => m.Magic.Level == 0);
+            var levels = (await Call(HttpMethod.Get, $"api/characters/{ch}")).Body.GetProperty("magics").EnumerateArray().Where(m => m.GetProperty("magic").GetString() == "Defiance").Select(m => m.GetProperty("level").GetInt32()).ToList();
+            Check(taught.Status == HttpStatusCode.OK && at >= 0 && known.NeedLevel1 > 35 && !shown && levels.Count == 1 && levels[0] >= 3,
+                $"a book for a learnt spell above the character's level leaves its level alone ({bought.Status}, needs {known.NeedLevel1}, slot {at}, levels {string.Join("/", levels)}, new at 0: {shown})");
         }
     }
     finally
     {
-        await Call(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoHunt"] = false } });
+        await Call(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoHunt"] = false, ["AssistClassSkills"] = false } });
         await Call(HttpMethod.Post, "api/world/clear-monsters", new { map = field.Index });
         await Task.Delay(1500);
     }
@@ -5167,6 +5358,35 @@ async Task RunGameChecks(TestServer server)
     Check(delStat.Status == HttpStatusCode.OK && delStat.Body.GetProperty("stats").GetArrayLength() == 0 && statPacket.NewStats[Stat.MaxMC] == 0, "online: stat removed");
     Check((await ItemCall(HttpMethod.Post, $"api/items/{itemIdx}/stats", new { stat = "NoSuchStat", amount = 1 })).Status == HttpStatusCode.BadRequest
           && (await ItemCall(HttpMethod.Post, $"api/items/{itemIdx}/stats", new { stat = "MaxDC", amount = 0 })).Status == HttpStatusCode.BadRequest, "unknown stat or zero amount is refused");
+    // One attack element on a weapon (user 2026-12-29: the others were only added to the first); a ring may have several.
+    {
+        async Task<int> Given(ItemType type)
+        {
+            var kind = Globals.ItemInfoList.Binding.First(i => i.ItemType == type && i.Rarity == Rarity.Common && !i.Stats.Values.Keys.Any(Stats.IsElementAttack) && i.Stats[Stat.WeaponElement] == 0);
+            await ItemCall(HttpMethod.Post, $"api/players/{idx}/give", new { item = kind.ItemName, count = 1 });
+            return (await ItemCall(HttpMethod.Get, $"api/characters/{idx}")).Body.GetProperty("inventory").EnumerateArray().Where(i => i.GetProperty("name").GetString() == kind.ItemName).Select(i => i.GetProperty("index").GetInt32()).DefaultIfEmpty(-1).Max();
+        }
+        async Task<(HttpStatusCode Status, JsonElement Body)> Plus(int item, string stat, int amount) => await ItemCall(HttpMethod.Post, $"api/items/{item}/stats", new { stat, amount });
+        int weapon = await Given(ItemType.Weapon), ring = await Given(ItemType.Ring);
+        // Given items can carry random stats: they go first.
+        foreach (int one in new[] { weapon, ring })
+            foreach (var s in (await ItemCall(HttpMethod.Get, $"api/items/{one}")).Body.GetProperty("stats").EnumerateArray())
+                await ItemCall(HttpMethod.Delete, $"api/items/{one}/stats/{s.GetProperty("index").GetInt32()}");
+        var fire = await Plus(weapon, "FireAttack", 3); var more = await Plus(weapon, "FireAttack", 2); var ice = await Plus(weapon, "IceAttack", 4); var dc = await Plus(weapon, "MaxDC", 1);
+        var row = dc.Body.GetProperty("stats").EnumerateArray().First(s => s.GetProperty("stat").GetString() == "FireAttack");
+        int dcRow = dc.Body.GetProperty("stats").EnumerateArray().First(s => s.GetProperty("stat").GetString() == "MaxDC").GetProperty("index").GetInt32();
+        var second = await ItemCall(HttpMethod.Put, $"api/items/{weapon}/stats/{dcRow}", new { stat = "WindAttack" });
+        var switched = await ItemCall(HttpMethod.Put, $"api/items/{weapon}/stats/{row.GetProperty("index").GetInt32()}", new { stat = "IceAttack" });
+        Check(fire.Status == HttpStatusCode.OK && more.Status == HttpStatusCode.OK && row.GetProperty("amount").GetInt32() == 5 && ice.Status == HttpStatusCode.Conflict && ice.Body.GetProperty("error").GetString() == "weapon_element"
+              && ice.Body.GetProperty("message").GetString()!.Contains("FireAttack") && second.Status == HttpStatusCode.Conflict && switched.Status == HttpStatusCode.OK
+              && !switched.Body.GetProperty("stats").EnumerateArray().Any(s => s.GetProperty("stat").GetString() is "FireAttack" or "WindAttack"),
+            $"a weapon takes one attack element: more of it is added, a second is refused, it can be switched ({fire.Status}, {more.Status}, {ice.Status}, {second.Status}, {switched.Status})");
+        var ringFire = await Plus(ring, "FireAttack", 1); var ringIce = await Plus(ring, "IceAttack", 1);
+        Check(ringFire.Status == HttpStatusCode.OK && ringIce.Status == HttpStatusCode.OK, "other items keep several attack elements, as the game counts each");
+        foreach (int one in new[] { weapon, ring }) await ItemCall(HttpMethod.Delete, $"api/items/{one}");
+        await Task.Delay(500);
+        bot.Drain<S.ItemStatsRefreshed>(); bot.Drain<S.ItemChanged>();
+    }
     Check((await ItemCall(HttpMethod.Get, "api/items/99999999")).Status == HttpStatusCode.NotFound && (await ItemCall(HttpMethod.Delete, $"api/items/{itemIdx}/stats/99999999")).Status == HttpStatusCode.NotFound, "missing item or stat is 404");
     // P5-6: delete an item an online player carries: their bag loses it at once.
     {

@@ -184,6 +184,7 @@ namespace Client.Envir
         {
             if (GameScene.Game == null) return;
             GameScene.Game.AutoHuntActive = p.Active;
+            Assist.HuntFollows = p.FollowsAssist;
             if (p.Active) GameScene.Game.AutoRun = false; // 跑不停 would stop the hunt with its first step
             GameScene.Game.AutoHuntBox?.Update(p);
             GameScene.Game.AssistBox?.HuntPanel?.Update(p); // P6-10

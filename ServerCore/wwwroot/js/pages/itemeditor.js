@@ -88,6 +88,7 @@
 
       // ---------- stats ----------
       container.appendChild(el('h4', null, t('ie.stats')));
+      if (it.info && it.info.weapon) container.appendChild(el('p', 'hint', t('ie.oneElement')));
       const tw = el('div', 'table-wrap');
       const tb = el('table', 'grid compact');
       const hr = el('tr');

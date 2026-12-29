@@ -33,7 +33,7 @@ namespace Server.Models.Magics
         {
             var response = new AttackCast();
 
-            if (attackType != Type || !Player.Character.CanHalfMoon)
+            if (attackType != Type || !Player.Character.CanHalfMoon && Player.AutoHuntSword != Type)
                 return response;
 
             int cost = Magic.Cost;

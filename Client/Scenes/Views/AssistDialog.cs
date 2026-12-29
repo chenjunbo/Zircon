@@ -69,7 +69,7 @@ namespace Client.Scenes.Views
         private readonly Dictionary<MagicType, DXCheckBox> SkillBoxes = new();
         private string SkillListKey, TimedListKey;
         private DXLabel ClassOffLabel;
-        private DXCheckBox AmuletBox, PoisonBox, AlternateBox, PetBuffBox;
+        private DXCheckBox AmuletBox, PoisonBox, AlternateBox, PetBuffBox, ComboBox, StabBox;
         private readonly DXComboBox[] TimedBoxes = new DXComboBox[Assist.TimedRows];
         private readonly DXNumberBox[] TimedSecondsBoxes = new DXNumberBox[Assist.TimedRows];
         private DXComboBox PracticeBox;
@@ -316,7 +316,7 @@ namespace Client.Scenes.Views
             AssistGroup skills = Group(tab, Assist.Text("自动技能（只列出已学会的）", "Automatic skills (learnt ones only)"), ColumnLeft, 10, width, 132);
             SkillList = new DXControl { Parent = skills, Location = new Point(L, AssistGroup.Top), Size = new Size(width - 2 * L, 110), PassThrough = true };
 
-            AssistGroup items = Group(tab, Assist.Text("护身符、毒药和宠物", "Amulets, poison and pets"), ColumnLeft, skills.Location.Y + skills.Size.Height + 14, width, Rows(3));
+            AssistGroup items = Group(tab, Assist.Text("护身符、毒药和宠物", "Amulets, poison and pets"), ColumnLeft, skills.Location.Y + skills.Size.Height + 14, width, Rows(4));
             int right = L + width / 2;
             int y = AssistGroup.Top;
             AmuletBox = SimpleOption(items, L, y, Assist.Text("护身符用完自动换上", "Refill amulets"), (s, v) => s.AutoAmulet = v);
@@ -328,6 +328,12 @@ namespace Client.Scenes.Views
             DodgeBox = SimpleOption(items, L, y, Assist.Text("自动躲避（法师、道士）", "Dodge (wizard, taoist)"), (s, v) => s.Dodge = v);
             Text(items, Assist.Text("道士加血在「保护」页。", "Taoist heal: Protection page."), right, y, Color.Gray);
             DodgeBox.Hint = Assist.Text("战斗中怪贴身时，停手就往离怪远的空格退一步", "In a fight, steps away from a monster next to you while you are idle");
+
+            y += 22;
+            ComboBox = SimpleOption(items, L, y, Assist.Text("双莲月＋烈火连招（战士）", "Double Blade Storm combo"), (s, v) => s.SwordCombo = v);
+            ComboBox.Hint = Assist.Text("自动蓄好莲月和烈火先留着，等莲月冷却好了连着打出去：莲月、莲月、烈火（要学会莲月；不用另勾莲月和烈火）。挂机时一样有效", "Readies Blade Storm and Flaming Sword and keeps them until Blade Storm can be readied again: then all three blows in a row");
+            StabBox = SimpleOption(items, right, y, Assist.Text("隔位刺杀（战士）", "Stab from two cells (warrior)"), (s, v) => s.StabFromTwo = v);
+            StabBox.Hint = Assist.Text("选中的怪在直线上隔一格时，自动用刺杀剑术打（没开刺杀会自动打开）。挂机时一样有效", "A selected monster two cells away in a line is stabbed (Thrusting is switched on when needed)");
 
             AssistGroup timed = Group(tab, Assist.Text("定时技能和练技能", "Timed skills and practice"), ColumnLeft, items.Location.Y + items.Size.Height + 14, width, Rows(3, 2 * 16 + 4));
             y = AssistGroup.Top;
@@ -664,10 +670,12 @@ namespace Client.Scenes.Views
             AmuletBox.Checked = Assist.Settings.AutoAmulet;
             PoisonBox.Checked = Assist.Settings.AutoPoison;
             AlternateBox.Checked = Assist.Settings.PoisonAlternate;
+            ComboBox.Checked = Assist.Settings.SwordCombo;
+            StabBox.Checked = Assist.Settings.StabFromTwo;
             PetBuffBox.Checked = Assist.Settings.PetBuffs;
             DodgeBox.Checked = Assist.Settings.Dodge;
             DodgeBox.ReadOnly = !allowed;
-            AmuletBox.ReadOnly = PoisonBox.ReadOnly = AlternateBox.ReadOnly = PetBuffBox.ReadOnly = !allowed;
+            AmuletBox.ReadOnly = PoisonBox.ReadOnly = AlternateBox.ReadOnly = PetBuffBox.ReadOnly = ComboBox.ReadOnly = StabBox.ReadOnly = !allowed;
             foreach (DXComboBox box in TimedBoxes) box.Enabled = allowed;
             foreach (DXNumberBox box in TimedSecondsBoxes) box.Enabled = allowed;
             PracticeBox.Enabled = PracticeSecondsBox.Enabled = allowed;

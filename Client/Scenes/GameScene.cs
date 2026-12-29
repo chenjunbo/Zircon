@@ -3371,16 +3371,9 @@ namespace Client.Scenes
 
             Assist.PrepareMagicItem(magic.Info.Magic); // 大补帖 魔法 page: the chosen amulet or poison goes on first
 
-            if (magic.ItemRequired)
-            {
-                var magicItem = Equipment.FirstOrDefault(x => x != null && x.Info.ItemEffect == ItemEffect.MagicRing && x.Info.Shape == magic.Info.Index);
-
-                if (magicItem == null) return;
-            }
-            else
-            {
-                if (User.Level < magic.Info.NeedLevel1) return;
-            }
+            // The spell's ring allows it at any level, learnt or not (the same rule as the server).
+            if ((magic.ItemRequired || User.Level < magic.Info.NeedLevel1)
+                && !Equipment.Any(x => x != null && x.Info.ItemEffect == ItemEffect.MagicRing && x.Info.Shape == magic.Info.Index)) return;
 
             switch (magic.Info.Magic)
             {

@@ -99,6 +99,8 @@
     [/^Unknown stat '(.+)'\.$/, '未知的属性“$1”。'],
     [/^cells must hold (\d+) bits \((\d+) bytes\) for this (\d+x\d+) map\.$/, '这张 $3 的地图需要 $1 位（$2 字节）格子数据。'],
     [/^(.+) does not refer to (.+)\.$/, '$1 不是指向 $2 的字段。'],
+    [/^A weapon has only one attack element; this one's item data gives it (\w+)\.$/, (m, has) => '武器只能有一种攻击元素，这种武器自带“' + (window.DbNames ? DbNames.value('Stat', has) : has) + '”。'],
+    [/^A weapon has only one attack element; this one has (\w+)\. Change or remove it before adding (\w+)\.$/, (m, has, add) => { const n = v => window.DbNames ? DbNames.value('Stat', v) : v; return '武器只能有一种攻击元素，这把已经有“' + n(has) + '”；要换成“' + n(add) + '”，请先修改或移除原来的。'; }],
     [/^(.+) is a (.+) skill; the player is a (.+)\.$/, (m, s, need, is) => s + ' 是' + cls(need) + '的技能，这个玩家是' + cls(is) + '。'],
     [/^Must be 0 or more\.$/, '不能小于 0。'],
     [/^Unknown or read-only field\.$/, '未知或只读的字段。'],

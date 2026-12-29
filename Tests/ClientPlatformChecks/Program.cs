@@ -332,6 +332,33 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
             $"assist smart potions: the maximum while following it, the typed number otherwise; none while paused or not allowed ({smartOn} {smartPaused} {smartOff})");
         Client.Envir.Assist.Set(s => { s.TownOn = false; s.RandomOn = false; s.QuitOn = false; s.SmartHpOn = false; s.SmartMpOn = false; });
         Client.Envir.Assist.SetRules(new Library.Network.ServerPackets.ZZZZAssistRules { Display = false });
+        // 双莲月＋烈火: a blow every 0.9 s, 7 s cooldowns, a readied sword lasts 12 s (the server's numbers).
+        {
+            var combo = new Library.SwordCombo();
+            DateTime c0 = new(2026, 1, 1), stormNext = c0, flameNext = c0, stormEnd = default, flameEnd = default, blow = c0, ready = c0;
+            bool storm = false, flame = false; int lost = 0;
+            var hits = new System.Collections.Generic.List<(double At, char Sword)>();
+            for (DateTime now = c0; now < c0.AddSeconds(90); now = now.AddMilliseconds(50))
+            {
+                if (storm && now > stormEnd) { storm = false; lost++; }
+                if (flame && now > flameEnd) { flame = false; lost++; }
+                if (now >= ready)
+                {
+                    if (!storm && now >= stormNext) { storm = true; stormEnd = now.AddSeconds(12); stormNext = now.AddSeconds(7); if (flameNext < now.AddSeconds(2)) flameNext = now.AddSeconds(2); ready = now.AddSeconds(0.3); }
+                    else if (!flame && now >= flameNext && combo.MayReadyOther(now, storm, stormNext)) { flame = true; flameEnd = now.AddSeconds(12); flameNext = now.AddSeconds(7); if (stormNext < now.AddSeconds(2)) stormNext = now.AddSeconds(2); ready = now.AddSeconds(0.3); }
+                }
+                if (now < blow) continue;
+                blow = now.AddSeconds(0.9);
+                if (!storm && !flame) continue;
+                DateTime end = storm && flame ? (stormEnd < flameEnd ? stormEnd : flameEnd) : storm ? stormEnd : flameEnd;
+                if (combo.Hold(now, storm, stormNext, end)) continue;
+                if (storm) { storm = false; hits.Add(((now - c0).TotalSeconds, 'B')); } else { flame = false; hits.Add(((now - c0).TotalSeconds, 'F')); }
+            }
+            string order = string.Concat(hits.Select(h => h.Sword));
+            int combos = 0;
+            for (int i = 0; i + 2 < hits.Count; i++) if (order.Substring(i, 3) == "BBF" && hits[i + 2].At - hits[i].At <= 4) combos++;
+            Check(combos >= 5 && lost == 0, $"sword combo: Blade Storm, Blade Storm, Flaming Sword within 4 seconds, again and again, no readied sword lost ({combos} in 90 s, lost {lost}; {string.Join(" ", hits.Select(h => $"{h.At:0.0}{h.Sword}"))})");
+        }
         // 魔法 page 扩展: one more key per spell; a key given again moves; the modifiers and Escape are not keys.
         Client.Envir.CEnvir.Ctrl = true; Client.Envir.CEnvir.Alt = false; Client.Envir.CEnvir.Shift = false;
         int ctrl1 = (int)Client.Envir.Assist.WithModifiers(Client.Platform.MirKeys.NumPad1);

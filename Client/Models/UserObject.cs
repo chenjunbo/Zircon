@@ -603,15 +603,17 @@ namespace Client.Models
                         }
                     }
 
-                    if (CanDefensiveBlow && GameScene.Game.MapControl.HasTarget(Functions.Move(CurrentLocation, action.Direction)))
+                    bool hold = (CanBladeStorm || CanDragonRise || CanFlamingSword) && Assist.HoldSwords(this);
+
+                    if (CanThrusting && Assist.StabDirection(this) == action.Direction)
+                        attackMagic = MagicType.Thrusting; // nobody next to it: a ready sword would hit nothing
+                    else if (CanDefensiveBlow && GameScene.Game.MapControl.HasTarget(Functions.Move(CurrentLocation, action.Direction)))
                         attackMagic = MagicType.DefensiveBlow;
-                    else if (CanBladeStorm)
+                    else if (CanBladeStorm && !hold)
                         attackMagic = MagicType.BladeStorm;
-                    else if (CanDragonRise)
+                    else if (CanDragonRise && !hold)
                         attackMagic = MagicType.DragonRise;
-                    else if (CanFlamingSword)
-                        attackMagic = MagicType.FlamingSword;
-                    else if (CanFlamingSword)
+                    else if (CanFlamingSword && !hold)
                         attackMagic = MagicType.FlamingSword;
                     else if (CanOffensiveBlow && GameScene.Game.MapControl.HasTarget(Functions.Move(CurrentLocation, action.Direction)))
                         attackMagic = MagicType.OffensiveBlow;

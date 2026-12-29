@@ -433,6 +433,9 @@ namespace Library
             return Stat.None;
         }
 
+        public static bool IsElementAttack(Stat stat) => stat is Stat.FireAttack or Stat.IceAttack or Stat.LightningAttack or Stat.WindAttack
+            or Stat.HolyAttack or Stat.DarkAttack or Stat.PhantomAttack;
+
         public int GetWeaponElementValue()
         {
             return this[Stat.FireAttack] + this[Stat.IceAttack] + this[Stat.LightningAttack] + this[Stat.WindAttack] + this[Stat.HolyAttack] + this[Stat.DarkAttack] + this[Stat.PhantomAttack];

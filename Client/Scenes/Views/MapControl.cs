@@ -1122,7 +1122,8 @@ namespace Client.Scenes.Views
 
             bool haselementalhurricane = MapObject.User.VisibleBuffs.ContainsKey(BuffType.ElementalHurricane);
 
-            if (!haselementalhurricane && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift || Assist.NoShiftAttack(MapButtons)))
+            // Not while the server hunts: it strikes itself.
+            if (!haselementalhurricane && !GameScene.Game.AutoHuntActive && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift || Assist.NoShiftAttack(MapButtons)))
             {
                 if (Functions.Distance(MapObject.TargetObject.CurrentLocation, MapObject.User.CurrentLocation) == 1 && CEnvir.Now > User.AttackTime && User.Horse == HorseType.None)
                 {
@@ -1135,6 +1136,12 @@ namespace Client.Scenes.Views
                         Element.None));
                     return;
                 }
+            }
+
+            if (!haselementalhurricane && CEnvir.Now > User.AttackTime && !GameScene.Game.AutoHuntActive && Assist.StabDirection(User) is MirDirection stab)
+            {
+                User.AttemptAction(new ObjectAction(MirAction.Attack, stab, User.CurrentLocation, 0, MagicType.None, Element.None));
+                return;
             }
 
             //If  auto run
@@ -1367,6 +1374,7 @@ namespace Client.Scenes.Views
             if (GameScene.Game.AutoHuntActive) return;
             if ((MapObject.TargetObject.Race == ObjectType.Player || !string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) && !CEnvir.Shift) return;
             if (Functions.InRange(MapObject.TargetObject.CurrentLocation, MapObject.User.CurrentLocation, 1)) return;
+            if (Assist.StabPosition(User) != null) return; // 隔位刺杀: stays two cells away between the blows
 
             direction = Functions.DirectionFromPoint(MapObject.User.CurrentLocation, MapObject.TargetObject.CurrentLocation);
 

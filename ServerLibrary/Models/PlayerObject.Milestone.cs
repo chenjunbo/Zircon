@@ -185,9 +185,9 @@ namespace Server.Models
             {
                 UserItem item = SEnvir.CreateFreshItem(check);
 
-                GainItem(item);
+                userMilestone.Claimed = true; // before it is given: never twice
 
-                userMilestone.Claimed = true;
+                GainItem(item);
 
                 UpdateClientMilestoneCacheForInfo(userMilestone.Info);
 

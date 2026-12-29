@@ -525,6 +525,35 @@ namespace Server.DBModels
                 socket.Gem?.SetTemporary(temporary);
             }
         }
+        /// <summary>The attack element a weapon already has when <paramref name="stat"/> is another one, else None. A weapon has one
+        /// element: the game counts the values of all its elements for that one. Other items keep each element.</summary>
+        /// <param name="except">An added stat that is about to change and does not count.</param>
+        public Stat OtherWeaponElement(Stat stat, UserItemStat except = null)
+        {
+            if (Info?.ItemType != ItemType.Weapon || !Stats.IsElementAttack(stat)) return Stat.None;
+
+            // The values themselves, not the refined element's mark (it stays when the value is removed).
+            foreach (var group in AddedStats.Where(s => s != except && s.Stat != stat && Stats.IsElementAttack(s.Stat)).GroupBy(s => s.Stat))
+                if (group.Sum(s => s.Amount) != 0) return group.Key;
+            foreach (var pair in Info.Stats.Values)
+                if (pair.Key != stat && pair.Value != 0 && Stats.IsElementAttack(pair.Key)) return pair.Key;
+            return Stat.None;
+        }
+
+        /// <summary>After an attack element was put on a weapon: a mark of another element, left by refining, follows it (the mark
+        /// decides what the values count for).</summary>
+        public void MarkWeaponElement(Stat stat)
+        {
+            if (Info?.ItemType != ItemType.Weapon || !Stats.IsElementAttack(stat)) return;
+            Element element = stat switch
+            {
+                Stat.FireAttack => Element.Fire, Stat.IceAttack => Element.Ice, Stat.LightningAttack => Element.Lightning, Stat.WindAttack => Element.Wind,
+                Stat.HolyAttack => Element.Holy, Stat.DarkAttack => Element.Dark, _ => Element.Phantom,
+            };
+            int mark = AddedStats.Where(s => s.Stat == Stat.WeaponElement).Sum(s => s.Amount);
+            if (mark != 0 && mark != (int)element) AddStat(Stat.WeaponElement, (int)element - mark, StatSource.Refine);
+        }
+
         public void AddStat(Stat stat, int amount, StatSource source)
         {
             foreach (UserItemStat addedStat in AddedStats)

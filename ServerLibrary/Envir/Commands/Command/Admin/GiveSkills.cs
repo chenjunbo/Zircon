@@ -1,4 +1,5 @@
 ﻿using Library;
+using System;
 using Library.SystemModels;
 using Server.DBModels;
 using Server.Envir.Commands.Exceptions;
@@ -27,7 +28,8 @@ namespace Server.Envir.Commands.Command.Admin
                 if (mInfo.NeedLevel1 > player.Level || !mInfo.MatchesClass(player.Class) || mInfo.School == MagicSchool.None || mInfo.School == MagicSchool.Discipline)
                     continue;
 
-                if (!player.GetMagic(mInfo.Magic, out MagicObject magicObject))
+                uMagic = player.LearntMagic(mInfo);
+                if (uMagic == null)
                 {
                     uMagic = SEnvir.UserMagicList.CreateNewObject();
                     uMagic.Character = player.Character;
@@ -39,8 +41,6 @@ namespace Server.Envir.Commands.Command.Admin
                 }
                 else
                 {
-                    uMagic = magicObject.Magic;
-
                     if (uMagic.ItemRequired)
                     {
                         uMagic.ItemRequired = false;
@@ -49,7 +49,7 @@ namespace Server.Envir.Commands.Command.Admin
                 }
 
                 int level = player.Level >= mInfo.NeedLevel3 ? 3 : player.Level >= mInfo.NeedLevel2 ? 2 : 1;
-                uMagic.Level = level;
+                uMagic.Level = Math.Max(uMagic.Level, level); // never takes levels away
 
                 player.Enqueue(new S.MagicLeveled { InfoIndex = uMagic.Info.Index, Level = uMagic.Level, Experience = uMagic.Experience });
             }
