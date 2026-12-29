@@ -270,6 +270,60 @@ Record(audio =>
     DXSoundManager.Audio = null;
 });
 
+// Music read from its file as it plays: noise, so that every sample shows which part of the file it came from.
+string noisePath = Path.Combine(work, "noise.wav");
+var noise = new short[(int)(44100 * 2.3)];
+var random = new Random(5);
+for (int i = 0; i < noise.Length; i++) noise[i] = (short)random.Next(-9000, 9000);
+using (var writer = new WaveFileWriter(noisePath, new WaveFormat(44100, 16, 1))) foreach (short v in noise) writer.WriteSample(v / 32768F);
+{
+    byte[] written = File.ReadAllBytes(noisePath); // WriteSample rounds: take what the file really holds
+    int start = written.AsSpan().IndexOf("data"u8) + 8;
+    Buffer.BlockCopy(written, start, noise, 0, noise.Length * 2);
+}
+(int From, int Length, int Wrong) Follow(float[] heard, int offset)
+{
+    // Finds the file's start in the mix, then follows it round the loop until it goes silent.
+    int begin = Enumerable.Range(offset, Math.Max(0, heard.Length - offset)).FirstOrDefault(i => Math.Abs(heard[i]) > 0.0005F, -1);
+    if (begin < 0) return (-1, 0, 0);
+    int end = begin, quiet = 0;
+    for (int i = begin; i < heard.Length && quiet < 200; i++) { if (Math.Abs(heard[i]) > 0.0005F) { end = i; quiet = 0; } else quiet++; }
+    int best = 0; double bestScore = double.MinValue, gain = 1;
+    for (int shift = -64; shift <= 64; shift++)
+    {
+        double both = 0, own = 0;
+        for (int i = 2000; i < 6000; i++) { double s = noise[(i + shift) % noise.Length] / 32768.0; both += s * heard[begin + i]; own += s * s; }
+        if (both > bestScore) { bestScore = both; best = shift; gain = both / own; }
+    }
+    int wrong = 0;
+    for (int i = 500; i < end - begin - 500; i++)
+        if (Math.Abs(heard[begin + i] - gain * noise[(i + best) % noise.Length] / 32768.0) > 0.02 * Math.Max(0.2, gain)) wrong++;
+    return (begin, end - begin, wrong);
+}
+float[] streamed = Record(audio =>
+{
+    DXSoundManager.Audio = audio;
+    Config.MusicVolume = 100; Config.MusicVolumeMuted = false;
+    var music = new DXSound(noisePath, SoundType.Music) { Loop = true };
+    music.Play();
+    Thread.Sleep(5000);
+    int at = music.BufferList[0].Position / 2;
+    Check(music.BufferList[0].IsPlaying && Math.Abs(at - (int)(44100 * 0.4)) < 44100 * 0.25, $"OpenAL: streamed music knows its place after two rounds ({at / 44100.0:F2} s, about 0.40 expected)");
+    music.Stop();
+    bool silent = !music.BufferList[0].IsPlaying && music.BufferList[0].Position == 0;
+    Thread.Sleep(300);
+    music.Play(); // from the start again
+    Thread.Sleep(700);
+    Check(silent && music.BufferList[0].IsPlaying, "OpenAL: streamed music stops and plays again");
+    music.DisposeSoundBuffer();
+    DXSoundManager.Audio = null;
+    using (File.Open(noisePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } // throws while the file is still held
+});
+var firstRun = Follow(streamed, 0);
+var secondRun = Follow(streamed, firstRun.From + firstRun.Length + 1000);
+Check(firstRun.Length > 44100 * 4.7 && firstRun.Wrong == 0, $"OpenAL: streamed music is heard sample for sample as in the file, round the loop, without a gap ({firstRun.Length / 44100.0:F2} s, {firstRun.Wrong} samples differ)");
+Check(secondRun.Length > 44100 * 0.4 && secondRun.Wrong == 0, $"OpenAL: and from its start after a stop ({secondRun.Length / 44100.0:F2} s, {secondRun.Wrong} samples differ)");
+
 // The default on Windows, DirectSound, behind the same interfaces (played at volume -10000: silent). Skipped without a sound card.
 try
 {
@@ -291,7 +345,9 @@ try
 
     // Music lets go of its samples once the voice has them: everything after that must still work.
     Config.MusicVolumeMuted = true;
-    var music = new DXSound(files[0].Path, SoundType.Music) { Loop = true };
+    foreach (int which in new[] { 0, 3 }) // a plain .wav is streamed, a float one decoded whole
+    {
+    var music = new DXSound(files[which].Path, SoundType.Music) { Loop = true };
     music.Play();
     Thread.Sleep(100);
     direct.PlayInBackground = !direct.PlayInBackground;
@@ -305,7 +361,36 @@ try
     music.Play();
     bool afterRelease = music.BufferList.Count == 1 && music.BufferList[0].IsPlaying;
     music.DisposeSoundBuffer();
-    Check(goesOn && silent && again && afterRelease, $"DirectSound: music goes on when background play is switched ({goesOn}), stops ({silent}), plays again ({again}), also after it was released ({afterRelease})");
+    Check(goesOn && silent && again && afterRelease, $"DirectSound: music ({files[which].Name}) goes on when background play is switched ({goesOn}), stops ({silent}), plays again ({again}), also after it was released ({afterRelease})");
+    }
+
+    // What the sound card is about to play must be the file's next samples, also after going round the loop.
+    using (IAudioClip clip = direct.CreateStream(noisePath))
+    using (IAudioVoice stream = clip.CreateVoice())
+    {
+        stream.Volume = -10000;
+        stream.Play(true);
+        object buffer = stream.GetType().GetField("_buffer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(stream);
+        var ring = new short[44100 / 4 * 8];
+        int wrong = 0, rounds = 0;
+        for (int look = 0; look < 6; look++)
+        {
+            Thread.Sleep(650);
+            int place = stream.Position / 2;
+            ((Vortice.DirectSound.IDirectSoundBuffer)buffer).GetCurrentPosition(out int play, out _);
+            using (var data = ((Vortice.DirectSound.IDirectSoundBuffer)buffer).Lock(0, ring.Length * 2, Vortice.DirectSound.LockFlags.None, out var rest))
+            {
+                System.Runtime.InteropServices.Marshal.Copy(data.BasePointer, ring, 0, ring.Length);
+                ((Vortice.DirectSound.IDirectSoundBuffer)buffer).Unlock(data, rest);
+            }
+            // Position and play were read a moment apart: match within a few hundredths of a second, then compare 1.2 s ahead.
+            int found = Enumerable.Range(-200, 6000).FirstOrDefault(d => Enumerable.Range(0, 50).All(i => ring[(play / 2 + i) % ring.Length] == noise[((place + d + i) % noise.Length + noise.Length) % noise.Length]), int.MinValue);
+            if (found == int.MinValue) { wrong++; continue; }
+            for (int i = 0; i < 44100 * 1.2; i++) if (ring[(play / 2 + i) % ring.Length] != noise[((place + found + i) % noise.Length + noise.Length) % noise.Length]) { wrong++; break; }
+            rounds++;
+        }
+        Check(wrong == 0 && rounds == 6 && stream.IsPlaying, $"DirectSound: streamed music has the file's next samples ready, round the loop ({rounds} looks in 4 s, {wrong} wrong)");
+    }
     DXSoundManager.Audio = null;
 }
 catch (SharpGen.Runtime.SharpGenException ex)

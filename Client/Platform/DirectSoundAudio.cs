@@ -1,11 +1,12 @@
 using System;
+using System.Collections.Generic;
 using Vortice.DirectSound;
 using Multimedia = Vortice.Multimedia;
 
 namespace Client.Platform
 {
     /// <summary>P4-4: the original DirectSound output (Windows only), behind the audio interfaces. Vortice, as upstream (SharpDX retired).</summary>
-    public sealed class DirectSoundAudio : IAudioDevice
+    public sealed class DirectSoundAudio : IAudioDevice, IMusicStreaming
     {
         private IDirectSound _device;
 
@@ -23,10 +24,114 @@ namespace Client.Platform
 
         public IAudioClip CreateClip(PcmFormat format, byte[] data) => new Clip(this, format, data);
 
+        public IAudioClip CreateStream(string fileName)
+        {
+            using WavFile file = WavFile.Open(fileName, Supports); // each voice opens its own; this only looks whether it can
+            return file == null ? null : new MusicClip(this, fileName);
+        }
+
+        private readonly List<MusicVoice> _music = new();
+
         public void Dispose()
         {
+            foreach (MusicVoice voice in _music) voice.Dispose();
+            _music.Clear();
             if (_device != null && _device.NativePointer != IntPtr.Zero) _device.Dispose();
             _device = null;
+        }
+
+        private static Multimedia.WaveFormat FormatOf(PcmFormat format)
+        {
+            if (!Enum.IsDefined(typeof(Multimedia.WaveFormatEncoding), (Multimedia.WaveFormatEncoding)format.Encoding))
+                format = format with { Encoding = PcmFormat.Pcm };
+            return Multimedia.WaveFormat.CreateCustomFormat((Multimedia.WaveFormatEncoding)format.Encoding,
+                format.SampleRate, format.Channels, format.AverageBytesPerSecond, format.BlockAlign, format.BitsPerSample);
+        }
+
+        private sealed class MusicClip : IAudioClip
+        {
+            private readonly DirectSoundAudio _owner;
+            private readonly string _fileName;
+
+            public MusicClip(DirectSoundAudio owner, string fileName) { _owner = owner; _fileName = fileName; }
+
+            public IAudioVoice CreateVoice()
+            {
+                WavFile file = WavFile.Open(_fileName, _owner.Supports) ?? throw new System.IO.IOException("The music file can no longer be read: " + _fileName);
+                MusicVoice voice;
+                try { voice = new Stream(_owner, file); }
+                catch { file.Dispose(); throw; }
+                _owner._music.RemoveAll(v => v.IsDisposed);
+                _owner._music.Add(voice);
+                return voice;
+            }
+
+            public void Dispose() { } // the voices have all they need
+        }
+
+        /// <summary>Music: a buffer of two seconds that plays round and round, refilled behind the place it plays.</summary>
+        private sealed class Stream : MusicVoice
+        {
+            private const int Pieces = 8;
+            private readonly IDirectSoundBuffer _buffer;
+            private readonly byte[] _piece;
+            private int _next; // the piece of the buffer written next: the oldest one
+            private int _volume;
+
+            public Stream(DirectSoundAudio owner, WavFile file) : base(file)
+            {
+                _piece = new byte[PieceSize];
+                BufferFlags flags = BufferFlags.ControlVolume | BufferFlags.GetCurrentPosition2;
+                if (owner.PlayInBackground) flags |= BufferFlags.GlobalFocus;
+                _buffer = owner._device.CreateSoundBuffer(new SoundBufferDescription
+                {
+                    Format = FormatOf(file.Format),
+                    BufferBytes = _piece.Length * Pieces,
+                    Flags = flags,
+                }, null);
+            }
+
+            private void WriteNext()
+            {
+                File.ReadLooped(_piece);
+                _buffer.Write(_piece, _next * _piece.Length, LockFlags.None);
+                _next = (_next + 1) % Pieces;
+            }
+
+            protected override void Start()
+            {
+                _buffer.SetCurrentPosition(0);
+                _next = 0;
+                for (int i = 0; i < Pieces; i++) WriteNext();
+                _buffer.Play(0, PlayFlags.Looping);
+            }
+
+            protected override void Feed()
+            {
+                _buffer.GetCurrentPosition(out int play, out _);
+                int playing = play / _piece.Length;
+                for (int i = 0; i < Pieces && _next != playing; i++) WriteNext(); // every piece already played
+            }
+
+            protected override void Halt() => _buffer.Stop();
+
+            protected override int Ahead
+            {
+                get
+                {
+                    _buffer.GetCurrentPosition(out int play, out _);
+                    int ahead = _next * _piece.Length - play;
+                    return ahead <= 0 ? ahead + _piece.Length * Pieces : ahead;
+                }
+            }
+
+            public override int Volume
+            {
+                get => _volume;
+                set { _volume = value; lock (Lock) if (!IsDisposed) _buffer.SetVolume(value); }
+            }
+
+            protected override void Release() => _buffer.Dispose();
         }
 
         private sealed class Clip : IAudioClip
@@ -39,10 +144,7 @@ namespace Client.Platform
             {
                 _owner = owner;
                 _data = data;
-                if (!Enum.IsDefined(typeof(Multimedia.WaveFormatEncoding), (Multimedia.WaveFormatEncoding)format.Encoding))
-                    format = format with { Encoding = PcmFormat.Pcm };
-                _format = Multimedia.WaveFormat.CreateCustomFormat((Multimedia.WaveFormatEncoding)format.Encoding,
-                    format.SampleRate, format.Channels, format.AverageBytesPerSecond, format.BlockAlign, format.BitsPerSample);
+                _format = FormatOf(format);
             }
 
             public IAudioVoice CreateVoice()

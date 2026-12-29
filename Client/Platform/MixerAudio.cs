@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using Microsoft.Win32.SafeHandles;
 
 namespace Client.Platform
 {
@@ -9,7 +7,7 @@ namespace Client.Platform
     /// Phase 10: sound for phones. The clips are mixed here into one 16-bit stereo stream, which the phone's own player takes
     /// (<see cref="Render"/>, called on its sound thread), so no native sound library is needed.
     /// </summary>
-    public class MixerAudio : IAudioDevice
+    public class MixerAudio : IAudioDevice, IMusicStreaming
     {
         public const int SampleRate = 44100;
         /// <summary>More sounds than this at once are not heard apart: further ones are skipped.</summary>
@@ -40,51 +38,11 @@ namespace Client.Platform
         /// </summary>
         public IAudioClip CreateStream(string fileName)
         {
-            if (!string.Equals(Path.GetExtension(fileName), ".wav", StringComparison.OrdinalIgnoreCase)) return null;
-            SafeFileHandle file = null;
-            try
-            {
-                file = File.OpenHandle(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                if (FindSamples(file) is (PcmFormat format, long start, long length) && Supports(format) && format.BlockAlign == format.Channels * format.BitsPerSample / 8)
-                {
-                    var clip = new Clip(this, format, file, start, (int)Math.Min(length, int.MaxValue));
-                    file = null;
-                    return clip;
-                }
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
-            finally { file?.Dispose(); }
-            return null;
+            return WavFile.Open(fileName, Supports) is { } file ? new Clip(this, file) : null;
         }
 
         /// <summary>For the checks: how many pieces a clip of <see cref="CreateStream"/> has read from its file.</summary>
         public static int PiecesRead(IAudioClip clip) => (clip as Clip)?.PiecesRead ?? 0;
-
-        /// <summary>The format and the place of the samples in a .wav file.</summary>
-        private static (PcmFormat Format, long Start, long Length)? FindSamples(SafeFileHandle file)
-        {
-            long size = RandomAccess.GetLength(file);
-            Span<byte> head = stackalloc byte[16];
-            if (RandomAccess.Read(file, head[..12], 0) < 12 || !head[..4].SequenceEqual("RIFF"u8) || !head.Slice(8, 4).SequenceEqual("WAVE"u8)) return null;
-
-            PcmFormat? format = null;
-            for (long at = 12; at + 8 <= size;)
-            {
-                if (RandomAccess.Read(file, head[..8], at) < 8) return null;
-                long length = BitConverter.ToUInt32(head.Slice(4, 4));
-                bool isFormat = head[..4].SequenceEqual("fmt "u8), isData = head[..4].SequenceEqual("data"u8);
-                at += 8;
-                if (isData) return format is { } found ? (found, at, Math.Min(length, size - at)) : null;
-                if (isFormat)
-                {
-                    if (length < 16 || RandomAccess.Read(file, head, at) < 16) return null;
-                    format = new PcmFormat(BitConverter.ToUInt16(head), BitConverter.ToInt32(head[4..]), BitConverter.ToUInt16(head[2..]),
-                        BitConverter.ToUInt16(head[14..]), BitConverter.ToUInt16(head[12..]), BitConverter.ToInt32(head[8..]));
-                }
-                at += length + (length & 1);
-            }
-            return null;
-        }
 
         /// <summary>Fills <paramref name="output"/> (left, right, left...) with the next piece of sound; silence when nothing plays.</summary>
         public void Render(Span<short> output)
@@ -115,9 +73,7 @@ namespace Client.Platform
             public readonly int Frames;
             private byte[] _data;                // all samples, or the piece of the file used last
             private byte[] _otherData;           // the piece used before it: a frame and the next one may lie in two pieces
-            private readonly SafeFileHandle _file;
-            private readonly long _start;
-            private readonly int _length;
+            private readonly WavFile _file;
             private int _pieceAt = -1, _otherAt = -1;
             /// <summary>For the checks: pieces read from the file so far.</summary>
             public int PiecesRead { get; private set; }
@@ -130,10 +86,10 @@ namespace Client.Platform
                 Frames = data.Length / (format.Channels * format.BitsPerSample / 8);
             }
 
-            public Clip(MixerAudio owner, PcmFormat format, SafeFileHandle file, long start, int length)
+            public Clip(MixerAudio owner, WavFile file)
             {
-                Owner = owner; Format = format; _file = file; _start = start; _length = length; _data = new byte[PieceSize]; _otherData = new byte[PieceSize];
-                Frames = length / (format.Channels * format.BitsPerSample / 8);
+                Owner = owner; Format = file.Format; _file = file; _data = new byte[PieceSize]; _otherData = new byte[PieceSize];
+                Frames = file.Length / Format.BlockAlign;
             }
 
             /// <summary>Where this byte of the samples is in <see cref="_data"/> (under the owner's lock, on the sound thread).</summary>
@@ -149,13 +105,7 @@ namespace Client.Platform
                 if (piece != _pieceAt)
                 {
                     PiecesRead++;
-                    int wanted = Math.Min(PieceSize, _length - piece), read = 0;
-                    try
-                    {
-                        while (read < wanted && RandomAccess.Read(_file, _data.AsSpan(read, wanted - read), _start + piece + read) is > 0 and int got) read += got;
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ObjectDisposedException) { }
-                    if (read < wanted) _data.AsSpan(read, wanted - read).Fill((byte)(Format.BitsPerSample == 8 ? 128 : 0)); // unreadable: silence
+                    _file.Read(_data.AsSpan(0, Math.Min(PieceSize, _file.Length - piece)), piece);
                     _pieceAt = piece;
                 }
                 return index - piece;

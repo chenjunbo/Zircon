@@ -79,13 +79,14 @@ namespace Client.Platform
     }
 
     /// <summary>P4-4: sound through OpenAL Soft (the native library comes with Silk.NET.OpenAL.Soft.Native for every OS).</summary>
-    public sealed unsafe class OpenALAudio : IAudioDevice
+    public sealed unsafe class OpenALAudio : IAudioDevice, IMusicStreaming
     {
         private readonly ALContext _alc;
         private readonly AL _al;
         private Device* _device;
         private Context* _context;
         private readonly List<Clip> _clips = new();
+        private readonly List<MusicClip> _music = new();
         /// <summary>Sources alive now. OpenAL Soft gives about 256; idle ones are freed before that runs out.</summary>
         private int _sources;
         private const int SourceBudget = 200;
@@ -132,16 +133,27 @@ namespace Client.Platform
         public bool Supports(PcmFormat format) =>
             format.Encoding == PcmFormat.Pcm && format.BitsPerSample is 8 or 16 && format.Channels is 1 or 2;
 
+        private static BufferFormat FormatOf(PcmFormat format) => (format.Channels, format.BitsPerSample) switch
+        {
+            (1, 8) => BufferFormat.Mono8,
+            (1, _) => BufferFormat.Mono16,
+            (_, 8) => BufferFormat.Stereo8,
+            _ => BufferFormat.Stereo16,
+        };
+
+        public IAudioClip CreateStream(string fileName)
+        {
+            using WavFile file = WavFile.Open(fileName, Supports); // each voice opens its own; this only looks whether it can
+            if (file == null) return null;
+            var clip = new MusicClip(this, fileName);
+            _music.Add(clip);
+            return clip;
+        }
+
         public IAudioClip CreateClip(PcmFormat format, byte[] data)
         {
             if (!Supports(format)) throw new NotSupportedException($"OpenAL plays 8/16-bit PCM, mono or stereo; this is encoding {format.Encoding}, {format.BitsPerSample}-bit, {format.Channels} channels.");
-            BufferFormat bufferFormat = (format.Channels, format.BitsPerSample) switch
-            {
-                (1, 8) => BufferFormat.Mono8,
-                (1, _) => BufferFormat.Mono16,
-                (_, 8) => BufferFormat.Stereo8,
-                _ => BufferFormat.Stereo16,
-            };
+            BufferFormat bufferFormat = FormatOf(format);
             int length = data.Length - data.Length % format.BlockAlign;
             uint buffer = _al.GenBuffer();
             fixed (byte* pointer = data)
@@ -161,11 +173,132 @@ namespace Client.Platform
         {
             if (_context == null) return;
             foreach (Clip clip in _clips.ToArray()) clip.Dispose();
+            foreach (MusicClip clip in _music.ToArray()) clip.Dispose(); // before the context: their timers use it
             _alc.MakeContextCurrent(null);
             _alc.DestroyContext(_context);
             _alc.CloseDevice(_device);
             _context = null;
             _device = null;
+        }
+
+        private sealed class MusicClip : IAudioClip
+        {
+            private readonly OpenALAudio _owner;
+            private readonly string _fileName;
+            private readonly List<MusicVoice> _voices = new();
+
+            public MusicClip(OpenALAudio owner, string fileName) { _owner = owner; _fileName = fileName; }
+
+            public IAudioVoice CreateVoice()
+            {
+                WavFile file = WavFile.Open(_fileName, _owner.Supports) ?? throw new System.IO.IOException("The music file can no longer be read: " + _fileName);
+                var voice = new Stream(_owner, file);
+                _voices.RemoveAll(v => v.IsDisposed);
+                _voices.Add(voice);
+                return voice;
+            }
+
+            public void Dispose()
+            {
+                foreach (MusicVoice voice in _voices) voice.Dispose();
+                _voices.Clear();
+                _owner._music.Remove(this);
+            }
+        }
+
+        /// <summary>Music: six buffers of a quarter of a second in turn.</summary>
+        private sealed class Stream : MusicVoice
+        {
+            private const int Buffers = 6;
+            private readonly OpenALAudio _owner;
+            private readonly uint _source;
+            private readonly uint[] _buffers = new uint[Buffers];
+            private readonly byte[] _piece;
+            private int _queued;
+            private int _volume;
+
+            public Stream(OpenALAudio owner, WavFile file) : base(file)
+            {
+                _owner = owner;
+                _piece = new byte[PieceSize];
+                AL al = owner._al;
+                al.GetError();
+                _source = al.GenSource();
+                if (al.GetError() != AudioError.NoError || _source == 0)
+                {
+                    IsDisposed = true; // no source: silent this time, the dead voice is dropped
+                    file.Dispose();
+                    return;
+                }
+                owner._sources++;
+                fixed (uint* buffers = _buffers) al.GenBuffers(Buffers, buffers);
+                al.SetSourceProperty(_source, SourceBoolean.SourceRelative, true);
+                al.SetSourceProperty(_source, SourceVector3.Position, 0F, 0F, 0F);
+            }
+
+            private void Queue(uint buffer)
+            {
+                File.ReadLooped(_piece);
+                fixed (byte* data = _piece)
+                    _owner._al.BufferData(buffer, FormatOf(File.Format), data, _piece.Length, File.Format.SampleRate);
+                _owner._al.SourceQueueBuffers(_source, 1, &buffer);
+                _queued++;
+            }
+
+            protected override void Start()
+            {
+                foreach (uint buffer in _buffers) Queue(buffer);
+                _owner._al.SourcePlay(_source);
+            }
+
+            protected override void Feed()
+            {
+                AL al = _owner._al;
+                al.GetSourceProperty(_source, GetSourceInteger.BuffersProcessed, out int done);
+                for (; done > 0; done--)
+                {
+                    uint buffer;
+                    al.SourceUnqueueBuffers(_source, 1, &buffer);
+                    _queued--;
+                    Queue(buffer);
+                }
+                al.GetSourceProperty(_source, GetSourceInteger.SourceState, out int state);
+                if (state != (int)SourceState.Playing) al.SourcePlay(_source); // it had played all it had
+            }
+
+            protected override void Halt()
+            {
+                _owner._al.SourceStop(_source);
+                _owner._al.SetSourceProperty(_source, SourceInteger.Buffer, 0); // takes every buffer off
+                _queued = 0;
+            }
+
+            protected override int Ahead
+            {
+                get
+                {
+                    _owner._al.GetSourceProperty(_source, GetSourceInteger.ByteOffset, out int offset);
+                    return Math.Max(0, _queued * _piece.Length - offset);
+                }
+            }
+
+            public override int Volume
+            {
+                get => _volume;
+                set
+                {
+                    _volume = value;
+                    lock (Lock) if (!IsDisposed) _owner._al.SetSourceProperty(_source, SourceFloat.Gain, AudioSettings.Gain(value));
+                }
+            }
+
+            protected override void Release()
+            {
+                if (_owner._context == null) return;
+                _owner._al.DeleteSource(_source);
+                fixed (uint* buffers = _buffers) _owner._al.DeleteBuffers(Buffers, buffers);
+                _owner._sources--;
+            }
         }
 
         private sealed class Clip : IAudioClip

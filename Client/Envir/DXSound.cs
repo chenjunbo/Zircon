@@ -87,7 +87,8 @@ namespace Client.Envir
 
         /// <summary>
         /// Makes the clip. The music files are 28 to 41 MB of plain samples: a copy of our own next to the audio engine's
-        /// doubled that, so it is let go as soon as the engine has the sound; phones read music from the file as it plays.
+        /// doubled that. Music is read from its file as it plays; only what is no plain .wav is decoded whole, and our copy
+        /// let go as soon as the engine has the sound.
         /// </summary>
         private bool Load(IAudioDevice audio)
         {
@@ -96,7 +97,8 @@ namespace Client.Envir
                 string soundFileName = GetResolvedFileName();
                 if (soundFileName == null) return false;
 
-                if (Loop && audio is MixerAudio mixer) Clip = mixer.CreateStream(soundFileName);
+                if (Loop && audio is IMusicStreaming music) Clip = music.CreateStream(soundFileName);
+                _streamed = Clip != null;
                 if (Clip == null) (Format, RawData) = Decode(soundFileName, audio);
                 if (!_registered) RenderingPipelineManager.RegisterSoundCache(this);
                 _registered = true;
@@ -116,19 +118,19 @@ namespace Client.Envir
             RawData = null; // a clip that still needs it (DirectSound, the mixer) holds it itself
             return true;
         }
-        private bool _registered;
+        private bool _registered, _streamed;
 
         /// <summary>A DirectSound voice has its own copy of the samples; music plays in one voice, so its clip is not needed.</summary>
         private void ReleaseMusicData(IAudioDevice audio)
         {
-            if (!Loop || audio.Engine != AudioEngine.DirectSound) return;
+            if (!Loop || _streamed || audio.Engine != AudioEngine.DirectSound) return;
             Clip?.Dispose();
             Clip = null;
         }
 
-        /// <summary>How long stopped music stays; it is far bigger than any other sound. Phones hold next to nothing of it;
-        /// elsewhere the whole file is read again on the game's thread, so walking to and fro over a border should not do that.</summary>
-        private static TimeSpan MusicKept => TimeSpan.FromSeconds(DXSoundManager.Audio is MixerAudio ? 30 : 120);
+        /// <summary>How long stopped music stays. Streamed, there is next to nothing to keep or to load; decoded whole, it is big,
+        /// but reading it again holds up the game, so walking to and fro over a border should not do that.</summary>
+        private TimeSpan MusicKept => TimeSpan.FromSeconds(_streamed ? 30 : 120);
 
         public void Stop()
         {
