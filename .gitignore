@@ -25,3 +25,6 @@ licenses.licx
 # Docker run data (see docker/docker-compose.yml)
 docker/data/
 docker/Map/
+
+# written by the test runs
+/Errors.txt
