@@ -70,7 +70,7 @@ namespace Server.Envir
                 SEnvir.Log(string.Format("Crashed: Account: {0}, Character: {1}.", Account?.EMailAddress, Player?.Name));
                 SEnvir.Log(e.ToString());
                 SEnvir.Log(e.StackTrace.ToString());
-                File.AppendAllText("./Errors.txt", e.StackTrace + Environment.NewLine);
+                try { File.AppendAllText("./Errors.txt", e.StackTrace + Environment.NewLine); } catch (Exception) { } // a full disk must not stop the server
             };
 
             SEnvir.Log(string.Format("[Connection] IP Address:{0}", IPAddress));
@@ -89,10 +89,11 @@ namespace Server.Envir
 
             CleanUp();
 
-            if (!SEnvir.Connections.Contains(this))
-                throw new InvalidOperationException("Connection was not found in list");
-
-            SEnvir.Connections.Remove(this);
+            if (!SEnvir.Connections.Remove(this))
+            {
+                SEnvir.Log($"[Connection] {IPAddress} was not in the list when it closed");
+                return;
+            }
             SEnvir.IPCount[IPAddress]--;
             SEnvir.DBytesSent += TotalBytesSent;
             SEnvir.DBytesReceived += TotalBytesReceived;
@@ -104,6 +105,26 @@ namespace Server.Envir
 
             CleanUp();
         }
+        protected override int MaxPacketLength => 256 * 1024; // far more than any packet of the client's
+
+        /// <summary>Tells the player why and closes. In a fight the character stays as long as after any lost connection: this must be no way out of it.</summary>
+        public void Kick(DisconnectReason reason)
+        {
+            var p = new G.Disconnect { Reason = reason };
+            if (Stage == GameStage.Game && SEnvir.Now < Player.CombatTime.AddSeconds(10)) TrySendDisconnect(p);
+            else SendDisconnect(p);
+        }
+
+        private bool _failed;
+        /// <summary>An error while this connection or its character was worked on in the main loop (not in a packet of its own): like <see cref="PacketFailed"/>.</summary>
+        public void Failed(Exception ex)
+        {
+            Report(ex);
+            if (_failed) { CleanUp(); Disconnecting = true; return; } // again: not even the seconds after a fight
+            _failed = true;
+            PacketFailed();
+        }
+
         /// <summary>
         /// One player's packet that fails must not stop the world (it would also lose what was not saved yet): only this
         /// connection is closed. The error is in the log and in Errors.txt.
@@ -111,7 +132,7 @@ namespace Server.Envir
         protected override bool PacketFailed()
         {
             SEnvir.Log($"[Packet] The connection of {Account?.EMailAddress ?? IPAddress} is closed after this error; the server goes on.");
-            try { TrySendDisconnect(new G.Disconnect { Reason = DisconnectReason.Crashed }); }
+            try { Kick(DisconnectReason.Crashed); }
             catch (Exception ex)
             {
                 SEnvir.Log(ex.ToString());
@@ -218,7 +239,16 @@ namespace Server.Envir
             }
 
             Account = null;
-            Player?.StopGame();
+            PlayerObject player = Player;
+            CharacterInfo character = player?.Character;
+            try { player?.StopGame(); }
+            catch (Exception ex) // whatever failed: the character must not stay in the world without a player
+            {
+                Report(ex);
+                try { if (player.Node != null) player.Despawn(); } catch (Exception again) { Report(again); }
+                SEnvir.Players.Remove(player);
+                if (character != null) character.Player = null;
+            }
             Player = null;
 
             Observed?.Observers.Remove(this);
@@ -248,6 +278,13 @@ namespace Server.Envir
                         SEnvir.Connections[i].TryDisconnect();
 
                 SEnvir.Log($"{IPAddress} Disconnected, Large Packet");
+                return;
+            }
+
+            if (SendList.Count > 100000) // reads too slowly to ever catch up
+            {
+                SEnvir.Log($"{IPAddress} Disconnected, reads too slowly");
+                TryDisconnect();
                 return;
             }
 
@@ -598,11 +635,16 @@ namespace Server.Envir
             Player.Mount();
         }
 
+        /// <summary>A place from a client: it may point past the edge of the map, but not at numbers that calculating with goes wrong.</summary>
+        private static System.Drawing.Point NearMap(System.Drawing.Point p) => new System.Drawing.Point(Math.Clamp(p.X, -10000, 100000), Math.Clamp(p.Y, -10000, 100000));
+
         public void Process(C.FishingCast p)
         {
             if (Stage != GameStage.Game) return;
 
-            Player.FishingCast(p.State, p.Direction, p.FloatLocation, p.CaughtFish);
+            if (p.Direction < MirDirection.Up || p.Direction > MirDirection.UpLeft) return;
+
+            Player.FishingCast(p.State, p.Direction, NearMap(p.FloatLocation), p.CaughtFish);
         }
 
         public void Process(C.Taming p)
@@ -642,6 +684,7 @@ namespace Server.Envir
 
             if (p.Direction < MirDirection.Up || p.Direction > MirDirection.UpLeft) return;
 
+            p.Location = NearMap(p.Location);
             Player.Magic(p);
         }
         public void Process(C.MagicToggle p)

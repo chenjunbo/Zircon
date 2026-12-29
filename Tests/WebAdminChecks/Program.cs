@@ -2186,6 +2186,29 @@ if (Part("E"))
         }
         await HumanCheckAnswers();
 
+        // Much data at once through the game's own connection code, and a good-bye while it is still being sent.
+        {
+            var (from, to) = await PipeConnection.PairAsync();
+            using var sent = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            const int parts = 1700;
+            for (int i = 0; i < parts; i++)
+            {
+                byte[] data = new byte[60 * 1024]; Random.Shared.NextBytes(data); sent.AppendData(data);
+                from.Enqueue(new S.ZClientDataPart { DataVersion = "", ContentSha256 = "", Data = data, Offset = i });
+            }
+            var until = DateTime.UtcNow.AddSeconds(60);
+            bool bye = false;
+            while (DateTime.UtcNow < until && !to.GotFarewell && to.Connected && to.Error == null)
+            {
+                if (from.Connected) from.Process();
+                if (!bye) { bye = true; from.SendDisconnect(new G.Disconnect { Reason = DisconnectReason.Kicked }); from.TimeOutTime = Library.Time.Now.AddMinutes(1); } // at once: most is still waiting
+                to.Process();
+                await Task.Delay(1);
+            }
+            Check(to.Parts == parts && to.GotFarewell && to.Error == null && from.Error == null && sent.GetHashAndReset().SequenceEqual(to.Hash.GetHashAndReset()), $"100 MB in one go arrive whole, the good-bye after them ({to.Parts} of {parts}, {to.Error?.Message ?? "no error"})");
+            from.Disconnect(); to.Disconnect();
+        }
+
         // Packets cut off after their number, before logging in: every kind a client can send.
         {
             var kinds = typeof(C.Login).Assembly.GetTypes().Where(x => x.IsSubclassOf(typeof(Library.Network.Packet)) && !x.IsAbstract && x.Namespace == typeof(C.Login).Namespace).ToList();
@@ -2204,6 +2227,13 @@ if (Part("E"))
                     b.SendRaw(Short(kind));
                     await Task.Delay(500);
                 }));
+            // Lengths no packet has: closed at once, nothing is made room for.
+            foreach (int length in new[] { -1, int.MinValue, 0, 5, int.MaxValue, 300 * 1024 })
+            {
+                await using var b = await GameBot.ConnectAsync(server.GamePort);
+                b.SendRaw(BitConverter.GetBytes(length).Concat(new byte[4]).ToArray());
+                Check(await b.WaitClosedAsync(TimeSpan.FromSeconds(30)), $"a packet that says it is {length} bytes long closes the connection");
+            }
             await Task.Delay(1000);
             Check(kinds.Count > 100 && await World() == "running" && await Answers(), $"{kinds.Count} kinds of cut-off packets do not stop the server");
         }
@@ -2479,10 +2509,34 @@ async Task RunPatchChecks(TestServer server)
             Check(kinds.Count == 0 && world == "running", $"{all} kinds of cut-off packets from a player in the game do not stop the server; closed at: {string.Join(", ", failed)}");
             await Task.Delay(4000);
         }
+        // Places at the end of what a number holds, right after a turn, so that they are worked on later, outside the packet.
+        {
+            await using var player = await GameBot.ConnectAsync(server.GamePort);
+            var login = await player.LoginAsync(GameEmail, GamePassword);
+            for (int i = 0; i < 40 && login.Result == LoginResult.AlreadyLoggedIn; i++) { await Task.Delay(500); login = await player.LoginAsync(GameEmail, GamePassword); } // after a fight the character stays 10 s
+            var into = await player.StartGameAsync(login.Characters[0].CharacterIndex);
+            foreach (int far in new[] { int.MinValue, int.MaxValue, int.MaxValue - 1 })
+                for (int shift = 0; shift < 2; shift++)
+                {
+                    var place = new System.Drawing.Point(unchecked(far + shift * into.StartInformation.Location.X), unchecked(far + shift * into.StartInformation.Location.Y));
+                    player.Send(new C.Turn { Direction = MirDirection.Down });
+                    player.Send(new C.FishingCast { State = FishingState.Cast, Direction = MirDirection.Up, FloatLocation = place });
+                    player.Send(new C.Magic { Type = MagicType.FireWall, Direction = MirDirection.Up, Location = place });
+                    await Task.Delay(700);
+                }
+            string world = (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString()!;
+            Check(into.Result == StartGameResult.Success && world == "running" && !player.Closed, "impossible places in fishing and spells do not stop the server");
+            var map = (Server.Models.Map)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Server.Models.Map));
+            bool ends = Task.Run(() => map.GetCells(new System.Drawing.Point(int.MaxValue - 1, int.MaxValue - 1), 0, 1).Count + map.GetCells(new System.Drawing.Point(int.MinValue, int.MinValue), 0, 1).Count).Wait(TimeSpan.FromSeconds(5));
+            Check(ends && Library.Functions.Distance(new System.Drawing.Point(0, 0), new System.Drawing.Point(int.MinValue, 0)) == int.MaxValue && !Library.Functions.InRange(0, 0, int.MinValue, 0, 10), "looking at cells there ends, distances are calculated");
+            await Task.Delay(4000);
+        }
         // Back to choosing a character and in again: a new picture, not a silent end. Cancelled on the web: nothing more.
         {
             await using var player = await GameBot.ConnectAsync(server.GamePort);
-            var ch = (await player.LoginAsync(GameEmail, GamePassword)).Characters[0];
+            var login = await player.LoginAsync(GameEmail, GamePassword);
+            for (int i = 0; i < 40 && login.Result == LoginResult.AlreadyLoggedIn; i++) { await Task.Delay(500); login = await player.LoginAsync(GameEmail, GamePassword); }
+            var ch = login.Characters[0];
             await player.StartGameAsync(ch.CharacterIndex);
             var one = await player.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(30));
             player.Send(new C.Logout());
@@ -5813,12 +5867,12 @@ async Task RunGameChecks(TestServer server)
         // @找怪物 may have moved the GM to another map: count on the map the GM is on now.
         int gmMapNow = (await ItemCall(HttpMethod.Get, "api/players")).Body.GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == GmCharacter).GetProperty("mapIndex").GetInt32();
         int monstersBefore = (await ItemCall(HttpMethod.Get, $"api/mapview/{gmMapNow}/live")).Body.GetProperty("monsters").GetArrayLength();
-        // The map may hold only guards, which the command keeps: put two ordinary monsters there first.
-        await Gm(gm, "@monster Chicken 2");
+        // The map may hold only guards, which the command keeps: put ten ordinary monsters there first (the guards may kill some at once).
+        string made = await Gm(gm, "@monster Chicken 10");
         string cleared = await Gm(gm, "@清理怪物");
         var removed = System.Text.RegularExpressions.Regex.Match(cleared, @"已清理当前地图 (\d+) 只");
         Check(removed.Success && int.Parse(removed.Groups[1].Value) > 0 && int.Parse(removed.Groups[1].Value) <= monstersBefore + 100, // a few may spawn between the two calls
-            $"@清理怪物 removes the map's monsters ({cleared}; {monstersBefore} on the map before)");
+            $"@清理怪物 removes the map's monsters ({cleared}; {monstersBefore} on the map before, map {gmMapNow}, @monster: {made})");
         {
             // Web admin: clear a map (after @清理怪物, which empties the bot's map anyway).
             var mob = (await ReadJson(await Get(http, "api/lookup/monsters?q=a", token))).EnumerateArray().FirstOrDefault(m => !m.GetProperty("boss").GetBoolean());

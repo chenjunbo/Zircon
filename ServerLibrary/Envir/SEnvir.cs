@@ -96,11 +96,13 @@ namespace Server.Envir
 
                 _listener = new TcpListener(IPAddress.Parse(Config.IPAddress), Config.Port);
                 _listener.Start();
-                _listener.BeginAcceptTcpClient(Connection, null);
+                TcpListener players = _listener, counts;
+                Task.Run(() => Accept(players, Connection));
 
                 _userCountListener = new TcpListener(IPAddress.Parse(Config.IPAddress), Config.UserCountPort);
                 _userCountListener.Start();
-                _userCountListener.BeginAcceptTcpClient(CountConnection, null);
+                counts = _userCountListener;
+                Task.Run(() => Accept(counts, CountConnection));
 
                 NetworkStarted = true;
                 if (log) Log($"Network Started. Listen: {Config.IPAddress}:{Config.Port}");
@@ -179,9 +181,35 @@ namespace Server.Envir
             {
                 while (NewConnections?.Count >= 15)
                     Thread.Sleep(1);
+            }
+        }
 
-                if (_listener != null && _listener.Server.IsBound)
-                    _listener.BeginAcceptTcpClient(Connection, null);
+        /// <summary>
+        /// Accepts one after the other for as long as this listener is open. When several wait, the call-back comes at once and
+        /// on the same stack; it must not start the next one from there (see BaseConnection.ReceiveNext).
+        /// </summary>
+        private static void Accept(TcpListener listener, Action<IAsyncResult> accepted)
+        {
+            try
+            {
+                while (listener.Server.IsBound)
+                {
+                    IAsyncResult result = listener.BeginAcceptTcpClient(r =>
+                    {
+                        if (r.CompletedSynchronously) return;
+                        accepted(r);
+                        Accept(listener, accepted);
+                    }, null);
+                    if (!result.CompletedSynchronously) return;
+                    accepted(result);
+                }
+            }
+            catch (ObjectDisposedException) { } // the network stopped
+            catch (InvalidOperationException) { }
+            catch (Exception ex)
+            {
+                Log(ex.ToString());
+                Task.Delay(1000).ContinueWith(_ => Accept(listener, accepted));
             }
         }
 
@@ -198,11 +226,6 @@ namespace Server.Envir
                 client.Client.BeginSend(data, 0, data.Length, SocketFlags.None, CountConnectionEnd, client);
             }
             catch { }
-            finally
-            {
-                if (_userCountListener != null && _userCountListener.Server.IsBound)
-                    _userCountListener.BeginAcceptTcpClient(CountConnection, null);
-            }
         }
         private static void CountConnectionEnd(IAsyncResult result)
         {
@@ -1500,7 +1523,8 @@ namespace Server.Envir
 
                         connection = Connections[i];
 
-                        connection.Process();
+                        try { connection.Process(); }
+                        catch (Exception ex) { connection.Failed(ex); }
                         bytesSent += connection.TotalBytesSent;
                         bytesReceived += connection.TotalBytesReceived;
                     }
@@ -1512,7 +1536,17 @@ namespace Server.Envir
                     HumanCheck.Tick(); // P9-17
 
                     for (int i = Players.Count - 1; i >= 0; i--)
-                        Players[i].StartProcess();
+                    {
+                        if (i >= Players.Count) continue; // one that failed may have taken others along
+                        PlayerObject player = Players[i];
+                        SConnection owner = player.Connection;
+                        try { player.StartProcess(); }
+                        catch (Exception ex) // one player's error (delayed actions run here) ends that player's game, not the server
+                        {
+                            if (owner != null) owner.Failed(ex);
+                            else { Log(ex.ToString()); Players.Remove(player); }
+                        }
+                    }
 
                     TotalBytesSent = DBytesSent + bytesSent;
                     TotalBytesReceived = DBytesReceived + bytesReceived;
@@ -1553,7 +1587,7 @@ namespace Server.Envir
 
                             Log(ex.Message);
                             Log(ex.StackTrace);
-                            File.AppendAllText("./Errors.txt", ex.StackTrace + Environment.NewLine);
+                            try { File.AppendAllText("./Errors.txt", ex.StackTrace + Environment.NewLine); } catch (Exception) { }
                         }
                     }
 
@@ -1703,7 +1737,7 @@ namespace Server.Envir
 
                     Log(ex.Message);
                     Log(ex.StackTrace);
-                    File.AppendAllText("./Errors.txt", ex.StackTrace + Environment.NewLine);
+                    try { File.AppendAllText("./Errors.txt", ex.StackTrace + Environment.NewLine); } catch (Exception) { }
 
                     Packet p = new G.Disconnect { Reason = DisconnectReason.Crashed };
                     for (int i = Connections.Count - 1; i >= 0; i--)

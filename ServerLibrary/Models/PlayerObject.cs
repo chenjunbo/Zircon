@@ -17968,7 +17968,8 @@ namespace Server.Models
             {
                 for (int i = 0; i < taken.Count; i++)
                 {
-                    items.Add(new ClientLootBoxItemInfo { ItemIndex = taken[i].Item.Index, Amount = taken[i].Amount, Slot = i });
+                    items.Add(taken[i] == null ? new ClientLootBoxItemInfo { ItemIndex = -1, Amount = 1, Slot = i } // fewer contents than slots
+                        : new ClientLootBoxItemInfo { ItemIndex = taken[i].Item.Index, Amount = taken[i].Amount, Slot = i });
                 }
 
                 Enqueue(new S.LootBoxOpen { Slot = slot, Items = items });

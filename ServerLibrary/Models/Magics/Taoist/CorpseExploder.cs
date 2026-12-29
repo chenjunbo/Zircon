@@ -30,7 +30,7 @@ namespace Server.Models.Magics.Taoist
                 return response;
             }
 
-            if (!Player.UseAmulet(2, 0))
+            if (!Functions.InRange(CurrentLocation, location, Globals.MagicRange) || !Player.UseAmulet(2, 0))
             {
                 response.Cast = false;
                 return response;

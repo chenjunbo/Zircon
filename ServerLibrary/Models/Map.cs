@@ -358,14 +358,13 @@ namespace Server.Models
             List<Cell> cells = new List<Cell>();
 
             // Iterate over a square bounding box that covers the circle
-            for (int y = location.Y - maxRadius; y <= location.Y + maxRadius; y++)
+            // Only the part inside the map; as long, or a place at the edge of int would never end the loop.
+            int minX = (int)Math.Clamp((long)location.X - maxRadius, 0, Width), endX = (int)Math.Clamp((long)location.X + maxRadius, -1, Width - 1);
+            int minY = (int)Math.Clamp((long)location.Y - maxRadius, 0, Height), endY = (int)Math.Clamp((long)location.Y + maxRadius, -1, Height - 1);
+            for (int y = minY; y <= endY; y++)
             {
-                if (y < 0 || y >= Height) continue;
-
-                for (int x = location.X - maxRadius; x <= location.X + maxRadius; x++)
+                for (int x = minX; x <= endX; x++)
                 {
-                    if (x < 0 || x >= Width) continue;
-
                     // Compute Manhattan/Euclidean distance depending on circle flag
                     int dx = x - location.X;
                     int dy = y - location.Y;

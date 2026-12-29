@@ -416,7 +416,8 @@ namespace Library
 
         public static int Distance(Point source, Point dest)
         {
-            return Math.Max(Math.Abs(source.X - dest.X), Math.Abs(source.Y - dest.Y));
+            // As long: Math.Abs fails for int.MinValue, which made-up places from a client can give.
+            return (int)Math.Min(int.MaxValue, Math.Max(Math.Abs((long)source.X - dest.X), Math.Abs((long)source.Y - dest.Y)));
         }
 
         /// <summary>
@@ -427,7 +428,7 @@ namespace Library
         /// <returns></returns>
         public static int Distance4Directions(Point source, Point dest)
         {
-            return Math.Abs(source.X - dest.X) + Math.Abs(source.Y - dest.Y);
+            return (int)Math.Min(int.MaxValue, Math.Abs((long)source.X - dest.X) + Math.Abs((long)source.Y - dest.Y));
         }
         public static bool InRange(Point a, Point b, int i)
         {
@@ -435,7 +436,7 @@ namespace Library
         }
         public static bool InRange(int x1, int y1, int x2, int y2, int i)
         {
-            return Math.Abs(x1 - x2) <= i && Math.Abs(y1 - y2) <= i;
+            return Math.Abs((long)x1 - x2) <= i && Math.Abs((long)y1 - y2) <= i;
         }
         public static MirDirection DirectionFromPoint(Point source, Point dest)
         {

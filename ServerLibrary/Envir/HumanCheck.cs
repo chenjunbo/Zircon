@@ -6,7 +6,6 @@ using Server.DBModels;
 using Server.Envir.Commands;
 using Server.Models;
 using C = Library.Network.ClientPackets;
-using G = Library.Network.GeneralPackets;
 using S = Library.Network.ServerPackets;
 
 namespace Server.Envir
@@ -144,6 +143,7 @@ namespace Server.Envir
                 }
                 return;
             }
+            if (q.Registration != null) BotGuard.WrongAnswers(con.IPAddress); // each: giving up after two must not be free
             if (--q.TriesLeft <= 0) { Fail(con, "wrong"); return; }
             if (q.PicturesLeft <= 0) q.PicturesLeft = 1; // a wrong answer always gets a new one
             NewPicture(con);
@@ -157,13 +157,10 @@ namespace Server.Envir
             BotGuard.Note(q.Registration != null ? "human-register" : "human-game", con.IPAddress, $"{q.Registration?.EMailAddress ?? con.Account?.EMailAddress} ({why})");
             if (q.Registration != null)
             {
-                BotGuard.WrongAnswers(con.IPAddress);
+                if (why != "wrong") BotGuard.WrongAnswers(con.IPAddress); // a wrong one is counted already
                 if (++con.HumanFails < RegisterFails && con.HumanPictures < RegisterPictures) return;
             }
-            var kick = new G.Disconnect { Reason = Library.DisconnectReason.Kicked };
-            // In a fight the character stays as long as after any lost connection: failing must be no way out of it.
-            if (con.Stage == GameStage.Game && SEnvir.Now < con.Player.CombatTime.AddSeconds(10)) con.TrySendDisconnect(kick);
-            else con.SendDisconnect(kick);
+            con.Kick(Library.DisconnectReason.Kicked);
         }
 
         /// <summary>From the game loop: runs out the time and looks for players to ask.</summary>

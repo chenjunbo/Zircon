@@ -90,7 +90,7 @@ namespace Library.Network
             {
                 [typeof(Boolean)] = (r) => r.ReadBoolean(),
                 [typeof(Byte)] = (r) => r.ReadByte(),
-                [typeof(Byte[])] = (r) => r.ReadBytes(r.ReadInt32()),
+                [typeof(Byte[])] = ReadByteArray,
                 [typeof(Char)] = (r) => r.ReadChar(),
                 [typeof(Color)] = (r) => Color.FromArgb(r.ReadInt32()),
                 [typeof(DateTime)] = (r) => DateTime.FromBinary(r.ReadInt64()),
@@ -130,24 +130,41 @@ namespace Library.Network
             return byName != 0 ? byName : string.Compare(x1.Namespace, x2.Namespace, StringComparison.Ordinal);
         }
 
+        /// <summary>Never makes room for more than there is: the count comes from the other side.</summary>
+        private static object ReadByteArray(BinaryReader reader)
+        {
+            int count = reader.ReadInt32();
+            if (count < 0 || count > reader.BaseStream.Length - reader.BaseStream.Position) throw new EndOfStreamException($"{count} bytes announced");
+            return reader.ReadBytes(count);
+        }
+
         public static Packet ReceivePacket(byte[] rawBytes, out byte[] extra)
         {
             extra = rawBytes;
+            Packet p = ReceivePacket(rawBytes, 0, rawBytes.Length, int.MaxValue, out int used);
+            if (p == null) return null;
 
+            extra = new byte[rawBytes.Length - used];
+            Buffer.BlockCopy(rawBytes, used, extra, 0, extra.Length);
+            return p;
+        }
+
+        /// <summary>The packet at <paramref name="start"/>, or null when it is not all there yet. A length no packet can have is an error.</summary>
+        public static Packet ReceivePacket(byte[] rawBytes, int start, int count, int maxLength, out int used)
+        {
+            used = 0;
             Packet p = null;
 
-            if (rawBytes.Length < 4) return null; //4Bytes: Packet Size |
+            if (count < 4) return null; //4Bytes: Packet Size |
 
-            int length = rawBytes[3] << 24 | rawBytes[2] << 16 | rawBytes[1] << 8 | rawBytes[0];
+            int length = rawBytes[start + 3] << 24 | rawBytes[start + 2] << 16 | rawBytes[start + 1] << 8 | rawBytes[start];
 
-            if (length > rawBytes.Length) return null;
-
-            extra = new byte[rawBytes.Length - length];
-            Buffer.BlockCopy(rawBytes, length, extra, 0, rawBytes.Length - length);
-
+            if (length < 6 || length > maxLength) throw new InvalidDataException($"A packet of {length} bytes");
+            if (length > count) return null;
+            used = length;
 
             // Only this packet's bytes: a packet from a newer or older program with fewer fields stops at its end (below).
-            using (MemoryStream stream = new MemoryStream(rawBytes, 0, length))
+            using (MemoryStream stream = new MemoryStream(rawBytes, start, length))
             using (BinaryReader reader = new BinaryReader(stream))
             {
                 stream.Seek(4, SeekOrigin.Begin);

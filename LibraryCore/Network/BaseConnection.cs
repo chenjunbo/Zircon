@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Threading;
 using G = Library.Network.GeneralPackets;
 
 namespace Library.Network
@@ -45,7 +46,9 @@ namespace Library.Network
 
         public ConcurrentQueue<Packet> ReceiveList = new ConcurrentQueue<Packet>();
         public ConcurrentQueue<Packet> SendList = new ConcurrentQueue<Packet>();
-        private byte[] _rawData = new byte[0];
+        private byte[] _rawData = new byte[8 * 1024];
+        private readonly byte[] _received = new byte[8 * 1024];
+        private int _rawCount;
 
         public EventHandler<Exception> OnException;
 
@@ -60,67 +63,115 @@ namespace Library.Network
             TotalPacketsProcessed = 0;
         }
 
-        protected void BeginReceive()
+        /// <summary>The longest packet the other side may send; a longer one (or a nonsense length) ends the connection.</summary>
+        protected virtual int MaxPacketLength => 256 * 1024 * 1024;
+
+        // On a thread of its own: with data always waiting, the first round would hold up whoever made the connection.
+        protected void BeginReceive() => ThreadPool.QueueUserWorkItem(_ => ReceiveNext());
+
+        /// <summary>
+        /// Receives until there is nothing waiting. A receive that finds data waiting ends at once and calls back on this same
+        /// stack: starting the next one from there would go deeper with each, until the program dies (it cannot be caught).
+        /// </summary>
+        private void ReceiveNext()
         {
             try
             {
-                if (Client == null || !Client.Connected) return;
-
-                byte[] rawBytes = new byte[8 * 1024];
-
-                Client.Client.BeginReceive(rawBytes, 0, rawBytes.Length, SocketFlags.None, ReceiveData, rawBytes);
+                while (true)
+                {
+                    TcpClient client = Client;
+                    if (!Connected || Disconnecting || client is not { Connected: true }) return;
+                    IAsyncResult result = client.Client.BeginReceive(_received, 0, _received.Length, SocketFlags.None, ReceiveData, null);
+                    if (!result.CompletedSynchronously || !Received(result)) return;
+                }
             }
             catch (Exception ex)
             {
                 if (AdditionalLogging)
-                    OnException(this, ex);
+                    Report(ex);
                 Disconnecting = true;
             }
         }
         private void ReceiveData(IAsyncResult result)
         {
+            if (!result.CompletedSynchronously && Received(result)) ReceiveNext();
+        }
+
+        /// <summary>Takes what came in; false: no more is to be read.</summary>
+        private bool Received(IAsyncResult result)
+        {
             try
             {
-                if (!Connected) return;
+                if (!Connected) return false;
 
-                int dataRead = Client.Client.EndReceive(result);
+                Socket socket = Client?.Client;
+                if (socket == null) return false; // disconnected meanwhile
+                int dataRead = socket.EndReceive(result);
 
                 if (dataRead == 0)
                 {
                     Disconnecting = true;
-                    return;
+                    return false;
                 }
 
                 TotalBytesReceived += dataRead;
 
                 UpdateTimeOut();
 
-                byte[] rawBytes = result.AsyncState as byte[];
-
-                byte[] temp = _rawData;
-                _rawData = new byte[dataRead + temp.Length];
-                Buffer.BlockCopy(temp, 0, _rawData, 0, temp.Length);
-                Buffer.BlockCopy(rawBytes, 0, _rawData, temp.Length, dataRead);
-
-                Packet p;
-
-                while ((p = Packet.ReceivePacket(_rawData, out _rawData)) != null)
+                byte[] raw = _rawData;
+                ConcurrentQueue<Packet> list = ReceiveList;
+                if (raw == null || list == null) return false;
+                if (raw.Length - _rawCount < dataRead)
                 {
-                    ReceiveList.Enqueue(p);
+                    byte[] larger = new byte[Math.Max(_rawCount + dataRead, raw.Length * 2)];
+                    Buffer.BlockCopy(raw, 0, larger, 0, _rawCount);
+                    _rawData = raw = larger;
+                }
+                Buffer.BlockCopy(_received, 0, raw, _rawCount, dataRead);
+                _rawCount += dataRead;
+
+                int at = 0;
+                Packet p;
+                while ((p = Packet.ReceivePacket(raw, at, _rawCount - at, MaxPacketLength, out int used)) != null)
+                {
+                    at += used;
+                    list.Enqueue(p);
                     TotalPacketsProcessed++;
                 }
-
-                BeginReceive();
+                if (at > 0)
+                {
+                    _rawCount -= at;
+                    Buffer.BlockCopy(raw, at, raw, 0, _rawCount);
+                    if (raw.Length > 64 * 1024 && _rawCount < 4 * 1024) // a large one is over: give the memory back
+                    {
+                        byte[] smaller = new byte[8 * 1024];
+                        Buffer.BlockCopy(raw, 0, smaller, 0, _rawCount);
+                        _rawData = smaller;
+                    }
+                }
+                return true;
             }
             catch (Exception ex)
             {
-                ReceiveFailed(ex);
+                try { ReceiveFailed(ex); } catch { } // on a pool thread nothing may get out
                 Disconnecting = true;
+                return false;
             }
         }
 
+        /// <summary>Tells about an error; writing it down (a full disk, say) must not become an error of its own.</summary>
+        protected void Report(Exception ex)
+        {
+            try { OnException?.Invoke(this, ex); } catch { }
+        }
+
         private DateTime _sendStarted;
-        private static readonly TimeSpan StuckSending = TimeSpan.FromMinutes(5);
+        /// <summary>How long one piece (<see cref="PieceSize"/>) may take before the other side counts as not reading.</summary>
+        private static readonly TimeSpan StuckSending = TimeSpan.FromMinutes(2);
+        private const int PieceSize = 64 * 1024;
+        private readonly object _sendLock = new object();
+        private byte[] _outgoing, _farewell;
+        private int _outgoingAt;
 
         /// <summary>A packet could not be handled (an error in the program or a made-up packet). True: this connection was dealt with and the program goes on.</summary>
         protected virtual bool PacketFailed() => false;
@@ -135,36 +186,67 @@ namespace Library.Network
         {
             if (!Connected || data.Count == 0) return;
 
-            try
+            lock (_sendLock)
             {
+                _outgoing = data.ToArray();
+                _outgoingAt = 0;
                 Sending = true;
-                _sendStarted = Time.Now;
-                TotalBytesSent += data.Count;
-                Client.Client.BeginSend(data.ToArray(), 0, data.Count, SocketFlags.None, SendData, null);
-                UpdateTimeOut();
             }
-            catch (Exception ex)
-            {
-                if (AdditionalLogging)
-                    OnException(this, ex);
-                Disconnecting = true;
-                Sending = false;
-            }
+            TotalBytesSent += data.Count;
+            SendNext();
+            UpdateTimeOut();
         }
-        private void SendData(IAsyncResult result)
+
+        /// <summary>Sends piece after piece (so that a slow line shows progress), without going deeper on the stack: see <see cref="ReceiveNext"/>.</summary>
+        private void SendNext()
         {
             try
             {
-                Sending = false;
-                Client.Client.EndSend(result);
+                while (true)
+                {
+                    _sendStarted = Time.Now;
+                    IAsyncResult result = Client.Client.BeginSend(_outgoing, _outgoingAt, Math.Min(PieceSize, _outgoing.Length - _outgoingAt), SocketFlags.None, SendData, null);
+                    if (!result.CompletedSynchronously || !Sent(result)) return;
+                }
+            }
+            catch (Exception ex) { SendFailed(ex); }
+        }
+        private void SendData(IAsyncResult result)
+        {
+            if (!result.CompletedSynchronously && Sent(result)) SendNext();
+        }
+
+        /// <summary>One piece is out; false: that was the last.</summary>
+        private bool Sent(IAsyncResult result)
+        {
+            try
+            {
+                int count = Client.Client.EndSend(result);
                 UpdateTimeOut();
+                lock (_sendLock)
+                {
+                    _outgoingAt += count;
+                    if (_outgoingAt < _outgoing.Length) return true;
+                    _outgoing = _farewell;
+                    _outgoingAt = 0;
+                    _farewell = null;
+                    if (_outgoing != null) return true;
+                    Sending = false;
+                    return false;
+                }
             }
             catch (Exception ex)
             {
-                if (AdditionalLogging)
-                    OnException(this, ex);
-                Disconnecting = true;
+                SendFailed(ex);
+                return false;
             }
+        }
+        private void SendFailed(Exception ex)
+        {
+            if (AdditionalLogging)
+                Report(ex);
+            Disconnecting = true;
+            Sending = false;
         }
         public virtual void Enqueue(Packet p)
         {
@@ -211,31 +293,20 @@ namespace Library.Network
 
             if (Disconnecting) return;
 
-            try
+            Disconnecting = true;
+            TotalBytesSent += data.Count;
+            lock (_sendLock)
             {
-                Disconnecting = true;
-
-                TotalBytesSent += data.Count;
-                Client.Client.BeginSend(data.ToArray(), 0, data.Count, SocketFlags.None, SendDataDisconnect, null);
+                if (Sending) // never into the middle of a packet
+                {
+                    _farewell = data.ToArray();
+                    return;
+                }
+                _outgoing = data.ToArray();
+                _outgoingAt = 0;
+                Sending = true;
             }
-            catch (Exception ex)
-            {
-                if (AdditionalLogging)
-                    OnException(this, ex);
-            }
-        }
-        private void SendDataDisconnect(IAsyncResult result)
-        {
-
-            try
-            {
-                Client.Client.EndSend(result);
-            }
-            catch (Exception ex)
-            {
-                if (AdditionalLogging)
-                    OnException(this, ex);
-            }
+            SendNext();
         }
 
         public virtual void Process()
@@ -259,12 +330,12 @@ namespace Library.Network
                 }
                 catch (NotImplementedException ex)
                 {
-                    OnException(this, ex);
+                    Report(ex);
                     Disconnecting = true;
                 }
                 catch (Exception ex)
                 {
-                    OnException(this, ex);
+                    Report(ex);
                     if (!PacketFailed()) throw;
                     if (!Connected) return;
                 }
@@ -282,8 +353,15 @@ namespace Library.Network
                 return;
             }
 
-            if (!Disconnecting && Sending && Time.Now < _sendStarted + StuckSending) // who does not read what is sent times out
+            if (!Disconnecting && Sending)
+            {
+                if (Time.Now >= _sendStarted + StuckSending) // the other side does not read, whatever it sends itself
+                {
+                    TryDisconnect();
+                    return;
+                }
                 UpdateTimeOut();
+            }
 
             if (SendList.IsEmpty || Sending) return;
 
@@ -304,7 +382,7 @@ namespace Library.Network
                 }
                 catch (Exception ex)
                 {
-                    OnException?.Invoke(this, ex);
+                    Report(ex);
                     Disconnecting = true;
                     return;
                 }
