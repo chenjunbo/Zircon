@@ -148,7 +148,7 @@ namespace Client.Scenes.Views
 
             TextBox = new DXTextBox
             {
-                Size = new Size(350, 100),
+                Size = new Size(DefaultTextWidth, 100),
                 Parent = this,
                 MaxLength = Globals.MaxChatLength,
                 Opacity = 0.35f,
@@ -165,9 +165,11 @@ namespace Client.Scenes.Views
             OptionsButton.Location = new Point(ClientArea.Location.X + TextBox.Size.Width + ChatModeButton.Size.Width + 10, ClientArea.Y - 1);
         }
 
+        private const int DefaultTextWidth = 350; // not the text box's own: in the 1.45 strip it is narrower
+
         public void SetDefaultSize()
         {
-            SetClientSize(new Size(TextBox.Size.Width + ChatModeButton.Size.Width + 15 + OptionsButton.Size.Width, TextBox.Size.Height));
+            SetClientSize(new Size(DefaultTextWidth + ChatModeButton.Size.Width + 15 + OptionsButton.Size.Width, TextBox.Size.Height));
         }
 
         public void SetDefaultLocation()

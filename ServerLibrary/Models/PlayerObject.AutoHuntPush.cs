@@ -33,6 +33,13 @@ namespace Server.Models
             AutoHuntPushNext = DateTime.MinValue;
         }
 
+        /// <summary>A new time of being blocked: the tries count from the start, and a pause after the last ones is over.</summary>
+        private void AutoHuntPushAgain()
+        {
+            if (AutoHuntPushCount >= AutoHuntPushTries) AutoHuntPushNext = SEnvir.Now;
+            AutoHuntPushCount = 0;
+        }
+
         /// <summary>Ground the hunter may be on: no wall, no safe zone, no map exit.</summary>
         private bool AutoHuntGround(Point p)
         {
@@ -77,12 +84,14 @@ namespace Server.Models
         /// <summary>Works a dash out without doing it: the monsters pushed when it gets the hunter out, else -1.</summary>
         public int AutoHuntDashMonsters(MirDirection direction, int distance, bool pushesTwo)
         {
-            // The dash may go its whole length when the monsters move: nowhere on the line a safe zone or an exit.
+            // The dash may go its whole length when the monsters move: nowhere on the line a safe zone, an exit or, from
+            // inside it, the end of the hunting area.
+            bool keepIn = !AutoHuntPatrolWalk && InAutoHuntArea(CurrentLocation);
             for (int i = 1; i <= distance; i++)
             {
                 Point p = Functions.Move(CurrentLocation, direction, i);
                 if (CurrentMap.GetCell(p) == null) break;
-                if (!AutoHuntGround(p)) return -1;
+                if (!AutoHuntGround(p) || (keepIn && !InAutoHuntArea(p))) return -1;
             }
 
             HashSet<Point> taken = new(), freed = new();
@@ -158,8 +167,10 @@ namespace Server.Models
             if (CurrentLocation != AutoHuntPushPlace || (AutoHuntPushCount >= AutoHuntPushTries && SEnvir.Now >= AutoHuntPushNext))
             {
                 AutoHuntPushPlace = CurrentLocation;
-                AutoHuntPushCount = 0;
+                AutoHuntPushAgain();
             }
+            // On the way somewhere: between two tries wait, or the caller takes the place for one that cannot be reached.
+            if (!surrounded && AutoHuntPushCount > 0 && AutoHuntPushCount < AutoHuntPushTries && SEnvir.Now < AutoHuntPushNext) return true;
             if (AutoHuntPushCount >= AutoHuntPushTries || SEnvir.Now < AutoHuntPushNext || !CanCast) return false;
 
             MagicType type;
@@ -198,7 +209,7 @@ namespace Server.Models
         private bool AutoHuntSurroundedStep()
         {
             if (AutoHuntSurrounded()) return AutoHuntPush(null);
-            if (AutoHuntPushSurrounded) { AutoHuntPushSurrounded = false; AutoHuntPushCount = 0; }
+            if (AutoHuntPushSurrounded) { AutoHuntPushSurrounded = false; AutoHuntPushAgain(); }
             return false;
         }
 

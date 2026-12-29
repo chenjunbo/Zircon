@@ -2282,6 +2282,10 @@ if (Part("E"))
             map.GetCell(17, 16).Objects[0].Level = 80; // stronger than the hunter: cannot be pushed
             var strong = hunter.AutoHuntBestDash(3, false);
             map.GetCell(17, 16).Objects[0].Level = 5;
+            // A hunting area that ends right there: no dash out of it.
+            Field(hunter.Character, "_AutoHuntRange", 1); Field(hunter, "AutoHuntCenter", new System.Drawing.Point(16, 16)); Field(hunter, "AutoHuntPatrolPoints", new List<System.Drawing.Point>());
+            var outside = hunter.AutoHuntBestDash(3, false);
+            Field(hunter.Character, "_AutoHuntRange", 0);
             // Walls behind it instead: no way out there, and none anywhere. (Cells already looked at are kept: taken out too.)
             var walls = (System.Collections.BitArray)typeof(Server.Models.Map).GetField("Walkable", any)!.GetValue(map)!;
             var chunks = (Server.Models.Cell[][])typeof(Server.Models.Map).GetField("Chunks", any)!.GetValue(map)!;
@@ -2293,8 +2297,8 @@ if (Part("E"))
             }
             var walled = hunter.AutoHuntBestDash(3, false);
             bool opensWall = hunter.AutoHuntPushOpens(MirDirection.Right);
-            Check(free && around && best == MirDirection.Right && blockedTwo == -1 && pushedTwo == 2 && opens && walled == null && !opensWall && strong == null,
-                $"auto-hunt blocked: the way with the fewest monsters that leads on is picked, not against a wall or a stronger monster (free {free}, surrounded {around}, best {best}, two deep {blockedTwo}/{pushedTwo}, a push opens {opens}, at a wall {walled?.ToString() ?? "none"}/{opensWall}, stronger {strong?.ToString() ?? "none"})");
+            Check(free && around && best == MirDirection.Right && blockedTwo == -1 && pushedTwo == 2 && opens && walled == null && !opensWall && strong == null && outside == null,
+                $"auto-hunt blocked: the way with the fewest monsters that leads on is picked, not against a wall or a stronger monster (free {free}, surrounded {around}, best {best}, two deep {blockedTwo}/{pushedTwo}, a push opens {opens}, at a wall {walled?.ToString() ?? "none"}/{opensWall}, stronger {strong?.ToString() ?? "none"}, out of the area {outside?.ToString() ?? "none"})");
         }
 
         // Packets cut off after their number, before logging in: every kind a client can send.

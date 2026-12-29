@@ -1052,15 +1052,16 @@ namespace Server.Models
                 // Wizards and Taoists always do it; the other classes when "keep distance" is on.
                 MagicType rangedSpell = skill != MagicType.None ? skill : group; // the group spell is a ranged spell too
                 bool caster = Class == MirClass.Wizard || Class == MirClass.Taoist;
+                bool groupReady = group != MagicType.None && CanCast && Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange)
+                    && GetMagic(group, out MagicObject aoe) && SEnvir.Now >= aoe.Magic.Cooldown && aoe.CheckCost()
+                    && AutoHuntMonstersAround(target.CurrentLocation) >= Math.Max(2, Character.AutoHuntAoeCount);
                 if ((Character.AutoHuntKeepDistance || caster) && rangedSpell != MagicType.None && CanMove && adjacent
                     && GetMagic(rangedSpell, out MagicObject ranged) && ranged.CheckCost()
-                    && (!AutoHuntSteppedBack || SEnvir.Now < MagicTime || SEnvir.Now < ranged.Magic.Cooldown) && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
+                    && (!AutoHuntSteppedBack || (skill != MagicType.None && !groupReady && (SEnvir.Now < MagicTime || SEnvir.Now < ranged.Magic.Cooldown))) && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
                 // 大补帖 hunt+ 自动上毒: a Taoist poisons the target first when it lacks the poison.
                 if (AutoHuntPoisonStep(target)) return;
                 // P6-14: the group spell when enough monsters stand around the target.
-                if (group != MagicType.None && CanCast && Functions.InRange(CurrentLocation, target.CurrentLocation, Globals.MagicRange)
-                    && GetMagic(group, out MagicObject aoe) && SEnvir.Now >= aoe.Magic.Cooldown && aoe.CheckCost()
-                    && AutoHuntMonstersAround(target.CurrentLocation) >= Math.Max(2, Character.AutoHuntAoeCount))
+                if (groupReady)
                 {
                     Magic(new C.Magic { Type = group, Action = MirAction.Spell, Target = target.ObjectID, Location = target.CurrentLocation, Direction = Functions.DirectionFromPoint(CurrentLocation, target.CurrentLocation) });
                     AutoHuntSteppedBack = false;
