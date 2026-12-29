@@ -26,7 +26,7 @@ namespace Client.Scenes.Views
 
         private readonly List<Button> _buttons = new();
         private Size _laidOut;
-        private int _bottom;
+        private int _bottom, _edge;
 
         public PhoneButtons()
         {
@@ -39,12 +39,13 @@ namespace Client.Scenes.Views
         /// Where each button goes on a screen of <paramref name="ui"/>, above <paramref name="bottom"/> (the main bar's top): the
         /// attack button in the corner, spells around it, the belt on top. A button is a tenth of the screen's height.
         /// </summary>
-        public static List<(PhoneButtonKind Kind, int Index, Rectangle Area)> Layout(Size ui, int bottom)
+        /// <param name="edge">How much of the right edge a notch takes.</param>
+        public static List<(PhoneButtonKind Kind, int Index, Rectangle Area)> Layout(Size ui, int bottom, int edge = 0)
         {
             int side = Math.Clamp(ui.Height / 10, 44, 160), gap = Math.Max(4, side / 8), step = side + gap;
             var list = new List<(PhoneButtonKind, int, Rectangle)>();
             // Column 0 is the right edge, row 0 the lowest.
-            Rectangle Cell(int column, int row) => new(ui.Width - gap - side - column * step, bottom - gap - side - row * step, side, side);
+            Rectangle Cell(int column, int row) => new(ui.Width - edge - gap - side - column * step, bottom - gap - side - row * step, side, side);
             Rectangle corner = Cell(1, 1);
             list.Add((PhoneButtonKind.Attack, 0, new Rectangle(corner.X, corner.Y, side * 2 + gap, side * 2 + gap)));
             for (int i = 0; i < 3; i++) list.Add((PhoneButtonKind.Skill, i, Cell(2 + i, 0)));
@@ -59,13 +60,13 @@ namespace Client.Scenes.Views
         private static SpellKey KeyOf(int index) => (SpellKey)((int)SpellKey.Spell01 + index);
 
         /// <summary>Puts the buttons where they belong on a screen of <paramref name="ui"/> above <paramref name="bottom"/>.</summary>
-        public void Arrange(Size ui, int bottom)
+        public void Arrange(Size ui, int bottom, int edge = 0)
         {
-            if (_laidOut == ui && _bottom == bottom) return;
-            _laidOut = ui; _bottom = bottom;
+            if (_laidOut == ui && _bottom == bottom && _edge == edge) return;
+            _laidOut = ui; _bottom = bottom; _edge = edge;
             Location = Point.Empty;
             Size = ui;
-            var places = Layout(ui, bottom);
+            var places = Layout(ui, bottom, edge);
             for (int i = 0; i < _buttons.Count; i++) _buttons[i].Place(places[i].Area);
         }
 
@@ -77,7 +78,8 @@ namespace Client.Scenes.Views
 
             Size ui = game.UISize;
             int bottom = game.MainPanel == null ? ui.Height : Math.Max(ui.Height / 2, ui.Height - game.MainPanel.VisualBounds.Height);
-            Arrange(ui, bottom);
+            float notch = Client.Platform.PlatformServices.RightEdge?.Invoke() ?? 0F;
+            Arrange(ui, bottom, (int)(ui.Width * Math.Clamp(notch, 0F, 0.15F)));
             foreach (Button button in _buttons) button.Refresh(game);
         }
 
@@ -132,6 +134,7 @@ namespace Client.Scenes.Views
         /// </summary>
         private static MapObject Target(GameScene game, ClientUserMagic magic)
         {
+            if (ForTouched(magic.Info.Magic)) return null;
             if (ForFriends(magic.Info.Magic))
                 return MapObject.MouseObject is PlayerObject player && !player.Dead && game.IsAlly(player.ObjectID) ? player : game.User;
             foreach (MapObject ob in new[] { MapObject.MagicObject, MapObject.TargetObject })
@@ -144,6 +147,9 @@ namespace Client.Scenes.Views
         public static bool ForFriends(MagicType type) => Assist.PractisedOnSelf(type)
             || type is MagicType.Purification or MagicType.MassHeal or MagicType.BloodLust or MagicType.MassInvisibility or MagicType.MagicResistance
                 or MagicType.Resilience or MagicType.LifeSteal or MagicType.ElementalSuperiority or MagicType.Transparency;
+
+        /// <summary>Spells for a corpse or a chosen friend: only the one touched last will do, never the nearest monster.</summary>
+        public static bool ForTouched(MagicType type) => type is MagicType.Resurrection or MagicType.SoulResonance or MagicType.CorpseExploder or MagicType.SummonDead;
 
         private static bool Holds(DXControl window, DXControl control)
         {

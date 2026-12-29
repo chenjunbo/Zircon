@@ -2,6 +2,8 @@
   <PropertyGroup>
     <!-- P4-7: the Windows build is unchanged; net10.0 is the macOS / Linux build (Silk pipelines and the SDL window only). -->
     <TargetFrameworks>net10.0-windows8.0;net10.0</TargetFrameworks>
+    <!-- On a Mac the iOS app builds this project's net10.0 part; its Windows part must still be restorable there. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>1701;1702;CA1416</NoWarn>
   </PropertyGroup>

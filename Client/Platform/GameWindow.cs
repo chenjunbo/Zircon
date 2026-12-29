@@ -14,12 +14,13 @@ namespace Client.Platform
         /// the two stretch factors (before, it was drawn at 1 and enlarged 2–3 times, which made it blurry; the smaller
         /// factor keeps text inside its box, the native input box included, when the screen's shape differs from the game's).
         /// </summary>
-        public static float TextScale(float windowScale, bool fullScreen, Size clientSize, Size gameSize)
+        /// <param name="pixelRatio">Pixels per window point (2 on a Retina Mac, 3 on an iPhone, whose window has fewer points than the game).</param>
+        public static float TextScale(float windowScale, bool fullScreen, Size clientSize, Size gameSize, float pixelRatio = 1F)
         {
             if (!fullScreen || clientSize.Width <= 0 || clientSize.Height <= 0 || gameSize.Width <= 0 || gameSize.Height <= 0)
-                return windowScale;
+                return windowScale * pixelRatio;
             float stretch = Math.Min(clientSize.Width / (float)gameSize.Width, clientSize.Height / (float)gameSize.Height);
-            return Math.Clamp(stretch, 1F, MaxTextScale);
+            return Math.Clamp(stretch * pixelRatio, 1F, MaxTextScale * pixelRatio);
         }
 
         /// <summary>
@@ -137,6 +138,9 @@ namespace Client.Platform
 
         /// <summary>Phase 10: a phone's touch screen as the mouse; null on computers.</summary>
         public static TouchInput Touch { get; set; }
+
+        /// <summary>Phase 10: the part of the screen's width at its right edge that a notch or round corners take (iPhone); null: none.</summary>
+        public static System.Func<float> RightEdge { get; set; }
 
         /// <summary>Phase 10: the system is taking the game's screen away for good: the game ends without asking.</summary>
         public static volatile bool Ending;

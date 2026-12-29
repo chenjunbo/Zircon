@@ -2,7 +2,8 @@
   <!-- Phase 10: the iPhone / iPad client. The game's sources are the desktop client's (Client\**), the same set as its macOS build.
        The C# compiles on Windows (dotnet build -t:Compile); making the app needs a Mac with Xcode. Not in Zircon.sln. -->
   <PropertyGroup>
-    <TargetFramework>net10.0-ios</TargetFramework>
+    <!-- 26.5 needs Xcode 26.6. Not the 27 SDK yet: apps built with it must use UIScene to start, and SDL 2 does not. -->
+    <TargetFramework>net10.0-ios26.5</TargetFramework>
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     <!-- -p:PhoneRid=iossimulator-arm64 makes the one for the simulator on a Mac. -->
     <PhoneRid Condition="'$(PhoneRid)' == ''">ios-arm64</PhoneRid>

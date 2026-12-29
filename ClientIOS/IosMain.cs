@@ -30,6 +30,12 @@ namespace Client.Phone
 
             PlatformServices.ProgramFile = Path.Combine(NSBundle.MainBundle.BundlePath, "ZirconIOS.dll");
             AudioSettings.PhoneDevice = () => new IosAudio();
+            PlatformServices.RightEdge = () =>
+            {
+                foreach (UIWindow window in UIApplication.SharedApplication.Windows)
+                    if (window.IsKeyWindow && window.Bounds.Width > 0) return (float)(window.SafeAreaInsets.Right / window.Bounds.Width);
+                return 0F;
+            };
             UIApplication.SharedApplication.IdleTimerDisabled = true;
             try { Program.Main(Array.Empty<string>()); }
             catch (Exception ex)

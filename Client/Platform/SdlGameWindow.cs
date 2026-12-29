@@ -110,7 +110,7 @@ namespace Client.Platform
             : 1F;
 
         public float TextRasterScale => Client.Platform.WindowScaling.TextScale(WindowScale, Config.FullScreen || Config.Borderless, ClientSize,
-            DXControl.ActiveScene?.Size ?? Config.GameSize) * UIScale * PixelRatio;
+            DXControl.ActiveScene?.Size ?? Config.GameSize, PixelRatio) * UIScale;
 
         /// <summary>Pixels per point of the drawing surface: 2 on a Retina Mac (the frame is drawn at the pixel size), else 1.</summary>
         public float PixelRatio
@@ -383,7 +383,7 @@ namespace Client.Platform
                         case WindowEventID.Restored:
                         case WindowEventID.Shown:
                         case WindowEventID.Maximized:
-                            if (_minimized && PlatformServices.Touch != null) RenderingPipelineManager.SurfaceLost();
+                            if (_minimized && OperatingSystem.IsAndroid()) RenderingPipelineManager.SurfaceLost(); // iOS leaves the game its surface
                             _minimized = false;
                             break;
                         case WindowEventID.FocusLost:

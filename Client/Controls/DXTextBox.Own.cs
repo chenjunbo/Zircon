@@ -116,6 +116,7 @@ namespace Client.Controls
         private Font OwnFont()
         {
             float scale = CEnvir.Target?.TextRasterScale ?? 1F;
+            if (PlatformServices.Touch != null) scale = Math.Min(scale, OwnScale); // a small phone screen shows the game smaller than 1:1
             if (_ownFont != null && _ownSourceFont == Font && _ownFontScale == scale) return _ownFont;
             _ownFont?.Dispose();
             _ownFont = RenderingPipelineManager.CreatePixelFont(Font, scale);

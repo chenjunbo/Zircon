@@ -389,7 +389,7 @@ namespace Client.Scenes
             // name's IPv4 addresses without the dual-mode refusal.
             ConnectingClient = System.Net.IPAddress.TryParse(host, out System.Net.IPAddress address)
                 ? new TcpClient(address.AddressFamily)
-                : OperatingSystem.IsMacOS() ? new TcpClient(System.Net.Sockets.AddressFamily.InterNetwork) : new TcpClient();
+                : OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? new TcpClient(System.Net.Sockets.AddressFamily.InterNetwork) : new TcpClient();
             ClientLog.Write($"Connecting to {host}:{port} ({(address != null ? address.AddressFamily.ToString() : "name")})");
             try
             {

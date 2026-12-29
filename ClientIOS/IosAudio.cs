@@ -1,6 +1,7 @@
 using AudioToolbox;
 using AVFoundation;
 using Client.Platform;
+using Foundation;
 using System;
 using System.Runtime.InteropServices;
 
@@ -45,7 +46,10 @@ namespace Client.Phone
         public override void SetWindowFocused(bool focused)
         {
             base.SetWindowFocused(focused);
-            if (focused && !_closing) _queue.Start();
+            if (!focused || _closing) return;
+            NSError wrong = AVAudioSession.SharedInstance().SetActive(true);
+            AudioQueueStatus started = _queue.Start();
+            if (wrong != null || started != AudioQueueStatus.Ok) Client.Envir.ClientLog.Write($"Sound could not go on: {wrong?.LocalizedDescription} {started}");
         }
 
         public override void Dispose()

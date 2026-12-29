@@ -114,6 +114,9 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(Math.Abs(Scale(1F, true, 3840, 2160, 1920, 1080) - 2F) < 0.001F, "4K over 1920x1080: text drawn at 2x");
     Check(Scale(1F, true, 1024, 768, 1024, 768) == 1F && Scale(1F, true, 800, 600, 1024, 768) == 1F, "full screen at the game size or smaller: scale 1");
     Check(Scale(1F, true, 7680, 4320, 1024, 768) == Client.Platform.WindowScaling.MaxTextScale, "very large screens are capped at 4");
+    float Phone(int cw, int ch, int gw, int gh, float ratio, bool fs = true) => Client.Platform.WindowScaling.TextScale(1F, fs, new System.Drawing.Size(cw, ch), new System.Drawing.Size(gw, gh), ratio);
+    Check(Math.Abs(Phone(852, 393, 1665, 768, 3F) - 1.535F) < 0.01F && Phone(1440, 900, 1440, 900, 2F) == 2F && Phone(1024, 768, 1024, 768, 2F, false) == 2F && Phone(1280, 720, 1365, 768, 1F) == 1F,
+        "text scale counts the pixels of a point: an iPhone's 852x393 points at 3x draw a 1665x768 game's text at 1.5, a Retina Mac as before");
     Check(Scale(1.25F, true, 0, 0, 1024, 768) == 1.25F, "no client size yet: the window scale");
 }
 // Decision 22: full screen uses a display mode shaped like the desktop, the one nearest the chosen game height.
@@ -770,13 +773,21 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     System.IO.Directory.Delete(folder, true);
 }
 
+// Phase 10: a notch at the right edge moves every button by its width.
+{
+    var ui = new System.Drawing.Size(1665, 768);
+    var plain = Client.Scenes.Views.PhoneButtons.Layout(ui, 640); var notch = Client.Scenes.Views.PhoneButtons.Layout(ui, 640, 115);
+    Check(plain.Zip(notch).All(p => p.First.Area.X - 115 == p.Second.Area.X && p.First.Area.Y == p.Second.Area.Y) && notch.All(b => b.Area.Right <= ui.Width - 115), "phone buttons: they keep clear of a notch at the right edge");
+}
+
 // Phase 10: what phones differ in: the screen's shape, its picture format, who spells go to, what lies over the buttons.
 {
     System.Drawing.Size Game(int w, int h) => WindowScaling.PhoneGameSize(new System.Drawing.Size(w, h));
     Check(Game(2400, 1080) == new System.Drawing.Size(1707, 768) && Game(1080, 2400) == new System.Drawing.Size(1707, 768) && Game(852, 393) == new System.Drawing.Size(1665, 768) && Game(1024, 768) == new System.Drawing.Size(1024, 768)
         && Game(1180, 820) == new System.Drawing.Size(1105, 768) && Game(1000, 1000) == new System.Drawing.Size(1024, 1024) && Game(0, 0) == new System.Drawing.Size(1024, 768), "phones: the game is laid out 768 high in the screen's shape, never narrower than 1024");
     bool F(Library.MagicType type) => Client.Scenes.Views.PhoneButtons.ForFriends(type);
-    Check(F(Library.MagicType.Heal) && F(Library.MagicType.MassHeal) && F(Library.MagicType.Purification) && F(Library.MagicType.BloodLust) && F(Library.MagicType.MagicShield) && !F(Library.MagicType.FireBall) && !F(Library.MagicType.PoisonDust) && !F(Library.MagicType.ShoulderDash),
+    Check(F(Library.MagicType.Heal) && F(Library.MagicType.MassHeal) && F(Library.MagicType.Purification) && F(Library.MagicType.BloodLust) && F(Library.MagicType.MagicShield) && !F(Library.MagicType.FireBall) && !F(Library.MagicType.PoisonDust) && !F(Library.MagicType.ShoulderDash)
+        && Client.Scenes.Views.PhoneButtons.ForTouched(Library.MagicType.Resurrection) && Client.Scenes.Views.PhoneButtons.ForTouched(Library.MagicType.SummonDead) && !Client.Scenes.Views.PhoneButtons.ForTouched(Library.MagicType.Heal),
         "phone buttons: healing, cleansing and helping spells stay with the player and friends, attacks do not");
     PlatformServices.Ending = true;
     bool closes = GameInput.CloseRequested();

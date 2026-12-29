@@ -123,7 +123,10 @@ namespace Client.Phone
             UIApplication.SharedApplication.IdleTimerDisabled = true; // a dark screen would stop the download
             try
             {
-                var updater = new PatchUpdater { ClientFolder = _folder, Host = site };
+                var settings = NSUrlSessionConfiguration.DefaultSessionConfiguration;
+                settings.TimeoutIntervalForRequest = 60; // no byte for a minute: that file failed (the default waits a day)
+                using var web = new System.Net.Http.NSUrlSessionHandler(settings) { DisableCaching = true }; // an old copy would never match the list
+                var updater = new PatchUpdater { ClientFolder = _folder, Host = site, Handler = web };
                 DateTime shown = DateTime.MinValue;
                 updater.Progress += p =>
                 {
