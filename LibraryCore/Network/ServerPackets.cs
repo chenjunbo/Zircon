@@ -1617,6 +1617,7 @@ namespace Library.Network.ServerPackets
         public bool TimedRandomAllowed { get; set; }
         public bool RepairAllowed { get; set; }
         public int RepairCostPercent { get; set; }
+        public bool NoPush { get; set; }
     }
     /// <summary>技能导师: the prices, sent with an NPC page that opens the skill tutor. Row i is the price of level i + 1;
     /// a material is "" when the game data has no such item.</summary>

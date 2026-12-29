@@ -165,6 +165,7 @@ namespace Server.Models
             TimedRandomAllowed = Config.AutoHuntTimedRandom,
             RepairAllowed = Config.AutoHuntRepair,
             RepairCostPercent = Math.Clamp(Config.AutoHuntRepairCostPercent, 100, 1000),
+            NoPush = Character.AutoHuntNoPush,
         };
 
         /// <summary>The shortest intervals: a random scroll every 30 seconds, a field repair every 5 minutes.</summary>
@@ -257,6 +258,7 @@ namespace Server.Models
             Character.AutoHuntSwitchSeconds = Math.Clamp(p.SwitchSeconds, 0, 600);
             Character.AutoHuntTownReturn = p.TownReturn;
             Character.AutoHuntPoison = p.Poison;
+            Character.AutoHuntNoPush = p.NoPush;
             Character.AutoHuntSupport1Seconds = Math.Clamp(p.Support1Seconds, 0, 3600);
             Character.AutoHuntSupport2Seconds = Math.Clamp(p.Support2Seconds, 0, 3600);
             Character.AutoHuntSupport3Seconds = Math.Clamp(p.Support3Seconds, 0, 3600);
@@ -553,6 +555,7 @@ namespace Server.Models
             AutoHuntItemsTried.Clear();
             AutoHuntSkipped.Clear();
             AutoHuntSpellProof.Clear();
+            AutoHuntPushReset();
             AutoHuntNewTarget(null);
             AutoHuntCentreProgress = SEnvir.Now;
             AutoHuntCentreBest = int.MaxValue;
@@ -727,22 +730,37 @@ namespace Server.Models
             }
         }
 
-        /// <summary>P6-10: a step away from the monster that keeps it within casting range; false when there is none.</summary>
+        /// <summary>Runs two cells away from the monster (one when there is no room), still within casting range: the way that
+        /// ends farthest from every monster near (user 2026-12-29: after one step the monster followed and hit again).</summary>
         private bool AutoHuntStepAway(Point monster)
         {
             MirDirection away = Functions.DirectionFromPoint(monster, CurrentLocation);
-            foreach (MirDirection dir in new[] { away, Functions.ShiftDirection(away, 1), Functions.ShiftDirection(away, -1), Functions.ShiftDirection(away, 2), Functions.ShiftDirection(away, -2) })
+            List<Point> near = VisibleObjects.OfType<MonsterObject>().Where(m => !m.Dead && Functions.InRange(CurrentLocation, m.CurrentLocation, 5) && CanAttackTarget(m)).Select(m => m.CurrentLocation).ToList();
+            MirDirection? best = null;
+            int bestSteps = 0, bestGap = 1; // at least one free cell between: a gap of 2
+            foreach (int turn in new[] { 0, 1, -1, 2, -2 })
             {
-                Point next = Functions.Move(CurrentLocation, dir);
-                if (Functions.Distance(next, monster) <= 1 || !Functions.InRange(next, monster, Globals.MagicRange) || !AutoHuntCanStep(next) || !InAutoHuntArea(next)) continue;
-                Move(dir, 1);
-                return true;
+                MirDirection dir = Functions.ShiftDirection(away, turn);
+                for (int steps = 1; steps <= 2; steps++)
+                {
+                    Point next = Functions.Move(CurrentLocation, dir, steps);
+                    if (!AutoHuntCanStep(next) || !InAutoHuntArea(next)) break;
+                    if (!Functions.InRange(next, monster, Globals.MagicRange)) break;
+                    int gap = near.Append(monster).Min(m => Functions.Distance(next, m));
+                    if (gap <= bestGap) continue;
+                    best = dir; bestSteps = steps; bestGap = gap;
+                }
             }
-            return false;
+            if (best == null) return false;
+            AutoHuntGo(best.Value, bestSteps == 2, runUp: false);
+            return true;
         }
 
+        /// <summary>One step towards the point, or a push at the monsters in the way when there is no way round them.</summary>
+        private bool AutoHuntStepTowards(Point destination) => AutoHuntWalkTowards(destination) || AutoHuntPush(destination);
+
         /// <summary>One step towards the point: straight or 45° either side, else along a path.</summary>
-        private bool AutoHuntStepTowards(Point destination)
+        private bool AutoHuntWalkTowards(Point destination)
         {
             // A path already worked out to this place is followed to the end (going straight again at every cell made
             // the hunter step in and out of a dead end for ever).
@@ -752,8 +770,7 @@ namespace Server.Models
                 Point along = AutoHuntPath[1];
                 if (Functions.Distance(CurrentLocation, along) == 1 && AutoHuntCanStep(along))
                 {
-                    AutoHuntPath.RemoveAt(0);
-                    Move(Functions.DirectionFromPoint(CurrentLocation, along), 1);
+                    AutoHuntFollowPath();
                     return true;
                 }
                 AutoHuntPath = null;
@@ -765,7 +782,9 @@ namespace Server.Models
                 Point next = Functions.Move(CurrentLocation, dir);
                 if (Functions.Distance(next, destination) >= Functions.Distance(CurrentLocation, destination) && dir != direct) continue;
                 if (!AutoHuntCanStep(next)) continue;
-                Move(dir, 1);
+                // Run while the second cell gets nearer too (never past the place).
+                Point further = Functions.Move(CurrentLocation, dir, 2);
+                AutoHuntGo(dir, Functions.Distance(further, destination) < Functions.Distance(next, destination) && AutoHuntCanStep(further));
                 return true;
             }
 
@@ -786,9 +805,30 @@ namespace Server.Models
                 step = AutoHuntPath[1];
                 if (Functions.Distance(CurrentLocation, step) != 1 || !AutoHuntCanStep(step)) { AutoHuntPath = null; return false; }
             }
-            AutoHuntPath.RemoveAt(0);
-            Move(Functions.DirectionFromPoint(CurrentLocation, step), 1);
+            AutoHuntFollowPath();
             return true;
+        }
+
+        /// <summary>When the hunter's last step ends: a step right after it may be a run.</summary>
+        private DateTime AutoHuntRunUp;
+
+        /// <summary>Walks one cell, or runs two when the second is free: like a player, only after a first step, not overloaded
+        /// (and not cloaked: running ends that). Returns the cells moved.</summary>
+        private int AutoHuntGo(MirDirection direction, bool secondFree, bool runUp = true)
+        {
+            bool run = secondFree && (!runUp || SEnvir.Now <= AutoHuntRunUp) && BagWeight <= Stats[Stat.BagWeight] && WearWeight <= Stats[Stat.WearWeight]
+                       && Buffs.All(b => b.Type != BuffType.Cloak);
+            Move(direction, run ? 2 : 1);
+            AutoHuntRunUp = (MoveTime > ActionTime ? MoveTime : ActionTime).AddMilliseconds(400);
+            return run ? 2 : 1;
+        }
+
+        /// <summary>The next cell of the path (known to be free), or the next two when they lie in one line.</summary>
+        private void AutoHuntFollowPath()
+        {
+            MirDirection direction = Functions.DirectionFromPoint(CurrentLocation, AutoHuntPath[1]);
+            bool line = AutoHuntPath.Count > 2 && Functions.Move(CurrentLocation, direction, 2) == AutoHuntPath[2] && AutoHuntCanStep(AutoHuntPath[2]);
+            AutoHuntPath.RemoveRange(0, AutoHuntGo(direction, line));
         }
 
         /// <summary>P6-14: monsters auto-hunt may attack within 2 cells of the point.</summary>
@@ -940,6 +980,10 @@ namespace Server.Models
             // 大补帖 hunt+: back to town when out of potions or the bag is full; a random scroll on a player, a boss or few monsters.
             if (AutoHuntTownStep() || AutoHuntRandomStep()) return;
 
+            if (Buffs.Any(b => b.Type == BuffType.Dash)) return; // still dashing
+            // Monsters all around: push out, then walk off a little.
+            if (AutoHuntEscapeStep() || AutoHuntSurroundedStep()) return;
+
             // P6-10: a chosen centre far away: walk there first; 30 seconds without getting anywhere stops the hunt.
             // (A patrol walks between its points instead, below.)
             if (!AutoHuntPatrolling && !InAutoHuntArea(CurrentLocation))
@@ -1003,12 +1047,14 @@ namespace Server.Models
                 MagicType skill = AutoHuntMeleeOnly ? MagicType.None : Character.AutoHuntSkill;
                 MagicType group = AutoHuntMeleeOnly ? MagicType.None : Character.AutoHuntAoeSkill;
                 bool adjacent = Functions.InRange(CurrentLocation, target.CurrentLocation, 1);
-                // One step back per cast, so a monster as fast as the player cannot keep it backing off without casting.
+                // Back off once per cast, so a monster as fast as the player cannot keep it running without casting; while the
+                // spell is not ready yet anyway, as often as a monster comes next to it.
                 // Wizards and Taoists always do it; the other classes when "keep distance" is on.
                 MagicType rangedSpell = skill != MagicType.None ? skill : group; // the group spell is a ranged spell too
                 bool caster = Class == MirClass.Wizard || Class == MirClass.Taoist;
-                if ((Character.AutoHuntKeepDistance || caster) && !AutoHuntSteppedBack && rangedSpell != MagicType.None && CanMove && adjacent
-                    && GetMagic(rangedSpell, out MagicObject ranged) && ranged.CheckCost() && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
+                if ((Character.AutoHuntKeepDistance || caster) && rangedSpell != MagicType.None && CanMove && adjacent
+                    && GetMagic(rangedSpell, out MagicObject ranged) && ranged.CheckCost()
+                    && (!AutoHuntSteppedBack || SEnvir.Now < MagicTime || SEnvir.Now < ranged.Magic.Cooldown) && AutoHuntStepAway(target.CurrentLocation)) { AutoHuntSteppedBack = true; return; }
                 // 大补帖 hunt+ 自动上毒: a Taoist poisons the target first when it lacks the poison.
                 if (AutoHuntPoisonStep(target)) return;
                 // P6-14: the group spell when enough monsters stand around the target.
@@ -1059,8 +1105,7 @@ namespace Server.Models
             if (AutoHuntPath == null || AutoHuntPath.Count < 2) return;
             Point next = AutoHuntPath[1];
             if (Functions.Distance(CurrentLocation, next) != 1 || !AutoHuntCanStep(next)) { AutoHuntPath = null; return; }
-            AutoHuntPath.RemoveAt(0);
-            Move(Functions.DirectionFromPoint(CurrentLocation, next), 1);
+            AutoHuntFollowPath();
         }
     }
 }

@@ -65,10 +65,41 @@ namespace Client.Scenes.Views
 
             if (TextBox == null || ChatModeButton == null || OptionsButton == null) return;
 
+            if (InStrip) { LayoutInStrip(); return; }
+
             ChatModeButton.Location = new Point(ClientArea.Location.X, ClientArea.Y - 1);
             TextBox.Size = new Size(ClientArea.Width - ChatModeButton.Size.Width - 10 - OptionsButton.Size.Width, 100);
             TextBox.Location = new Point(ClientArea.Location.X + ChatModeButton.Size.Width + 5, ClientArea.Y);
             OptionsButton.Location = new Point(ClientArea.Location.X + TextBox.Size.Width + ChatModeButton.Size.Width + 10, ClientArea.Y - 1);
+        }
+
+        /// <summary>1.45: held in the chat box's typing line: no window frame, the buttons and the text box centred in it.</summary>
+        public bool InStrip { get; private set; }
+
+        public void HoldInStrip(Rectangle strip)
+        {
+            InStrip = Frameless = true;
+            Movable = AllowResize = false; // moving or resizing it would save the held place
+            if (Size == strip.Size) LayoutInStrip();
+            else Size = strip.Size;
+            Location = strip.Location;
+        }
+
+        public void LeaveStrip(Size size)
+        {
+            InStrip = Frameless = false;
+            Movable = AllowResize = true;
+            if (Size == size) OnSizeChanged(size, size);
+            else Size = size;
+        }
+
+        private void LayoutInStrip()
+        {
+            int Middle(DXControl control) => (Size.Height - control.Size.Height) / 2;
+            TextBox.Size = new Size(Math.Max(20, Size.Width - ChatModeButton.Size.Width - OptionsButton.Size.Width - 12), 100); // its own height
+            ChatModeButton.Location = new Point(2, Middle(ChatModeButton));
+            TextBox.Location = new Point(ChatModeButton.Size.Width + 6, Middle(TextBox));
+            OptionsButton.Location = new Point(Size.Width - OptionsButton.Size.Width - 2, Middle(OptionsButton));
         }
 
         public override WindowType Type => WindowType.ChatTextBox;

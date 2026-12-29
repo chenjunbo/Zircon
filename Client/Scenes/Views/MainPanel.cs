@@ -606,6 +606,9 @@ namespace Client.Scenes.Views
         /// <summary>How far the 1.45 chat box rises above the bar (1161 is 152 high, the bar 134).</summary>
         public const int ClassicChatRise = 18;
 
+        /// <summary>The black line under the chat log (bar coordinates; rows 126-141 of GameInter 1161, which stands at 172).</summary>
+        public static readonly Rectangle ClassicTypingLine = new Rectangle(172 + 6, 126, 344, 16);
+
         private DXControl _dockedChat;
         private Rectangle? _chatBefore;
         private Point? _chatBoxBefore, _chatDockedAt, _chatBoxDockedAt;
@@ -625,7 +628,7 @@ namespace Client.Scenes.Views
 
         /// <summary>
         /// 1.45: the chat log (the chat window showing local chat) sits in the chat box's black area and the typing bar in
-        /// its bottom line (user 2026-12-29: above the box it covered the level orb). Their own places are kept, taken again whenever something else moved them (settings loaded
+        /// the black line under it (user 2026-12-29). Their own places are kept, taken again whenever something else moved them (settings loaded
         /// after a resolution change, chat windows rebuilt), and given back by <see cref="UndockClassicChat"/>.
         /// </summary>
         public void DockClassicChat()
@@ -635,15 +638,13 @@ namespace Client.Scenes.Views
 
             DXControl chat = (ChatTab.Tabs.FirstOrDefault(t => t.Panel?.LocalCheckBox.Checked == true) ?? ChatTab.Tabs.FirstOrDefault())?.CurrentTabControl;
             Rectangle area = FromBar(new Rectangle(172 + 6, 38, 344, 82)); // the black area
-            int typing = game.ChatTextBox?.Size.Height ?? 0;
             if (chat != null && !chat.IsDisposed)
             {
                 if (_dockedChat != chat || _chatBefore == null || _chatDockedAt is Point at && chat.Location != at)
                     _chatBefore = new Rectangle(chat.Location, chat.Size);
                 _dockedChat = chat;
-                Rectangle log = new Rectangle(area.X, area.Y, area.Width, Math.Max(20, area.Height - typing));
-                chat.Size = log.Size;
-                chat.Location = log.Location;
+                chat.Size = area.Size;
+                chat.Location = area.Location;
                 _chatDockedAt = chat.Location;
             }
 
@@ -654,10 +655,7 @@ namespace Client.Scenes.Views
                     _chatBoxBefore = game.ChatTextBox.Location;
                     _chatBoxSizeBefore = game.ChatTextBox.Size;
                 }
-                game.ChatTextBox.Movable = false;
-                game.ChatTextBox.AllowResize = false; // held in place: moving or resizing it would save the docked place
-                game.ChatTextBox.Size = new Size(area.Width, game.ChatTextBox.Size.Height);
-                game.ChatTextBox.Location = new Point(area.X, area.Bottom - game.ChatTextBox.Size.Height);
+                game.ChatTextBox.HoldInStrip(FromBar(ClassicTypingLine));
                 _chatBoxDockedAt = game.ChatTextBox.Location;
             }
         }
@@ -673,9 +671,7 @@ namespace Client.Scenes.Views
             }
             if (game?.ChatTextBox != null && _chatBoxDockedAt != null)
             {
-                game.ChatTextBox.Movable = true;
-                game.ChatTextBox.AllowResize = true;
-                if (_chatBoxSizeBefore is Size size) game.ChatTextBox.Size = size;
+                game.ChatTextBox.LeaveStrip(_chatBoxSizeBefore ?? game.ChatTextBox.Size);
                 if (_chatBoxBefore is Point box) game.ChatTextBox.Location = box;
             }
             _dockedChat = null;
@@ -725,6 +721,7 @@ namespace Client.Scenes.Views
             {
                 // Their own places, taken before the bar moves (the typing bar stands on the Zircon bar and would follow it).
                 _chatBoxBefore = GameScene.Game.ChatTextBox.Location;
+                _chatBoxSizeBefore = GameScene.Game.ChatTextBox.Size;
                 DXControl chat = (ChatTab.Tabs.FirstOrDefault(t => t.Panel?.LocalCheckBox.Checked == true) ?? ChatTab.Tabs.FirstOrDefault())?.CurrentTabControl;
                 if (chat != null) { _dockedChat = chat; _chatBefore = new Rectangle(chat.Location, chat.Size); }
             }

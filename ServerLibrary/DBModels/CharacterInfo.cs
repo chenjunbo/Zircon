@@ -1160,6 +1160,20 @@ namespace Server.DBModels
         }
         private bool _AutoHuntBossRandom;
 
+        /// <summary>Auto-hunt does not push monsters away when they block it (false: it does, also for clients that do not know the option).</summary>
+        public bool AutoHuntNoPush
+        {
+            get { return _AutoHuntNoPush; }
+            set
+            {
+                if (_AutoHuntNoPush == value) return;
+                var oldValue = _AutoHuntNoPush;
+                _AutoHuntNoPush = value;
+                OnChanged(oldValue, value, "AutoHuntNoPush");
+            }
+        }
+        private bool _AutoHuntNoPush;
+
         /// <summary>大补帖 hunt+: fewer monsters than this in view: random scroll; 0: off.</summary>
         public int AutoHuntFewMonsters
         {

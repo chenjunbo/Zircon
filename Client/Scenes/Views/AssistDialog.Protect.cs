@@ -36,6 +36,7 @@ namespace Client.Scenes.Views
         private readonly PotionLine[] PotionLines = new PotionLine[Globals.MaxAutoPotionCount];
 
         public DXCheckBox SmartHealthBox => SmartHpBox;
+        public DXCheckBox SmartHealthSyncBox => SmartHpSyncBox;
         public DXNumberBox SmartHealthValue => SmartHpValue;
         public DXComboBox TownScrollBox => TownItemBox;
         public DXNumberBox TownHealthBox => TownBox;
@@ -76,19 +77,23 @@ namespace Client.Scenes.Views
             SmartHpValue.ValueTextBox.ValueChanged += (o, e) =>
             {
                 if (Updating || (!Assist.Settings.SmartHpSync && Assist.Settings.SmartHp == (int)SmartHpValue.Value)) return;
-                Assist.Set(s => { s.SmartHp = (int)SmartHpValue.Value; s.SmartHpSync = false; }); // a number typed by hand: no longer the maximum
+                Assist.Set(s => { s.SmartHp = (int)SmartHpValue.Value; s.SmartHpSync = false; s.SmartHpOn = s.SmartHp > 0; }); // a number typed by hand: no longer the maximum, and wanted
+                ShowSmartTicks();
             };
             SmartMpBox = TickOption(blue, L, y + 2, Assist.Text("MP保持值：", "Keep mana at:"), smartHint, (s, v) => s.SmartMpOn = v);
             SmartMpValue = Number(blue, L + 130, y, 0, 1_000_000);
             SmartMpValue.ValueTextBox.ValueChanged += (o, e) =>
             {
                 if (Updating || (!Assist.Settings.SmartMpSync && Assist.Settings.SmartMp == (int)SmartMpValue.Value)) return;
-                Assist.Set(s => { s.SmartMp = (int)SmartMpValue.Value; s.SmartMpSync = false; });
+                Assist.Set(s => { s.SmartMp = (int)SmartMpValue.Value; s.SmartMpSync = false; s.SmartMpOn = s.SmartMp > 0; });
+                ShowSmartTicks();
             };
             y += 24;
             string syncHint = Assist.Text("保持值就是最大值，升级、加减血上限时跟着变；缺的够一瓶药才喝，不浪费", "The line is the maximum and follows it; drinks only when a potion fits what is missing");
-            SmartHpSyncBox = TickOption(red, L, y + 2, Assist.Text("保持与最大HP值自动同步", "Follow the maximum health"), syncHint, (s, v) => { s.SmartHpSync = v; if (!v) s.SmartHp = MapObject.User?.Stats[Stat.Health] ?? s.SmartHp; }); // the number shown stays
-            SmartMpSyncBox = TickOption(blue, L, y + 2, Assist.Text("保持与最大MP值自动同步", "Follow the maximum mana"), syncHint, (s, v) => { s.SmartMpSync = v; if (!v) s.SmartMp = MapObject.User?.Stats[Stat.Mana] ?? s.SmartMp; });
+            SmartHpSyncBox = TickOption(red, L, y + 2, Assist.Text("保持与最大HP值自动同步", "Follow the maximum health"), syncHint, (s, v) => { s.SmartHpSync = v; if (v) s.SmartHpOn = true; else s.SmartHp = MapObject.User?.Stats[Stat.Health] ?? s.SmartHp; }); // the number shown stays
+            SmartMpSyncBox = TickOption(blue, L, y + 2, Assist.Text("保持与最大MP值自动同步", "Follow the maximum mana"), syncHint, (s, v) => { s.SmartMpSync = v; if (v) s.SmartMpOn = true; else s.SmartMp = MapObject.User?.Stats[Stat.Mana] ?? s.SmartMp; });
+
+            foreach (DXCheckBox box in new[] { SmartHpBox, SmartHpSyncBox, SmartMpBox, SmartMpSyncBox }) box.CheckedChanged += (o, e) => { if (!Updating) ShowSmartTicks(); };
 
             // 自动喝药: the eight rows of the potion window, done by the server
             int top = red.Location.Y + red.Size.Height + 10;
@@ -233,6 +238,23 @@ namespace Client.Scenes.Views
             finally { Updating = was; }
         }
 
+        /// <summary>The smart potion ticks as they work: 自动同步 is ticked only while the line itself is on (ticked beside an
+        /// unticked 保持值 it looked on, and nothing was drunk: user 2026-12-29).</summary>
+        private void ShowSmartTicks()
+        {
+            var s = Assist.Settings;
+            bool was = Updating;
+            Updating = true;
+            try
+            {
+                SmartHpBox.Checked = s.SmartHpOn;
+                SmartHpSyncBox.Checked = s.SmartHpOn && s.SmartHpSync;
+                SmartMpBox.Checked = s.SmartMpOn;
+                SmartMpSyncBox.Checked = s.SmartMpOn && s.SmartMpSync;
+            }
+            finally { Updating = was; }
+        }
+
         private void RefreshProtect()
         {
             var s = Assist.Settings;
@@ -256,11 +278,8 @@ namespace Client.Scenes.Views
             if (!Equals(TownItemBox.SelectedItem, s.TownItem)) TownItemBox.ListBox.SelectItem(scrolls.Any(x => x.Index == s.TownItem) ? s.TownItem : 0);
             if (!Equals(RandomItemBox.SelectedItem, s.RandomItem)) RandomItemBox.ListBox.SelectItem(scrolls.Any(x => x.Index == s.RandomItem) ? s.RandomItem : 0);
 
-            SmartHpBox.Checked = s.SmartHpOn;
-            SmartHpSyncBox.Checked = s.SmartHpSync;
+            ShowSmartTicks();
             SmartHpValue.Value = s.SmartHpSync && user != null ? user.Stats[Stat.Health] : Math.Max(0, s.SmartHp);
-            SmartMpBox.Checked = s.SmartMpOn;
-            SmartMpSyncBox.Checked = s.SmartMpSync;
             SmartMpValue.Value = s.SmartMpSync && user != null ? user.Stats[Stat.Mana] : Math.Max(0, s.SmartMp);
             TownOnBox.Checked = s.TownOn;
             RandomOnBox.Checked = s.RandomOn;

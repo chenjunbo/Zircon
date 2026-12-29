@@ -27,7 +27,7 @@ namespace Client.Scenes.Views
         public readonly DXCheckBox KeepDistanceBox, PickupBox;
         public readonly DXButton HereButton, StartButton, PatrolAddButton, PatrolClearButton;
         /// <summary>大补帖 hunt+ (the 「更多」 page): random scrolls, search range, target switch, town return, poison, support gaps, monster lists.</summary>
-        public readonly DXCheckBox PlayerRandomBox, BossRandomBox, TownReturnBox, PoisonBox;
+        public readonly DXCheckBox PlayerRandomBox, BossRandomBox, TownReturnBox, PoisonBox, PushBox;
         public readonly DXNumberBox FewMonstersBox, SearchRangeBox, SwitchBox, Support1SecondsBox, Support2SecondsBox, Support3SecondsBox;
         /// <summary>定时随机 (seconds) and 定时特修 (minutes); only usable where the server allows them.</summary>
         public readonly DXNumberBox TimedRandomBox, RepairBox;
@@ -174,8 +174,8 @@ namespace Client.Scenes.Views
             NoExpBox = Number(number, y, 0, 3600);
             NoExpBox.Hint = Assist.Text("0 = 不换。巡逻时去下一个点；没限定范围时用随机卷；限定了就在范围里换个地方", "0: never. Patrol: next point; no area: random scroll; else elsewhere in the area");
             y += 26;
-            KeepDistanceBox = Option(Assist.Text("远程：怪贴身先退一步再放", "Ranged: step back, then cast"),
-                Assist.Text("要选了技能、蓝够时才退，每放一次技能最多退一步", "Only with a spell and enough mana; one step back per cast"), right, y);
+            KeepDistanceBox = Option(Assist.Text("远程：怪贴身先跑开再放", "Ranged: back off, then cast"),
+                Assist.Text("跑开两格（没地方就一格），法师和道士不勾也会；要选了技能、蓝够时才退", "Runs two cells away (one without room); Wizards and Taoists always do; only with a spell and enough mana"), right, y);
             y += 22;
             PickupBox = Option(Assist.Text("挂机时捡东西（按拾取设置）", "Pick up items (pickup settings)"),
                 Assist.Text("身边没有贴身的怪时走过去捡；捡不起来的（包满、太重、别人的）不再去", "Walks to items when no monster is next to you"), right, y);
@@ -246,6 +246,11 @@ namespace Client.Scenes.Views
             Text(Assist.Text("优先", "First"), right, y + 1);
             PreferMonstersBox = NamesBox(right + 44, y);
             PreferMonstersBox.Hint = Assist.Text("附近有这些怪时先打它们", "Attack these first when near");
+            y += 30;
+            PushBox = Option(Assist.Text("被怪堵住时推开怪", "Push monsters away when blocked"),
+                Assist.Text("战士用野蛮冲撞，法师用抗拒火环，道士用空拳刀法（要学会、蓝够）；推几次还出不去就先不推，下次被堵住再试",
+                            "Shoulder Dash, Repulsion or Combat Kick (learned, enough mana); gives up after a few tries until blocked again"), right, y);
+            PushBox.Checked = true;
             MoreParts = Controls.Skip(first).ToList();
             foreach (DXControl part in MoreParts) part.Visible = false;
 
@@ -347,6 +352,7 @@ namespace Client.Scenes.Views
             PreferMonsters = PreferMonstersBox.TextBox.Text ?? "",
             RandomSeconds = (int)TimedRandomBox.Value,
             RepairMinutes = (int)RepairBox.Value,
+            NoPush = !PushBox.Checked,
         };
 
         private void Send(bool active)
@@ -387,6 +393,7 @@ namespace Client.Scenes.Views
             SwitchBox.Value = Math.Clamp(p.SwitchSeconds, 0, 600);
             TownReturnBox.Checked = p.TownReturn;
             PoisonBox.Checked = p.Poison;
+            PushBox.Checked = !p.NoPush;
             Support1SecondsBox.Value = Math.Clamp(p.Support1Seconds, 0, 3600);
             Support2SecondsBox.Value = Math.Clamp(p.Support2Seconds, 0, 3600);
             Support3SecondsBox.Value = Math.Clamp(p.Support3Seconds, 0, 3600);

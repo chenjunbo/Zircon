@@ -985,6 +985,8 @@ namespace Library.Network.ClientPackets
         /// <summary>大补帖 hunt+ 定时随机 / 定时特修 (0 = off; at the end, so older peers still read the packet).</summary>
         public int RandomSeconds { get; set; }
         public int RepairMinutes { get; set; }
+        /// <summary>Do not push monsters away when blocked (at the end; an older client sends nothing: it pushes).</summary>
+        public bool NoPush { get; set; }
     }
     /// <summary>Client → server: the hashes of the client's System.db (SystemDbFile.Fingerprint), empty when it has none.</summary>
     public sealed class ZClientDataRequest : Packet

@@ -2239,6 +2239,64 @@ if (Part("E"))
             Check(war.Ended && war.CastleTarget == null && !Server.Envir.SEnvir.ConquestWars.Contains(war) && thrown == "nothing", $"a siege that cannot end properly ends all the same and is not ended again (thrown: {thrown})");
         }
 
+        // Auto-hunt's way out, on a made-up open map: eight monsters around, a second one behind each but the one to the right.
+        {
+            const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            T Raw<T>() => (T)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(T));
+            void Field(object o, string name, object? value)
+            {
+                for (var t = o.GetType(); t != null; t = t.BaseType)
+                {
+                    var f = t.GetField(name, any | System.Reflection.BindingFlags.DeclaredOnly) ?? t.GetField($"<{name}>k__BackingField", any | System.Reflection.BindingFlags.DeclaredOnly);
+                    if (f != null) { f.SetValue(o, value); return; }
+                }
+                throw new MissingFieldException(o.GetType().Name, name);
+            }
+            var map = Raw<Server.Models.Map>();
+            int shift = (int)typeof(Server.Models.Map).GetField("ChunkShift", any | System.Reflection.BindingFlags.Static)!.GetRawConstantValue()!, columns = (32 >> shift) + 1;
+            Field(map, "Width", 32); Field(map, "Height", 32); Field(map, "ChunkColumns", columns);
+            Field(map, "Walkable", new System.Collections.BitArray(32 * 32, true)); Field(map, "Chunks", new Server.Models.Cell[columns * columns][]);
+            var hunter = Raw<Server.Models.PlayerObject>();
+            hunter.Character = Raw<Server.DBModels.CharacterInfo>();
+            Field(hunter.Character, "_Level", 50); Field(hunter.Character, "_CurrentLocation", new System.Drawing.Point(16, 16));
+            Field(hunter, "_CurrentMap", map);
+            var kind = Raw<Library.SystemModels.MonsterInfo>(); Field(kind, "_CanPush", true);
+            Server.Models.MonsterObject Stand(int x, int y, int level = 5)
+            {
+                var m = Raw<Server.Models.MonsterObject>();
+                m.MonsterInfo = kind; m.Level = level; m.Visible = true; m.Buffs = new(); m.Stats = new();
+                Field(m, "Node", new LinkedListNode<Server.Models.MapObject>(m));
+                var cell = map.GetCell(x, y); (cell.Objects ??= new()).Add(m);
+                return m;
+            }
+            bool free = !hunter.AutoHuntSurrounded();
+            for (int d = 0; d < 8; d++)
+            {
+                var one = Functions.Move(new System.Drawing.Point(16, 16), (MirDirection)d); var two = Functions.Move(new System.Drawing.Point(16, 16), (MirDirection)d, 2);
+                Stand(one.X, one.Y); if (d != (int)MirDirection.Right) Stand(two.X, two.Y);
+            }
+            bool around = hunter.AutoHuntSurrounded();
+            var best = hunter.AutoHuntBestDash(3, false);
+            int blockedTwo = hunter.AutoHuntDashMonsters(MirDirection.Up, 3, false), pushedTwo = hunter.AutoHuntDashMonsters(MirDirection.Up, 3, true);
+            bool opens = hunter.AutoHuntPushOpens(MirDirection.Right) && !hunter.AutoHuntPushOpens(MirDirection.Up);
+            map.GetCell(17, 16).Objects[0].Level = 80; // stronger than the hunter: cannot be pushed
+            var strong = hunter.AutoHuntBestDash(3, false);
+            map.GetCell(17, 16).Objects[0].Level = 5;
+            // Walls behind it instead: no way out there, and none anywhere. (Cells already looked at are kept: taken out too.)
+            var walls = (System.Collections.BitArray)typeof(Server.Models.Map).GetField("Walkable", any)!.GetValue(map)!;
+            var chunks = (Server.Models.Cell[][])typeof(Server.Models.Map).GetField("Chunks", any)!.GetValue(map)!;
+            int size = 1 << shift;
+            for (int y = 13; y < 20; y++)
+            {
+                walls[y * 32 + 18] = false;
+                if (chunks[(y >> shift) * columns + (18 >> shift)] is { } chunk) chunk[((y & (size - 1)) << shift) | (18 & (size - 1))] = null!;
+            }
+            var walled = hunter.AutoHuntBestDash(3, false);
+            bool opensWall = hunter.AutoHuntPushOpens(MirDirection.Right);
+            Check(free && around && best == MirDirection.Right && blockedTwo == -1 && pushedTwo == 2 && opens && walled == null && !opensWall && strong == null,
+                $"auto-hunt blocked: the way with the fewest monsters that leads on is picked, not against a wall or a stronger monster (free {free}, surrounded {around}, best {best}, two deep {blockedTwo}/{pushedTwo}, a push opens {opens}, at a wall {walled?.ToString() ?? "none"}/{opensWall}, stronger {strong?.ToString() ?? "none"})");
+        }
+
         // Packets cut off after their number, before logging in: every kind a client can send.
         {
             var kinds = typeof(C.Login).Assembly.GetTypes().Where(x => x.IsSubclassOf(typeof(Library.Network.Packet)) && !x.IsAbstract && x.Namespace == typeof(C.Login).Namespace).ToList();
@@ -2370,6 +2428,7 @@ else
         if (Part("D"))
         {
             await RunMapViewChecks(server, mapDir);
+            await RunHuntPushChecks(server);
             await RunPatchChecks(server);
         }
     }
@@ -2387,6 +2446,137 @@ else
 
 // P1-18: map view (walkable grid from the real map files) and repainting a MapRegion through the editor.
 // Decision 17 ②: client files uploaded to the server, the Launcher patch built in the background and served at /patch/.
+// Auto-hunt blocked by monsters (user 2026-12-29), on the running server: each class gets out with its own skill; and it runs.
+async Task RunHuntPushChecks(TestServer server)
+{
+    var http = server.Http;
+    string token = (await Master(http, MasterPassword)).Token!;
+    async Task<(HttpStatusCode Status, JsonElement Body)> Call(HttpMethod method, string path, object? body = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (body != null) request.Content = JsonContent.Create(body);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await http.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, string.IsNullOrEmpty(text) ? default : JsonDocument.Parse(text).RootElement.Clone());
+    }
+    await Call(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoHunt"] = true } });
+    var weak = Globals.MonsterInfoList.Binding.Where(m => m.CanPush && m.AI == 0 && !m.IsBoss && m.Level > 0 && m.Level < 20).OrderBy(m => m.Level).First();
+    var field = Globals.MapInfoList.Binding.First(m => m.FileName == "1");
+    int ch = 0;
+    string placed = "";
+    try
+    {
+        foreach (var (cls, skill) in new[] { (MirClass.Wizard, MagicType.Repulsion), (MirClass.Taoist, MagicType.CombatKick), (MirClass.Warrior, MagicType.ShoulderDash) })
+        {
+            HttpStatusCode changed = 0;
+            if (ch == 0)
+            {
+                await using var look = await GameBot.ConnectAsync(server.GamePort);
+                var list = await look.LoginAsync(GameEmail, GamePassword);
+                for (int i = 0; i < 40 && list.Result == LoginResult.AlreadyLoggedIn; i++) { await Task.Delay(500); list = await look.LoginAsync(GameEmail, GamePassword); }
+                ch = list.Characters[0].CharacterIndex;
+            }
+            for (int i = 0; i < 40 && changed != HttpStatusCode.OK; i++) { await Task.Delay(500); changed = (await Call(HttpMethod.Put, $"api/characters/{ch}/profile", new { @class = cls.ToString(), hairType = 0 })).Status; }
+            await Call(HttpMethod.Post, $"api/characters/{ch}/level", new { level = 60 });
+
+            await using var player = await GameBot.ConnectAsync(server.GamePort);
+            var login = await player.LoginAsync(GameEmail, GamePassword);
+            for (int i = 0; i < 40 && login.Result == LoginResult.AlreadyLoggedIn; i++) { await Task.Delay(500); login = await player.LoginAsync(GameEmail, GamePassword); }
+            var start = await player.StartGameAsync(ch);
+            uint self = start.StartInformation.ObjectID;
+            var info = Globals.MagicInfoList.Binding.First(m => m.Magic == skill);
+            var learned = await Call(HttpMethod.Post, $"api/players/{ch}/skill", new { magic = info.Name, level = 3 });
+
+            // Eight monsters around at an open place; a place with walls or in a safe zone is left for another.
+            async Task<bool> Surround(int count, int range)
+            {
+                await Call(HttpMethod.Post, "api/world/clear-monsters", new { map = field.Index });
+                if ((await Call(HttpMethod.Post, $"api/players/{ch}/teleport", new { map = field.FileName })).Status != HttpStatusCode.OK) return false;
+                await Call(HttpMethod.Post, $"api/players/{ch}/revive", new { });
+                await Task.Delay(400);
+                await Call(HttpMethod.Post, "api/world/clear-monsters", new { map = field.Index });
+                player.Drain<S.ObjectDash>(); player.Drain<S.ObjectMagic>(); player.Drain<S.ObjectMove>(); player.Drain<S.ObjectPushed>(); player.Drain<S.ZZAutoHunt>();
+                var put = await Call(HttpMethod.Post, $"api/players/{ch}/spawn", new { monster = weak.Index.ToString(), count, range });
+                placed = $"{weak.MonsterName}: {put.Status} {put.Body}";
+                return put.Status == HttpStatusCode.OK;
+            }
+            async Task Stop() { player.Send(new C.ZZAutoHuntSet { Active = false, SkipMonsters = "" }); await Task.Delay(300); }
+
+            string did = "nothing";
+            for (int tries = 0; tries < 6 && !did.EndsWith("off") && !did.StartsWith("dashed"); tries++)
+            {
+                if (!await Surround(8, 1)) continue;
+                player.Send(new C.ZZAutoHuntSet { Active = true, SkipMonsters = "" });
+                try
+                {
+                    if (skill == MagicType.ShoulderDash) did = "dashed " + (await player.WaitAsync<S.ObjectDash>(m => m.ObjectID == self && m.Distance == 1, TimeSpan.FromSeconds(4))).Direction;
+                    else
+                    {
+                        await player.WaitAsync<S.ObjectMagic>(m => m.ObjectID == self && m.Type == skill, TimeSpan.FromSeconds(4)); did = "cast";
+                        await player.WaitAsync<S.ObjectPushed>(null, TimeSpan.FromSeconds(3)); did = "pushed";
+                        await player.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(3)); did = "pushed and walked off";
+                    }
+                }
+                catch (TimeoutException) { }
+                await Stop();
+            }
+            Check(changed == HttpStatusCode.OK && learned.Status == HttpStatusCode.OK && (did.EndsWith("off") || did.StartsWith("dashed")), $"auto-hunt surrounded by monsters: a {cls} gets out with {skill} ({changed}, {learned.Status}, {did}; {placed})");
+
+            if (cls == MirClass.Wizard)
+            {
+                // A monster next to a caster: it runs two cells off, then casts.
+                var bolt = Globals.MagicInfoList.Binding.First(m => m.Magic == MagicType.FireBall);
+                await Call(HttpMethod.Post, $"api/players/{ch}/skill", new { magic = bolt.Name, level = 0 });
+                string back = "nothing";
+                for (int tries = 0; tries < 6 && back != "ran 2, then cast"; tries++)
+                {
+                    if (!await Surround(1, 1)) continue;
+                    player.Send(new C.ZZAutoHuntSet { Active = true, SkipMonsters = "", Skill = MagicType.FireBall });
+                    try
+                    {
+                        back = "ran " + (await player.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(4))).Distance;
+                        await player.WaitAsync<S.ObjectMagic>(m => m.ObjectID == self && m.Type == MagicType.FireBall, TimeSpan.FromSeconds(4)); back += ", then cast";
+                    }
+                    catch (TimeoutException) { }
+                    await Stop();
+                }
+                Check(back == "ran 2, then cast", $"auto-hunt: a caster with a monster next to it runs two cells away before casting ({back})");
+            }
+            if (cls != MirClass.Warrior) continue;
+            await Task.Delay(12000); // the skill's cooldown
+            bool off = true; int rounds = 0;
+            for (int k = 0; k < 2; k++)
+            {
+                if (!await Surround(8, 1)) continue;
+                rounds++;
+                player.Send(new C.ZZAutoHuntSet { Active = true, SkipMonsters = "", NoPush = true });
+                try { await player.WaitAsync<S.ObjectDash>(m => m.ObjectID == self, TimeSpan.FromSeconds(3)); off = false; } catch (TimeoutException) { }
+                await Stop();
+            }
+            Check(off && rounds > 0, $"auto-hunt does not push with the player's option off ({rounds} rounds)");
+
+            // On its way it runs: a walked step first, then two cells at a time.
+            string moves = "";
+            for (int tries = 0; tries < 6 && !moves.Contains('2'); tries++)
+            {
+                if (!await Surround(1, 10)) continue;
+                player.Send(new C.ZZAutoHuntSet { Active = true, SkipMonsters = "", SearchRange = 15 });
+                moves = "";
+                try { while (moves.Length < 8 && !moves.Contains('2')) moves += (await player.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(4))).Distance; } catch (TimeoutException) { }
+                await Stop();
+            }
+            Check(moves.StartsWith("1") && moves.Contains('2'), $"auto-hunt runs on its way after a first walked step (cells a step: {moves})");
+        }
+    }
+    finally
+    {
+        await Call(HttpMethod.Put, "api/config", new { values = new Dictionary<string, object> { ["AllowAutoHunt"] = false } });
+        await Call(HttpMethod.Post, "api/world/clear-monsters", new { map = field.Index });
+        await Task.Delay(1500);
+    }
+}
+
 async Task RunPatchChecks(TestServer server)
 {
     var http = server.Http;

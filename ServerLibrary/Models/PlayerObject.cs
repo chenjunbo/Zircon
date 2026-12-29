@@ -602,7 +602,7 @@ namespace Server.Models
                 if (line <= 0 || maximum <= 0 || current >= line || current >= maximum) continue;
                 if (SEnvir.Now < AutoPotionCheckTime) return true; // the bags are looked at most every 200 ms
 
-                var pick = SmartPotionPick(health, maximum - current, line < maximum);
+                var pick = SmartPotionPick(health, maximum - current, line < maximum || (maximum - current) * 2L >= maximum); // half gone: drink, also when every potion holds more than the maximum
                 if (pick == null) continue;
 
                 ItemUse(pick);

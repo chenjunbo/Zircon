@@ -1087,7 +1087,19 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
             int spellRoom = Fits(assist.SpellTable), monsterRoom = Fits(assist.MonstersTable), itemRoom = Fits(assist.ItemsTable);
             bool offFits = assist.ProtectOffText.Location.Y + assist.ProtectOffText.Size.Height <= assist.ProtectPage.Size.Height;
             ok = rows && smart && extra && spellRoom >= 0 && monsterRoom >= 0 && itemRoom >= 0 && offFits;
-            why = $"potion rows {rows}, smart and scroll boxes {smart}, 扩展 column and button {extra}, room left in spell/monster/item tables {spellRoom}/{monsterRoom}/{itemRoom}, protection note fits {offFits}";
+            // 自动同步 ticked means the smart potions are on; the line switched off shows it unticked.
+            var keep = Client.Envir.Assist.Settings;
+            keep.SmartHpOn = false; keep.SmartHpSync = false;
+            assist.SmartHealthBox.Checked = assist.SmartHealthSyncBox.Checked = false;
+            assist.SmartHealthSyncBox.Checked = true;
+            bool syncOn = keep.SmartHpOn && keep.SmartHpSync && assist.SmartHealthBox.Checked;
+            assist.SmartHealthBox.Checked = false;
+            bool syncOff = !keep.SmartHpOn && !assist.SmartHealthSyncBox.Checked;
+            assist.SmartHealthBox.Checked = true;
+            bool syncBack = keep.SmartHpOn && assist.SmartHealthSyncBox.Checked;
+            assist.SmartHealthBox.Checked = false;
+            ok &= syncOn && syncOff && syncBack;
+            why = $"ticking 自动同步 switches the smart potion on {syncOn}, off shows it unticked {syncOff}, on again {syncBack}, potion rows {rows}, smart and scroll boxes {smart}, 扩展 column and button {extra}, room left in spell/monster/item tables {spellRoom}/{monsterRoom}/{itemRoom}, protection note fits {offFits}";
             try { assist.Dispose(); } catch (NullReferenceException) { }
         }
         catch (Exception ex) { ok = false; why = ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
@@ -1181,7 +1193,9 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
             bool more = panel.MoreButton.Location.X + panel.MoreButton.Size.Width <= panel.Size.Width && panel.MoreButton.Location.Y + panel.MoreButton.Size.Height <= 26;
             panel.Update(new Library.Network.ServerPackets.ZZAutoHunt { Allowed = true, PlayerRandom = true, FewMonsters = 2, SwitchSeconds = 10, Support2Seconds = 15, Poison = true, SkipMonsters = "鸡;鹿", PreferMonsters = "" });
             var sent = panel.Settings(false);
-            bool round = sent.PlayerRandom && !sent.BossRandom && sent.FewMonsters == 2 && sent.SwitchSeconds == 10 && sent.Support2Seconds == 15 && sent.Poison && !sent.TownReturn && sent.SkipMonsters == "鸡;鹿" && sent.PreferMonsters == "";
+            bool pushDefault = panel.PushBox.Checked && !sent.NoPush;
+            panel.PushBox.Checked = false;
+            bool round = pushDefault && panel.Settings(false).NoPush && sent.PlayerRandom && !sent.BossRandom && sent.FewMonsters == 2 && sent.SwitchSeconds == 10 && sent.Support2Seconds == 15 && sent.Poison && !sent.TownReturn && sent.SkipMonsters == "鸡;鹿" && sent.PreferMonsters == "";
             panel.ShowMore(false);
             bool back = panel.MoreParts.All(c => !c.IsVisible) && panel.MainParts.All(c => c.IsVisible || c is Client.Controls.DXLabel { Text: "" });
             ok &= startHidden && onlyMore && inside && overlaps.Count == 0 && columns && more && round && back;
@@ -1194,6 +1208,35 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         }
         finally { Client.Envir.CEnvir.Language = before; }
         Check(ok, $"auto-hunt 「更多」 page: random, search range, target switch, town return, poison, support gaps and monster lists fit and round-trip ({why})");
+    }
+
+    // 1.45: the typing bar held in the chat box's black line under the log: no frame, everything inside its width and centred.
+    {
+        bool ok; string why;
+        try
+        {
+            var typing = new Client.Scenes.Views.ChatTextBox();
+            Size own = typing.Size;
+            why = ""; ok = true;
+            foreach (float k in new[] { 1F, 1.25F, 2.37F })
+            {
+                var line = Client.Scenes.Views.MainPanel.ClassicTypingLine;
+                var strip = new Rectangle((int)(line.X * k), (int)(line.Y * k), (int)(line.Width * k), (int)(line.Height * k));
+                typing.HoldInStrip(strip);
+                var parts = new Client.Controls.DXControl[] { typing.ChatModeButton, typing.TextBox, typing.OptionsButton };
+                bool across = parts[0].Location.X >= 0 && parts.Zip(parts.Skip(1)).All(p => p.First.Location.X + p.First.Size.Width <= p.Second.Location.X) && parts[2].Location.X + parts[2].Size.Width <= strip.Width;
+                bool centred = parts.All(p => Math.Abs(p.Location.Y * 2 + p.Size.Height - strip.Height) <= 1);
+                bool fits = k < 1.5F || parts.All(p => p.Location.Y >= 0 && p.Location.Y + p.Size.Height <= strip.Height);
+                ok &= typing.Size == strip.Size && typing.Location == strip.Location && typing.Frameless && across && centred && fits;
+                why += $"x{k}: strip {strip.Size}, heights {string.Join("/", parts.Select(p => p.Size.Height))}, across {across}, centred {centred}, fits {fits}; ";
+            }
+            typing.LeaveStrip(own);
+            bool back = typing.Size == own && !typing.Frameless && typing.AllowResize && typing.TextBox.Location.Y == typing.ClientArea.Y;
+            ok &= back; why += $"back to its own size {back}";
+            try { typing.Dispose(); } catch (NullReferenceException) { }
+        }
+        catch (Exception ex) { ok = false; why = ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
+        Check(ok, $"1.45 chat box: the typing bar sits in the black line under the log ({why})");
     }
 
     // Combat words (Miss, Block, Critical) are English art; in Chinese they are drawn as Chinese text.
