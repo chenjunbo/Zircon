@@ -1118,6 +1118,7 @@ namespace Server.Models
                 return;
             }
 
+            AutoHuntReadySwords();
             // Nothing in reach: patrol, or walk to a random point (inside the area, or near the player).
             if (!CanMove) return;
             if (AutoHuntPatrolling) { AutoHuntPatrolStep(); return; }

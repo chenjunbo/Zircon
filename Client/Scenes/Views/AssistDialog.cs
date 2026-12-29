@@ -331,7 +331,7 @@ namespace Client.Scenes.Views
 
             y += 22;
             ComboBox = SimpleOption(items, L, y, Assist.Text("双莲月＋烈火连招（战士）", "Double Blade Storm combo"), (s, v) => s.SwordCombo = v);
-            ComboBox.Hint = Assist.Text("自动蓄好莲月和烈火先留着，等莲月冷却好了连着打出去：莲月、莲月、烈火（要学会莲月；不用另勾莲月和烈火）。挂机时一样有效", "Readies Blade Storm and Flaming Sword and keeps them until Blade Storm can be readied again: then all three blows in a row");
+            ComboBox.Hint = Assist.Text("平时就一直自动蓄好莲月和烈火（安全区、骑马时不蓄），打怪时先留着，等莲月冷却好了连着打出去：莲月、莲月、烈火（要学会莲月；不用另勾莲月和烈火）。挂机时一样有效", "Keeps Blade Storm and Flaming Sword ready all the time (not in safe zones or on a horse); on monsters they wait until Blade Storm can be readied again: then all three blows in a row");
             StabBox = SimpleOption(items, right, y, Assist.Text("隔位刺杀（战士）", "Stab from two cells (warrior)"), (s, v) => s.StabFromTwo = v);
             StabBox.Hint = Assist.Text("选中的怪在直线上隔一格时，自动用刺杀剑术打（没开刺杀会自动打开）。挂机时一样有效", "A selected monster two cells away in a line is stabbed (Thrusting is switched on when needed)");
 

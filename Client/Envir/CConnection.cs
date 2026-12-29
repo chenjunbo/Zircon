@@ -1982,17 +1982,17 @@ namespace Client.Envir
                     break;
                 case MagicType.FlamingSword:
                     GameScene.Game.User.CanFlamingSword = p.CanUse;
-                    if (p.CanUse)
+                    if (p.CanUse && !Assist.QuietSwords)
                         GameScene.Game.ReceiveChat(CEnvir.Language.WeaponEnergyFlamingSword, MessageType.Hint);
                     break;
                 case MagicType.DragonRise:
                     GameScene.Game.User.CanDragonRise = p.CanUse;
-                    if (p.CanUse)
+                    if (p.CanUse && !Assist.QuietSwords)
                         GameScene.Game.ReceiveChat(CEnvir.Language.WeaponEnergyDragonRise, MessageType.Hint);
                     break;
                 case MagicType.BladeStorm:
                     GameScene.Game.User.CanBladeStorm = p.CanUse;
-                    if (p.CanUse)
+                    if (p.CanUse && !Assist.QuietSwords)
                         GameScene.Game.ReceiveChat(CEnvir.Language.WeaponEnergyBladeStorm, MessageType.Hint);
                     break;
                 case MagicType.FlameSplash:
@@ -2839,6 +2839,7 @@ namespace Client.Envir
             if (GameScene.Game == null) return;
 
             if (p.Type == MessageType.Normal && p.ObjectID > 0 && Assist.HideChatFrom(p.ObjectID)) return; // P6-1 大补帖
+            if (Assist.QuietMessage(p.Text, p.Type)) return;
 
             if (!p.OverheadOnly)
             {

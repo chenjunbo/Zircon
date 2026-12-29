@@ -732,6 +732,11 @@ namespace Client.Envir
             return storm != null && (user.CanBladeStorm || storm.Cost <= user.CurrentMP) ? storm : null;
         }
 
+        /// <summary>With the combo on the swords are readied again and again: no line in the chat each time one is ready or runs out.</summary>
+        public static bool QuietSwords => GameScene.Game?.User is { } user && ComboStorm(user) != null;
+        private static readonly string[] SwordGone = { "的能量已经从你的武器上消失", "has left your weapon." };
+        public static bool QuietMessage(string text, MessageType type) => type == MessageType.System && text != null && QuietSwords && SwordGone.Any(text.EndsWith);
+
         /// <summary>The combo keeps the ready swords: this blow is without them. Only against a wild monster next to the player,
         /// where it also readies them: against players they are used at once.</summary>
         public static bool HoldSwords(UserObject user)
@@ -842,7 +847,8 @@ namespace Client.Envir
                 if (!Ready(user, type)) SwordSince.Remove(type); else SwordSince.TryAdd(type, CEnvir.Now);
             ClientUserMagic storm = ComboStorm(user);
             // While hunting the server uses the swords.
-            if (monsterNext && !hunting && (storm != null || !WeaponSkills.Any(t => Ready(user, t))))
+            // The combo keeps them ready all the time, with or without a monster near (user 2026-12-29); else one for the monster next to the player.
+            if ((monsterNext || storm != null) && !hunting && user.Horse == HorseType.None && (storm != null || !WeaponSkills.Any(t => Ready(user, t))))
                 foreach (MagicType type in new[] { MagicType.BladeStorm, MagicType.DragonRise, MagicType.FlamingSword })
                 {
                     if (Ready(user, type)) continue;

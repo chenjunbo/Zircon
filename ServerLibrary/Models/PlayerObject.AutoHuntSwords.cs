@@ -66,11 +66,12 @@ namespace Server.Models
         private IEnumerable<Point> AutoHuntLine(MirDirection direction) => new[] { Functions.Move(CurrentLocation, direction), Functions.Move(CurrentLocation, direction, 2) };
 
         /// <summary>Readies one sword that can be, once a monster is near (with 隔位刺杀 only when it is next to the player: they
-        /// would run out unused while stabbing from two cells).</summary>
-        private void AutoHuntReadySwords(MonsterObject target)
+        /// would run out unused while stabbing from two cells). The combo keeps them ready always.</summary>
+        private void AutoHuntReadySwords(MonsterObject target = null)
         {
-            if (Character.AutoHuntNoSwords || Horse != HorseType.None || SEnvir.Now < AutoHuntReadyNext || !Functions.InRange(CurrentLocation, target.CurrentLocation, AutoHuntStab ? 1 : 3)) return;
-            bool combo = AutoHuntComboOn(out MagicObject storm);
+            if (Character.AutoHuntNoSwords || Horse != HorseType.None || SEnvir.Now < AutoHuntReadyNext) return;
+            bool combo = AutoHuntComboOn(out MagicObject storm); // it keeps them ready all the time
+            if (!combo && (target == null || !Functions.InRange(CurrentLocation, target.CurrentLocation, AutoHuntStab ? 1 : 3))) return;
             foreach (MagicType type in AutoHuntReadied)
             {
                 if (!GetMagic(type, out MagicObject magic) || AutoHuntReady(magic).On || SEnvir.Now < magic.Magic.Cooldown || !magic.CheckCost()) continue;

@@ -359,6 +359,7 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
             for (int i = 0; i + 2 < hits.Count; i++) if (order.Substring(i, 3) == "BBF" && hits[i + 2].At - hits[i].At <= 4) combos++;
             Check(combos >= 5 && lost == 0, $"sword combo: Blade Storm, Blade Storm, Flaming Sword within 4 seconds, again and again, no readied sword lost ({combos} in 90 s, lost {lost}; {string.Join(" ", hits.Select(h => $"{h.At:0.0}{h.Sword}"))})");
         }
+        Check(!Client.Envir.Assist.QuietMessage("莲月的能量已经从你的武器上消失", Library.MessageType.System), "sword messages show while the combo is not in use");
         // 魔法 page 扩展: one more key per spell; a key given again moves; the modifiers and Escape are not keys.
         Client.Envir.CEnvir.Ctrl = true; Client.Envir.CEnvir.Alt = false; Client.Envir.CEnvir.Shift = false;
         int ctrl1 = (int)Client.Envir.Assist.WithModifiers(Client.Platform.MirKeys.NumPad1);
