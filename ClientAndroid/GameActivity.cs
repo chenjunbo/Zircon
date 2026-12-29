@@ -23,6 +23,7 @@ namespace Client.Phone
         /// <summary>SDL calls this on its own thread once the surface is there.</summary>
         protected override void OnRun()
         {
+            Client.Platform.PlatformServices.ProgramFile = PackageCodePath;
             Client.Platform.AudioSettings.PhoneDevice = () => new AndroidAudio();
             try { Program.Main(Array.Empty<string>()); }
             catch (Exception ex)

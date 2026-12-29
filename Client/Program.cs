@@ -271,6 +271,8 @@ namespace Client
                 case 4: return 4096 * MB;
             }
             long total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            // A phone's graphics chip uses the same memory as everything else, and Android ends the app that takes too much.
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) return Client.Platform.PlatformServices.PhoneTextureMemory(total);
             return Math.Clamp(total / 8, 512 * MB, 2048 * MB);
         }
 

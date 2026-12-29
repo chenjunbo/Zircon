@@ -783,6 +783,58 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
             }
             Check(stale.Count == 0, $"the built-in shaders for phones are the current ones{(stale.Count == 0 ? "" : ": make them again with WRITE_SPIRV=<Shaders folder>, stale: " + string.Join(", ", stale))}");
         }
+        // Phase 10: most phones cannot read DXT pictures: decoded by the program they look the same as decoded by the chip.
+        foreach (var (format, blockSize) in new[] { (RenderTextureFormat.Dxt1, 8), (RenderTextureFormat.Dxt5, 16) })
+        {
+            const int side = 256;
+            var random = new Random(7);
+            byte[] blocks = new byte[side / 4 * (side / 4) * blockSize];
+            random.NextBytes(blocks);
+            for (int i = 0; i < blocks.Length / 10; i += blockSize) blocks.AsSpan(i + (blockSize - 8), 4).Clear(); // equal end colours
+            if (blockSize == 8) for (int i = 0; i < blocks.Length / 5; i += 8) { blocks.AsSpan(i, 4).Clear(); blocks.AsSpan(i + 4, 4).Fill(255); } // clear blocks
+            byte[][] shots = new byte[2][]; int[] counted = new int[2];
+            for (int run = 0; run < 2; run++)
+            {
+                Environment.SetEnvironmentVariable("ZIRCON_VK_NO_BC", run == 1 ? "1" : null);
+                using (R.CreateSession(RenderingPipelineIds.SilkVulkan, new RenderingPipelineContext(vkWindow, new RenderingHostSettings
+                {
+                    GameSize = new Size(1024, 768), GetActiveSceneSize = () => new Size(1024, 768), GetMonitorScale = _ => 1F, VSync = false,
+                    SaveException = ex => throw new Exception("Render failed", ex),
+                })))
+                {
+                    vkWindow.ClientSize = new Size(1024, 768);
+                    vkWindow.PumpEvents();
+                    R.SetResolution(new Size(1024, 768));
+                    counted[run] = R.TextureBytes(new Size(side, side), blocks.Length);
+                    RenderTexture picture = R.CreateTexture(new Size(side, side), format, RenderTextureUsage.None, RenderTexturePool.Managed);
+                    using (TextureLock locked = R.LockTexture(picture, TextureLockMode.Discard))
+                        System.Runtime.InteropServices.Marshal.Copy(blocks, 0, locked.DataPointer, blocks.Length);
+                    R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                    int slot = run;
+                    R.CaptureNextFrame((pixels, _) => shots[slot] = pixels);
+                    R.RenderFrame(() =>
+                    {
+                        R.Clear(RenderClearFlags.Target, Color.FromArgb(255, 40, 80, 120), 0, 0);
+                        R.DrawTexture(picture, new Rectangle(0, 0, side, side), new RectangleF(0, 0, side, side), Color.White);
+                    });
+                    R.ReleaseTexture(picture);
+                }
+            }
+            Environment.SetEnvironmentVariable("ZIRCON_VK_NO_BC", null);
+            int worst = 0, off = 0, drawn = 0;
+            if (shots[0] != null && shots[1] != null)
+                for (int y = 0; y < side; y++)
+                    for (int x = 0; x < side; x++)
+                        for (int c = 0; c < 3; c++)
+                        {
+                            int at = (y * 1024 + x) * 4 + c, difference = Math.Abs(shots[0][at] - shots[1][at]);
+                            worst = Math.Max(worst, difference);
+                            if (difference > 8) off++;
+                            if (Math.Abs(shots[0][at] - new[] { 120, 80, 40 }[c]) > 8) drawn++;
+                        }
+            Check(shots[0] != null && shots[1] != null && off == 0 && drawn > side * side && counted[0] == blocks.Length && counted[1] == side * side * 4,
+                $"{format} decoded by the program (phones) looks as decoded by the graphics chip, and its real memory is counted (biggest difference {worst}/255, {off} colours off by more than 8, {drawn} drawn; {counted[0]} and {counted[1]} bytes)");
+        }
         // Lines wider than one pixel where the device has no wide lines (MoltenVK on a Mac): drawn as quads.
         foreach (bool forceQuads in new[] { false, true })
         {

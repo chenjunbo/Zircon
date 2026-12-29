@@ -1610,6 +1610,7 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
     File.WriteAllText(Path.Combine(pclient, "Map", "0.map"), "map");
     File.WriteAllText(macDllPath, "mac patch build");
     File.WriteAllText(Path.Combine(pmac, "Zircon.app", "Contents", "MacOS", "Zircon"), "mac exe");
+    File.WriteAllText(Path.Combine(pmac, "Zircon.apk"), "android package"); // phase 10
     int patchPort = TestServer.FreePort();
     string patchSection = $"[Patch]\r\nPatchClientFolder={pclient}\r\nPatchOutputFolder={pout}\r\nPatchServeHttp=True\r\nPatchPlatformFolders=mac-arm64={pmac};Bad Name=x\r\n"
         + $"PatchHttpPort={patchPort}\r\nPatchHttpBindAddress=127.0.0.1\r\n";
@@ -1634,6 +1635,8 @@ await using (var server = await TestServer.StartAsync(serverCoreDir, $"MasterPas
         string? ownUrl = await UpdateUrl();
         Check(ownUrl == $"http://127.0.0.1:{patchPort}/patch/", $"P2-16: a refused client is told this server's patch port, at the address it connected to ({ownUrl})");
         string a1 = await TryVersion(Sha(winDll)), a2 = await TryVersion(Sha(Path.Combine(pclient, "Zircon.dll"))), a3 = await TryVersion(Sha(macDllPath));
+        string apk = await TryVersion(Sha(Path.Combine(pmac, "Zircon.apk")));
+        Check(apk == "good", $"phase 10: the Android package in a system's patch folder is let in too ({apk})");
         Check(a1 == "good" && a2 == "good" && a3 == "good", $"the clients in the patch folders (Windows Zircon.dll, the Mac's Zircon.app) are let in besides VersionPath ({a1}, {a2}, {a3})");
 
         string token = (await Master(server.Http, MasterPassword)).Token!;

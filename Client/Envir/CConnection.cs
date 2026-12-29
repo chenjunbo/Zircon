@@ -152,7 +152,7 @@ namespace Client.Envir
             byte[] clientHash;
             using (SHA256 sha256 = SHA256.Create())
             {
-                using (FileStream stream = File.OpenRead(typeof(CConnection).Assembly.Location))
+                using (FileStream stream = File.OpenRead(global::Client.Platform.PlatformServices.ProgramFile ?? typeof(CConnection).Assembly.Location))
                     clientHash = sha256.ComputeHash(stream);
             }
 

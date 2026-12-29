@@ -104,7 +104,9 @@ namespace Client.Phone
             GetSharedPreferences(Saved, FileCreationMode.Private).Edit()
                 .PutString("server", _server.Text.Trim()).PutString("patch", _patch.Text.Trim()).Apply();
             // The game reads its server from Zircon.ini: the two lines are put in, the player's other settings stay.
+            bool first = !File.Exists(Path.Combine(folder, "Zircon.ini"));
             ConfigReader.Load(typeof(Client.Envir.Config).Assembly);
+            if (first && Java.Util.Locale.Default?.Language == "zh") Client.Envir.Config.Language = "Chinese";
             Client.Envir.Config.UseNetworkConfig = true;
             Client.Envir.Config.IPAddress = host;
             Client.Envir.Config.Port = port;

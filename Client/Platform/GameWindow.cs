@@ -114,6 +114,15 @@ namespace Client.Platform
     {
         public static IGameWindow Window { get; set; }
 
+        /// <summary>
+        /// Phase 10: the file whose hash is this client's version: on Android the installed package (its program files have no
+        /// path of their own). null: the game's assembly.
+        /// </summary>
+        public static string ProgramFile { get; set; }
+
+        /// <summary>Phase 10: how much memory pictures may take on a phone with <paramref name="total"/> bytes.</summary>
+        public static long PhoneTextureMemory(long total) => System.Math.Clamp(total / 10, 256L << 20, 1024L << 20);
+
         /// <summary>Phase 10: a phone's touch screen as the mouse; null on computers.</summary>
         public static TouchInput Touch { get; set; }
 

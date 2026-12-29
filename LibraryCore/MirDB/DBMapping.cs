@@ -43,7 +43,7 @@ namespace MirDB
             if (Type == null)
             {
                 typeName = typeName.Replace("Server.DBModels", "Library.SystemModels");
-                Type = Assembly.GetEntryAssembly().GetType(typeName) ?? Assembly.GetCallingAssembly().GetType(typeName);
+                Type = Assembly.GetEntryAssembly()?.GetType(typeName) /* none on Android */ ?? Assembly.GetCallingAssembly().GetType(typeName);
             }
 
             int count = reader.ReadInt32();

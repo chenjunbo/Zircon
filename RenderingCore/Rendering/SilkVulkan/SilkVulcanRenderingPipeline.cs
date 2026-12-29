@@ -143,6 +143,7 @@ namespace Shared.Rendering.SilkVulkan
         public string Id => RenderingPipelineIds.SilkVulkan;
         public bool SupportsAtlasTextures => true;
         public bool SupportsBc7Textures => _supportsBcTextures;
+        public bool KeepsCompressedTextures => _supportsBcTextures;
 
         internal static void ForceNextSwapchainFifoPresentMode()
         {
@@ -913,10 +914,10 @@ namespace Shared.Rendering.SilkVulkan
                 return CreateNativeCompressedTextureWriteLock(resource, GetBlockSize(resource.Format));
 
             if (resource.Format == RenderTextureFormat.Dxt1 && mode != TextureLockMode.ReadOnly)
-                return CreateCompressedTextureWriteLock(resource, 8, DecompressDxt1);
+                return CreateCompressedTextureWriteLock(resource, 8, BlockDecoder.Dxt1);
 
             if (resource.Format == RenderTextureFormat.Dxt5 && mode != TextureLockMode.ReadOnly)
-                return CreateCompressedTextureWriteLock(resource, 16, DecompressDxt5);
+                return CreateCompressedTextureWriteLock(resource, 16, BlockDecoder.Dxt5);
 
             byte[] data = resource.Data;
             GCHandle handle = GCHandle.Alloc(data, GCHandleType.Pinned);
@@ -1480,7 +1481,8 @@ namespace Shared.Rendering.SilkVulkan
             PhysicalDeviceFeatures features;
             _vk.GetPhysicalDeviceFeatures(_physicalDevice, out features);
             _supportsWideLines = features.WideLines && Environment.GetEnvironmentVariable("ZIRCON_VK_NO_WIDE_LINES") != "1"; // tests: the MoltenVK case
-            _supportsBcTextures = features.TextureCompressionBC && SupportsSampledOptimalFormat(_physicalDevice, Format.BC7UnormBlock);
+            _supportsBcTextures = Environment.GetEnvironmentVariable("ZIRCON_VK_NO_BC") != "1" // tests: most phones
+                && features.TextureCompressionBC && SupportsSampledOptimalFormat(_physicalDevice, Format.BC7UnormBlock);
         }
 
         public static IReadOnlyList<GraphicsAdapterInfo> GetAvailableGraphicsAdapters()
@@ -3595,175 +3597,6 @@ namespace Shared.Rendering.SilkVulkan
                     data[row + x + 2] = (byte)(data[row + x + 2] * alpha / 255);
                 }
             }
-        }
-
-        private static void DecompressDxt1(byte[] source, byte[] destination, int width, int height)
-        {
-            Array.Clear(destination, 0, destination.Length);
-
-            int blockCountX = Math.Max(1, (width + 3) / 4);
-            int blockCountY = Math.Max(1, (height + 3) / 4);
-            int sourceIndex = 0;
-
-            for (int by = 0; by < blockCountY; by++)
-            {
-                for (int bx = 0; bx < blockCountX; bx++)
-                {
-                    if (sourceIndex + 8 > source.Length)
-                        return;
-
-                    ushort c0 = BitConverter.ToUInt16(source, sourceIndex);
-                    ushort c1 = BitConverter.ToUInt16(source, sourceIndex + 2);
-                    uint bits = BitConverter.ToUInt32(source, sourceIndex + 4);
-                    sourceIndex += 8;
-
-                    Color[] colours = BuildDxt1Palette(c0, c1);
-                    for (int py = 0; py < 4; py++)
-                    {
-                        for (int px = 0; px < 4; px++)
-                        {
-                            int x = bx * 4 + px;
-                            int y = by * 4 + py;
-                            if (x >= width || y >= height)
-                                continue;
-
-                            int colourIndex = (int)((bits >> (2 * (py * 4 + px))) & 0x3);
-                            Color colour = colours[colourIndex];
-                            int destinationIndex = (y * width + x) * 4;
-                            destination[destinationIndex] = colour.B;
-                            destination[destinationIndex + 1] = colour.G;
-                            destination[destinationIndex + 2] = colour.R;
-                            destination[destinationIndex + 3] = colour.A;
-                        }
-                    }
-                }
-            }
-        }
-
-        private static Color[] BuildDxt1Palette(ushort c0, ushort c1)
-        {
-            Color colour0 = ConvertRgb565(c0);
-            Color colour1 = ConvertRgb565(c1);
-            Color[] colours = new Color[4];
-            colours[0] = colour0;
-            colours[1] = colour1;
-
-            if (c0 > c1)
-            {
-                colours[2] = Color.FromArgb(255, (2 * colour0.R + colour1.R) / 3, (2 * colour0.G + colour1.G) / 3, (2 * colour0.B + colour1.B) / 3);
-                colours[3] = Color.FromArgb(255, (colour0.R + 2 * colour1.R) / 3, (colour0.G + 2 * colour1.G) / 3, (colour0.B + 2 * colour1.B) / 3);
-            }
-            else
-            {
-                colours[2] = Color.FromArgb(255, (colour0.R + colour1.R) / 2, (colour0.G + colour1.G) / 2, (colour0.B + colour1.B) / 2);
-                colours[3] = Color.FromArgb(0, 0, 0, 0);
-            }
-
-            return colours;
-        }
-
-        private static void DecompressDxt5(byte[] source, byte[] destination, int width, int height)
-        {
-            Array.Clear(destination, 0, destination.Length);
-
-            int blockCountX = Math.Max(1, (width + 3) / 4);
-            int blockCountY = Math.Max(1, (height + 3) / 4);
-            int sourceIndex = 0;
-
-            for (int by = 0; by < blockCountY; by++)
-            {
-                for (int bx = 0; bx < blockCountX; bx++)
-                {
-                    if (sourceIndex + 16 > source.Length)
-                        return;
-
-                    byte alpha0 = source[sourceIndex];
-                    byte alpha1 = source[sourceIndex + 1];
-                    ulong alphaBits = 0;
-                    for (int i = 0; i < 6; i++)
-                        alphaBits |= (ulong)source[sourceIndex + 2 + i] << (8 * i);
-
-                    ushort c0 = BitConverter.ToUInt16(source, sourceIndex + 8);
-                    ushort c1 = BitConverter.ToUInt16(source, sourceIndex + 10);
-                    uint colourBits = BitConverter.ToUInt32(source, sourceIndex + 12);
-                    sourceIndex += 16;
-
-                    byte[] alphas = BuildDxt5AlphaPalette(alpha0, alpha1);
-                    Color[] colours = BuildDxt5ColourPalette(c0, c1);
-
-                    for (int py = 0; py < 4; py++)
-                    {
-                        for (int px = 0; px < 4; px++)
-                        {
-                            int x = bx * 4 + px;
-                            int y = by * 4 + py;
-                            if (x >= width || y >= height)
-                                continue;
-
-                            int texel = py * 4 + px;
-                            int alphaIndex = (int)((alphaBits >> (3 * texel)) & 0x7);
-                            int colourIndex = (int)((colourBits >> (2 * texel)) & 0x3);
-                            Color colour = colours[colourIndex];
-
-                            int destinationIndex = (y * width + x) * 4;
-                            destination[destinationIndex] = colour.B;
-                            destination[destinationIndex + 1] = colour.G;
-                            destination[destinationIndex + 2] = colour.R;
-                            destination[destinationIndex + 3] = alphas[alphaIndex];
-                        }
-                    }
-                }
-            }
-        }
-
-        private static byte[] BuildDxt5AlphaPalette(byte alpha0, byte alpha1)
-        {
-            byte[] alphas = new byte[8];
-            alphas[0] = alpha0;
-            alphas[1] = alpha1;
-
-            if (alpha0 > alpha1)
-            {
-                alphas[2] = (byte)((6 * alpha0 + alpha1) / 7);
-                alphas[3] = (byte)((5 * alpha0 + 2 * alpha1) / 7);
-                alphas[4] = (byte)((4 * alpha0 + 3 * alpha1) / 7);
-                alphas[5] = (byte)((3 * alpha0 + 4 * alpha1) / 7);
-                alphas[6] = (byte)((2 * alpha0 + 5 * alpha1) / 7);
-                alphas[7] = (byte)((alpha0 + 6 * alpha1) / 7);
-            }
-            else
-            {
-                alphas[2] = (byte)((4 * alpha0 + alpha1) / 5);
-                alphas[3] = (byte)((3 * alpha0 + 2 * alpha1) / 5);
-                alphas[4] = (byte)((2 * alpha0 + 3 * alpha1) / 5);
-                alphas[5] = (byte)((alpha0 + 4 * alpha1) / 5);
-                alphas[6] = 0;
-                alphas[7] = 255;
-            }
-
-            return alphas;
-        }
-
-        private static Color[] BuildDxt5ColourPalette(ushort c0, ushort c1)
-        {
-            Color colour0 = ConvertRgb565(c0);
-            Color colour1 = ConvertRgb565(c1);
-
-            return new[]
-            {
-                colour0,
-                colour1,
-                Color.FromArgb(255, (2 * colour0.R + colour1.R) / 3, (2 * colour0.G + colour1.G) / 3, (2 * colour0.B + colour1.B) / 3),
-                Color.FromArgb(255, (colour0.R + 2 * colour1.R) / 3, (colour0.G + 2 * colour1.G) / 3, (colour0.B + 2 * colour1.B) / 3)
-            };
-        }
-
-        private static Color ConvertRgb565(ushort value)
-        {
-            int r = ((value >> 11) & 0x1F) * 255 / 31;
-            int g = ((value >> 5) & 0x3F) * 255 / 63;
-            int b = (value & 0x1F) * 255 / 31;
-            return Color.FromArgb(255, r, g, b);
         }
 
         private static bool AppStillIdle => !PeekMessage(out PeekMsg msg, IntPtr.Zero, 0, 0, 0);

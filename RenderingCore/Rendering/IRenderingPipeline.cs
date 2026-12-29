@@ -27,6 +27,8 @@ namespace Shared.Rendering
         bool IsPresentationSurface => false;
         bool SupportsAtlasTextures => false;
         bool SupportsBc7Textures => false;
+        /// <summary>False where DXT / BC7 pictures are turned into plain pixels (most phones): they then take 4 to 8 times the memory.</summary>
+        bool KeepsCompressedTextures => true;
 
         void ToggleFullScreen();
 

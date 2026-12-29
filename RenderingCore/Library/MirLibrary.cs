@@ -1353,7 +1353,7 @@ namespace Shared.Rendering
             TextureValid = true;
             ExpireTime = MirLibrary.GetNow() + MirLibrary.GetCacheDuration();
             RenderingPipelineManager.RegisterTextureCache(this);
-            _bytes = buffer.Length;
+            _bytes = RenderingPipelineManager.TextureBytes(textureSize, buffer.Length);
             MirLibrary.BytesAdded(this, _bytes);
             MirLibrary.TrimTextures(this);
         }
@@ -1955,7 +1955,7 @@ namespace Shared.Rendering
             _imageTextureFormat = textureFormat;
 
             ImageData = KeepData ? buffer : null;
-            TrackBytes(buffer.Length);
+            TrackBytes(RenderingPipelineManager.TextureBytes(textureSize, buffer.Length));
 
             Image = RenderingPipelineManager.CreateTexture(textureSize, textureFormat, RenderTextureUsage.None, RenderTexturePool.Managed);
 
@@ -2007,7 +2007,7 @@ namespace Shared.Rendering
                 buffer = DecodeBgra(buffer, ShadowCodec, ShadowWidth, ShadowHeight, out textureSize);
 
             ShadowData = KeepData ? buffer : null;
-            TrackBytes(buffer.Length);
+            TrackBytes(RenderingPipelineManager.TextureBytes(textureSize, buffer.Length));
 
             Shadow = RenderingPipelineManager.CreateTexture(textureSize, textureFormat, RenderTextureUsage.None, RenderTexturePool.Managed);
 
@@ -2058,7 +2058,7 @@ namespace Shared.Rendering
                 buffer = DecodeBgra(buffer, OverlayCodec, OverlayWidth, OverlayHeight, out textureSize);
 
             OverlayData = KeepData ? buffer : null;
-            TrackBytes(buffer.Length);
+            TrackBytes(RenderingPipelineManager.TextureBytes(textureSize, buffer.Length));
 
             Overlay = RenderingPipelineManager.CreateTexture(textureSize, textureFormat, RenderTextureUsage.None, RenderTexturePool.Managed);
 

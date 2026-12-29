@@ -292,6 +292,9 @@ namespace Shared.Rendering
         public static bool SupportsCachedRenderTargets => _activePipeline?.SupportsCachedRenderTargets ?? false;
         public static bool SupportsAtlasTextures => _activePipeline?.SupportsAtlasTextures ?? false;
         public static bool SupportsBc7Textures => _activePipeline?.SupportsBc7Textures ?? false;
+        /// <summary>The graphics memory a picture of <paramref name="size"/> takes whose data is <paramref name="dataLength"/> bytes long.</summary>
+        public static int TextureBytes(Size size, int dataLength) =>
+            _activePipeline?.KeepsCompressedTextures ?? true ? dataLength : Math.Max(dataLength, size.Width * size.Height * 4);
         public static IReadOnlyCollection<string> AvailablePipelineIds => PipelineFactories.Keys;
         public static bool SupportsMultiplePipelines => PipelineFactories.Count > 1;
         public static bool IsDefaultPipelineOnly => PipelineFactories.Count == 1 && PipelineFactories.ContainsKey(DefaultPipelineId);

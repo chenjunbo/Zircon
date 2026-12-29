@@ -788,6 +788,12 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(clipped && hidden && a.IsDisposed && !b.IsPlaying && Render(2).All(v => v == 0), "mixer: loud sounds together stop at the limit; silent in the background when asked; a freed sound ends");
 }
 
+{
+    long MB = 1L << 20;
+    Check(PlatformServices.PhoneTextureMemory(2048 * MB) == 256 * MB && PlatformServices.PhoneTextureMemory(6000 * MB) == 600 * MB && PlatformServices.PhoneTextureMemory(16384 * MB) == 1024 * MB,
+        "phones: pictures may take a tenth of the memory, 256 MB to 1 GB");
+}
+
 // Phase 10: a finger as the mouse.
 {
     var sent = new System.Collections.Generic.List<string>();
