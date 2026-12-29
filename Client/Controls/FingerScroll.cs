@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Linq;
+using Client.Scenes.Views;
 
 namespace Client.Controls
 {
@@ -21,18 +22,24 @@ namespace Client.Controls
                 if (control is DXConfigTab tab)
                 {
                     int from = tab.ScrollOffsetY;
-                    return tab.MaxOffset <= 0 ? null : moved => tab.ScrollTo(from - moved);
+                    return tab.MaxOffset <= 0 ? null : moved => { if (!tab.IsDisposed) tab.ScrollTo(from - moved); };
                 }
 
-                DXVScrollBar bar = control.Controls.OfType<DXVScrollBar>()
-                    .Where(b => b.IsVisible && b.IsEnabled && b.VisibleSize > 0 && b.MaxValue - b.MinValue > b.VisibleSize && b.DisplayArea.Top <= at.Y && b.DisplayArea.Bottom >= at.Y)
+                // A see-through chat hides its bar, but the wheel scrolls it too.
+                DXVScrollBar bar = control is ChatTab chat ? chat.ScrollBar : control.Controls.OfType<DXVScrollBar>()
+                    .Where(b => b.IsVisible && b.DisplayArea.Top <= at.Y && b.DisplayArea.Bottom >= at.Y)
                     // The bar of a list stands right of it.
                     .OrderBy(b => b.DisplayArea.Right < at.X).ThenBy(b => Math.Abs(b.DisplayArea.Left - at.X)).FirstOrDefault();
                 if (bar != null)
                 {
+                    // The list under the finger shows everything: another list further out must not move instead.
+                    if (bar.VisibleSize <= 0 || bar.MaxValue - bar.MinValue <= bar.VisibleSize) return null;
                     int from = bar.Value;
                     // The bar is as high as what it shows, so the list moves with the finger, whatever it counts in (pixels, rows).
-                    return moved => bar.Value = from - (int)Math.Round(moved * (double)bar.VisibleSize / Math.Max(1, bar.Size.Height));
+                    return moved =>
+                    {
+                        if (!bar.IsDisposed) bar.Value = from - (int)Math.Round(moved * (double)bar.VisibleSize / Math.Max(1, bar.Size.Height));
+                    };
                 }
                 if (control.Movable) return null;
             }

@@ -481,7 +481,7 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         // ⑦ 更多职业技能
         Check(Client.Envir.Assist.CastOnSelf.All(t => Client.Envir.Assist.SelfBuffs.ContainsKey(t)) && Client.Envir.Assist.PetBuffs.Keys.All(t => Client.Envir.Assist.ClassPageSkills.Contains(t)),
             "assist class help 2: spells cast on oneself are kept-up buffs, and every pet buff can be ticked on the class page");
-        Check(castBody.Contains("MapObject at = null") && castBody.Contains("if (at != null) target = at;") && castBody.Contains("at == null && !Functions.InRange(MapControl.MapLocation"),
+        Check(castBody.Contains("MapObject at = null") && castBody.Contains("if (at != null) target = at;") && castBody.Contains("at == null && !Functions.InRange(place"),
             "assist class help 2: a cast can name its own target, which also replaces the mouse for range and place");
         Check(Client.Envir.Assist.CastOnSelf.Concat(Client.Envir.Assist.PetBuffs.Keys).Concat(new[] { Library.MagicType.Invisibility, Library.MagicType.CelestialLight, Library.MagicType.StrengthOfFaith })
               .All(t => Client.Envir.Assist.AmuletsNeeded.ContainsKey(t)) && !scene.Contains("User.Buffs.All(x => x.Type == BuffType.CelestialLight)"),
@@ -866,13 +866,15 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(S(1365, 768) == 133 && S(1664, 768) == 137 && S(1024, 768) == 100, $"phones: words as big as the main bar and the highest windows allow (16:9 {S(1365, 768)}%, 19.5:9 {S(1664, 768)}%, 4:3 {S(1024, 768)}%)");
 
     var (size, ui, phone) = (Client.Envir.Config.GameSize, Client.Envir.Config.UIScalePercent, Client.Envir.Config.PhoneUIScalePercent);
-    string At(int w) { Client.Envir.Config.GameSize = new System.Drawing.Size(w, 768); return $"{Client.Envir.CEnvir.FollowPhoneUIScale()} {Client.Envir.Config.UIScalePercent}"; }
-    Client.Envir.Config.PhoneUIScalePercent = 0;
-    string first = At(1651), grown = At(1365), same = At(1365);
+    int At(int w) { Client.Envir.CEnvir.FollowPhoneUIScale(new System.Drawing.Size(w, 768)); return Client.Envir.Config.UIScalePercent; }
+    (Client.Envir.Config.UIScalePercent, Client.Envir.Config.PhoneUIScalePercent) = (100, 0);
+    int first = At(1651), grown = At(1365);
     Client.Envir.Config.UIScalePercent = 100;
-    string own = At(1651);
+    int own = At(1651);
+    (Client.Envir.Config.UIScalePercent, Client.Envir.Config.PhoneUIScalePercent) = (150, 0);
+    int before = At(1651);
     (Client.Envir.Config.GameSize, Client.Envir.Config.UIScalePercent, Client.Envir.Config.PhoneUIScalePercent) = (size, ui, phone);
-    Check((first, grown, same, own) == ("True 137", "True 133", "False 133", "False 100"), $"phones: the interface scale follows the screen until the player picks one ({first}, {grown}, {same}, {own})");
+    Check((first, grown, own, before) == (137, 133, 100, 150), $"phones: the interface scale follows the screen until the player picks one ({first}, {grown}, {own}, {before})");
 }
 
 // Phase 10: the joystick.

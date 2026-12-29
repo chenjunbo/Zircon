@@ -381,6 +381,7 @@ namespace Client.Platform
                             break;
                         case WindowEventID.Minimized:
                         case WindowEventID.Hidden:
+                            if (!_minimized) CEnvir.SaveInBackground();
                             _minimized = true;
                             break;
                         case WindowEventID.Restored:

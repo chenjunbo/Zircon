@@ -22,6 +22,8 @@ namespace Client.Platform
         private Point _start, _now, _lastTap;
         private DateTime _downAt, _lastTapAt, _upAt;
         private MirMouseButtons _held;
+        /// <summary>A finger on the map (not on the joystick) keeps the character running.</summary>
+        public bool Running => _held == MirMouseButtons.Right;
         private bool _done, _seen;
 
         /// <summary>How far (window pixels) a finger may slip and still be a tap.</summary>

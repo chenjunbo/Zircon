@@ -542,7 +542,8 @@ namespace Client.Scenes
             GameStoreBox?.LoadSettings();
             ConsignmentBox?.LoadSettings();
 
-            LoadChatTabs();
+            // A phone's screen changes shape by itself: what was said must not be lost then.
+            if (Client.Platform.PlatformServices.Touch == null || ChatTab.Tabs.Count == 0) LoadChatTabs();
             KeepWindowsAboveMainPanel();
             MainPanel?.DockClassicChat();
             ClampUIControls();
@@ -3562,6 +3563,7 @@ namespace Client.Scenes
             }
             MapObject target = null;
             MirDirection direction = PhoneButtons?.Steering == true ? User.Direction : MapControl.MouseDirection();
+            Point place = PhoneButtons?.Ahead(magic.Info.Magic) ?? MapControl.MapLocation;
 
             switch (magic.Info.Magic)
             {
@@ -3826,7 +3828,7 @@ namespace Client.Scenes
                 case MagicType.MassHeal:
 
                 case MagicType.BurningFire:
-                    if (at == null && !Functions.InRange(MapControl.MapLocation, User.CurrentLocation, Globals.MagicRange))
+                    if (at == null && !Functions.InRange(place, User.CurrentLocation, Globals.MagicRange))
                     {
                         if (CEnvir.Now < OutputTime) return;
                         OutputTime = CEnvir.Now.AddSeconds(1);
@@ -3869,10 +3871,10 @@ namespace Client.Scenes
                 case MagicType.Neutralize:
                 case MagicType.BindingTalisman:
                 case MagicType.BrainStorm:
-                    targetLocation = at?.CurrentLocation ?? MapControl.MapLocation;
+                    targetLocation = at?.CurrentLocation ?? place;
                     break;
                 default:
-                    targetLocation = target?.CurrentLocation ?? MapControl.MapLocation;
+                    targetLocation = target?.CurrentLocation ?? place;
                     break;
             }
 

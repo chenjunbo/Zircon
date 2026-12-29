@@ -212,6 +212,13 @@ namespace Client.Controls
 
         #region Methods
 
+        /// <summary>The open list lies on the scene, not in the window: it goes when the window closes (Escape).</summary>
+        public override void OnIsVisibleChanged(bool oValue, bool nValue)
+        {
+            base.OnIsVisibleChanged(oValue, nValue);
+            if (!nValue && !IsDisposed) Showing = false;
+        }
+
         private void DownArrow_MouseClick(object sender, MouseEventArgs e)
         {
             Showing = !Showing;

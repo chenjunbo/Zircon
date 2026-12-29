@@ -190,7 +190,9 @@ namespace Client.Platform
             {
                 if (DXControl.ActiveScene is not GameScene { PhoneButtons: not null } game) return false;
                 if (game.PhoneButtons.Press(finger, ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location)) return true;
-                game.PhoneButtons.MapTouched = CEnvir.Now;
+                // Only a touch of the map itself is a place to cast at, not one in a window.
+                if (!Client.Scenes.Views.PhoneButtons.Covered(game, game.PhoneButtons, ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location))
+                    game.PhoneButtons.MapTouched = CEnvir.Now;
                 return false;
             }
             catch (Exception ex)
@@ -204,15 +206,30 @@ namespace Client.Platform
         public static Action<int> FingerScroll(Point at, Size clientSize, float windowScale)
         {
             Point From(int y) => ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, y, 0), clientSize, windowScale).Location;
-            Point start = From(at.Y);
-            Action<int> scroll = Client.Controls.FingerScroll.At(DXControl.MouseControl, start);
-            return scroll == null ? null : moved => scroll(From(at.Y + moved).Y - start.Y);
+            try
+            {
+                Point start = From(at.Y);
+                Action<int> scroll = Client.Controls.FingerScroll.At(DXControl.MouseControl, start);
+                return scroll == null ? null : moved => Logged(() => scroll(From(at.Y + moved).Y - start.Y));
+            }
+            catch (Exception ex)
+            {
+                CEnvir.SaveException(ex);
+                return null;
+            }
         }
 
-        public static void PhoneButtonMove(long finger, Point at, Size clientSize, float windowScale) =>
-            (DXControl.ActiveScene as GameScene)?.PhoneButtons?.Drag(finger, ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location);
+        /// <summary>Fingers are handled while the window reads its events: an error there would close the game.</summary>
+        private static void Logged(Action action)
+        {
+            try { action(); }
+            catch (Exception ex) { CEnvir.SaveException(ex); }
+        }
 
-        public static void PhoneButtonUp(long? finger) => (DXControl.ActiveScene as GameScene)?.PhoneButtons?.Release(finger);
+        public static void PhoneButtonMove(long finger, Point at, Size clientSize, float windowScale) => Logged(() =>
+            (DXControl.ActiveScene as GameScene)?.PhoneButtons?.Drag(finger, ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location));
+
+        public static void PhoneButtonUp(long? finger) => Logged(() => (DXControl.ActiveScene as GameScene)?.PhoneButtons?.Release(finger));
 
         /// <summary>The window lost focus: release buttons and modifier keys, mute if background sound is off.</summary>
         public static void Deactivated()

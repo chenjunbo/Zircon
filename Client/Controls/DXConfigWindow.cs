@@ -113,7 +113,7 @@ namespace Client.Controls
             RenderingPipelineComboBox.ListBox.SelectItem(Config.RenderingPipeline);
             UpscalingComboBox.ListBox.SelectItem(Config.TextureUpscaling);
             WindowScaleComboBox.ListBox.SelectItem(Config.WindowScalePercent);
-            UIScaleComboBox.ListBox.SelectItem(Config.UIScalePercent);
+            UIScaleComboBox.ListBox.SelectItem(ChosenUIScale);
             FontSizeBar.Value = Config.FontSizeMod;
 
             BackgroundSoundBox.Checked = Config.SoundInBackground;
@@ -199,6 +199,10 @@ namespace Client.Controls
 
             KeyBindWindow.Parent = nValue;
         }
+
+        /// <summary>The entry of the interface scale's list in use: 0 = automatic (phones).</summary>
+        private static int ChosenUIScale =>
+            Client.Platform.PlatformServices.Touch != null && Config.UIScalePercent == Config.PhoneUIScalePercent ? 0 : Config.UIScalePercent;
 
         /// <summary>Escape, and a phone's Back key, close the settings like the other windows.</summary>
         public override void OnKeyDown(KeyEventArgs e)
@@ -1162,18 +1166,20 @@ namespace Client.Controls
                 Border = false,
                 Background = { Visible = true }
             };
-            foreach (int percent in new[] { 100, 125, 150, 175, 200, 250, 300, Config.UIScalePercent }.Distinct().OrderBy(x => x)) // a phone starts with its own (CEnvir.FollowPhoneUIScale)
+            int[] percents = [100, 125, 150, 175, 200, 250, 300];
+            foreach (int percent in Client.Platform.PlatformServices.Touch == null ? percents : [0, .. percents]) // 0: what fits a phone's screen
                 new DXListBoxItem
                 {
                     Parent = UIScaleComboBox.ListBox,
-                    Label = { Text = $"{percent}%" },
+                    Label = { Text = percent == 0 ? CEnvir.Language.CommonControlConfigWindowScaleAutomatic : $"{percent}%" },
                     Item = percent
                 };
-            UIScaleComboBox.ListBox.SelectItem(Config.UIScalePercent);
+            UIScaleComboBox.ListBox.SelectItem(ChosenUIScale);
             UIScaleComboBox.SelectedItemChanged += (o, e) =>
             {
-                if (UIScaleComboBox.SelectedItem is not int percent || Config.UIScalePercent == percent)
-                    return;
+                if (UIScaleComboBox.SelectedItem is not int percent) return;
+                if (percent == 0) percent = Config.PhoneUIScalePercent = Client.Platform.WindowScaling.PhoneUIScale(Config.GameSize);
+                if (Config.UIScalePercent == percent) return;
 
                 float previousScale = Math.Clamp(Config.UIScalePercent / 100F, 1F, 3F);
                 Config.UIScalePercent = percent;
@@ -2002,6 +2008,7 @@ namespace Client.Controls
         public void ScrollTo(int offset)
         {
             int tempValue = Math.Clamp(offset, 0, MaxOffset);
+            foreach (DXComboBox box in DXComboBox.ComboBoxes) box.Showing = false; // an open list would stay behind
             if (tempValue == ScrollOffsetY) return;
 
             ScrollOffsetY = tempValue;

@@ -102,7 +102,7 @@ namespace Client.Scenes.Views
             foreach (Button button in _buttons) button.Refresh(game);
             // The joystick is the right button held down (the game's running), with its own direction: see MapControl.MouseDirection.
             if (Pushed != null) game.MapControl.MapButtons |= MirMouseButtons.Right;
-            else if (_stickFinger != null) game.MapControl.MapButtons &= ~MirMouseButtons.Right;
+            else if (_stickFinger != null) Stop(game);
         }
 
         /// <summary>A window over the buttons takes the finger: the bag, the shops and others are pictures, not all are DXWindows.</summary>
@@ -151,9 +151,20 @@ namespace Client.Scenes.Views
             _stickUsed = CEnvir.Now;
             GameScene game = GameScene.Game;
             if (game?.MapControl == null) return;
-            game.MapControl.MapButtons &= ~MirMouseButtons.Right;
+            Stop(game);
             if (game.User?.CurrentAction == MirAction.Standing) game.CanRun = false;
         }
+
+        /// <summary>The joystick no longer moves the character; another finger held on the map still does.</summary>
+        private static void Stop(GameScene game)
+        {
+            if (Client.Platform.PlatformServices.Touch?.Running != true) game.MapControl.MapButtons &= ~MirMouseButtons.Right;
+        }
+
+        /// <summary>Where a spell for a place on the ground goes when nobody is aimed at: some steps ahead of a player who
+        /// steers with the joystick; null: the place on the map touched last.</summary>
+        public Point? Ahead(MagicType type) =>
+            Steering && !ForTouched(type) && GameScene.Game?.User is { } user ? Functions.Move(user.CurrentLocation, user.Direction, 4) : null;
 
         /// <summary>A finger came down at <paramref name="at"/> (interface coordinates): true when it was a button's.</summary>
         public bool Press(long finger, Point at)

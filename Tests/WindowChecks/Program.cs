@@ -801,13 +801,26 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                             up?.Invoke(-90); int third = bar.Value; up?.Invoke(-3000); int end = bar.Value; up?.Invoke(0); int back = bar.Value;
                             bool knob = Client.Controls.FingerScroll.At(bar.PositionBar, new Point(310, 150)) == null;
                             bar.MaxValue = 8; bool allShown = Client.Controls.FingerScroll.At(row, new Point(150, 150)) == null;
-                            Check(third == 3 && end == 20 && back == 0 && knob && allShown, $"finger scrolling: the list follows the finger to its ends, not from the bar or when all is shown ({third}, {end}, {back}, {knob}, {allShown})");
+                            // The scene can go while the finger is down (the connection drops): the finger then moves nothing.
+                            var gone = new Client.Controls.DXVScrollBar { Parent = row, Location = new Point(180, 0), Size = new Size(14, 30), VisibleSize = 10, MaxValue = 30 };
+                            gone.Value = 5; row.Size = new Size(200, 80); gone.Size = new Size(14, 80);
+                            var held = Client.Controls.FingerScroll.At(row, new Point(150, 150));
+                            gone.Dispose(); bool safe = held != null;
+                            try { held?.Invoke(0); } catch (Exception) { safe = false; }
+                            Check(third == 3 && end == 20 && back == 0 && knob && allShown && safe, $"finger scrolling: the list follows the finger to its ends, not from the bar or when all is shown ({third}, {end}, {back}, {knob}, {allShown}, {safe})");
 
                             var tab = new Client.Controls.DXConfigTab { Parent = list, Size = new Size(200, 100) };
                             for (int i = 0; i < 3; i++) tab.AddSection(new Client.Controls.DXConfigSection("t") { Parent = tab, Size = new Size(200, 150) });
                             var settings = Client.Controls.FingerScroll.At(tab.Sections[1], new Point(150, 150));
                             settings?.Invoke(-60); int down = tab.ScrollOffsetY, first = tab.Sections[0].Location.Y; settings?.Invoke(-900);
-                            Check(down == 60 && first == -60 && tab.ScrollOffsetY == 460 - tab.Size.Height, $"finger scrolling: the settings page too ({down}, {first}, {tab.ScrollOffsetY}; page {tab.Size}, all {tab.MaxOffset}, sections {string.Join(",", tab.Sections.Select(x => x.Size.Height))}, found {settings != null})");
+                            var closing = Client.Controls.FingerScroll.At(tab, new Point(150, 150));
+                            int all = tab.ScrollOffsetY, page = tab.Size.Height;
+                            var combo = new Client.Controls.DXComboBox { Parent = list, Size = new Size(80, 16) };
+                            combo.Showing = true; combo.Visible = false;
+                            Check(!combo.Showing, "a drop-down's open list goes when its window closes");
+                            tab.Dispose(); bool tabSafe = true;
+                            try { closing?.Invoke(-10); } catch (Exception) { tabSafe = false; }
+                            Check(tabSafe && down == 60 && first == -60 && all == 460 - page, $"finger scrolling: the settings page too, and not once it is gone ({down}, {first}, {all} of {460 - page}, {tabSafe})");
                         }
                         Check(wrong.Count == 0, $"phone buttons: each is drawn in its place, see-through dark with its words {string.Join("; ", wrong)}");
                         Client.Controls.DXControl.ActiveScene = before;

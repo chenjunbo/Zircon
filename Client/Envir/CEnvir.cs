@@ -304,23 +304,32 @@ namespace Client.Envir
         private static void FollowPhoneScreen()
         {
             if (Client.Platform.PlatformServices.Touch == null || !Loaded || Client.Platform.PlatformServices.Window is not { } window) return;
+            if (DXControl.ActiveScene is not GameScene) return; // the login and character pages are laid out once: they keep their shape
             Size screen = window.ClientSize;
             if (screen.Width <= 1 || screen.Height <= 1) return;
             if (screen != _phoneScreen) { _phoneScreen = screen; _phoneScreenSince = DateTime.UtcNow; return; }
             if ((DateTime.UtcNow - _phoneScreenSince).TotalMilliseconds < 300 || Client.Platform.WindowScaling.PhoneGameSize(screen) == Config.GameSize) return;
-            float before = Math.Clamp(Config.UIScalePercent / 100F, 1F, 3F);
+            // The scale first: the windows' places are chosen and remembered for the new size with its own scale.
+            FollowPhoneUIScale(Client.Platform.WindowScaling.PhoneGameSize(screen));
             ApplyFullScreenGameSize();
-            if (FollowPhoneUIScale()) window.ApplyUIScale(before);
+            window.ApplyUIScale(Math.Clamp(Config.UIScalePercent / 100F, 1F, 3F));
         }
 
-        /// <summary>The interface scale for the phone's screen, unless the player has picked one. True: it changed.</summary>
-        public static bool FollowPhoneUIScale()
+        /// <summary>The interface scale for a phone's screen, unless the player has picked one (then that stays).</summary>
+        public static void FollowPhoneUIScale(Size gameSize)
         {
-            if (Config.PhoneUIScalePercent != 0 && Config.UIScalePercent != Config.PhoneUIScalePercent) return false;
-            int fitting = Client.Platform.WindowScaling.PhoneUIScale(Config.GameSize);
-            bool changed = Config.UIScalePercent != fitting;
-            Config.UIScalePercent = Config.PhoneUIScalePercent = fitting;
-            return changed;
+            bool own = Config.UIScalePercent != (Config.PhoneUIScalePercent == 0 ? 100 : Config.PhoneUIScalePercent);
+            int fitting = Client.Platform.WindowScaling.PhoneUIScale(gameSize);
+            if (!own) Config.UIScalePercent = Config.PhoneUIScalePercent = fitting;
+            else if (Config.PhoneUIScalePercent == 0) Config.PhoneUIScalePercent = fitting;
+        }
+
+        /// <summary>A phone may end a game in the background without a word: keep the settings and the windows' places now.</summary>
+        public static void SaveInBackground()
+        {
+            if (Client.Platform.PlatformServices.Touch == null) return;
+            Config.Save("in the background");
+            Session?.Save(true);
         }
 
         public static void GameLoop()
@@ -691,7 +700,7 @@ namespace Client.Envir
                     }
 
                     ApplyFullScreenGameSize();
-                    if (Client.Platform.PlatformServices.Touch != null) FollowPhoneUIScale();
+                    if (Client.Platform.PlatformServices.Touch != null) FollowPhoneUIScale(Config.GameSize);
 
                     Loaded = true;
                     ClientLog.Write($"Game data loaded: version {ClientSystemDatabaseVersion}, {Globals.ItemInfoList.Count} items, {Globals.MapInfoList.Count} maps");
