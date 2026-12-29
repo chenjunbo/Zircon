@@ -200,6 +200,15 @@ namespace Client.Controls
             KeyBindWindow.Parent = nValue;
         }
 
+        /// <summary>Escape, and a phone's Back key, close the settings like the other windows.</summary>
+        public override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.Handled || e.KeyCode != Keys.Escape || !CloseButton.IsVisible) return;
+            CloseButton.InvokeMouseClick();
+            if (!Config.EscapeCloseAll) e.Handled = true;
+        }
+
         public void UpdateScaleControlState()
         {
             if (WindowScaleComboBox != null)
@@ -1153,7 +1162,7 @@ namespace Client.Controls
                 Border = false,
                 Background = { Visible = true }
             };
-            foreach (int percent in new[] { 100, 125, 150, 175, 200, 250, 300 })
+            foreach (int percent in new[] { 100, 125, 150, 175, 200, 250, 300, Config.UIScalePercent }.Distinct().OrderBy(x => x)) // a phone starts with its own (CEnvir.FollowPhoneUIScale)
                 new DXListBoxItem
                 {
                     Parent = UIScaleComboBox.ListBox,
@@ -1984,9 +1993,15 @@ namespace Client.Controls
             // About three rows a notch (it was 10 pixels, a third of a row), in the direction every other list scrolls
             // (wheel down shows what is below), and up to the very end instead of stopping a step short of it.
             const int Step = 90;
-            int totalHeight = Sections.Sum(x => x.Size.Height) + 10;
-            int maxOffset = Math.Max(0, totalHeight - Size.Height);
-            int tempValue = Math.Clamp(ScrollOffsetY - e.Delta * Step / Client.Platform.PlatformServices.WheelDelta, 0, maxOffset);
+            ScrollTo(ScrollOffsetY - e.Delta * Step / Client.Platform.PlatformServices.WheelDelta);
+        }
+
+        /// <summary>How far down the page goes.</summary>
+        public int MaxOffset => Math.Max(0, Sections.Sum(x => x.Size.Height) + 10 - Size.Height);
+
+        public void ScrollTo(int offset)
+        {
+            int tempValue = Math.Clamp(offset, 0, MaxOffset);
             if (tempValue == ScrollOffsetY) return;
 
             ScrollOffsetY = tempValue;

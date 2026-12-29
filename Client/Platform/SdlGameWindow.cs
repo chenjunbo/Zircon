@@ -55,6 +55,7 @@ namespace Client.Platform
                     Button = (finger, at) => GameInput.PhoneButton(finger, at, ClientSize, WindowScale),
                     ButtonMove = (finger, at) => GameInput.PhoneButtonMove(finger, at, ClientSize, WindowScale),
                     ButtonUp = GameInput.PhoneButtonUp,
+                    Scroll = at => GameInput.FingerScroll(at, ClientSize, WindowScale),
                 };
             }
         }

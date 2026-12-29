@@ -44,7 +44,7 @@ namespace Client.Scenes.Views
         /// <summary>
         /// Where each button goes on a screen of <paramref name="ui"/>, above <paramref name="bottom"/> (the main bar's top): the
         /// joystick in the left corner, the attack button in the right one with three spells in the arc next to it and five in the
-        /// outer one, pick up / spell set / chat above them, the belt to their left. Each area is the square around a circle.
+        /// outer one, to their left the belt and over it pick up / spell set / chat. Each area is the square around a circle.
         /// </summary>
         /// <param name="edge">How much of the right edge a notch takes.</param>
         public static List<(PhoneButtonKind Kind, int Index, Rectangle Area)> Layout(Size ui, int bottom, int edge = 0)
@@ -67,12 +67,11 @@ namespace Client.Scenes.Views
             }
             Arc(0, 3, inner);
             Arc(3, 5, outer);
-            int top = cy - outer - skill - gap - small;
-            list.Add((PhoneButtonKind.PickUp, 0, Circle(right - gap - small, top, small)));
-            list.Add((PhoneButtonKind.SkillSet, 0, Circle(right - gap - small - (small * 2 + gap), top, small)));
-            list.Add((PhoneButtonKind.Chat, 0, Circle(right - gap - small - (small * 2 + gap) * 2, top, small)));
-            int left = cx - outer - skill - gap - small;
-            for (int i = 0; i < BeltSlots; i++) list.Add((PhoneButtonKind.Belt, i, Circle(left - (BeltSlots - 1 - i) * (small * 2 + gap), bottom - gap - small, small)));
+            int left = cx - outer - skill - gap - small, step = small * 2 + gap, second = bottom - gap - small - step;
+            list.Add((PhoneButtonKind.PickUp, 0, Circle(left, second, small)));
+            list.Add((PhoneButtonKind.SkillSet, 0, Circle(left - step, second, small)));
+            list.Add((PhoneButtonKind.Chat, 0, Circle(left - step * 2, second, small)));
+            for (int i = 0; i < BeltSlots; i++) list.Add((PhoneButtonKind.Belt, i, Circle(left - (BeltSlots - 1 - i) * step, bottom - gap - small, small)));
             list.Add((PhoneButtonKind.Stick, 0, Circle(gap * 3 + stick, bottom - gap * 2 - stick, stick)));
             return list;
         }

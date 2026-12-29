@@ -76,6 +76,9 @@ namespace Client.Envir
         public static bool HighQualityFonts { get; set; } = true;
         public static bool ThinTextOutline { get; set; } = true;
         public static int UIScalePercent { get; set; } = 100;
+        /// <summary>Phase 10: the interface scale the phone last chose for its screen (WindowScaling.PhoneUIScale); 0 = not yet.
+        /// While UIScalePercent is still this, it follows the screen; once the player picks another, that stays.</summary>
+        public static int PhoneUIScalePercent { get; set; } = 0;
         public static string RenderingPipeline { get; set; } = RenderingPipelineIds.SilkDXD3D11;
         public static bool UseZlAtlasPages { get; set; } = true;
         public static bool UseD3D11SpriteBatch { get; set; } = false;

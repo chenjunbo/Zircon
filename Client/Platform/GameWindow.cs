@@ -36,6 +36,13 @@ namespace Client.Platform
         }
 
         /// <summary>
+        /// Phase 10: the interface scale (percent) a phone starts with. Its glass is small, so words are made as big as the
+        /// interface allows: its widest part (the main bar, 1024) and its highest windows (560) must still fit.
+        /// </summary>
+        public static int PhoneUIScale(Size gameSize) =>
+            Math.Clamp((int)Math.Min(gameSize.Width * 100L / 1024, gameSize.Height * 100L / 560), 100, 300);
+
+        /// <summary>
         /// Decision 22 (P4-9): the game size to use in full screen, shaped like the desktop (<paramref name="desktop"/>,
         /// physical pixels) so the frame is not stretched out of shape. Full screen switches the display to the game size
         /// (times <paramref name="monitorScale"/> for the pipelines that size the game in logical pixels), so the result is

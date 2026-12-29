@@ -792,6 +792,23 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                             bag.Visible = true; bag.IsControl = false; bool picture = Covered(650, 350);
                             Check(on && !beside && !hidden && !picture, $"phone buttons: any window over them takes the finger ({on}, {beside}, {hidden}, {picture})");
                         }
+                        // A finger dragged on a list moves the list with it; on the bar itself, or where nothing scrolls, it stays a drag.
+                        using (var list = new Client.Controls.DXControl { Parent = phoneScene, Location = new Point(100, 100), Size = new Size(220, 300) })
+                        {
+                            var row = new Client.Controls.DXControl { Parent = list, Location = new Point(0, 40), Size = new Size(200, 30) };
+                            var bar = new Client.Controls.DXVScrollBar { Parent = list, Location = new Point(204, 0), Size = new Size(14, 300), VisibleSize = 10, MaxValue = 30 };
+                            var up = Client.Controls.FingerScroll.At(row, new Point(150, 150));
+                            up?.Invoke(-90); int third = bar.Value; up?.Invoke(-3000); int end = bar.Value; up?.Invoke(0); int back = bar.Value;
+                            bool knob = Client.Controls.FingerScroll.At(bar.PositionBar, new Point(310, 150)) == null;
+                            bar.MaxValue = 8; bool allShown = Client.Controls.FingerScroll.At(row, new Point(150, 150)) == null;
+                            Check(third == 3 && end == 20 && back == 0 && knob && allShown, $"finger scrolling: the list follows the finger to its ends, not from the bar or when all is shown ({third}, {end}, {back}, {knob}, {allShown})");
+
+                            var tab = new Client.Controls.DXConfigTab { Parent = list, Size = new Size(200, 100) };
+                            for (int i = 0; i < 3; i++) tab.AddSection(new Client.Controls.DXConfigSection("t") { Parent = tab, Size = new Size(200, 150) });
+                            var settings = Client.Controls.FingerScroll.At(tab.Sections[1], new Point(150, 150));
+                            settings?.Invoke(-60); int down = tab.ScrollOffsetY, first = tab.Sections[0].Location.Y; settings?.Invoke(-900);
+                            Check(down == 60 && first == -60 && tab.ScrollOffsetY == 460 - tab.Size.Height, $"finger scrolling: the settings page too ({down}, {first}, {tab.ScrollOffsetY}; page {tab.Size}, all {tab.MaxOffset}, sections {string.Join(",", tab.Sections.Select(x => x.Size.Height))}, found {settings != null})");
+                        }
                         Check(wrong.Count == 0, $"phone buttons: each is drawn in its place, see-through dark with its words {string.Join("; ", wrong)}");
                         Client.Controls.DXControl.ActiveScene = before;
                     }

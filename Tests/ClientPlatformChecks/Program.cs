@@ -860,6 +860,21 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(bad.Count == 0, $"phone buttons: 16 on the right, the joystick on the left, above the main bar, none on another, on five screen shapes {string.Join("; ", bad)}");
 }
 
+// Phase 10: a phone's interface scale.
+{
+    int S(int w, int h) => Client.Platform.WindowScaling.PhoneUIScale(new System.Drawing.Size(w, h));
+    Check(S(1365, 768) == 133 && S(1664, 768) == 137 && S(1024, 768) == 100, $"phones: words as big as the main bar and the highest windows allow (16:9 {S(1365, 768)}%, 19.5:9 {S(1664, 768)}%, 4:3 {S(1024, 768)}%)");
+
+    var (size, ui, phone) = (Client.Envir.Config.GameSize, Client.Envir.Config.UIScalePercent, Client.Envir.Config.PhoneUIScalePercent);
+    string At(int w) { Client.Envir.Config.GameSize = new System.Drawing.Size(w, 768); return $"{Client.Envir.CEnvir.FollowPhoneUIScale()} {Client.Envir.Config.UIScalePercent}"; }
+    Client.Envir.Config.PhoneUIScalePercent = 0;
+    string first = At(1651), grown = At(1365), same = At(1365);
+    Client.Envir.Config.UIScalePercent = 100;
+    string own = At(1651);
+    (Client.Envir.Config.GameSize, Client.Envir.Config.UIScalePercent, Client.Envir.Config.PhoneUIScalePercent) = (size, ui, phone);
+    Check((first, grown, same, own) == ("True 137", "True 133", "False 133", "False 100"), $"phones: the interface scale follows the screen until the player picks one ({first}, {grown}, {same}, {own})");
+}
+
 // Phase 10: the joystick.
 {
     var area = new System.Drawing.Rectangle(100, 100, 200, 200);
@@ -922,6 +937,17 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     touch.Down(1, P(10, 10), start); touch.Move(1, P(15, 10), start.AddMilliseconds(50)); bool slip = sent.Count == 1;
     touch.Move(1, P(60, 10), start.AddMilliseconds(100)); touch.Up(1, P(80, 10), start.AddMilliseconds(200));
     Check(slip && Sent() == "Move None 10,10 0; Down Left 10,10 1; Move Left 60,10 0; Click Left 80,10 1; Up Left 80,10 1", $"touch: on a window a finger drags with the left button ({Sent()})");
+
+    New();
+    var scrolled = new System.Collections.Generic.List<int>();
+    touch.Scroll = at => at.X < 500 ? scrolled.Add : null;
+    touch.Down(1, P(10, 100), start); touch.Move(1, P(12, 60), start.AddMilliseconds(100)); touch.Tick(start.AddMilliseconds(900)); touch.Move(1, P(90, 30), start.AddMilliseconds(950)); touch.Up(1, P(90, 30), start.AddMilliseconds(990));
+    for (int i = 0; i < 4; i++) touch.Tick(start.AddMilliseconds(1000 + i * 16));
+    bool scrolls = scrolled.SequenceEqual(new[] { -40, -70 }) && Sent() == "Move None 10,100 0";
+    touch.Down(1, P(10, 100), start.AddSeconds(2)); touch.Move(1, P(80, 105), start.AddSeconds(2.1)); touch.Up(1, P(80, 105), start.AddSeconds(2.2));
+    touch.Down(1, P(600, 100), start.AddSeconds(3)); touch.Move(1, P(600, 60), start.AddSeconds(3.1)); touch.Up(1, P(600, 60), start.AddSeconds(3.2));
+    Check(scrolls && scrolled.Count == 2 && Sent().Contains("Down Left 10,100") && Sent().Contains("Down Left 600,100"), $"touch: a finger dragged up or down scrolls and clicks nothing; sideways, or where nothing scrolls, it drags ({string.Join(",", scrolled)}; {Sent()})");
+    touch.Scroll = null;
 
     New();
     touch.Down(1, P(10, 10), start); touch.Tick(start.AddMilliseconds(300)); bool early = sent.Count == 1;

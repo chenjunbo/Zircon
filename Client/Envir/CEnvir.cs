@@ -296,6 +296,33 @@ namespace Client.Envir
             }
         }
 
+        private static Size _phoneScreen;
+        private static DateTime _phoneScreenSince;
+
+        /// <summary>Phase 10: the game keeps the screen's shape when that changes while it runs (a window made bigger on a tablet
+        /// or an emulator, a folding phone), once the size has settled.</summary>
+        private static void FollowPhoneScreen()
+        {
+            if (Client.Platform.PlatformServices.Touch == null || !Loaded || Client.Platform.PlatformServices.Window is not { } window) return;
+            Size screen = window.ClientSize;
+            if (screen.Width <= 1 || screen.Height <= 1) return;
+            if (screen != _phoneScreen) { _phoneScreen = screen; _phoneScreenSince = DateTime.UtcNow; return; }
+            if ((DateTime.UtcNow - _phoneScreenSince).TotalMilliseconds < 300 || Client.Platform.WindowScaling.PhoneGameSize(screen) == Config.GameSize) return;
+            float before = Math.Clamp(Config.UIScalePercent / 100F, 1F, 3F);
+            ApplyFullScreenGameSize();
+            if (FollowPhoneUIScale()) window.ApplyUIScale(before);
+        }
+
+        /// <summary>The interface scale for the phone's screen, unless the player has picked one. True: it changed.</summary>
+        public static bool FollowPhoneUIScale()
+        {
+            if (Config.PhoneUIScalePercent != 0 && Config.UIScalePercent != Config.PhoneUIScalePercent) return false;
+            int fitting = Client.Platform.WindowScaling.PhoneUIScale(Config.GameSize);
+            bool changed = Config.UIScalePercent != fitting;
+            Config.UIScalePercent = Config.PhoneUIScalePercent = fitting;
+            return changed;
+        }
+
         public static void GameLoop()
         {
             if (RenderingPipelineManager.ApplyPendingPipelineSwitch())
@@ -306,6 +333,7 @@ namespace Client.Envir
             Guarded(UpdateRealtime);
             Guarded(() => Client.Platform.UiTimer.Process(DateTime.UtcNow));
             Guarded(() => Client.Platform.PlatformServices.Touch?.Tick(DateTime.UtcNow));
+            Guarded(FollowPhoneScreen);
             Guarded(ProcessClientData);
             Guarded(UpdateSimulation);
             Guarded(RenderGame);
@@ -663,6 +691,7 @@ namespace Client.Envir
                     }
 
                     ApplyFullScreenGameSize();
+                    if (Client.Platform.PlatformServices.Touch != null) FollowPhoneUIScale();
 
                     Loaded = true;
                     ClientLog.Write($"Game data loaded: version {ClientSystemDatabaseVersion}, {Globals.ItemInfoList.Count} items, {Globals.MapInfoList.Count} maps");

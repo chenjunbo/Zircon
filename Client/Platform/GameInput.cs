@@ -200,6 +200,15 @@ namespace Client.Platform
             }
         }
 
+        /// <summary>Phase 10: what a finger dragged up or down from <paramref name="at"/> scrolls (window pixels), or null.</summary>
+        public static Action<int> FingerScroll(Point at, Size clientSize, float windowScale)
+        {
+            Point From(int y) => ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, y, 0), clientSize, windowScale).Location;
+            Point start = From(at.Y);
+            Action<int> scroll = Client.Controls.FingerScroll.At(DXControl.MouseControl, start);
+            return scroll == null ? null : moved => scroll(From(at.Y + moved).Y - start.Y);
+        }
+
         public static void PhoneButtonMove(long finger, Point at, Size clientSize, float windowScale) =>
             (DXControl.ActiveScene as GameScene)?.PhoneButtons?.Drag(finger, ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location);
 

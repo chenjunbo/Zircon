@@ -35,6 +35,11 @@ namespace Client.Platform
         public Action<long?> ButtonUp { get; set; }
         private readonly HashSet<long> _theirs = new();
 
+        /// <summary>What a finger starting to drag up or down from here scrolls: called with how far down it is (window pixels);
+        /// null when nothing there scrolls.</summary>
+        public Func<Point, Action<int>> Scroll { get; set; }
+        private Action<int> _scroll;
+
         /// <param name="onMap">Whether the mouse is over the map (not a window), asked after the move was sent.</param>
         public TouchInput(Action<TouchAction, MirMouseButtons, Point, int> send, Func<bool> onMap) { _send = send; _onMap = onMap; }
 
@@ -44,7 +49,7 @@ namespace Client.Platform
             if (_finger != null) return; // one finger is the mouse; others do nothing
             _finger = finger;
             _start = _now = at; _downAt = time;
-            _held = MirMouseButtons.None; _done = false; _seen = false;
+            _held = MirMouseButtons.None; _done = false; _seen = false; _scroll = null;
             Flush();
             _send(TouchAction.Move, MirMouseButtons.None, at, 0);
         }
@@ -54,10 +59,18 @@ namespace Client.Platform
             if (_theirs.Contains(finger)) { ButtonMove?.Invoke(finger, at); return; }
             if (_finger != finger || _done) return;
             _now = at;
+            if (_scroll != null) { _scroll(at.Y - _start.Y); return; }
             if (_held == MirMouseButtons.None)
             {
                 if (Math.Abs(at.X - _start.X) <= Slip && Math.Abs(at.Y - _start.Y) <= Slip) return;
-                Hold(_onMap() ? MirMouseButtons.Right : MirMouseButtons.Left);
+                bool map = _onMap();
+                if (!map && Math.Abs(at.Y - _start.Y) > Math.Abs(at.X - _start.X) && Scroll?.Invoke(_start) is { } scroll)
+                {
+                    _scroll = scroll;
+                    _scroll(at.Y - _start.Y);
+                    return;
+                }
+                Hold(map ? MirMouseButtons.Right : MirMouseButtons.Left);
             }
             _send(TouchAction.Move, _held, at, 0);
         }
@@ -69,6 +82,7 @@ namespace Client.Platform
             _finger = null;
             _upAt = time;
             if (_done) return;
+            if (_scroll != null) { _scroll = null; return; }
             if (_held != MirMouseButtons.None)
             {
                 // A drag's end is also a click on what is under it, as with a mouse; running (right button) is not.
@@ -96,7 +110,7 @@ namespace Client.Platform
             }
             _seen = true;
 
-            if (_finger == null || _done || _held != MirMouseButtons.None) return;
+            if (_finger == null || _done || _scroll != null || _held != MirMouseButtons.None) return;
             double held = (time - _downAt).TotalMilliseconds;
             if (held < HoldMilliseconds) return;
             if (_onMap()) Hold(MirMouseButtons.Right);
@@ -116,6 +130,7 @@ namespace Client.Platform
         {
             Flush();
             _theirs.Clear();
+            _scroll = null;
             ButtonUp?.Invoke(null);
             if (_held != MirMouseButtons.None) _send(TouchAction.Up, _held, _now, 1);
             _held = MirMouseButtons.None;
