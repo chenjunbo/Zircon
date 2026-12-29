@@ -52,6 +52,8 @@ namespace Library
             if (value == null) return "";
             string name = value.ToString();
             if (Chinese && ChineseName(Enums, value.GetType().Name + "." + name) is string zh) return zh;
+            if (Chinese && name.Contains(", ")) // several flags without a name of their own (战士、道士)
+                return string.Join("、", name.Split(", ").Select(x => ChineseName(Enums, value.GetType().Name + "." + x) ?? x));
             MemberInfo member = value.GetType().GetMember(name).FirstOrDefault();
             return member?.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? name;
         }

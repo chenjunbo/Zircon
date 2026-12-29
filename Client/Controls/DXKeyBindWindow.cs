@@ -520,7 +520,7 @@ namespace Client.Controls
                     Parent = this,
                     Location = new Point(1, Lines.Count * 22),
                     Size = new Size(Size.Width - 17, 20),
-                    HeaderLabel = { Text = pair.Key }
+                    HeaderLabel = { Text = Library.GameText.Chinese ? Library.GameText.ChineseName(Library.GameText.Enums, "KeyBindCategory." + pair.Key) ?? pair.Key : pair.Key }
                 };
                 header.ExpandButton.MouseClick += (o, e) => ListChanged();
                 header.MouseWheel += ScrollBar.DoMouseWheel;
@@ -792,12 +792,7 @@ namespace Client.Controls
             KeyBindInfoChanged?.Invoke(this, EventArgs.Empty);
 
 
-            Type type = KeyBindInfo.Action.GetType();
-
-            MemberInfo[] infos = type.GetMember(KeyBindInfo.Action.ToString());
-
-            DescriptionAttribute description = infos[0].GetCustomAttribute<DescriptionAttribute>();
-            Actionlabel.Text = description?.Description ?? KeyBindInfo.Action.ToString();
+            Actionlabel.Text = Library.GameText.EnumText(KeyBindInfo.Action);
 
             RefreshKeyLabel();
         }

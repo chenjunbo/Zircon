@@ -200,6 +200,19 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Library.GameText.Chinese = false;
     Check(en && zh.All(z => z.Any(c => c >= 0x4E00 && c <= 0x9FFF)), $"chat channel names: English as before, Chinese for every channel ({string.Join("/", zh)})");
 }
+// Words of the enums players see (user 2026-12-29: an item's needed gender was English): Chinese for every value, flags together too.
+{
+    var shown = new[] { typeof(Library.RequiredGender), typeof(Library.MirGender), typeof(Library.MirClass), typeof(Library.RequiredClass), typeof(Library.Rarity), typeof(Library.ItemType),
+        typeof(Library.RequiredType), typeof(Library.Element), typeof(Library.MagicSchool), typeof(Library.MagicProperty), typeof(Library.AttackMode), typeof(Library.PetMode), typeof(Library.OnlineState),
+        typeof(Library.InstanceType), typeof(Library.DungeonFinderSort), typeof(Library.MarketPlaceSort), typeof(Library.MilestoneGrade), typeof(Library.QuestType), typeof(Library.RefineQuality), typeof(Client.UserModels.KeyBindAction) };
+    static bool Han(string s) => s.Any(c => c >= 0x4E00 && c <= 0x9FFF) && !System.Text.RegularExpressions.Regex.IsMatch(s, "[a-z]{3}");
+    string english = Library.GameText.EnumText(Library.RequiredGender.Female);
+    Library.GameText.Chinese = true;
+    var missing = shown.SelectMany(t => Enum.GetValues(t).Cast<Enum>().Select(v => (t.Name + "." + v, Library.GameText.EnumText(v)))).Where(x => !Han(x.Item2)).Select(x => x.Item1).Distinct().ToList();
+    string flags = Library.GameText.EnumText(Library.RequiredClass.Warrior | Library.RequiredClass.Taoist), female = Library.GameText.EnumText(Library.RequiredGender.Female);
+    Library.GameText.Chinese = false;
+    Check(missing.Count == 0 && flags == "战士、道士" && female == "女" && english == "Female", $"enum words: Chinese for every value of {shown.Length} kinds ({english} -> {female}, {flags}{(missing.Count == 0 ? "" : "; missing " + string.Join(", ", missing))})");
+}
 // Interface text (2026-12-25): every English text has Chinese, and both use the same {0}-style placeholders
 // (a missing one would throw in string.Format while playing).
 {

@@ -39,10 +39,7 @@ namespace Client.Controls
 
         public static string GetEnumDisplayText(Enum value)
         {
-            if (value == null) return string.Empty;
-
-            MemberInfo member = value.GetType().GetMember(value.ToString()).FirstOrDefault();
-            return member?.GetCustomAttribute<DescriptionAttribute>()?.Description ?? value.ToString();
+            return Library.GameText.EnumText(value);
         }
 
         public DXCheckedComboBoxSection AddSection(string text)
