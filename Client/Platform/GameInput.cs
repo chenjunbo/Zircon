@@ -202,6 +202,25 @@ namespace Client.Platform
             }
         }
 
+        /// <summary>Phase 10: where a finger that came down at <paramref name="at"/> presses (window pixels; see <see cref="Client.Controls.FingerAim"/>).</summary>
+        public static Point Aim(Point at, Size clientSize, float windowScale)
+        {
+            try
+            {
+                if (DXControl.ActiveScene is not { } scene) return at;
+                Size ui = scene is GameScene game ? game.UISize : scene.Size;
+                Point from = ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location;
+                Point to = Client.Controls.FingerAim.At(scene, from, Client.Controls.FingerAim.Reach(ui));
+                if (to == from || ui.Width <= 0 || ui.Height <= 0) return at;
+                return new Point(at.X + (int)Math.Round((to.X - from.X) * clientSize.Width / (float)ui.Width), at.Y + (int)Math.Round((to.Y - from.Y) * clientSize.Height / (float)ui.Height));
+            }
+            catch (Exception ex)
+            {
+                CEnvir.SaveException(ex);
+                return at;
+            }
+        }
+
         /// <summary>Phase 10: what a finger dragged up or down from <paramref name="at"/> scrolls (window pixels), or null.</summary>
         public static Action<int> FingerScroll(Point at, Size clientSize, float windowScale)
         {

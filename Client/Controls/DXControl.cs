@@ -1363,6 +1363,18 @@ BorderInformation = new[]
             MouseClick?.Invoke(this, null);
         }
 
+        /// <summary>Something listens for the mouse's clicks here.</summary>
+        public bool TakesClicks => MouseClick != null || MouseDoubleClick != null || MouseDown != null || MouseUp != null;
+
+        /// <summary>The control the mouse would be on at <paramref name="p"/> (the way <see cref="OnMouseMove"/> goes), which is asked first with <see cref="IsMouseOver"/>.</summary>
+        public virtual DXControl ControlAt(Point p)
+        {
+            for (int i = Controls.Count - 1; i >= 0; i--)
+                if (Controls[i].IsMouseOver(p))
+                    return Controls[i].ControlAt(p);
+            return this;
+        }
+
         public virtual bool IsMouseOver(Point p)
         {
             if (!IsVisible || !IsControl) return false;

@@ -42,6 +42,10 @@ namespace Client.Platform
         public Func<Point, Action<int>> Scroll { get; set; }
         private Action<int> _scroll;
 
+        /// <summary>Where a finger that came down here presses (window pixels): the nearest button's place when it just missed one.</summary>
+        public Func<Point, Point> Aim { get; set; }
+        private Size _aimed;
+
         /// <param name="onMap">Whether the mouse is over the map (not a window), asked after the move was sent.</param>
         public TouchInput(Action<TouchAction, MirMouseButtons, Point, int> send, Func<bool> onMap) { _send = send; _onMap = onMap; }
 
@@ -50,6 +54,9 @@ namespace Client.Platform
             if (Button?.Invoke(finger, at) == true) { _theirs.Add(finger); return; }
             if (_finger != null) return; // one finger is the mouse; others do nothing
             _finger = finger;
+            Point aim = Aim?.Invoke(at) ?? at;
+            _aimed = new Size(aim.X - at.X, aim.Y - at.Y);
+            at = aim;
             _start = _now = at; _downAt = time;
             _held = MirMouseButtons.None; _done = false; _seen = false; _scroll = null;
             Flush();
@@ -60,11 +67,14 @@ namespace Client.Platform
         {
             if (_theirs.Contains(finger)) { ButtonMove?.Invoke(finger, at); return; }
             if (_finger != finger || _done) return;
+            at += _aimed;
             _now = at;
             if (_scroll != null) { _scroll(at.Y - _start.Y); return; }
             if (_held == MirMouseButtons.None)
             {
                 if (Math.Abs(at.X - _start.X) <= Slip && Math.Abs(at.Y - _start.Y) <= Slip) return;
+                at -= _aimed;
+                NoTap();
                 bool map = _onMap();
                 if (!map && Math.Abs(at.Y - _start.Y) > Math.Abs(at.X - _start.X) && Scroll?.Invoke(_start) is { } scroll)
                 {
@@ -83,6 +93,7 @@ namespace Client.Platform
             if (_finger != finger) return;
             _finger = null;
             _upAt = time;
+            at += _aimed;
             if (_done) return;
             if (_scroll != null) { _scroll = null; return; }
             if (_held != MirMouseButtons.None)
@@ -115,6 +126,7 @@ namespace Client.Platform
             if (_finger == null || _done || _scroll != null || _held != MirMouseButtons.None) return;
             double held = (time - _downAt).TotalMilliseconds;
             if (held < HoldMilliseconds) return;
+            NoTap();
             if (_onMap()) Hold(MirMouseButtons.Right);
             else if (held >= RightClickMilliseconds)
             {
@@ -137,6 +149,15 @@ namespace Client.Platform
             if (_held != MirMouseButtons.None) _send(TouchAction.Up, _held, _now, 1);
             _held = MirMouseButtons.None;
             _finger = null;
+        }
+
+        /// <summary>Only a tap goes to the button beside the finger: a drag or a held finger means the place where it is.</summary>
+        private void NoTap()
+        {
+            if (_aimed.IsEmpty) return;
+            _start -= _aimed; _now -= _aimed;
+            _aimed = Size.Empty;
+            _send(TouchAction.Move, MirMouseButtons.None, _start, 0);
         }
 
         private void Hold(MirMouseButtons button)

@@ -956,6 +956,21 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         }
         if (places.Count(x => x.Kind == Client.Scenes.Views.PhoneButtonKind.Skill) != 8 || places.Count != 18) bad.Add($"{ui}: {places.Count} buttons");
     }
+    // A 6-inch phone's glass is about 68 mm high: every button is at least 6.5 mm across there, and between two the nearer is meant.
+    var phone = Client.Scenes.Views.PhoneButtons.Layout(new System.Drawing.Size(1214, 560), 494).Select(x => (x.Kind, x.Area)).ToList();
+    double smallest = phone.Min(x => x.Area.Width) * 68.0 / 560;
+    int Pick(double x, double y) => Client.Scenes.Views.PhoneButtons.Pick(phone, new System.Drawing.Point((int)Math.Round(x), (int)Math.Round(y)));
+    double CX(int i) => phone[i].Area.X + phone[i].Area.Width / 2.0; double CY(int i) => phone[i].Area.Y + phone[i].Area.Height / 2.0;
+    bool nearer = Enumerable.Range(0, phone.Count).All(i => Pick(CX(i), CY(i)) == i);
+    for (int i = 4; i < 8; i++) nearer &= Pick(CX(i) * 0.55 + CX(i + 1) * 0.45, CY(i) * 0.55 + CY(i + 1) * 0.45) == i && Pick(CX(i) * 0.45 + CX(i + 1) * 0.55, CY(i) * 0.45 + CY(i + 1) * 0.55) == i + 1;
+    Check(smallest >= 6.5 && nearer && Pick(600, 100) == -1, $"phone buttons: big enough for a thumb (the smallest {smallest:0.0} mm on a 6-inch phone), and between two the nearer one is pressed");
+    var circles = phone.Where(x => x.Kind != Client.Scenes.Views.PhoneButtonKind.Stick).Select(x => x.Area).ToList();
+    var beltAt = new System.Drawing.Rectangle(circles.Min(c => c.Left) - 20, 430, 60, 50);
+    System.Drawing.Point aside = Client.Scenes.Views.PhoneButtons.Beside(beltAt, circles), stays = Client.Scenes.Views.PhoneButtons.Beside(new System.Drawing.Rectangle(300, 430, 60, 50), circles);
+    var wideBelt = new System.Drawing.Rectangle(100, 430, 1000, 50);
+    System.Drawing.Point over = Client.Scenes.Views.PhoneButtons.Beside(wideBelt, circles);
+    Check(aside.Y == 430 && !circles.Any(c => c.IntersectsWith(new System.Drawing.Rectangle(aside, beltAt.Size))) && stays == new System.Drawing.Point(300, 430) && !circles.Any(c => c.IntersectsWith(new System.Drawing.Rectangle(over, wideBelt.Size))),
+        $"phone buttons: the belt's window keeps off them ({aside}, {stays}, {over})");
     Check(bad.Count == 0, $"phone buttons: 17 on the right, the joystick on the left, above the main bar, none on another, on five screen shapes {string.Join("; ", bad)}");
 }
 
@@ -1096,6 +1111,18 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     for (int i = 0; i < 4; i++) touch.Tick(start.AddMilliseconds(510 + i * 16));
     touch.Up(1, P(10, 10), start.AddMilliseconds(700)); touch.Tick(start.AddMilliseconds(720));
     Check(early && Sent() == "Move None 10,10 0; Down Right 10,10 1; Click Right 10,10 1; Up Right 10,10 1", $"touch: a finger held still on a window is one right click ({Sent()})");
+
+    // A tap beside a button goes to it; a drag or a held finger stays where the finger is.
+    New(); map = false; touch.Aim = at => at.X < 100 ? P(at.X + 12, at.Y) : at;
+    touch.Down(1, P(50, 60), start); touch.Move(1, P(53, 60), start.AddMilliseconds(40)); touch.Up(1, P(53, 60), start.AddMilliseconds(80));
+    for (int i = 0; i < 4; i++) touch.Tick(start.AddMilliseconds(90 + i * 16));
+    string tapped = Sent(); sent.Clear();
+    touch.Down(1, P(50, 60), start.AddSeconds(2)); touch.Move(1, P(50, 90), start.AddSeconds(2.1)); touch.Up(1, P(50, 95), start.AddSeconds(2.2));
+    string dragged = Sent(); sent.Clear(); map = true;
+    touch.Down(1, P(50, 60), start.AddSeconds(4)); touch.Tick(start.AddSeconds(4.3)); touch.Move(1, P(80, 60), start.AddSeconds(4.4)); touch.Up(1, P(80, 60), start.AddSeconds(4.5));
+    Check(tapped == "Move None 62,60 0; Down Left 62,60 1; Click Left 62,60 1; Up Left 62,60 1"
+        && dragged == "Move None 62,60 0; Move None 50,60 0; Down Left 50,60 1; Move Left 50,90 0; Click Left 50,95 1; Up Left 50,95 1"
+        && Sent() == "Move None 62,60 0; Move None 50,60 0; Down Right 50,60 1; Move Right 80,60 0; Up Right 80,60 1", $"touch: only a tap goes to the button beside the finger ({tapped} | {dragged} | {Sent()})");
 
     New(); map = true;
     touch.Down(1, P(10, 10), start); touch.Tick(start.AddMilliseconds(300)); touch.Cancel(); touch.Up(1, P(10, 10), start.AddMilliseconds(400));

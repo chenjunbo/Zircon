@@ -50,7 +50,8 @@ namespace Client.Scenes.Views
         public static List<(PhoneButtonKind Kind, int Index, Rectangle Area)> Layout(Size ui, int bottom, int edge = 0)
         {
             float unit = Math.Clamp(ui.Height, 480, 1600) / 768F;
-            int big = (int)(62 * unit), skill = (int)(37 * unit), small = (int)(27 * unit), stick = (int)(92 * unit), gap = Math.Max(4, (int)(9 * unit));
+            // 7 mm across and more on a 6-inch phone (its glass is about 68 mm high), which a thumb hits without looking.
+            int big = (int)(62 * unit), skill = (int)(41 * unit), stick = (int)(92 * unit), gap = Math.Max(4, (int)(9 * unit));
             var list = new List<(PhoneButtonKind, int, Rectangle)>();
             Rectangle Circle(double x, double y, int radius) => new((int)Math.Round(x) - radius, (int)Math.Round(y) - radius, radius * 2, radius * 2);
             int right = ui.Width - edge, cx = right - gap - big, cy = bottom - gap - big;
@@ -67,6 +68,8 @@ namespace Client.Scenes.Views
             }
             Arc(0, 3, inner);
             Arc(3, 5, outer);
+            // Four in a row up to the screen's left third (the joystick's); smaller on a nearly square screen, whose glass is bigger.
+            int small = Math.Clamp(((cx - outer - skill - gap - ui.Width / 3 - 1) / 4 - gap) / 2, (int)(27 * unit), (int)(40 * unit));
             int left = cx - outer - skill - gap - small, step = small * 2 + gap, second = bottom - gap - small - step;
             list.Add((PhoneButtonKind.PickUp, 0, Circle(left, second, small)));
             list.Add((PhoneButtonKind.SkillSet, 0, Circle(left - step, second, small)));
@@ -101,6 +104,9 @@ namespace Client.Scenes.Views
             float notch = Client.Platform.PlatformServices.RightEdge?.Invoke() ?? 0F;
             Arrange(ui, bottom, (int)(ui.Width * Math.Clamp(notch, 0F, 0.15F)));
             foreach (Button button in _buttons) button.Refresh(game);
+            // The belt's own window (items are put on the belt there) stands beside the buttons: over them it would take their fingers.
+            if (game.BeltBox is { IsVisible: true, IsClassic: false, IsMoving: false } belt)
+                belt.Location = Beside(new Rectangle(belt.Location, belt.Size), _buttons.Where(b => b.Kind != PhoneButtonKind.Stick).Select(b => b.DisplayArea).ToList());
             // The joystick is the right button held down (the game's running), with its own direction: see MapControl.MouseDirection.
             if (Pushed != null) game.MapControl.MapButtons |= MirMouseButtons.Right;
             else if (_stickFinger != null) Stop(game);
@@ -118,6 +124,33 @@ namespace Client.Scenes.Views
         {
             float radius = area.Width / 2F, x = at.X - area.X - radius, y = at.Y - area.Y - radius;
             return x * x + y * y <= radius * radius * more * more;
+        }
+
+        /// <summary>Where a window goes so that it lies on none of the buttons on the right: left of them, or over them when it is too wide.</summary>
+        public static Point Beside(Rectangle window, IReadOnlyList<Rectangle> buttons)
+        {
+            if (!buttons.Any(b => b.IntersectsWith(window))) return window.Location;
+            int left = buttons.Min(b => b.Left) - 4 - window.Width;
+            return left >= 0 ? new Point(left, window.Y) : new Point(window.X, Math.Max(0, buttons.Min(b => b.Top) - 4 - window.Height));
+        }
+
+        /// <summary>
+        /// Which button a finger at <paramref name="at"/> means (-1: none). Between two it is the nearer one; the joystick may be
+        /// missed by more, as a thumb comes back to it without looking.
+        /// </summary>
+        public static int Pick(IReadOnlyList<(PhoneButtonKind Kind, Rectangle Area)> buttons, Point at)
+        {
+            int best = -1;
+            double nearest = double.MaxValue;
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                (PhoneButtonKind kind, Rectangle area) = buttons[i];
+                double radius = area.Width / 2.0, x = at.X - area.X - radius, y = at.Y - area.Y - radius, beside = Math.Sqrt(x * x + y * y) - radius;
+                if (beside > radius * (kind == PhoneButtonKind.Attack ? 0.15 : 0.3) || beside >= nearest) continue;
+                nearest = beside;
+                best = i;
+            }
+            return best;
         }
 
         /// <summary>Where the joystick points (degrees, clockwise from up) and whether far enough to run; null while it rests.</summary>
@@ -172,8 +205,9 @@ namespace Client.Scenes.Views
         {
             GameScene game = GameScene.Game;
             if (!IsVisible || game?.User == null || game.Observer) return false;
-            Button button = _buttons.FirstOrDefault(b => Hits(b.DisplayArea, at, b.Kind == PhoneButtonKind.Stick ? 1.3F : 1.08F));
-            if (button == null) return false;
+            int picked = Pick(_buttons.Select(b => (b.Kind, b.DisplayArea)).ToList(), at);
+            if (picked < 0) return false;
+            Button button = _buttons[picked];
             if (Covered(game, this, at) || MessageBoxList.Any(b => b.IsVisible)) return false;
 
             button.PressedAt = CEnvir.Now;
@@ -195,7 +229,7 @@ namespace Client.Scenes.Views
                     Striking = null;
                     break;
                 case PhoneButtonKind.Actions:
-                    game.PhoneActionsBox.Visible = !game.PhoneActionsBox.Visible;
+                    game.ToggleMenu();
                     break;
                 case PhoneButtonKind.Chat:
                     game.ChatTextBox.Visible = true;
@@ -342,7 +376,7 @@ namespace Client.Scenes.Views
                         PhoneButtonKind.Attack => Assist.Text("攻击", "Attack"),
                         PhoneButtonKind.PickUp => Assist.Text("拾取", "Take"),
                         PhoneButtonKind.Chat => Assist.Text("聊天", "Chat"),
-                        PhoneButtonKind.Actions => Assist.Text("动作", "More"),
+                        PhoneButtonKind.Actions => Assist.Text("菜单", "Menu"),
                         PhoneButtonKind.Skill => (index + 1).ToString(),
                         _ => "",
                     },

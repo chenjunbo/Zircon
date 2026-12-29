@@ -1053,6 +1053,13 @@ namespace Client.Scenes
             }
         }
 
+        /// <summary>The menu; on a phone the one with buttons for fingers.</summary>
+        public void ToggleMenu()
+        {
+            DXControl menu = PhoneActionsBox != null ? PhoneActionsBox : MenuBox;
+            menu.Visible = !menu.Visible;
+        }
+
         /// <summary>
         /// P7: the main bar's size changes with the theme. Puts it back at the bottom centre; whatever sat on its top edge
         /// (belt, chat, chat tabs, menu) moves with it, and nothing is left covering it.
@@ -1548,7 +1555,7 @@ namespace Client.Scenes
                 switch (action)
                 {
                     case KeyBindAction.MenuWindow:
-                        MenuBox.Visible = !MenuBox.Visible;
+                        ToggleMenu();
                         break;
                     case KeyBindAction.HelpWindow:
                         HelpBox.Visible = !HelpBox.Visible;
@@ -2109,7 +2116,7 @@ namespace Client.Scenes
             if ((MouseItem.Flags & UserItemFlags.Locked) == UserItemFlags.Locked && MouseItem.Index > 0) // goods for sale carry the flag too, but are nobody's yet
             {
                 builder.StartSection();
-                builder.AddIconLine(PhoneButtons == null ? CEnvir.Language.GameUiItemLocked : Assist.Text("已锁定：防止误卖或误丢弃\n点「动作」里的「锁定 / 解锁物品」解锁", "Locked\nMore > Lock item unlocks it"), Color.FromArgb(150, 135, 105), LibraryFile.GameInter, 370);
+                builder.AddIconLine(PhoneButtons == null ? CEnvir.Language.GameUiItemLocked : Assist.Text("已锁定：防止误卖或误丢弃\n点「菜单」里的「锁定 / 解锁物品」解锁", "Locked\nMore > Lock item unlocks it"), Color.FromArgb(150, 135, 105), LibraryFile.GameInter, 370);
             }
 
             builder.Complete();

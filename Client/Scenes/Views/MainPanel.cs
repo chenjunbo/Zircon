@@ -256,7 +256,7 @@ namespace Client.Scenes.Views
                 Hint = string.Format(CEnvir.Language.MainPanelMenuButtonHint, CEnvir.GetKeyBindLabel(KeyBindAction.MenuWindow)),
                 HintPosition = HintPosition.TopLeft
             };
-            MenuButton.MouseClick += (o, e) => GameScene.Game.MenuBox.Visible = !GameScene.Game.MenuBox.Visible;
+            MenuButton.MouseClick += (o, e) => GameScene.Game.ToggleMenu();
 
             CashShopButton = new DXButton
             {
@@ -607,6 +607,7 @@ namespace Client.Scenes.Views
         }
 
         public override bool IsMouseOver(Point p) => base.IsMouseOver(ToBar(p));
+        public override DXControl ControlAt(Point p) => base.ControlAt(ToBar(p));
 
         public override float ContentScale => BarScale;
 
@@ -866,7 +867,7 @@ namespace Client.Scenes.Views
                 (Assist.Text("大补帖", "Assist"), (Action)(() => GameScene.Game.AssistBox.Visible = !GameScene.Game.AssistBox.Visible)),
                 (CEnvir.Language.MenuDialogSettingsButtonLabel, () => GameScene.Game.ConfigBox.Visible = !GameScene.Game.ConfigBox.Visible),
                 (CEnvir.Language.MenuDialogStorageButtonLabel, () => GameScene.Game.StorageBox.Visible = !GameScene.Game.StorageBox.Visible),
-                (Assist.Text("菜单", "Menu"), () => GameScene.Game.MenuBox.Visible = !GameScene.Game.MenuBox.Visible),
+                (Assist.Text("菜单", "Menu"), () => GameScene.Game.ToggleMenu()),
             }.Select((b, i) =>
             {
                 var button = new DXLabel

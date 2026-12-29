@@ -792,6 +792,18 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                             bag.Visible = true; bag.IsControl = false; bool picture = Covered(650, 350);
                             Check(on && !beside && !hidden && !picture, $"phone buttons: any window over them takes the finger ({on}, {beside}, {hidden}, {picture})");
                         }
+                        // A finger that just misses a button means it; one on something else that takes clicks, or too far off, does not.
+                        using (var shop = new Client.Controls.DXControl { Parent = phoneScene, Location = new Point(300, 200), Size = new Size(300, 200) })
+                        {
+                            var close = new Client.Controls.DXButton { Parent = shop, Location = new Point(280, 4), Size = new Size(16, 16) };
+                            var entry = new Client.Controls.DXControl { Parent = shop, Location = new Point(200, 4), Size = new Size(60, 16) };
+                            entry.MouseClick += (o, e) => { };
+                            bool On(int x, int y) => phoneScene.ControlAt(Client.Controls.FingerAim.At(phoneScene, new Point(x, y), 30)) == close;
+                            bool inside = On(588, 212), below = On(588, 240), outside = On(610, 190), far = On(588, 262), row = On(555, 212);
+                            Point same = Client.Controls.FingerAim.At(phoneScene, new Point(555, 212), 30);
+                            close.Enabled = false; bool off = phoneScene.ControlAt(Client.Controls.FingerAim.At(phoneScene, new Point(588, 240), 30)) == close;
+                            Check(inside && below && outside && !far && !row && same == new Point(555, 212) && !off, $"finger: a tap beside a small button presses it, not from afar, from another choice or when it is off ({inside}, {below}, {outside}, {far}, {row}, {off})");
+                        }
                         // A finger dragged on a list moves the list with it; on the bar itself, or where nothing scrolls, it stays a drag.
                         using (var list = new Client.Controls.DXControl { Parent = phoneScene, Location = new Point(100, 100), Size = new Size(220, 300) })
                         {
