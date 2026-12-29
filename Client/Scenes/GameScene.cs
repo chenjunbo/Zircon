@@ -1145,8 +1145,8 @@ namespace Client.Scenes
 
             ChatTextBox.Location = new Point((uiSize.Width - ChatTextBox.Size.Width) / 2, (uiSize.Height - ChatTextBox.Size.Height) / 2);
 
-            // On a phone the right side has the buttons for the thumb.
-            BeltBox.SetZirconLocation(new Point(PhoneButtons != null ? MainPanel.Location.X : MainPanel.Location.X + MainPanel.VisualBounds.Width - BeltBox.ZirconSize.Width, MainPanel.Location.Y - BeltBox.ZirconSize.Height));
+            // On a phone the corners belong to the thumbs (PhoneButtons).
+            BeltBox.SetZirconLocation(new Point(PhoneButtons != null ? (uiSize.Width - BeltBox.ZirconSize.Width) / 2 : MainPanel.Location.X + MainPanel.VisualBounds.Width - BeltBox.ZirconSize.Width, MainPanel.Location.Y - BeltBox.ZirconSize.Height));
 
             NPCBox.Location = Point.Empty;
 
@@ -3561,7 +3561,7 @@ namespace Client.Scenes
                     break;
             }
             MapObject target = null;
-            MirDirection direction = MapControl.MouseDirection();
+            MirDirection direction = PhoneButtons?.Steering == true ? User.Direction : MapControl.MouseDirection();
 
             switch (magic.Info.Magic)
             {

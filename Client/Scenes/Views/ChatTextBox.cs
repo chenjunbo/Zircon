@@ -174,6 +174,8 @@ namespace Client.Scenes.Views
 
         public void SetDefaultLocation()
         {
+            // A phone's keyboard covers the lower half.
+            if (GameScene.Game.PhoneButtons != null) { Location = new Point((GameScene.Game.UISize.Width - Size.Width) / 2, GameScene.Game.UISize.Height / 4); return; }
             Location = new Point(GameScene.Game.MainPanel.Location.X, (GameScene.Game.MainPanel.Location.Y - Size.Height));
         }
 

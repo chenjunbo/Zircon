@@ -1,6 +1,7 @@
 using Client.Controls;
 using Client.Envir;
 using Client.Models;
+using Client.Platform;
 using Client.UserModels;
 using Library;
 using Library.SystemModels;
@@ -13,12 +14,13 @@ using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
 {
-    public enum PhoneButtonKind { Attack, PickUp, Skill, SkillSet, Belt }
+    public enum PhoneButtonKind { Attack, PickUp, Skill, SkillSet, Belt, Chat, Stick }
 
     /// <summary>
-    /// Phase 10: the round-the-thumb buttons of a phone: attack, pick up, the current set's first eight spells and the first four
-    /// belt slots. Fingers reach them directly (<see cref="Press"/>), not as the mouse, so one thumb keeps running while the
-    /// other casts. They lie under every window.
+    /// Phase 10: a phone's controls, as phone games have them: a joystick on the left to walk (pushed a little) and run (pushed
+    /// far); on the right a big attack button with the current set's first eight spells in two arcs around it, and small round
+    /// ones for the belt, picking up, the next set and the chat. Fingers reach them directly (<see cref="Press"/>), not as the
+    /// mouse, so one thumb keeps running while the other casts. They lie under every window.
     /// </summary>
     public sealed class PhoneButtons : DXControl
     {
@@ -27,6 +29,10 @@ namespace Client.Scenes.Views
         private readonly List<Button> _buttons = new();
         private Size _laidOut;
         private int _bottom, _edge;
+        private long? _stickFinger;
+        private Point _stickAt;
+        private DateTime _stickUsed;
+        private RenderTexture _disc, _ring;
 
         public PhoneButtons()
         {
@@ -37,23 +43,37 @@ namespace Client.Scenes.Views
 
         /// <summary>
         /// Where each button goes on a screen of <paramref name="ui"/>, above <paramref name="bottom"/> (the main bar's top): the
-        /// attack button in the corner, spells around it, the belt on top. A button is a tenth of the screen's height.
+        /// joystick in the left corner, the attack button in the right one with three spells in the arc next to it and five in the
+        /// outer one, pick up / spell set / chat above them, the belt to their left. Each area is the square around a circle.
         /// </summary>
         /// <param name="edge">How much of the right edge a notch takes.</param>
         public static List<(PhoneButtonKind Kind, int Index, Rectangle Area)> Layout(Size ui, int bottom, int edge = 0)
         {
-            int side = Math.Clamp(ui.Height / 10, 44, 160), gap = Math.Max(4, side / 8), step = side + gap;
+            float unit = Math.Clamp(ui.Height, 480, 1600) / 768F;
+            int big = (int)(62 * unit), skill = (int)(37 * unit), small = (int)(27 * unit), stick = (int)(92 * unit), gap = Math.Max(4, (int)(9 * unit));
             var list = new List<(PhoneButtonKind, int, Rectangle)>();
-            // Column 0 is the right edge, row 0 the lowest.
-            Rectangle Cell(int column, int row) => new(ui.Width - edge - gap - side - column * step, bottom - gap - side - row * step, side, side);
-            Rectangle corner = Cell(1, 1);
-            list.Add((PhoneButtonKind.Attack, 0, new Rectangle(corner.X, corner.Y, side * 2 + gap, side * 2 + gap)));
-            for (int i = 0; i < 3; i++) list.Add((PhoneButtonKind.Skill, i, Cell(2 + i, 0)));
-            for (int i = 0; i < 3; i++) list.Add((PhoneButtonKind.Skill, 3 + i, Cell(2 + i, 1)));
-            list.Add((PhoneButtonKind.PickUp, 0, Cell(0, 2)));
-            list.Add((PhoneButtonKind.SkillSet, 0, Cell(1, 2)));
-            for (int i = 0; i < 2; i++) list.Add((PhoneButtonKind.Skill, 6 + i, Cell(2 + i, 2)));
-            for (int i = 0; i < BeltSlots; i++) list.Add((PhoneButtonKind.Belt, i, Cell(BeltSlots - 1 - i, 3)));
+            Rectangle Circle(double x, double y, int radius) => new((int)Math.Round(x) - radius, (int)Math.Round(y) - radius, radius * 2, radius * 2);
+            int right = ui.Width - edge, cx = right - gap - big, cy = bottom - gap - big;
+            list.Add((PhoneButtonKind.Attack, 0, Circle(cx, cy, big)));
+            // 0 degrees is left of the attack button, 90 above it.
+            int inner = big + gap + skill, outer = Math.Max(inner + skill * 2 + gap, (int)Math.Ceiling((skill * 2 + gap) / (2 * Math.Sin(Math.PI / 16)))); // five side by side in a quarter
+            void Arc(int first, int count, int radius)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    double angle = Math.PI / 2 * i / (count - 1);
+                    list.Add((PhoneButtonKind.Skill, first + i, Circle(cx - radius * Math.Cos(angle), cy - radius * Math.Sin(angle), skill)));
+                }
+            }
+            Arc(0, 3, inner);
+            Arc(3, 5, outer);
+            int top = cy - outer - skill - gap - small;
+            list.Add((PhoneButtonKind.PickUp, 0, Circle(right - gap - small, top, small)));
+            list.Add((PhoneButtonKind.SkillSet, 0, Circle(right - gap - small - (small * 2 + gap), top, small)));
+            list.Add((PhoneButtonKind.Chat, 0, Circle(right - gap - small - (small * 2 + gap) * 2, top, small)));
+            int left = cx - outer - skill - gap - small;
+            for (int i = 0; i < BeltSlots; i++) list.Add((PhoneButtonKind.Belt, i, Circle(left - (BeltSlots - 1 - i) * (small * 2 + gap), bottom - gap - small, small)));
+            list.Add((PhoneButtonKind.Stick, 0, Circle(gap * 3 + stick, bottom - gap * 2 - stick, stick)));
             return list;
         }
 
@@ -81,18 +101,67 @@ namespace Client.Scenes.Views
             float notch = Client.Platform.PlatformServices.RightEdge?.Invoke() ?? 0F;
             Arrange(ui, bottom, (int)(ui.Width * Math.Clamp(notch, 0F, 0.15F)));
             foreach (Button button in _buttons) button.Refresh(game);
+            // The joystick is the right button held down (the game's running), with its own direction: see MapControl.MouseDirection.
+            if (Pushed != null) game.MapControl.MapButtons |= MirMouseButtons.Right;
+            else if (_stickFinger != null) game.MapControl.MapButtons &= ~MirMouseButtons.Right;
         }
 
         /// <summary>A window over the buttons takes the finger: the bag, the shops and others are pictures, not all are DXWindows.</summary>
         public static bool Covered(DXControl scene, DXControl buttons, Point at) =>
-            scene.Controls.Any(c => c != buttons && c is not MapControl && c.IsMouseOver(at));
+            scene.Controls.Any(c => c != buttons && c is not MapControl && !IsChat(c) && c.IsMouseOver(at));
+
+        /// <summary>The chat's text lies see-through over the map: a finger goes through it to the buttons.</summary>
+        private static bool IsChat(DXControl control) => control is DXTabControl tabs && tabs.Controls.Any(c => c is ChatTab);
+
+        /// <summary>Whether <paramref name="at"/> is on the circle in <paramref name="area"/>; a finger is not exact, so a little more.</summary>
+        public static bool Hits(Rectangle area, Point at, float more = 1.08F)
+        {
+            float radius = area.Width / 2F, x = at.X - area.X - radius, y = at.Y - area.Y - radius;
+            return x * x + y * y <= radius * radius * more * more;
+        }
+
+        /// <summary>Where the joystick points (degrees, clockwise from up) and whether far enough to run; null while it rests.</summary>
+        public static (float Angle, bool Run)? StickPush(Rectangle area, Point at)
+        {
+            float radius = area.Width / 2F, x = at.X - area.X - radius, y = at.Y - area.Y - radius;
+            double far = Math.Sqrt(x * x + y * y) / radius;
+            if (far < 0.2) return null;
+            return ((float)((Math.Atan2(x, -y) * 180 / Math.PI + 360) % 360), far >= 0.55);
+        }
+
+        public static MirDirection DirectionOf(float angle) => (MirDirection)((int)((angle + 22.5F) / 45F) % 8);
+
+        private Button Stick => _buttons.Find(b => b.Kind == PhoneButtonKind.Stick);
+
+        /// <summary>The joystick's push now; null when nobody holds it or it rests in the middle.</summary>
+        public (float Angle, bool Run)? Pushed => _stickFinger == null ? null : StickPush(Stick.DisplayArea, _stickAt);
+
+        /// <summary>The player steers with the joystick, so a spell without a target goes where the character looks, not to the
+        /// place on the map touched some time ago.</summary>
+        public bool Steering => _stickFinger != null || _stickUsed > MapTouched;
+        public DateTime MapTouched;
+
+        /// <summary>The finger that pressed a button moved: only the joystick follows it.</summary>
+        public void Drag(long finger, Point at) { if (_stickFinger == finger) _stickAt = at; }
+
+        /// <summary>The finger that pressed a button left the screen (null: all of them).</summary>
+        public void Release(long? finger)
+        {
+            if (_stickFinger == null || finger != null && _stickFinger != finger) return;
+            _stickFinger = null;
+            _stickUsed = CEnvir.Now;
+            GameScene game = GameScene.Game;
+            if (game?.MapControl == null) return;
+            game.MapControl.MapButtons &= ~MirMouseButtons.Right;
+            if (game.User?.CurrentAction == MirAction.Standing) game.CanRun = false;
+        }
 
         /// <summary>A finger came down at <paramref name="at"/> (interface coordinates): true when it was a button's.</summary>
-        public bool Press(Point at)
+        public bool Press(long finger, Point at)
         {
             GameScene game = GameScene.Game;
             if (!IsVisible || game?.User == null || game.Observer) return false;
-            Button button = _buttons.FirstOrDefault(b => b.DisplayArea.Contains(at));
+            Button button = _buttons.FirstOrDefault(b => Hits(b.DisplayArea, at, b.Kind == PhoneButtonKind.Stick ? 1.3F : 1.08F));
             if (button == null) return false;
             if (Covered(game, this, at) || MessageBoxList.Any(b => b.IsVisible)) return false;
 
@@ -101,6 +170,19 @@ namespace Client.Scenes.Views
             {
                 case PhoneButtonKind.Attack:
                     if (Nearest(game, Globals.MagicRange) is MapObject near) MapObject.TargetObject = MapObject.MagicObject = near;
+                    break;
+                case PhoneButtonKind.Stick:
+                    if (_stickFinger != null) break;
+                    _stickFinger = finger;
+                    _stickAt = at;
+                    game.CancelAutoPath();
+                    game.AutoRun = false;
+                    // Walking away from a monster is leaving it, as with the right mouse button's setting.
+                    if (MapObject.TargetObject?.Race == ObjectType.Monster) MapObject.TargetObject = null;
+                    break;
+                case PhoneButtonKind.Chat:
+                    game.ChatTextBox.Visible = true;
+                    game.ChatTextBox.OpenChat();
                     break;
                 case PhoneButtonKind.PickUp:
                     if (CEnvir.Now <= game.PickUpTime) break;
@@ -162,6 +244,46 @@ namespace Client.Scenes.Views
             .Where(ob => Assist.Hostile(ob) && Functions.InRange(ob.CurrentLocation, game.User.CurrentLocation, range))
             .OrderBy(ob => Functions.Distance(ob.CurrentLocation, game.User.CurrentLocation)).FirstOrDefault();
 
+        /// <summary>A filled circle with an edge.</summary>
+        private void Circle(RectangleF area, Color fill, Color edge)
+        {
+            const int size = 256;
+            if (!_disc.IsValid) _disc = Round(size, 0F);
+            if (!_ring.IsValid) _ring = Round(size, 0.92F);
+            var source = new Rectangle(0, 0, size, size);
+            if (fill.A > 0) RenderingPipelineManager.DrawTexture(_disc, source, area, fill);
+            if (edge.A > 0) RenderingPipelineManager.DrawTexture(_ring, source, area, edge);
+        }
+
+        /// <summary>A white circle, or from <paramref name="hole"/> of its radius on a ring, with soft edges.</summary>
+        private static unsafe RenderTexture Round(int size, float hole)
+        {
+            RenderTexture texture = RenderingPipelineManager.CreateTexture(new Size(size, size), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed);
+            using TextureLock pixels = RenderingPipelineManager.LockTexture(texture, TextureLockMode.Discard);
+            float radius = size / 2F;
+            for (int y = 0; y < size; y++)
+            {
+                uint* row = (uint*)((byte*)pixels.DataPointer + y * pixels.Pitch);
+                for (int x = 0; x < size; x++)
+                {
+                    float far = (float)Math.Sqrt((x + 0.5F - radius) * (x + 0.5F - radius) + (y + 0.5F - radius) * (y + 0.5F - radius));
+                    float solid = Math.Clamp((radius - far) / 2F, 0F, 1F);
+                    if (hole > 0) solid *= Math.Clamp((far - radius * hole) / 2F, 0F, 1F);
+                    row[x] = (uint)(solid * 255F + 0.5F) << 24 | 0xFFFFFF;
+                }
+            }
+            return texture;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (!disposing) return;
+            if (_disc.IsValid) RenderingPipelineManager.ReleaseTexture(_disc);
+            if (_ring.IsValid) RenderingPipelineManager.ReleaseTexture(_ring);
+            _disc = _ring = default;
+        }
+
         private sealed class Button : DXControl
         {
             public readonly PhoneButtonKind Kind;
@@ -176,11 +298,6 @@ namespace Client.Scenes.Views
             {
                 Kind = kind; Index = index;
                 IsControl = false;
-                DrawTexture = true;
-                BackColour = Color.FromArgb(20, 20, 20);
-                Border = true;
-                BorderColour = Constants.PrimaryColour;
-                Opacity = 0.55F;
                 _text = new DXLabel
                 {
                     Parent = this, IsControl = false, AutoSize = false, Outline = true, OutlineColour = Color.Black, ForeColour = Color.White,
@@ -188,7 +305,8 @@ namespace Client.Scenes.Views
                     Text = kind switch
                     {
                         PhoneButtonKind.Attack => Assist.Text("攻击", "Attack"),
-                        PhoneButtonKind.PickUp => Assist.Text("拾取", "Pick up"),
+                        PhoneButtonKind.PickUp => Assist.Text("拾取", "Take"),
+                        PhoneButtonKind.Chat => Assist.Text("聊天", "Chat"),
                         PhoneButtonKind.Skill => (index + 1).ToString(),
                         _ => "",
                     },
@@ -200,18 +318,18 @@ namespace Client.Scenes.Views
                 Location = area.Location;
                 Size = area.Size;
                 _text.Size = area.Size;
-                _text.Font = new Font(Config.FontName, CEnvir.FontSize(Math.Clamp(area.Height / 6F, 9F, 24F)), FontStyle.Bold);
+                _text.Font = new Font(Config.FontName, CEnvir.FontSize(Kind == PhoneButtonKind.Attack ? Math.Clamp(area.Height / 6F, 9F, 26F) : Math.Clamp(area.Height / 5.5F, 8F, 20F)), FontStyle.Bold);
             }
 
             public void Refresh(GameScene game)
             {
-                if (Kind is PhoneButtonKind.Attack or PhoneButtonKind.PickUp) { Light(); return; }
+                if (Kind is PhoneButtonKind.Attack or PhoneButtonKind.PickUp or PhoneButtonKind.Chat or PhoneButtonKind.Stick) return;
                 string text = "";
                 int image = -1;
                 bool dim = false;
                 switch (Kind)
                 {
-                    case PhoneButtonKind.SkillSet: text = Assist.Text("技能", "Set ") + game.MagicBarBox.SpellSet; break;
+                    case PhoneButtonKind.SkillSet: text = Assist.Text("技", "S") + game.MagicBarBox.SpellSet; break;
                     case PhoneButtonKind.Skill:
                         _file = LibraryFile.MagicIcon;
                         if (game.MagicForKey(KeyOf(Index)) is not ClientUserMagic magic) { text = (Index + 1).ToString(); dim = true; break; }
@@ -231,25 +349,56 @@ namespace Client.Scenes.Views
                 }
                 _image = image; _dim = dim;
                 if (_text.Text != text) _text.Text = text;
-                Light();
-            }
-
-            /// <summary>A short white edge shows the press was taken.</summary>
-            private void Light()
-            {
-                Color border = CEnvir.Now < PressedAt.AddMilliseconds(150) ? Color.White : Constants.PrimaryColour;
-                if (BorderColour != border) BorderColour = border;
             }
 
             protected override void DrawControl()
             {
                 base.DrawControl();
+                var all = (PhoneButtons)Parent;
+                RectangleF area = DisplayArea;
+                if (Kind == PhoneButtonKind.Stick)
+                {
+                    bool held = all._stickFinger != null;
+                    all.Circle(area, Color.FromArgb(held ? 120 : 80, 10, 10, 12), Color.FromArgb(held ? 230 : 140, 200, 170, 110));
+                    float radius = area.Width / 2, knob = radius * 0.42F, x = 0, y = 0;
+                    if (held)
+                    {
+                        x = all._stickAt.X - area.X - radius; y = all._stickAt.Y - area.Y - radius;
+                        float far = (float)Math.Sqrt(x * x + y * y), most = radius - knob * 0.6F;
+                        if (far > most) { x *= most / far; y *= most / far; }
+                    }
+                    all.Circle(new RectangleF(area.X + radius + x - knob, area.Y + radius + y - knob, knob * 2, knob * 2),
+                        Color.FromArgb(held ? 210 : 130, 150, 120, 70), Color.FromArgb(held ? 255 : 170, 240, 215, 150));
+                    return;
+                }
+                bool lit = CEnvir.Now < PressedAt.AddMilliseconds(150); // a short white edge shows the press was taken
+                all.Circle(area, Kind == PhoneButtonKind.Attack ? Color.FromArgb(170, 95, 25, 15) : Color.FromArgb(140, 15, 15, 20),
+                    lit ? Color.White : Color.FromArgb(230, 200, 165, 100));
                 if (_image < 0 || !CEnvir.LibraryList.TryGetValue(_file, out MirLibrary library)) return;
                 if (!library.TryGetTexture(_image, ImageType.Image, out MirImage image, out RenderTexture texture, out Rectangle? source) || image.Width <= 0 || image.Height <= 0) return;
-                float scale = Math.Min((DisplayArea.Width - 6F) / image.Width, (DisplayArea.Height - 6F) / image.Height);
-                var place = new RectangleF(DisplayArea.X + (DisplayArea.Width - image.Width * scale) / 2, DisplayArea.Y + (DisplayArea.Height - image.Height * scale) / 2,
-                    image.Width * scale, image.Height * scale);
-                RenderingPipelineManager.DrawTexture(texture, source ?? new Rectangle(0, 0, image.Width, image.Height), place, _dim ? Color.Gray : Color.White);
+                // The picture is cut round: one strip for each of its lines, without its own square frame. The gold edge hides the steps.
+                Rectangle whole = source ?? new Rectangle(0, 0, image.Width, image.Height);
+                bool framed = _file == LibraryFile.MagicIcon;
+                int cut = framed ? Math.Max(1, whole.Width / 12) : 0;
+                Color tint = _dim ? Color.FromArgb(255, 110, 110, 110) : Color.White;
+                if (!framed)
+                {
+                    float fit = Math.Min(area.Width * 0.68F / image.Width, area.Height * 0.68F / image.Height);
+                    RenderingPipelineManager.DrawTexture(texture, whole, new RectangleF(area.X + (area.Width - image.Width * fit) / 2, area.Y + (area.Height - image.Height * fit) / 2, image.Width * fit, image.Height * fit), tint);
+                    return;
+                }
+                float inside = area.Width / 2 * 0.93F, midX = area.X + area.Width / 2, midY = area.Y + area.Height / 2;
+                int wide = whole.Width - cut * 2, high = whole.Height - cut * 2;
+                for (int line = 0; line < high; line++)
+                {
+                    float up = (line + 0.5F) / high * 2 - 1;
+                    int half = (int)Math.Round(Math.Sqrt(1 - up * up) * wide / 2);
+                    if (half < 1) continue;
+                    int from = Math.Max(0, wide / 2 - half), width = Math.Min(wide - from, half * 2);
+                    RenderingPipelineManager.DrawTexture(texture, new Rectangle(whole.X + cut + from, whole.Y + cut + line, width, 1),
+                        new RectangleF(midX + ((float)from / wide * 2 - 1) * inside, midY + ((float)line / high * 2 - 1) * inside, (float)width / wide * 2 * inside, 2 * inside / high), tint);
+                }
+                all.Circle(area, Color.Empty, lit ? Color.White : Color.FromArgb(230, 200, 165, 100));
             }
         }
     }

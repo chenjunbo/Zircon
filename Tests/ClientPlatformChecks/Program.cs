@@ -777,7 +777,7 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
 {
     var ui = new System.Drawing.Size(1665, 768);
     var plain = Client.Scenes.Views.PhoneButtons.Layout(ui, 640); var notch = Client.Scenes.Views.PhoneButtons.Layout(ui, 640, 115);
-    Check(plain.Zip(notch).All(p => p.First.Area.X - 115 == p.Second.Area.X && p.First.Area.Y == p.Second.Area.Y) && notch.All(b => b.Area.Right <= ui.Width - 115), "phone buttons: they keep clear of a notch at the right edge");
+    Check(plain.Zip(notch).All(p => p.First.Area.X - (p.First.Kind == Client.Scenes.Views.PhoneButtonKind.Stick ? 0 : 115) == p.Second.Area.X && p.First.Area.Y == p.Second.Area.Y) && notch.All(b => b.Area.Right <= ui.Width - 115), "phone buttons: they keep clear of a notch at the right edge");
 }
 
 // Phase 10: what phones differ in: the screen's shape, its picture format, who spells go to, what lies over the buttons.
@@ -850,12 +850,23 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         for (int i = 0; i < places.Count; i++)
         {
             var area = places[i].Area;
-            if (area.Left < ui.Width / 2 || area.Right > ui.Width || area.Top < 0 || area.Bottom > ui.Height - bar) bad.Add($"{ui} {places[i].Kind}{places[i].Index} {area} outside");
-            for (int j = 0; j < i; j++) if (area.IntersectsWith(places[j].Area)) bad.Add($"{ui} {places[i].Kind}{places[i].Index} on {places[j].Kind}{places[j].Index}");
+            bool stick = places[i].Kind == Client.Scenes.Views.PhoneButtonKind.Stick;
+            if (stick ? area.Right > ui.Width / 3 || area.Left < 0 : area.Left < ui.Width / 3) bad.Add($"{ui} {places[i].Kind}{places[i].Index} {area} on the wrong side");
+            if (area.Width != area.Height || area.Right > ui.Width || area.Top < 0 || area.Bottom > ui.Height - bar) bad.Add($"{ui} {places[i].Kind}{places[i].Index} {area} outside");
+            for (int j = 0; j < i; j++) if (Math.Sqrt(Math.Pow(area.X + area.Width / 2.0 - places[j].Area.X - places[j].Area.Width / 2.0, 2) + Math.Pow(area.Y + area.Height / 2.0 - places[j].Area.Y - places[j].Area.Height / 2.0, 2)) < (area.Width + places[j].Area.Width) / 2.0 + 1) bad.Add($"{ui} {places[i].Kind}{places[i].Index} on {places[j].Kind}{places[j].Index}");
         }
-        if (places.Count(x => x.Kind == Client.Scenes.Views.PhoneButtonKind.Skill) != 8 || places.Count != 15) bad.Add($"{ui}: {places.Count} buttons");
+        if (places.Count(x => x.Kind == Client.Scenes.Views.PhoneButtonKind.Skill) != 8 || places.Count != 17) bad.Add($"{ui}: {places.Count} buttons");
     }
-    Check(bad.Count == 0, $"phone buttons: 15 on the right half, above the main bar, none on another, on five screen shapes {string.Join("; ", bad)}");
+    Check(bad.Count == 0, $"phone buttons: 16 on the right, the joystick on the left, above the main bar, none on another, on five screen shapes {string.Join("; ", bad)}");
+}
+
+// Phase 10: the joystick.
+{
+    var area = new System.Drawing.Rectangle(100, 100, 200, 200);
+    string Push(int x, int y) => Client.Scenes.Views.PhoneButtons.StickPush(area, new System.Drawing.Point(x, y)) is { } p ? $"{Client.Scenes.Views.PhoneButtons.DirectionOf(p.Angle)} {(p.Run ? "run" : "walk")}" : "rest";
+    string got = string.Join(", ", Push(205, 195), Push(200, 160), Push(200, 60), Push(290, 200), Push(270, 270), Push(200, 290), Push(120, 200), Push(130, 130), Push(190, 60));
+    Check(got == "rest, Up walk, Up run, Right run, DownRight run, Down run, Left run, UpLeft run, Up run", $"joystick: rests in the middle, walks a little out, runs further out, in eight directions ({got})");
+    Check(Client.Scenes.Views.PhoneButtons.Hits(area, new System.Drawing.Point(200, 101)) && !Client.Scenes.Views.PhoneButtons.Hits(area, new System.Drawing.Point(105, 105)), "phone buttons: a round button is touched on its circle, not in its square's corners");
 }
 
 // Phase 10: a finger as the mouse.
@@ -894,7 +905,9 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
 
     New(); map = true;
     var buttonsHit = new System.Collections.Generic.List<int>();
-    touch.Button = at => { if (at.X < 900) return false; buttonsHit.Add(at.X); return true; };
+    var buttonMoves = new System.Collections.Generic.List<string>();
+    touch.Button = (finger, at) => { if (at.X < 900) return false; buttonsHit.Add(at.X); return true; };
+    touch.ButtonMove = (finger, at) => buttonMoves.Add($"{finger}>{at.X}"); touch.ButtonUp = finger => buttonMoves.Add(finger == null ? "all" : $"{finger} up");
     touch.Down(1, P(100, 100), start); touch.Tick(start.AddMilliseconds(300));
     touch.Down(2, P(950, 700), start.AddMilliseconds(400)); touch.Move(2, P(960, 700), start.AddMilliseconds(420)); touch.Up(2, P(960, 700), start.AddMilliseconds(450));
     touch.Move(1, P(200, 100), start.AddMilliseconds(500));
@@ -902,6 +915,8 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     touch.Up(1, P(200, 100), start.AddMilliseconds(900));
     Check(buttonsHit.SequenceEqual(new[] { 950, 955 }) && Sent() == "Move None 100,100 0; Down Right 100,100 1; Move Right 200,100 0; Up Right 200,100 1",
         $"touch: a second finger presses the buttons while the first keeps running ({Sent()})");
+    touch.Down(3, P(990, 700), start.AddMilliseconds(950)); touch.Cancel(); touch.Move(3, P(995, 700), start.AddMilliseconds(960));
+    Check(string.Join(" ", buttonMoves) == "2>960 2 up 2 up all", $"touch: a button's finger is followed until it leaves or the window loses focus ({string.Join(" ", buttonMoves)})");
 
     New(); map = false;
     touch.Down(1, P(10, 10), start); touch.Move(1, P(15, 10), start.AddMilliseconds(50)); bool slip = sent.Count == 1;

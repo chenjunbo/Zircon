@@ -52,7 +52,9 @@ namespace Client.Platform
                 PlatformServices.Touch = new TouchInput(OnTouch, () => DXControl.MouseControl is Client.Scenes.Views.MapControl)
                 {
                     Slip = Math.Max(16, Math.Min(ClientSize.Width, ClientSize.Height) / 50),
-                    Button = at => GameInput.PhoneButton(at, ClientSize, WindowScale),
+                    Button = (finger, at) => GameInput.PhoneButton(finger, at, ClientSize, WindowScale),
+                    ButtonMove = (finger, at) => GameInput.PhoneButtonMove(finger, at, ClientSize, WindowScale),
+                    ButtonUp = GameInput.PhoneButtonUp,
                 };
             }
         }

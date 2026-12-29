@@ -258,6 +258,12 @@ namespace Client.Scenes.Views
             systemTab.CurrentTabControl.Size = new Size(350, 104);
             systemTab.CurrentTabControl.Location = new Point(GameScene.Game.MainPanel.Location.X + GameScene.Game.MainPanel.VisualBounds.Width - 350, GameScene.Game.MainPanel.Location.Y - 104);
 
+            if (GameScene.Game.PhoneButtons != null) // a phone's lower corners belong to the thumbs
+            {
+                chatTab.CurrentTabControl.Location = new Point(0, 0);
+                systemTab.CurrentTabControl.Location = new Point(0, chatTab.CurrentTabControl.Size.Height);
+            }
+
             systemTab.Panel.LocalCheckBox.Checked = false;
             systemTab.Panel.WhisperCheckBox.Checked = false;
             systemTab.Panel.GuildCheckBox.Checked = false;

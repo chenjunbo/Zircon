@@ -29,14 +29,18 @@ namespace Client.Platform
 
         /// <summary>The phone's buttons on the screen: true when the finger is theirs. Asked for every finger, so one can hold the
         /// map while another presses a button; the mouse never sees such a finger.</summary>
-        public Func<Point, bool> Button { get; set; }
+        public Func<long, Point, bool> Button { get; set; }
+        /// <summary>A finger that <see cref="Button"/> took moved, or left the screen (null: all of them, the window lost focus).</summary>
+        public Action<long, Point> ButtonMove { get; set; }
+        public Action<long?> ButtonUp { get; set; }
+        private readonly HashSet<long> _theirs = new();
 
         /// <param name="onMap">Whether the mouse is over the map (not a window), asked after the move was sent.</param>
         public TouchInput(Action<TouchAction, MirMouseButtons, Point, int> send, Func<bool> onMap) { _send = send; _onMap = onMap; }
 
         public void Down(long finger, Point at, DateTime time)
         {
-            if (Button?.Invoke(at) == true) return;
+            if (Button?.Invoke(finger, at) == true) { _theirs.Add(finger); return; }
             if (_finger != null) return; // one finger is the mouse; others do nothing
             _finger = finger;
             _start = _now = at; _downAt = time;
@@ -47,6 +51,7 @@ namespace Client.Platform
 
         public void Move(long finger, Point at, DateTime time)
         {
+            if (_theirs.Contains(finger)) { ButtonMove?.Invoke(finger, at); return; }
             if (_finger != finger || _done) return;
             _now = at;
             if (_held == MirMouseButtons.None)
@@ -59,6 +64,7 @@ namespace Client.Platform
 
         public void Up(long finger, Point at, DateTime time)
         {
+            if (_theirs.Remove(finger)) { ButtonUp?.Invoke(finger); return; }
             if (_finger != finger) return;
             _finger = null;
             _upAt = time;
@@ -109,6 +115,8 @@ namespace Client.Platform
         public void Cancel()
         {
             Flush();
+            _theirs.Clear();
+            ButtonUp?.Invoke(null);
             if (_held != MirMouseButtons.None) _send(TouchAction.Up, _held, _now, 1);
             _held = MirMouseButtons.None;
             _finger = null;

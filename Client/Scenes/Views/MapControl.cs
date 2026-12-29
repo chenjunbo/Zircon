@@ -1138,7 +1138,10 @@ namespace Client.Scenes.Views
             bool haselementalhurricane = MapObject.User.VisibleBuffs.ContainsKey(BuffType.ElementalHurricane);
 
             // Not while the server hunts: it strikes itself.
-            if (!haselementalhurricane && !GameScene.Game.AutoHuntActive && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift || Assist.NoShiftAttack(MapButtons)))
+            // Phase 10: a phone's joystick; while it is pushed the character goes there, whatever it was striking.
+            var stick = GameScene.Game.PhoneButtons?.Pushed;
+
+            if (stick == null && !haselementalhurricane && !GameScene.Game.AutoHuntActive && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift || Assist.NoShiftAttack(MapButtons)))
             {
                 if (Functions.Distance(MapObject.TargetObject.CurrentLocation, MapObject.User.CurrentLocation) == 1 && CEnvir.Now > User.AttackTime && User.Horse == HorseType.None)
                 {
@@ -1170,7 +1173,24 @@ namespace Client.Scenes.Views
                 return;
             }
 
-            if (MouseControl == this)
+            if (stick != null)
+            {
+                Mining = false;
+                if (FishingState != FishingState.None) FishingState = FishingState.Cancel;
+                else if (TamingState != TamingState.None) TamingState = TamingState.Cancel;
+                else
+                {
+                    if (!GameScene.Game.MoveFrame || (User.Poison & PoisonType.WraithGrip) == PoisonType.WraithGrip) return;
+                    if (haselementalhurricane)
+                    {
+                        if (direction != User.Direction)
+                            MapObject.User.AttemptAction(new ObjectAction(MirAction.Standing, direction, MapObject.User.CurrentLocation));
+                    }
+                    else Run(direction, !stick.Value.Run);
+                    return;
+                }
+            }
+            else if (MouseControl == this)
             {
                 switch (MapButtons)
                 {
@@ -1410,11 +1430,11 @@ namespace Client.Scenes.Views
                 MapObject.User.AttemptAction(new ObjectAction(MirAction.Moving, direction, Functions.Move(MapObject.User.CurrentLocation, direction), 1, MagicType.None));
         }
 
-        public void Run(MirDirection direction)
+        public void Run(MirDirection direction, bool walk = false)
         {
             int steps = 1;
 
-            if ((GameScene.Game.CanRun || Assist.NoRunUp) && CEnvir.Now >= User.NextRunTime && User.BagWeight <= User.Stats[Stat.BagWeight] && User.WearWeight <= User.Stats[Stat.WearWeight])
+            if (!walk && (GameScene.Game.CanRun || Assist.NoRunUp) && CEnvir.Now >= User.NextRunTime && User.BagWeight <= User.Stats[Stat.BagWeight] && User.WearWeight <= User.Stats[Stat.WearWeight])
             {
                 steps++;
                 if (User.Horse != HorseType.None)
@@ -1473,6 +1493,7 @@ namespace Client.Scenes.Views
             angle *= 180 / Math.PI;
 
             if (localMouse.X < c.X) angle = 360 - angle;
+            if (GameScene.Game.PhoneButtons?.Pushed is { } stick) angle = stick.Angle;
 
             MirDirection best = (MirDirection)(angle / 45F);
 
@@ -1555,6 +1576,8 @@ namespace Client.Scenes.Views
 
         public MirDirection MouseDirection() //22.5 = 16
         {
+            if (GameScene.Game.PhoneButtons?.Pushed is { } stick) return PhoneButtons.DirectionOf(stick.Angle);
+
             Point localMouse = new Point(MouseLocation.X - GameScene.Game.Location.X, MouseLocation.Y - GameScene.Game.Location.Y);
             PointF p = new PointF((localMouse.X - PixelOffsetX) / (float)CellWidth, (localMouse.Y - PixelOffsetY) / (float)CellHeight);
 

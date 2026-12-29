@@ -184,12 +184,14 @@ namespace Client.Platform
         }
 
         /// <summary>Phase 10: a finger came down (window pixels): true when it pressed one of the phone's buttons.</summary>
-        public static bool PhoneButton(Point at, Size clientSize, float windowScale)
+        public static bool PhoneButton(long finger, Point at, Size clientSize, float windowScale)
         {
             try
             {
-                return DXControl.ActiveScene is GameScene { PhoneButtons: not null } game
-                    && game.PhoneButtons.Press(ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location);
+                if (DXControl.ActiveScene is not GameScene { PhoneButtons: not null } game) return false;
+                if (game.PhoneButtons.Press(finger, ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location)) return true;
+                game.PhoneButtons.MapTouched = CEnvir.Now;
+                return false;
             }
             catch (Exception ex)
             {
@@ -197,6 +199,11 @@ namespace Client.Platform
                 return true;
             }
         }
+
+        public static void PhoneButtonMove(long finger, Point at, Size clientSize, float windowScale) =>
+            (DXControl.ActiveScene as GameScene)?.PhoneButtons?.Drag(finger, ToScene(new MouseEventArgs(MirMouseButtons.None, 0, at.X, at.Y, 0), clientSize, windowScale).Location);
+
+        public static void PhoneButtonUp(long? finger) => (DXControl.ActiveScene as GameScene)?.PhoneButtons?.Release(finger);
 
         /// <summary>The window lost focus: release buttons and modifier keys, mute if background sound is off.</summary>
         public static void Deactivated()

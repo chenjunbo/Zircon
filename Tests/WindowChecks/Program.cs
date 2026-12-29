@@ -769,10 +769,12 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         var wrong = new List<string>();
                         foreach (var (kind, index, area) in Client.Scenes.Views.PhoneButtons.Layout(new Size(1024, 768), 768 - 130))
                         {
+                            if (kind == Client.Scenes.Views.PhoneButtonKind.Stick) continue; // see-through on purpose; its knob is light
                             int dark = 0, light = 0, all = 0;
                             for (int y = area.Top + 3; y < area.Bottom - 3 && frame != null; y++)
                                 for (int x = area.Left + 3; x < area.Right - 3; x++)
                                 {
+                                    if (!Client.Scenes.Views.PhoneButtons.Hits(area, new Point(x, y), 0.88F)) continue;
                                     int g = frame[(y * frameSize.Width + x) * 4 + 1];
                                     all++; if (g < 90) dark++; if (g > 180) light++;
                                 }
