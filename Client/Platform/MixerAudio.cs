@@ -57,6 +57,9 @@ namespace Client.Platform
             return null;
         }
 
+        /// <summary>For the checks: how many pieces a clip of <see cref="CreateStream"/> has read from its file.</summary>
+        public static int PiecesRead(IAudioClip clip) => (clip as Clip)?.PiecesRead ?? 0;
+
         /// <summary>The format and the place of the samples in a .wav file.</summary>
         private static (PcmFormat Format, long Start, long Length)? FindSamples(SafeFileHandle file)
         {
@@ -110,11 +113,14 @@ namespace Client.Platform
             public readonly MixerAudio Owner;
             public readonly PcmFormat Format;
             public readonly int Frames;
-            private readonly byte[] _data;       // all samples, or the piece of the file read last
+            private byte[] _data;                // all samples, or the piece of the file used last
+            private byte[] _otherData;           // the piece used before it: a frame and the next one may lie in two pieces
             private readonly SafeFileHandle _file;
             private readonly long _start;
             private readonly int _length;
-            private int _pieceAt = -1;
+            private int _pieceAt = -1, _otherAt = -1;
+            /// <summary>For the checks: pieces read from the file so far.</summary>
+            public int PiecesRead { get; private set; }
             private const int PieceSize = 64 * 1024; // about 0.4 s of music
             private readonly List<Voice> _voices = new();
 
@@ -126,7 +132,7 @@ namespace Client.Platform
 
             public Clip(MixerAudio owner, PcmFormat format, SafeFileHandle file, long start, int length)
             {
-                Owner = owner; Format = format; _file = file; _start = start; _length = length; _data = new byte[PieceSize];
+                Owner = owner; Format = format; _file = file; _start = start; _length = length; _data = new byte[PieceSize]; _otherData = new byte[PieceSize];
                 Frames = length / (format.Channels * format.BitsPerSample / 8);
             }
 
@@ -137,6 +143,12 @@ namespace Client.Platform
                 int piece = index - index % PieceSize;
                 if (piece != _pieceAt)
                 {
+                    (_data, _otherData) = (_otherData, _data);
+                    (_pieceAt, _otherAt) = (_otherAt, _pieceAt);
+                }
+                if (piece != _pieceAt)
+                {
+                    PiecesRead++;
                     int wanted = Math.Min(PieceSize, _length - piece), read = 0;
                     try
                     {
@@ -166,8 +178,9 @@ namespace Client.Platform
             public float Sample(int frame, int channel)
             {
                 int index = frame * Format.Channels + (Format.Channels == 1 ? 0 : channel);
-                if (Format.BitsPerSample == 8) return (_data[Find(index)] - 128) * 256F;
-                int at = Find(index * 2); // a piece is an even number of bytes: both are in it
+                int at = Find(Format.BitsPerSample == 8 ? index : index * 2); // first: it may change _data
+                if (Format.BitsPerSample == 8) return (_data[at] - 128) * 256F;
+                // A piece is an even number of bytes: both are in it.
                 return (short)(_data[at] | _data[at + 1] << 8);
             }
         }

@@ -2422,7 +2422,7 @@ namespace Shared.Rendering.SilkVulkan
             }
         }
 
-        private SilkVulkanTextureResource CreateTextureCore(Size size, RenderTextureFormat format, bool flipVerticallyWhenSampling = false, bool keepCpuData = false, bool transitionToReadable = true, Format? exact = null)
+        private SilkVulkanTextureResource CreateTextureCore(Size size, RenderTextureFormat format, bool flipVerticallyWhenSampling = false, bool keepCpuData = false, bool transitionToReadable = true, Format? exact = null, bool renderTarget = false)
         {
             Size safeSize = new Size(Math.Max(size.Width, 1), Math.Max(size.Height, 1));
             Format vulkanFormat = exact ?? ConvertTextureFormat(format);
@@ -2433,7 +2433,7 @@ namespace Shared.Rendering.SilkVulkan
             VkImage image = CreateImage(safeSize, vulkanFormat, usage);
             SilkVulkanAllocation memory = AllocateAndBindImageMemory(image, MemoryPropertyFlags.DeviceLocalBit);
             ImageView view = CreateImageView(image, vulkanFormat);
-            SilkVulkanTextureResource resource = new SilkVulkanTextureResource(_vk, _device, safeSize, format, image, memory, view, null, VkImageLayout.Undefined, true, keepCpuData, flipVerticallyWhenSampling);
+            SilkVulkanTextureResource resource = new SilkVulkanTextureResource(_vk, _device, safeSize, format, image, memory, view, null, VkImageLayout.Undefined, true, keepCpuData, flipVerticallyWhenSampling, renderTarget);
             AllocateTextureDescriptor(resource);
 
             if (transitionToReadable)
@@ -2444,7 +2444,7 @@ namespace Shared.Rendering.SilkVulkan
 
         private SilkVulkanRenderTarget CreateRenderTargetCore(Size size)
         {
-            SilkVulkanTextureResource texture = CreateTextureCore(size, RenderTextureFormat.A8R8G8B8, exact: _swapchainFormat); // the one render pass draws on both
+            SilkVulkanTextureResource texture = CreateTextureCore(size, RenderTextureFormat.A8R8G8B8, exact: _swapchainFormat, renderTarget: true); // the one render pass draws on both
             Framebuffer framebuffer = CreateFramebuffer(texture.ImageView, texture.Size);
             return new SilkVulkanRenderTarget(_vk, _device, texture.Size, texture.Image, texture.ImageView, framebuffer, texture, false, 0, false)
             {

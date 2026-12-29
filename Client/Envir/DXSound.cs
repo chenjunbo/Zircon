@@ -126,8 +126,9 @@ namespace Client.Envir
             Clip = null;
         }
 
-        /// <summary>How long stopped music stays (walking back over a map's border); it is far bigger than any other sound.</summary>
-        private static readonly TimeSpan MusicKept = TimeSpan.FromSeconds(30);
+        /// <summary>How long stopped music stays; it is far bigger than any other sound. Phones hold next to nothing of it;
+        /// elsewhere the whole file is read again on the game's thread, so walking to and fro over a border should not do that.</summary>
+        private static TimeSpan MusicKept => TimeSpan.FromSeconds(DXSoundManager.Audio is MixerAudio ? 30 : 120);
 
         public void Stop()
         {
@@ -138,8 +139,8 @@ namespace Client.Envir
 
             if (Loop)
             {
-                TimeSpan keep = Config.CacheTime();
-                ExpireTime = CEnvir.Now + (keep < MusicKept ? keep : MusicKept);
+                TimeSpan keep = Config.CacheTime(), music = MusicKept;
+                ExpireTime = CEnvir.Now + (keep < music ? keep : music);
             }
 
             for (int i = BufferList.Count - 1; i >= 0; i--)
@@ -203,7 +204,25 @@ namespace Client.Envir
         {
             if (DXSoundManager.Audio is not { RecreateVoicesForBackground: true } audio) return;
             BufferList.RemoveAll(b => b.IsDisposed);
-            if (BufferList.Count == 0 || Clip == null && !Load(audio)) return;
+            if (BufferList.Count == 0) return;
+            if (Clip == null)
+            {
+                // Music whose samples were let go: read again only when it is being heard; else the next Play makes the voice.
+                if (!BufferList[0].IsPlaying)
+                {
+                    DisposeSoundBuffer();
+                    return;
+                }
+                try
+                {
+                    if (!Load(audio)) return;
+                }
+                catch (Exception ex) // the file cannot be read now: this one keeps its voice, the others still change
+                {
+                    CEnvir.SaveException(ex);
+                    return;
+                }
+            }
 
             for (int i = BufferList.Count - 1; i >= 0; i--)
             {
@@ -278,11 +297,26 @@ namespace Client.Envir
         {
             stream.Position = 0;
 
-            using (var memory = new MemoryStream())
+            // Into one array of the right size: growing a stream to a music file's 28-41 MB left about 100 MB of garbage.
+            int block = Math.Max(1, stream.BlockAlign);
+            byte[] data = new byte[Math.Clamp(stream.Length, 0, int.MaxValue / 2)];
+            byte[] more = null;
+            int total = 0;
+            while (true)
             {
-                stream.CopyTo(memory);
-                return memory.ToArray();
+                int room = data.Length - total, read;
+                room -= room % block; // a reader gives whole blocks only
+                if (room > 0) read = stream.Read(data, total, room);
+                else if ((read = stream.Read(more ??= new byte[block * 1024], 0, more.Length)) > 0) // longer than it said (.mp3 estimates)
+                {
+                    Array.Resize(ref data, total + Math.Max(read, total / 2));
+                    Buffer.BlockCopy(more, 0, data, total, read);
+                }
+                if (read <= 0) break;
+                total += read;
             }
+            if (total != data.Length) Array.Resize(ref data, total);
+            return data;
         }
 
         private string GetResolvedFileName()

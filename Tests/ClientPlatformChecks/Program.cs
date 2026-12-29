@@ -823,7 +823,7 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     // Music from the file must sound exactly as from memory: across the pieces read, round the loop, any format.
     {
         string wav = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zircon-mixer-" + Guid.NewGuid().ToString("N") + ".wav");
-        bool same = true, freed = true;
+        bool same = true, freed = true, readOnce = true;
         foreach (var (rate, channels, bits) in new[] { (44100, 2, 16), (22050, 1, 16), (44100, 1, 8) })
         {
             var samples = new byte[150_000 / (channels * bits / 8) * (channels * bits / 8)]; new Random(7).NextBytes(samples);
@@ -837,6 +837,8 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
             var whole = mixer.CreateClip(format, samples).CreateVoice(); whole.Play(true); short[] expected = Render(350_000); whole.Stop();
             var clip = mixer.CreateStream(wav); var voice = clip.CreateVoice(); voice.Play(true); short[] heard = Render(350_000);
             same &= heard.SequenceEqual(expected) && heard.Any(v => v != 0);
+            double pieces = 350_000.0 * rate / 44100 * channels * bits / 8 / samples.Length * 3; // 3 pieces each time round
+            readOnce &= MixerAudio.PiecesRead(clip) <= pieces + 3;
             clip.Dispose();
             freed &= !voice.IsPlaying && Render(2).All(v => v == 0);
             using (System.IO.File.Open(wav, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None)) { } // throws while still open
@@ -844,7 +846,7 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         System.IO.File.WriteAllText(wav, "no sound");
         bool refused = mixer.CreateStream(wav) == null;
         System.IO.File.Delete(wav);
-        Check(same && freed && refused, $"mixer: music played from its file sounds exactly as from memory, the file is let go afterwards (same {same}, freed {freed}, not a wav refused {refused})");
+        Check(same && freed && refused && readOnce, $"mixer: music played from its file sounds exactly as from memory, the file is let go afterwards (same {same}, each piece read once a round {readOnce}, freed {freed}, not a wav refused {refused})");
     }
 
     var eight = mixer.CreateClip(new PcmFormat(PcmFormat.Pcm, 44100, 1, 8, 1, 44100), new byte[] { 128, 255, 0 }).CreateVoice();

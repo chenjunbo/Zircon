@@ -1523,7 +1523,7 @@ namespace Client.Scenes.Views
             {
                 Point loc = Functions.Move(User.CurrentLocation, dir, i);
 
-                if (loc.X < 0 || loc.Y < 0 || loc.X >= Width || loc.Y > Height) return false;
+                if (loc.X < 0 || loc.Y < 0 || loc.X >= Width || loc.Y >= Height) return false;
 
                 if (Cells[loc.X, loc.Y].Blocking())
                     return false;
@@ -1625,7 +1625,7 @@ namespace Client.Scenes.Views
 
         public bool HasTarget(Point loc)
         {
-            if (loc.X < 0 || loc.Y < 0 || loc.X >= Width || loc.Y > Height) return false;
+            if (loc.X < 0 || loc.Y < 0 || loc.X >= Width || loc.Y >= Height) return false;
 
             Cell cell = Cells[loc.X, loc.Y];
 
