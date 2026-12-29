@@ -59,6 +59,9 @@ namespace Client.Scenes.Views
         public void OnMapInfoChanged(MapInfo oValue, MapInfo nValue)
         {
             TextureValid = false;
+            FLayer.TextureValid = false; // the ground too: it was only drawn again when the character moved (user 2026-12-29: black after a town recall)
+            _mapChangedAt = CEnvir.Now;
+            _groundRedraws = 0;
             LoadMap();
 
             if (oValue != null)
@@ -417,9 +420,21 @@ namespace Client.Scenes.Views
             }
         }
 
+        private DateTime _mapChangedAt;
+        private int _groundRedraws = 2;
+
         public override void Draw()
         {
             if (!IsVisible || Size.Width == 0 || Size.Height == 0) return;
+
+            // The ground is drawn once and kept while the character stands: twice more after a map change, in case the first
+            // drawing came before the new place or its pictures were there.
+            if (_groundRedraws < 2 && CEnvir.Now >= _mapChangedAt.AddMilliseconds(_groundRedraws == 0 ? 300 : 1500))
+            {
+                _groundRedraws++;
+                FLayer.TextureValid = false;
+                TextureValid = false;
+            }
 
             FLayer.CheckTexture();
             LLayer.CheckTexture();

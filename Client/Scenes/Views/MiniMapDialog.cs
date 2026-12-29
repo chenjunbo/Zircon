@@ -63,8 +63,24 @@ namespace Client.Scenes.Views
         {
             base.OnClientAreaChanged(oValue, nValue);
 
-            Area = ClientArea;
-            Area.Inflate(6, 6);
+            LayoutArea();
+        }
+
+        /// <summary>1.45: the map fills the window up to a thin edge (user 2026-12-29: the frame's wood was a wide black border).</summary>
+        public const int ClassicEdge = 5;
+        protected override int? ClassicFrameEdge => ClassicEdge;
+        private bool _classicArea;
+
+        private void LayoutArea()
+        {
+            _classicArea = UseClassicFrame;
+            if (_classicArea)
+                Area = new Rectangle(ClassicEdge, ClassicEdge, Math.Max(0, Size.Width - ClassicEdge * 2), Math.Max(0, Size.Height - ClassicEdge * 2));
+            else
+            {
+                Area = ClientArea;
+                Area.Inflate(6, 6);
+            }
 
             if (Panel == null) return;
 
@@ -178,6 +194,22 @@ namespace Client.Scenes.Views
 
             GameScene.Game.MapControl.MapInfoChanged += MapControl_MapInfoChanged;
             Image.Moving += Image_Moving;
+            Image.MouseDown += (o, e) => _pressedAt = e.Location;
+            Image.MouseClick += (o, e) =>
+            {
+                // A click (not a drag) on the 1.45 minimap: small, large, large and see-through, small again.
+                if (_classicArea && Math.Abs(e.Location.X - _pressedAt.X) <= 3 && Math.Abs(e.Location.Y - _pressedAt.Y) <= 3) NextMode();
+            };
+        }
+
+        private Point _pressedAt;
+
+        public void NextMode()
+        {
+            if (!AllowResize) return; // a map without a picture: only its name shows
+            if (!IsLarge) { ToggleSize(); if (IsTransparent) ToggleTransparency(); }
+            else if (!IsTransparent) ToggleTransparency();
+            else { ToggleTransparency(); ToggleSize(); }
         }
 
         #region Methods
@@ -185,6 +217,8 @@ namespace Client.Scenes.Views
         public override void Process()
         {
             base.Process();
+
+            if (_classicArea != UseClassicFrame) LayoutArea(); // the interface style changed
 
             bool visible = IsVisible && DisplayArea.Contains(CEnvir.MouseLocation);
 

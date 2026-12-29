@@ -585,6 +585,36 @@ namespace Client.Controls
                 RenderingPipelineManager.DrawTexture(texture, new Rectangle(full.X + sx, full.Y + sy, sw, sh), new RectangleF(dx, dy, sw, sh), Color.White);
             }
 
+            if (ClassicFrameEdge is int edge && edge < c)
+            {
+                // Only the frame's outer edge: strips of it, the corners' gold included.
+                for (int x = cw; x < w - cw; x += midW)
+                {
+                    int n = Math.Min(midW, w - cw - x);
+                    Part(c, 0, n, edge, x, 0);
+                    Part(c, H - edge, n, edge, x, h - edge);
+                }
+                for (int y = ch; y < h - ch; y += midH)
+                {
+                    int n = Math.Min(midH, h - ch - y);
+                    Part(0, c, edge, n, 0, y);
+                    Part(W - edge, c, edge, n, w - edge, y);
+                }
+                foreach (int sx in new[] { 0, W - cw })
+                {
+                    int dx = sx == 0 ? 0 : w - cw;
+                    Part(sx, 0, cw, edge, dx, 0);
+                    Part(sx, H - edge, cw, edge, dx, h - edge);
+                }
+                foreach (int sy in new[] { 0, H - ch })
+                {
+                    int dy = sy == 0 ? 0 : h - ch;
+                    Part(0, sy, edge, ch, 0, dy);
+                    Part(W - edge, sy, edge, ch, w - edge, dy);
+                }
+                return true;
+            }
+
             if (ClassicFrameFillsInside)
                 for (int y = ch; y < h - ch; y += midH)
                     for (int x = cw; x < w - cw; x += midW)
@@ -614,6 +644,9 @@ namespace Client.Controls
         /// </summary>
         protected virtual bool ClassicFrameFillsInside => true;
 
+        /// <summary>Only this many pixels of the 1.45 frame's edge are drawn (null: the whole frame, 40 with its wood).</summary>
+        protected virtual int? ClassicFrameEdge => null;
+
         private static bool ClassicFrameAvailable => Config.UITheme == 1
             && CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library) && library.HasImage(ClassicFrameIndex) && library.HasImage(1211);
 
@@ -621,7 +654,7 @@ namespace Client.Controls
         /// Windows with a top border (real windows) take the 1.45 frame; the strips without one (belt, buffs, skill bar,
         /// typing bar, quest tracker...) keep their own light look.
         /// </summary>
-        private bool UseClassicFrame => HasTopBorder && ClassicFrameAvailable;
+        protected bool UseClassicFrame => HasTopBorder && ClassicFrameAvailable;
 
         /// <summary>A window that draws its own frame (the 1.45 belt): true when it did, so the usual frame is left out.</summary>
         protected virtual bool DrawOwnEdges() => false;

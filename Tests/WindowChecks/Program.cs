@@ -1492,6 +1492,50 @@ static class ClassicWindows
                 $"1.45 NPC window: Zircon's again after, the page laid out for it ({npc.Size}, text {pageText.Size.Width} wide)");
             Set(npc, "_IsVisible", false); Set(npc, "_Parent", null);
             npc.Dispose();
+
+            // The minimap: the map fills the window up to a thin edge, a click goes on to the next mode (user 2026-12-29).
+            Client.Envir.Config.UITheme = 1;
+            var world = (Client.Scenes.Views.MapControl)Raw(typeof(Client.Scenes.Views.MapControl));
+            Set(game, "MapControl", world); Set(game, "DataDictionary", new System.Collections.Generic.SortedDictionary<uint, Library.ClientObjectData>()); Set(game, "_TimeOfDayLabel", "");
+            Client.Scenes.GameScene.Game = game;
+            var mini = new Client.Scenes.Views.MiniMapDialog();
+            Set(mini, "_Parent", root); Set(mini, "_IsVisible", true);
+            foreach (var child in Children(mini)) typeof(Client.Controls.DXControl).GetMethod("CheckIsVisible", Any).Invoke(child, null);
+            mini.Location = new Point(400, 50);
+            var picture = Get<Client.Controls.DXImageControl>(mini, "Image");
+            picture.BackColour = Color.FromArgb(40, 160, 60); picture.DrawTexture = true; picture.FixedSize = true; picture.Size = new Size(600, 600);
+            mini.TitleLabel.Text = "比奇县";
+            byte[] map = Shot(mini);
+            Save("minimap", map);
+            bool Green(int x, int y) { int i = ((50 + y) * width + 400 + x) * 4; return map != null && map[i + 1] > 140 && map[i] < 90 && map[i + 2] < 70; }
+            int seen = 0; for (int y = 0; y < 200; y++) for (int x = 0; x < 200; x++) if (Green(x, y)) seen++;
+            var press = new Client.Platform.MirMouseEventArgs(Client.Platform.MirMouseButtons.Left, 1, 480, 120, 0);
+            string Mode() => $"{mini.Size.Width}/{mini.Opacity:0.0}";
+            picture.Movable = false; // moving needs the active scene
+            var modes = new System.Collections.Generic.List<string> { Mode() };
+            void Click(int dragged) { picture.OnMouseDown(press); picture.OnMouseClick(new Client.Platform.MirMouseEventArgs(Client.Platform.MirMouseButtons.Left, 1, 480 + dragged, 120, 0)); picture.OnMouseUp(press); modes.Add(Mode()); }
+            Click(0); Click(0); Click(20); Click(0);
+            check(mini.Panel.Size == new Size(190, 190) && seen > 200 * 200 * 8 / 10 && string.Join(" ", modes) == "200/1.0 300/1.0 300/0.5 300/0.5 200/1.0",
+                $"1.45 minimap: the map fills the window but for a thin edge ({seen * 100 / 40000}% of it, panel {mini.Panel.Size}, name {mini.TitleLabel.IsVisible} {mini.TitleLabel.DisplayArea} {mini.TitleLabel.Text}), a click changes the mode, a drag does not ({string.Join(" ", modes)})");
+            Client.Envir.Config.UITheme = 0;
+            mini.Process();
+            Rectangle own = mini.ClientArea; own.Inflate(6, 6);
+            check(new Rectangle(mini.Panel.Location, mini.Panel.Size) == own && own.Width != 190, $"Zircon's minimap has its own layout after a switch back ({mini.Panel.Location}, {mini.Panel.Size})");
+            Children(root).Remove(mini); // a click brought it to the front of its parent: left there, disposing the parent never ends
+            Set(mini, "_IsVisible", false); Set(mini, "_Parent", null);
+            mini.Dispose();
+
+            // A map change draws the ground again at once, not only when the character moves.
+            Set(world, "Objects", new System.Collections.Generic.List<Client.Models.MapObject>());
+            world.FLayer = new Client.Scenes.Views.MapControl.Floor { TextureValid = true };
+            world.LLayer = new Client.Scenes.Views.MapControl.Light();
+            var place = (Library.SystemModels.MapInfo)Raw(typeof(Library.SystemModels.MapInfo));
+            Set(place, "_FileName", "none");
+            typeof(Client.Scenes.Views.MapControl).GetField("MapInfoChanged", Any)?.SetValue(world, null);
+            string thrown = "";
+            try { world.MapInfo = place; } catch (Exception ex) { thrown = ex.GetType().Name; }
+            check(!world.FLayer.TextureValid, $"a map change has the ground drawn again (it stayed black after a town recall until a step) {thrown}");
+            world.FLayer.Dispose(); world.LLayer.Dispose();
         }
         finally
         {
