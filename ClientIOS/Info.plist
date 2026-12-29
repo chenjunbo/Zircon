@@ -8,6 +8,8 @@
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
   <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
   <key>UIRequiresFullScreen</key><true/>
+  <!-- A mouse or trackpad on an iPad (SDL asks for it). -->
+  <key>UIApplicationSupportsIndirectInputEvents</key><true/>
   <key>UIStatusBarHidden</key><true/>
   <!-- Without a launch screen iOS shows the app in an old, small screen size. -->
   <key>UILaunchScreen</key><dict/>

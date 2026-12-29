@@ -1,6 +1,8 @@
 #!/bin/bash
-# Phase 10: builds the iPhone / iPad client. Runs on a Mac with Xcode 26.6 (the iOS 26.5 SDK takes no other), the .NET 10 SDK
-# and `dotnet workload install ios`.
+# Phase 10: builds the iPhone / iPad client. Runs on a Mac with Xcode, the .NET 10 SDK and `dotnet workload install ios`
+# (.NET for iOS 26.4, which asks for Xcode 26.4). With another Xcode the version check is skipped: fine for the simulator
+# (tested with Xcode 27.3 on an iOS 26.3 simulator), but a phone on iOS 27 opens no app linked with the iOS 27 SDK
+# unless it starts through UIScene, which SDL 2 does not: for phones use Xcode 26.4.
 #
 #   Tools/BuildIosApp.sh simulator              for the simulator (no Apple account needed)
 #   Tools/BuildIosApp.sh device ["IDENTITY"]    for a phone; IDENTITY picks one of several certificates, as
@@ -21,15 +23,22 @@ case "$kind" in
   *) echo "simulator or device?"; exit 1 ;;
 esac
 xcode="$(xcodebuild -version | sed -n 1p)"
-[ "$xcode" = "Xcode 26.6" ] || echo "Note: $xcode is chosen; the iOS 26.5 SDK asks for Xcode 26.6 (xcode-select picks another one)."
-dotnet build ClientIOS -c Release -nologo -v q "-p:PhoneRid=$rid" "-p:ApplicationId=$bundle" ${sign[@]+"${sign[@]}"}
-app="ClientIOS/bin/Release/net10.0-ios26.5/$rid/ZirconIOS.app"
+check=()
+if [ "$xcode" != "Xcode 26.4" ]; then
+  echo "Note: $xcode is chosen, .NET for iOS asks for Xcode 26.4: building without that check."
+  [ "$kind" = device ] && echo "Note: phones on iOS 27 will not open this build (no UIScene); use Xcode 26.4 for them."
+  check=("-p:ValidateXcodeVersion=false")
+fi
+dotnet build ClientIOS -c Release -nologo -v q "-p:PhoneRid=$rid" "-p:ApplicationId=$bundle" ${sign[@]+"${sign[@]}"} ${check[@]+"${check[@]}"}
+app="ClientIOS/bin/Release/net10.0-ios26.4/$rid/ZirconIOS.app"
 [ -d "$app" ] || { echo "No app at $app"; exit 1; }
 mkdir -p "$out"
 cp "$app/ZirconIOS.dll" "$out/"
 echo "Built $app"
 if [ "$kind" = simulator ]; then
-  echo "Start it: xcrun simctl boot 'iPhone 16'; open -a Simulator; xcrun simctl install booted '$app'; xcrun simctl launch booted $bundle"
+  echo "Start it: xcrun simctl boot 'iPhone 17'; open -a Simulator; xcrun simctl install booted '$app'; xcrun simctl launch booted $bundle"
+  echo "Game files: copy Data, Map, Sound into \$(xcrun simctl get_app_container booted $bundle data)/Documents (cp -c clones them for free)."
+  echo "To skip the start screen with the saved server: SIMCTL_CHILD_ZIRCON_AUTOPLAY=1 xcrun simctl launch booted $bundle"
 else
   echo "Install it: xcrun devicectl list devices; xcrun devicectl device install app --device <id> '$app'"
 fi

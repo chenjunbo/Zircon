@@ -31,6 +31,12 @@ namespace Client.Phone
             // The game's files (gigabytes, downloadable again) must not go into the owner's iCloud backup.
             NSFileManager.SetSkipBackupAttribute(folder, true);
 
+            // Testing in the simulator: `SIMCTL_CHILD_ZIRCON_AUTOPLAY=1 xcrun simctl launch ...` plays at once with the saved server
+            // (a phone has no way to set it).
+            if (Environment.GetEnvironmentVariable("ZIRCON_AUTOPLAY") == "1" && PhoneStart.HasData(folder)
+                && PhoneStart.SaveServer(NSUserDefaults.StandardUserDefaults.StringForKey("server") ?? "", folder, Chinese))
+                return;
+
             var screen = new StartScreen(folder);
             var window = new UIWindow(UIScreen.MainScreen.Bounds) { RootViewController = screen };
             foreach (UIScene scene in UIApplication.SharedApplication.ConnectedScenes)
