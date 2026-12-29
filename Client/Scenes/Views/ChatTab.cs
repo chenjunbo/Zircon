@@ -74,6 +74,30 @@ namespace Client.Scenes.Views
 
         #endregion
 
+        /// <summary>1.45: the window is held in the chat box's black area (user 2026-12-29: it did not fill it): the text goes to
+        /// the area's edges, without the window's own border, background and resize margin.</summary>
+        public bool Held
+        {
+            get => _held;
+            set
+            {
+                if (_held == value) return;
+                _held = value;
+                OnSizeChanged(Size, Size);
+                if (Panel != null && CurrentTabControl != null) TransparencyChanged();
+            }
+        }
+        private bool _held;
+
+        /// <summary>The only tab's button is not shown: hidden by its option, or while held in the 1.45 chat box.</summary>
+        private bool TabHidden => CurrentTabControl.TabButtons.Count == 1 && (Held || Panel.HideTabCheckBox.Checked) && !GameScene.Game.ChatOptionsBox.Visible;
+
+        public override void OnParentChanged(DXControl oValue, DXControl nValue)
+        {
+            base.OnParentChanged(oValue, nValue);
+            if (nValue != null) Held = GameScene.Game?.MainPanel?.IsDocked(nValue) == true; // dragged out of the 1.45 chat box, or into it
+        }
+
         public override void OnSizeChanged(Size oValue, Size nValue)
         {
             base.OnSizeChanged(oValue, nValue);
@@ -81,12 +105,13 @@ namespace Client.Scenes.Views
             // DrawTexture = true;
             if (ScrollBar == null || TextPanel == null) return;
 
-            TextPanel.Location = new Point(ResizeBuffer, ResizeBuffer);
-            TextPanel.Size = new Size(Size.Width - ScrollBar.Size.Width - 1 - ResizeBuffer * 2, Size.Height - ResizeBuffer * 2);
+            int margin = Held ? 2 : ResizeBuffer;
+            TextPanel.Location = new Point(margin, margin);
+            TextPanel.Size = new Size(Size.Width - ScrollBar.Size.Width - 1 - margin * 2, Size.Height - margin * 2);
 
             ScrollBar.VisibleSize = TextPanel.Size.Height;
-            ScrollBar.Location = new Point(Size.Width - ScrollBar.Size.Width - ResizeBuffer, ResizeBuffer);
-            ScrollBar.Size = new Size(14, Size.Height - ResizeBuffer * 2);
+            ScrollBar.Location = new Point(Size.Width - ScrollBar.Size.Width - margin, margin);
+            ScrollBar.Size = new Size(14, Size.Height - margin * 2);
             TextureValid = false;
             DisposeTexture();
 
@@ -110,7 +135,7 @@ namespace Client.Scenes.Views
             float opacity = Panel.TransparentCheckBox.Checked ? 0.5F : 1F;
 
             foreach (DXButton button in CurrentTabControl.TabButtons)
-                button.Opacity = opacity;
+                button.Opacity = Held && TabHidden ? 0F : opacity;
         }
 
         public override void OnIsVisibleChanged(bool oValue, bool nValue)
@@ -280,7 +305,7 @@ namespace Client.Scenes.Views
             {
                 if (updated)
                 {
-                    int y = Size.Height - 20 + ScrollBar.Value;
+                    int y = TextPanel.Size.Height - 2 + ScrollBar.Value;
 
                     for (int i = 0; i < History.Count; i++)
                     {
@@ -584,14 +609,14 @@ namespace Client.Scenes.Views
                 UpdateColours(label);
 
             ScrollBar.Visible = !transparent;
-            DrawTexture = !transparent;
-            DrawOtherBorder = !transparent;
-            AllowResize = !transparent;
+            DrawTexture = !transparent && !Held;
+            DrawOtherBorder = !transparent && !Held;
+            AllowResize = !transparent && !Held;
 
             if (CurrentTabControl.SelectedTab == this)
             {
                 // When hide tab is checked and only 1 tab in list, then hide tab. Otherwise show tab at correct opacity
-                if (!(CurrentTabControl.TabButtons.Count == 1 && Panel.HideTabCheckBox.Checked) || GameScene.Game.ChatOptionsBox.Visible)
+                if (!TabHidden)
                 {
                     CurrentTabControl.TabButtons[0].Opacity = opacity;
                 }

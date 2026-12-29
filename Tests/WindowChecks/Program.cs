@@ -1239,6 +1239,37 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         Check(ok, $"1.45 chat box: the typing bar sits in the black line under the log ({why})");
     }
 
+    // 1.45: the chat log fills the black area (user 2026-12-29), and gets its own margins back.
+    {
+        bool ok = true; string why = "";
+        try
+        {
+            var root = new Client.Controls.DXControl { Size = new Size(2400, 1400) };
+            var window = new Client.Controls.DXTabControl { Parent = root, Size = new Size(400, 200) };
+            var tab = new Client.Scenes.Views.ChatTab { Parent = window };
+            Rectangle ownText = tab.TextPanel.DisplayArea;
+            foreach (float k in new[] { 1F, 1.25F, 2.37F })
+            {
+                var a = Client.Scenes.Views.MainPanel.ClassicChatArea;
+                var black = new Rectangle((int)(a.X * k), (int)(a.Y * k) + 100, (int)(a.Width * k), (int)(a.Height * k));
+                var place = Client.Scenes.Views.MainPanel.ChatPlace(black);
+                window.Size = place.Size; window.Location = place.Location; tab.Held = true;
+                var text = tab.TextPanel.DisplayArea; var bar = tab.ScrollBar.DisplayArea;
+                bool page = tab.DisplayArea == black;
+                bool fills = text.Left - black.Left <= 2 && text.Top - black.Top <= 2 && black.Bottom - text.Bottom <= 2 && black.Right - bar.Right <= 2 && bar.Left - text.Right <= 1 && black.Contains(text) && black.Contains(bar);
+                ok &= page && fills;
+                why += $"x{k}: black {black}, page {tab.DisplayArea}, text {text}; ";
+            }
+            window.Size = new Size(400, 200); window.Location = Point.Empty; tab.Held = false;
+            bool back = tab.TextPanel.DisplayArea == ownText;
+            ok &= back; why += $"own margins back {back}";
+            Client.Scenes.Views.ChatTab.Tabs.Remove(tab);
+            try { root.Dispose(); } catch (NullReferenceException) { }
+        }
+        catch (Exception ex) { ok = false; why = ex.GetType().Name + ": " + ex.Message + " at " + ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim(); }
+        Check(ok, $"1.45 chat box: the chat log fills the black area ({why})");
+    }
+
     // Combat words (Miss, Block, Critical) are English art; in Chinese they are drawn as Chinese text.
     {
         var before = Client.Envir.CEnvir.Language;

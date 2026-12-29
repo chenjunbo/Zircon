@@ -609,6 +609,12 @@ namespace Client.Scenes.Views
         /// <summary>The black line under the chat log (bar coordinates; rows 126-141 of GameInter 1161, which stands at 172).</summary>
         public static readonly Rectangle ClassicTypingLine = new Rectangle(172 + 6, 126, 344, 16);
 
+        /// <summary>The chat box's black area (bar coordinates; rows 36-119, columns 7-350 of GameInter 1161).</summary>
+        public static readonly Rectangle ClassicChatArea = new Rectangle(172 + 7, 36, 344, 84);
+
+        /// <summary>Where a chat window goes so that its text page fills the area: its row of tab buttons above it, on the frame.</summary>
+        public static Rectangle ChatPlace(Rectangle area) => new Rectangle(area.X, area.Y - (TabHeight - 1), area.Width, area.Height + TabHeight - 1);
+
         private DXControl _dockedChat;
         private Rectangle? _chatBefore;
         private Point? _chatBoxBefore, _chatDockedAt, _chatBoxDockedAt;
@@ -637,15 +643,18 @@ namespace Client.Scenes.Views
             if (game == null || ClassicLayer?.Visible != true) return;
 
             DXControl chat = (ChatTab.Tabs.FirstOrDefault(t => t.Panel?.LocalCheckBox.Checked == true) ?? ChatTab.Tabs.FirstOrDefault())?.CurrentTabControl;
-            Rectangle area = FromBar(new Rectangle(172 + 6, 38, 344, 82)); // the black area
+            Rectangle area = ChatPlace(FromBar(ClassicChatArea));
             if (chat != null && !chat.IsDisposed)
             {
                 if (_dockedChat != chat || _chatBefore == null || _chatDockedAt is Point at && chat.Location != at)
                     _chatBefore = new Rectangle(chat.Location, chat.Size);
+                if (_dockedChat != null && _dockedChat != chat && !_dockedChat.IsDisposed) // another window took its place
+                    foreach (ChatTab tab in _dockedChat.Controls.OfType<ChatTab>().ToList()) tab.Held = false;
                 _dockedChat = chat;
                 chat.Size = area.Size;
                 chat.Location = area.Location;
                 _chatDockedAt = chat.Location;
+                foreach (ChatTab tab in chat.Controls.OfType<ChatTab>().ToList()) tab.Held = true;
             }
 
             if (game.ChatTextBox != null)
@@ -666,6 +675,7 @@ namespace Client.Scenes.Views
             GameScene game = GameScene.Game;
             if (_dockedChat != null && _chatBefore is Rectangle before && !_dockedChat.IsDisposed)
             {
+                foreach (ChatTab tab in _dockedChat.Controls.OfType<ChatTab>().ToList()) tab.Held = false;
                 _dockedChat.Size = before.Size;
                 _dockedChat.Location = before.Location;
             }
