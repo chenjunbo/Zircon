@@ -540,6 +540,7 @@ namespace Server.Models
                 Owners = GroupMembers.Where(x => GroupLoot.Share.Members.Contains(x.ObjectID)).Select(x => x.Character.Account).ToHashSet(),
                 GuildTaxPaid = true,
                 MonsterDrop = true,
+                GroupShared = true, // everybody passed: whoever picks it up has it, without another vote
             }.Spawn(CurrentMap, cell.Location);
         }
 

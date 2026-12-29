@@ -185,10 +185,25 @@ namespace Server.Models
             Dictionary<ItemInfo, long> result = new Dictionary<ItemInfo, long>();
             foreach (UserItem item in Inventory.Concat(Storage))
             {
-                if (item?.Info == null) continue;
+                if (item?.Info == null || !CraftingMaterial(item)) continue;
                 result[item.Info] = result.TryGetValue(item.Info, out long count) ? count + item.Count : item.Count;
             }
             return result;
+        }
+
+        /// <summary>An improved item the player has locked, or a wedding ring, is never used up. The client counts the same way (CraftingDialogs.AddMaterialTotals).</summary>
+        private static bool CraftingMaterial(UserItem item)
+        {
+            if ((item.Flags & UserItemFlags.Marriage) == UserItemFlags.Marriage) return false;
+            return (item.Flags & UserItemFlags.Locked) != UserItemFlags.Locked || !Improved(item);
+        }
+
+        private static bool Improved(UserItem item) => item.Level > 1 || item.AddedStats.Count > 0;
+
+        /// <summary>The slots holding this material, in the order they are used up: plain ones first.</summary>
+        private static List<int> CraftingSlots(UserItem[] items, ItemInfo info)
+        {
+            return Enumerable.Range(0, items.Length).Where(i => items[i]?.Info == info && CraftingMaterial(items[i])).OrderBy(i => Improved(items[i])).ToList();
         }
 
         private bool CanGainCraftingResult(CraftingRecipeInfo recipe, int design)
@@ -199,9 +214,9 @@ namespace Server.Models
             foreach (KeyValuePair<ItemInfo, long> requirement in GetCraftingRequirements(recipe, design))
             {
                 long remaining = requirement.Value;
-                for (int i = 0; i < projected.Count && remaining > 0; i++)
+                foreach (int i in CraftingSlots(Inventory, requirement.Key))
                 {
-                    if (projected[i].Info != requirement.Key) continue;
+                    if (remaining <= 0) break;
                     long take = Math.Min(projected[i].Count, remaining);
                     projected[i] = (projected[i].Info, projected[i].Count - take);
                     remaining -= take;
@@ -227,10 +242,10 @@ namespace Server.Models
 
         private long TakeCraftingItem(UserItem[] items, GridType grid, ItemInfo info, long count)
         {
-            for (int i = 0; i < items.Length && count > 0; i++)
+            foreach (int i in CraftingSlots(items, info))
             {
+                if (count <= 0) break;
                 UserItem item = items[i];
-                if (item?.Info != info) continue;
 
                 long take = Math.Min(item.Count, count);
                 item.Count -= take;

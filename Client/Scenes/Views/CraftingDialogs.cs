@@ -894,7 +894,9 @@ namespace Client.Scenes.Views
 
             foreach (ClientUserItem item in items)
             {
-                if (item?.Info == null) continue;
+                if (item?.Info == null || (item.Flags & UserItemFlags.Marriage) == UserItemFlags.Marriage) continue;
+                // The server keeps an improved item that is locked (PlayerObject.CraftingMaterial).
+                if ((item.Flags & UserItemFlags.Locked) == UserItemFlags.Locked && (item.Level > 1 || item.AddedStats?.Count > 0)) continue;
                 MaterialTotals[item.Info.Index] = MaterialTotals.TryGetValue(item.Info.Index, out long count) ? count + item.Count : item.Count;
             }
         }

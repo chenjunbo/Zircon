@@ -276,6 +276,46 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     }
 }
 
+// The texts are saved at every run: those nobody edited follow the program (an installation of before 2026-12-30 showed old
+// wordings for ever), edited ones stay.
+{
+    var assembly = typeof(Client.Envir.Config).Assembly;
+    string texts = Library.ConfigReader.AdjustPath(@".\Translations\ChineseMessages.ini", assembly), record = texts + ".built";
+    string english = Library.ConfigReader.AdjustPath(@".\Translations\EnglishMessages.ini", assembly), englishRecord = english + ".built";
+    var files = new[] { texts, record, english, englishRecord, Library.ConfigReader.AdjustPath(@".\Zircon.ini", assembly) };
+    var kept = files.ToDictionary(f => f, f => System.IO.File.Exists(f) ? System.IO.File.ReadAllBytes(f) : null);
+    var language = Client.Envir.CEnvir.Language;
+    Client.Envir.Translations.ChineseMessages Loaded() { Library.ConfigReader.Load(assembly); return (Client.Envir.Translations.ChineseMessages)Library.ConfigReader.ConfigObjects[typeof(Client.Envir.Translations.ChineseMessages)]; }
+    void Replace(string file, string key, string text, System.Text.Encoding encoding) =>
+        System.IO.File.WriteAllLines(file, System.IO.File.ReadAllLines(file).Select(l => l.StartsWith(key) ? key + text : l), encoding);
+    try
+    {
+        foreach (string file in files) System.IO.File.Delete(file);
+        var fresh = Loaded(); string title = fresh.CommunicationDialogTitle, block = fresh.CommunicationDialogBlockedTabLabel, group = fresh.GroupDialogTitle;
+        Library.ConfigReader.Save(assembly);
+        bool recorded = System.IO.File.Exists(record);
+        System.IO.File.Delete(record); // as an older program left it
+        Replace(texts, "CommunicationDialogTitle=", "聊天", System.Text.Encoding.Unicode);
+        Replace(texts, "GroupDialogTitle=", "我的队伍", System.Text.Encoding.Unicode);
+        var old = Loaded();
+        Check(recorded && title != "聊天" && old.CommunicationDialogTitle == title && old.GroupDialogTitle == "我的队伍" && old.CommunicationDialogBlockedTabLabel == block,
+            $"texts: an old wording saved by an earlier program follows the new one, an edited text stays ({old.CommunicationDialogTitle}, {old.GroupDialogTitle})");
+        Library.ConfigReader.Save(assembly);
+        // The next program: its own wording differs from what this one saved and recorded.
+        Replace(texts, "CommunicationDialogBlockedTabLabel=", "某个词", System.Text.Encoding.Unicode);
+        Replace(record, "CommunicationDialogBlockedTabLabel ", Library.ConfigReader.TextHash("某个词"), System.Text.Encoding.UTF8);
+        var next = Loaded();
+        Check(next.CommunicationDialogBlockedTabLabel == block && next.GroupDialogTitle == "我的队伍", "texts: a wording recorded beside the file follows the program too; the edited one still stays");
+        Check(System.IO.File.ReadAllLines(record).All(l => l.Split(' ').Length == 2), "texts: one hash for each text in the record");
+    }
+    finally
+    {
+        foreach (var file in kept) if (file.Value != null) System.IO.File.WriteAllBytes(file.Key, file.Value); else System.IO.File.Delete(file.Key);
+        Library.ConfigReader.Load(assembly);
+        Client.Envir.CEnvir.Language = language;
+    }
+}
+
 // P6-1 大补帖: settings per server and character, written whole (temporary file, then moved), a broken file gives defaults,
 // and nothing works until the server's rules allow it.
 {
@@ -1060,6 +1100,12 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     New(); map = true;
     touch.Down(1, P(10, 10), start); touch.Tick(start.AddMilliseconds(300)); touch.Cancel(); touch.Up(1, P(10, 10), start.AddMilliseconds(400));
     Check(Sent() == "Move None 10,10 0; Down Right 10,10 1; Up Right 10,10 1", "touch: losing the window's focus lets go once");
+
+    System.Drawing.Size talk = new(355, 190), low = new(960, 540), bagWide = new(247, 0);
+    System.Drawing.Point fits = Client.Scenes.Views.NPCDialog.Beneath(talk, new System.Drawing.Size(300, 200), low, bagWide.Width, false), fitsRight = Client.Scenes.Views.NPCDialog.Beneath(talk, new System.Drawing.Size(300, 200), low, bagWide.Width, true);
+    System.Drawing.Point goodsAt = Client.Scenes.Views.NPCDialog.Beneath(talk, new System.Drawing.Size(230, 380), low, bagWide.Width, false), wideAt = Client.Scenes.Views.NPCDialog.Beneath(talk, new System.Drawing.Size(490, 380), low, bagWide.Width, false);
+    Check(fits == new System.Drawing.Point(0, 190) && fitsRight == new System.Drawing.Point(55, 190) && goodsAt == new System.Drawing.Point(355, 0) && wideAt == new System.Drawing.Point(0, 160),
+        $"a shopkeeper's window shows its buttons on a low screen ({fits} {fitsRight} {goodsAt} {wideAt})");
 }
 
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");

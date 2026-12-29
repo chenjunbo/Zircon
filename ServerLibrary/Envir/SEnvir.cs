@@ -2307,9 +2307,7 @@ namespace Server.Envir
 
             check.Count -= item.Count;
 
-            ItemSetup(item);
-
-            return item;
+            return item; // CreateFreshItem above has set it up: twice doubled a loot box's steps, and it could not be opened
         }
         public static UserItem CreateFreshItem(ItemInfo info)
         {
@@ -2331,8 +2329,6 @@ namespace Server.Envir
 
             item.Flags = check.Flags;
             item.ExpireTime = check.ExpireTime;
-
-            ItemSetup(item);
 
             if (IsCurrencyItem(item.Info) || item.Info.ItemEffect == ItemEffect.Experience)
                 item.Count = check.Count;
@@ -2434,7 +2430,10 @@ namespace Server.Envir
                 case ItemType.LootBox:
                     UpgradeLootBox(item);
                     break;
+                default:
+                    return;
             }
+            item.StatsChanged();
         }
 
         public static ItemInfo GetItemInfo(string name)

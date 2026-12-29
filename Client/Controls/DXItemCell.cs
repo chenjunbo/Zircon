@@ -1975,6 +1975,8 @@ namespace Client.Controls
                                 {
                                     if (!Item.Info.CanSell)
                                         GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.UnableToSellHereCannotSold, Item.Info.ItemName), MessageType.System);
+                                    else if ((Item.Flags & UserItemFlags.Locked) == UserItemFlags.Locked)
+                                        GameScene.Game.ReceiveChat(Assist.Text($"{Item.Info.ItemName} 已锁定，先解锁才能卖。", $"{Item.Info.ItemName} is locked: unlock it to sell it."), MessageType.System);
 
                                     if ((Item.Flags & UserItemFlags.Marriage) == UserItemFlags.Marriage)
                                         return;

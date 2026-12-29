@@ -2106,7 +2106,7 @@ namespace Client.Scenes
                 builder.AddLine(string.Format(CEnvir.Language.GameUiResetAvailableIn, Functions.ToString(MouseItem.NextReset - CEnvir.Now, true)), Color.Red);
             }
 
-            if ((MouseItem.Flags & UserItemFlags.Locked) == UserItemFlags.Locked)
+            if ((MouseItem.Flags & UserItemFlags.Locked) == UserItemFlags.Locked && MouseItem.Index > 0) // goods for sale carry the flag too, but are nobody's yet
             {
                 builder.StartSection();
                 builder.AddIconLine(PhoneButtons == null ? CEnvir.Language.GameUiItemLocked : Assist.Text("已锁定：防止误卖或误丢弃\n点「动作」里的「锁定 / 解锁物品」解锁", "Locked\nMore > Lock item unlocks it"), Color.FromArgb(150, 135, 105), LibraryFile.GameInter, 370);
@@ -4205,7 +4205,7 @@ namespace Client.Scenes
                     MagicInfo magic = Globals.MagicInfoList.Binding.FirstOrDefault(x => x.Index == item.Info.Shape);
                     if (magic == null) return false;
                     if (magic.School == MagicSchool.None) return false;
-                    if (User.Magics.TryGetValue(magic, out ClientUserMagic value) && (value.Level < 3 || (item.Flags & UserItemFlags.NonRefinable) == UserItemFlags.NonRefinable)) return false;
+                    if (User.Magics.TryGetValue(magic, out ClientUserMagic value) && !value.ItemRequired && (value.Level < 3 || (item.Flags & UserItemFlags.NonRefinable) == UserItemFlags.NonRefinable)) return false;
                     break;
                 case ItemType.Consumable:
                     switch (item.Info.Shape)
@@ -5399,6 +5399,7 @@ namespace Client.Scenes
                     PhoneActionsBox = null;
                 }
                 PhoneButtons.Striking = null;
+                PhoneActionsDialog.ItemTap = PhoneItemTap.Normal;
 
                 if (PhoneButtons != null)
                 {

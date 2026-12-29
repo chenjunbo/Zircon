@@ -4410,7 +4410,7 @@ namespace Client.Envir
             if (companion != null)
                 GameScene.Game.NPCCompanionStorageBox.Companions.Remove(companion);
 
-            GameScene.Game.Companion = null;
+            if (GameScene.Game.Companion?.Index == p.Index) GameScene.Game.Companion = null; // another one may be out
             GameScene.Game.NPCCompanionStorageBox.Refresh();
         }
         public void Process(S.CompanionWeightUpdate p)

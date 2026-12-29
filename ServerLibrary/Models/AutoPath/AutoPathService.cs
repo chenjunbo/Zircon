@@ -86,7 +86,7 @@ namespace Server.Models.AutoPath
 
             if (!AutoPathRoutePlanner.TryBuild(player, startMap, start, destination, false, out AutoPathPlan plan))
             {
-                player.Connection.ReceiveChat(player.Connection.Language.AutoPathNoRoute, MessageType.System);
+                SayNoRoute(player, map);
                 return false;
             }
 
@@ -510,8 +510,17 @@ namespace Server.Models.AutoPath
 
         private void Fail(PlayerObject player)
         {
+            MapInfo target = player.AutoPath?.Destination?.Map;
             Cancel(player);
-            player.Connection.ReceiveChat(player.Connection.Language.AutoPathNoRoute, MessageType.System);
+            SayNoRoute(player, target);
+        }
+
+        /// <summary>Maps allow this one by one (MapInfo.CanAutoPath, off in the official data): "no route" sounded like a fault.</summary>
+        private static void SayNoRoute(PlayerObject player, MapInfo target)
+        {
+            bool closed = player.CurrentMap?.Info.CanAutoPath == false || target?.CanAutoPath == false;
+            player.Connection.ReceiveChat(!closed ? player.Connection.Language.AutoPathNoRoute
+                : player.Connection.Language.IsChinese() ? "这张地图没有开放自动寻路。" : "Automatic walking is not open on this map.", MessageType.System);
         }
     }
 }

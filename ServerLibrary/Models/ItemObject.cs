@@ -22,6 +22,7 @@ namespace Server.Models
         public bool GuildTaxPaid { get; set; }
 
         public bool MonsterDrop { get; set; }
+        public bool GroupShared { get; set; } // has been through the group's loot vote
 
         public override void Process()
         {
@@ -72,7 +73,7 @@ namespace Server.Models
                         && Account.GuildMember.Guild == ob.Character.Account.GuildMember.Guild;
 
                     var isSameGroup = ob.GroupMembers != null
-                        && Account.Connection?.Player.GroupMembers == ob.GroupMembers;
+                        && Account.Connection?.Player?.GroupMembers == ob.GroupMembers;
 
                     var spawnElapsed = (int)Math.Floor((SEnvir.Now - SpawnTime).TotalMinutes);
 
@@ -97,7 +98,7 @@ namespace Server.Models
             long taxableAmount = GetGuildTax();
             ItemCheck check = new ItemCheck(Item, Item.Count - taxableAmount, Item.Flags, Item.ExpireTime);
 
-            if (ob.CompanionOwner.UsesGroupLoot(Item))
+            if (!GroupShared && ob.CompanionOwner.UsesGroupLoot(Item))
                 return ob.FilterCompanionPicks(check) && ob.CompanionOwner.CanAddGroupLoot(Item, check.Count);
 
             return ob.CanGainItems(true, check);
@@ -131,7 +132,7 @@ namespace Server.Models
                 return true;
             }
 
-            if (ob.UsesGroupLoot(Item))
+            if (!GroupShared && ob.UsesGroupLoot(Item))
             {
                 if (!ob.CanAddGroupLoot(Item, Item.Count - taxableAmount)) return false;
 
@@ -187,7 +188,7 @@ namespace Server.Models
                 return;
             }
 
-            if (ob.CompanionOwner.UsesGroupLoot(Item))
+            if (!GroupShared && ob.CompanionOwner.UsesGroupLoot(Item))
             {
                 if (taxableAmount > 0)
                 {

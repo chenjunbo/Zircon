@@ -65,7 +65,8 @@ namespace Client.Scenes.Views
             var minHeight = 240;
 
             var maxWidth = Math.Min(MaximumMapWidth, Math.Max(minWidth, GameScene.Game.UISize.Width - SidePanelWidth - SidePanelGap - 60));
-            var maxHeight = MaximumMapHeight;
+            // On a low screen (a phone) the title, the close button and the footer have to stay on it.
+            var maxHeight = Math.Min(MaximumMapHeight, Math.Max(minHeight, GameScene.Game.UISize.Height - GetSize(Size.Empty).Height));
 
             _MapClientSize = new Size(Math.Min(Math.Max(Image.Size.Width, minWidth), maxWidth), Math.Min(Math.Max(Image.Size.Height, minHeight), maxHeight));
             UpdateWindowSize();
@@ -509,6 +510,20 @@ namespace Client.Scenes.Views
             RefreshMonsterList();
         }
 
+        private static string CategoryName(NPCCategory category) => category switch
+        {
+            NPCCategory.None => Assist.Text("人物", "People"),
+            NPCCategory.Store => Assist.Text("商店", "Store"),
+            NPCCategory.Equipment => Assist.Text("装备", "Equipment"),
+            NPCCategory.Storage => Assist.Text("仓库", "Storage"),
+            NPCCategory.Transaction => Assist.Text("交易", "Transaction"),
+            NPCCategory.Teleportation => Assist.Text("传送", "Teleportation"),
+            NPCCategory.Helper => Assist.Text("帮助", "Helper"),
+            NPCCategory.Event => Assist.Text("活动", "Event"),
+            NPCCategory.Common => Assist.Text("常用", "Common"),
+            _ => category.ToString(),
+        };
+
         private void RefreshNPCList()
         {
             if (NPCRows == null || NPCScrollBar == null) return;
@@ -526,7 +541,7 @@ namespace Client.Scenes.Views
                 NPCRows[i].DisplayText = entry == null
                     ? string.Empty
                     : entry.IsHeading
-                        ? entry.Category.ToString()
+                        ? CategoryName(entry.Category)
                         : GetNPCDisplayName(entry.NPC);
                 NPCRows[i].Selected = entry?.NPC != null && entry.NPC == SelectedNPC;
                 NPCRows[i].Visible = i < visibleRows;

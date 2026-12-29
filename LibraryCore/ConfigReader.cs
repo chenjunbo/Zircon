@@ -31,7 +31,10 @@ namespace Library
 
                 object ob = null;
                 if (!type.IsAbstract || !type.IsSealed)
+                {
                     ConfigObjects[type] = ob = Activator.CreateInstance(type);
+                    BuiltTexts[type] = TextHashes(type, ob);
+                }
 
                 if (!config.Disabled)
                     ReadConfig(type, AdjustPath(config.Path, assembly), ob);
@@ -99,6 +102,60 @@ namespace Library
             return null;
         }
 
+        // The texts of a language (the only configurations that are objects) are all written into their file at every run, so a
+        // text improved in a later program would never be seen. Beside the file goes a record of the wording the program itself
+        // had: an entry equal to that, or to a wording of an earlier program (RetiredTexts), was not edited by the owner and
+        // follows the program; an edited one stays.
+        private static readonly Dictionary<Type, Dictionary<string, string>> BuiltTexts = new Dictionary<Type, Dictionary<string, string>>();
+
+        private static Dictionary<string, string> TextHashes(Type type, object ob)
+        {
+            var result = new Dictionary<string, string>();
+            foreach (PropertyInfo property in type.GetProperties())
+                if (property.PropertyType == typeof(string) && property.SetMethod?.IsPublic == true && property.GetIndexParameters().Length == 0)
+                    result[property.Name] = TextHash((string)property.GetValue(ob));
+            return result;
+        }
+
+        /// <summary>FNV-1a of the text as it comes back from the file (a backslash and n become a line break there).</summary>
+        public static string TextHash(string text)
+        {
+            ulong hash = 0xcbf29ce484222325;
+            foreach (byte b in Encoding.UTF8.GetBytes(UnescapeSpecialCharacters(text) ?? string.Empty))
+                hash = unchecked((hash ^ b) * 0x100000001b3);
+            return hash.ToString("x16");
+        }
+
+        private static string BuiltPath(string path) => path + ".built";
+
+        private static void DropUneditedTexts(Type type, string path, Dictionary<string, Dictionary<string, string>> contents)
+        {
+            var old = new Dictionary<string, HashSet<string>>();
+            void Add(string line)
+            {
+                string[] parts = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2) return;
+                if (!old.TryGetValue(parts[0], out var hashes)) old[parts[0]] = hashes = new HashSet<string>();
+                for (int i = 1; i < parts.Length; i++) hashes.Add(parts[i]);
+            }
+
+            string retired = type.Assembly.GetType(type.Namespace + ".RetiredTexts")?.GetField("Lines")?.GetValue(null) as string;
+            if (retired != null)
+                foreach (string line in retired.Split('\n'))
+                    if (line.StartsWith(type.Name + ".", StringComparison.Ordinal)) Add(line.Substring(type.Name.Length + 1));
+
+            try
+            {
+                if (File.Exists(BuiltPath(path)))
+                    foreach (string line in File.ReadAllLines(BuiltPath(path))) Add(line);
+            }
+            catch (IOException) { } // the wordings of earlier programs still count
+
+            foreach (Dictionary<string, string> section in contents.Values)
+                foreach (string key in new List<string>(section.Keys))
+                    if (old.TryGetValue(key, out var hashes) && hashes.Contains(TextHash(section[key]))) section.Remove(key);
+        }
+
         private static void ReadConfig(Type type, string path, object ob)
         {
             if (!File.Exists(path)) return;
@@ -129,6 +186,8 @@ namespace Library
 
                 section[match.Groups["Key"].Value] = UnescapeSpecialCharacters(match.Groups["Value"].Value);
             }
+
+            if (ob != null) DropUneditedTexts(type, path, contents);
 
             string lastSection = null;
 
@@ -197,6 +256,13 @@ namespace Library
             if (!Directory.Exists(Path.GetDirectoryName(path)))
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
 
+            // The record first: were only the texts written, the next program could not tell which of them are its own.
+            if (ob != null && BuiltTexts.TryGetValue(type, out var built))
+            {
+                var record = new List<string>();
+                foreach (KeyValuePair<string, string> text in built) record.Add(text.Key + " " + text.Value);
+                File.WriteAllLines(BuiltPath(path), record);
+            }
             File.WriteAllLines(path, lines, Encoding.Unicode);
         }
 

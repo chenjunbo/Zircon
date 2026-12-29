@@ -203,7 +203,8 @@ namespace Server.Models
             foreach (UserItem item in Character.Account.Items)
             {
                 (UserItem[] grid, int slot) = item.Slot >= Globals.PartsStorageOffset ? (PartsStorage, item.Slot - Globals.PartsStorageOffset) : (Storage, item.Slot);
-                if (slot < 0 || slot >= grid.Length || grid[slot] != null) misplaced.Add(item);
+                bool strayPart = grid == Storage && item.Info?.ItemEffect == ItemEffect.ItemPart; // parts are never put into the normal storage
+                if (strayPart || slot < 0 || slot >= grid.Length || grid[slot] != null) misplaced.Add(item);
                 else grid[slot] = item;
             }
             // Parts swapped or split in the parts storage used to be saved into a place of the normal one, where another item
@@ -213,6 +214,12 @@ namespace Server.Models
                 bool part = item.Info?.ItemEffect == ItemEffect.ItemPart;
                 UserItem[] grid = part ? PartsStorage : Storage;
                 int free = Array.IndexOf(grid, null);
+                if (free < 0 && part)
+                {
+                    part = false;
+                    grid = Storage;
+                    free = Array.IndexOf(grid, null);
+                }
                 if (free < 0) continue;
                 grid[free] = item;
                 item.Slot = part ? free + Globals.PartsStorageOffset : free;
@@ -3457,16 +3464,20 @@ namespace Server.Models
                 }
             }
 
-            if (Character.Companion == info)
+            if (info.Items.Count > 0) // they would be gone with it
             {
-                Character.Companion = null;
+                Connection.ReceiveChat(Say($"{info.Name} 身上还有 {info.Items.Count} 件物品，先取出来再放生。", $"{info.Name} still carries {info.Items.Count} items: take them first."), MessageType.System);
+                return;
             }
+
+            bool current = Character.Companion == info;
+            if (current) Character.Companion = null;
 
             Character.Account.Companions.Remove(info);
 
             Enqueue(new S.CompanionRelease { Index = index });
 
-            CompanionDespawn();
+            if (current) CompanionDespawn(); // releasing a stored one leaves the one that is out
         }
 
         public void CompanionStore(int index)
@@ -4457,6 +4468,11 @@ namespace Server.Models
             int price = p.UseHuntGold ? (info.HuntGoldPrice == 0 ? info.Price : info.HuntGoldPrice) : info.Price;
 
             if (p.Count <= 0 || price < 0 || (price > 0 && cost > long.MaxValue / price)) return;
+            if (!p.UseHuntGold && price == 0 && info.HuntGoldPrice > 0) // sold for hunt gold only, not free
+            {
+                Connection.ReceiveChat(Say("这件商品只能用赏金购买。", "This is sold for hunt gold only."), MessageType.System);
+                return;
+            }
             cost *= price;
 
 
@@ -6450,10 +6466,9 @@ namespace Server.Models
                     item.UserTask = null;
                     item.Flags &= ~UserItemFlags.QuestItem;
 
+                    LogMilestone(MilestoneType.ItemGain, item.Count, item: item.Info); // before Delete, which clears Info
                     item.SetTemporary(true);
                     item.Delete();
-
-                    LogMilestone(MilestoneType.ItemGain, item.Count, item: item.Info);
                     continue;
                 }
 
@@ -6496,10 +6511,10 @@ namespace Server.Models
                         if (item.Count <= item.Info.StackSize - oldItem.Count)
                         {
                             oldItem.Count += item.Count;
+                            LogMilestone(MilestoneType.ItemGain, item.Count, item: item.Info);
                             item.SetTemporary(true);
                             item.Delete();
                             handled = true;
-                            LogMilestone(MilestoneType.ItemGain, item.Count, item: item.Info);
                             break;
                         }
 
@@ -6761,7 +6776,7 @@ namespace Server.Models
                         case 11: //Superior Repair Oil
 
                             work = SpecialRepair(EquipmentSlot.Weapon);
-                            work = SpecialRepair(EquipmentSlot.Shield);
+                            work = SpecialRepair(EquipmentSlot.Shield) || work;
 
                             work = SpecialRepair(EquipmentSlot.Helmet) || work;
                             work = SpecialRepair(EquipmentSlot.Armour) || work;
@@ -7001,11 +7016,8 @@ namespace Server.Models
                                 return;
                             }
 
-                            if (item.Info.Stats[Stat.Experience] > 0) GainExperience(item.Info.Stats[Stat.Experience], false);
-
-                            IncreasePKPoints(item.Info.Stats[Stat.PKPoint]);
-
-                            if (item.Info.Stats[Stat.FootballArmourAction] > 0 && SEnvir.Random.Next(item.Info.Stats[Stat.FootballArmourAction]) == 0)
+                            bool footballArmour = item.Info.Stats[Stat.FootballArmourAction] > 0 && SEnvir.Random.Next(item.Info.Stats[Stat.FootballArmourAction]) == 0;
+                            if (footballArmour)
                             {
                                 hasSpace = false;
 
@@ -7022,7 +7034,15 @@ namespace Server.Models
                                     Connection.ReceiveChat(Connection.Language.NoEmptyInventorySlot, MessageType.System);
                                     return;
                                 }
+                            }
 
+                            // Only now that the whistle is sure to be used up.
+                            if (item.Info.Stats[Stat.Experience] > 0) GainExperience(item.Info.Stats[Stat.Experience], false);
+
+                            IncreasePKPoints(item.Info.Stats[Stat.PKPoint]);
+
+                            if (footballArmour)
+                            {
                                 //Give armour
                                 ItemInfo armourInfo = SEnvir.ItemInfoList.Binding.FirstOrDefault(x => x.ItemEffect == ItemEffect.FootballArmour && CanStartWith(x));
 
@@ -7468,6 +7488,8 @@ namespace Server.Models
                 BuffRemove(BuffType.Cloak);
             }
 
+            ItemInfo usedInfo = item.Info; // Delete clears it
+
             if (item.Count > useCount)
             {
                 item.Count -= useCount;
@@ -7482,7 +7504,7 @@ namespace Server.Models
                 result.Link.Count = 0;
             }
 
-            LogMilestone(MilestoneType.ItemUse, useCount, item: item.Info);
+            LogMilestone(MilestoneType.ItemUse, useCount, item: usedInfo);
 
             if (gainItem != null)
                 GainItem(gainItem);
@@ -7620,7 +7642,7 @@ namespace Server.Models
                 case ItemType.Book:
                     MagicInfo magic = SEnvir.GetMagicInfo(item.Info.Shape);
                     if (magic == null) return false;
-                    if (GetMagic(magic.Magic, out MagicObject magicObject) && (magicObject.Magic.Level < 3 || (item.Flags & UserItemFlags.NonRefinable) == UserItemFlags.NonRefinable)) return false;
+                    if (GetMagic(magic.Magic, out MagicObject magicObject) && !magicObject.Magic.ItemRequired && (magicObject.Magic.Level < 3 || (item.Flags & UserItemFlags.NonRefinable) == UserItemFlags.NonRefinable)) return false;
                     return true;
                 case ItemType.Consumable:
                     switch (item.Info.Shape)
@@ -11528,6 +11550,8 @@ namespace Server.Models
                             {
                                 targetSocket.Gem = cursedGem;
                             }
+                            else
+                                cursedGem.Delete();
                         }
                     }
 
@@ -12580,6 +12604,8 @@ namespace Server.Models
             Gold.Amount -= p.Gold;
             GoldChanged();
             result.Success = true;
+            RefreshWeight();
+            Companion?.RefreshWeight();
 
             if (SEnvir.Random.Next(100) >= chance)
             {
@@ -12923,6 +12949,7 @@ namespace Server.Models
             result.Success = true;
             SendShapeUpdate();
             RefreshStats();
+            Companion?.RefreshWeight();
 
             Enqueue(new S.RefineList { List = new List<ClientRefineInfo> { info.ToClientInfo() } });
         }
@@ -13666,6 +13693,7 @@ namespace Server.Models
             }
 
             result.Success = true;
+            Companion?.RefreshWeight();
 
             Connection.ReceiveChat(sucess ? Connection.Language.NPCRefineSuccess : Connection.Language.NPCRefineFailed, MessageType.System);
 
@@ -17942,7 +17970,7 @@ namespace Server.Models
             if (lootBoxInfo == null) return;
 
             if (p.Choice < 0 || p.Choice >= LootBoxInfo.SlotSize) return;
-            if (item.Stats[Stat.Counter2] != 2 || (item.CurrentDurability & (1 << p.Choice)) != 0) return;
+            if (item.Stats[Stat.Counter2] < 2 || (item.CurrentDurability & (1 << p.Choice)) != 0) return;
 
             var openCount = 0;
 

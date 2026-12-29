@@ -451,9 +451,9 @@ namespace Client.Scenes.Views
 
                     var goods = Page.Goods.Where(x => x.GoodsIndex == goodsIndex).ToList();
 
-                    GameScene.Game.NPCGoodsBox.Location = new Point(0, Size.Height);
                     GameScene.Game.NPCGoodsBox.Visible = goods.Count > 0;
                     GameScene.Game.NPCGoodsBox.NewGoods(goods, Page.Currency);
+                    PlaceBeneath(GameScene.Game.NPCGoodsBox, false); // its height comes from the goods
 
                     if (Page.Types.Count > 0)
                     {
@@ -469,22 +469,22 @@ namespace Client.Scenes.Views
                     break;
                 case NPCDialogType.Repair:
                     GameScene.Game.NPCRepairBox.Visible = true;
-                    GameScene.Game.NPCRepairBox.Location = new Point(0, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCRepairBox, false);
                     break;
                 case NPCDialogType.RefinementStone:
                     GameScene.Game.NPCRefinementStoneBox.Visible = true;
-                    GameScene.Game.NPCRefinementStoneBox.Location = new Point(Size.Width - GameScene.Game.NPCRefinementStoneBox.Size.Width, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCRefinementStoneBox, true);
                     break;
                 case NPCDialogType.Refine:
                     GameScene.Game.NPCRefineBox.Visible = true;
-                    GameScene.Game.NPCRefineBox.Location = new Point(0, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCRefineBox, false);
                     break;
                 case NPCDialogType.MasterRefine:
                     GameScene.Game.NPCMasterRefineBox.Visible = true;
-                    GameScene.Game.NPCMasterRefineBox.Location = new Point(0, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCMasterRefineBox, false);
                     break;
                 case NPCDialogType.RefineRetrieve:
-                    GameScene.Game.NPCRefineRetrieveBox.Location = new Point(0, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCRefineRetrieveBox, false);
                     GameScene.Game.NPCRefineRetrieveBox.Visible = true;
                     GameScene.Game.NPCRefineRetrieveBox.RefreshList();
                     break;
@@ -493,42 +493,42 @@ namespace Client.Scenes.Views
                     GameScene.Game.NPCCompanionStorageBox.Location = new Point((GameScene.Game.UISize.Width - GameScene.Game.NPCCompanionStorageBox.Size.Width) / 2, (GameScene.Game.UISize.Height - GameScene.Game.NPCCompanionStorageBox.Size.Height) / 2);
                     GameScene.Game.NPCCompanionStorageBox.SelectedIndex = 0;
                     GameScene.Game.NPCAdoptCompanionBox.Visible = true;
-                    GameScene.Game.NPCAdoptCompanionBox.Location = new Point(0, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCAdoptCompanionBox, false);
                     break;
                 case NPCDialogType.Consignment:
                     GameScene.Game.ConsignmentBox.Visible = true;
                     break;
                 case NPCDialogType.WeddingRing:
                     GameScene.Game.NPCWeddingRingBox.Visible = true;
-                    GameScene.Game.NPCWeddingRingBox.Location = new Point(Size.Width - GameScene.Game.NPCWeddingRingBox.Size.Width, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCWeddingRingBox, true);
                     break;
                 case NPCDialogType.SkillUpgrade:
                     GameScene.Game.NPCSkillUpgradeBox.Visible = true;
-                    GameScene.Game.NPCSkillUpgradeBox.Location = new Point(Size.Width - GameScene.Game.NPCSkillUpgradeBox.Size.Width, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCSkillUpgradeBox, true);
                     break;
                 case NPCDialogType.ItemFragment:
                     GameScene.Game.NPCItemFragmentBox.Visible = true;
-                    GameScene.Game.NPCItemFragmentBox.Location = new Point(Size.Width - GameScene.Game.NPCItemFragmentBox.Size.Width, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCItemFragmentBox, true);
                     break;
                 case NPCDialogType.AccessoryRefineUpgrade:
                     GameScene.Game.NPCAccessoryUpgradeBox.Visible = true;
-                    GameScene.Game.NPCAccessoryUpgradeBox.Location = new Point(0, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCAccessoryUpgradeBox, false);
                     break;
                 case NPCDialogType.AccessoryRefineLevel:
                     GameScene.Game.NPCAccessoryLevelBox.Visible = true;
-                    GameScene.Game.NPCAccessoryLevelBox.Location = new Point(Size.Width - GameScene.Game.NPCAccessoryLevelBox.Size.Width, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCAccessoryLevelBox, true);
                     break;
                 case NPCDialogType.AccessoryReset:
                     GameScene.Game.NPCAccessoryResetBox.Visible = true;
-                    GameScene.Game.NPCAccessoryResetBox.Location = new Point(Size.Width - GameScene.Game.NPCAccessoryResetBox.Size.Width, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCAccessoryResetBox, true);
                     break;
                 case NPCDialogType.WeaponCraft:
                     GameScene.Game.NPCWeaponCraftBox.Visible = true;
-                    GameScene.Game.NPCWeaponCraftBox.Location = new Point(Size.Width - GameScene.Game.NPCWeaponCraftBox.Size.Width, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCWeaponCraftBox, true);
                     break;
                 case NPCDialogType.AccessoryRefine:
                     GameScene.Game.NPCAccessoryRefineBox.Visible = true;
-                    GameScene.Game.NPCAccessoryRefineBox.Location = new Point(0, Size.Height);
+                    PlaceBeneath(GameScene.Game.NPCAccessoryRefineBox, false);
                     break;
                 case NPCDialogType.Socketing:
                     GameScene.Game.NPCSocketBox.Visible = true;
@@ -549,10 +549,26 @@ namespace Client.Scenes.Views
             }
         }
 
+        private void PlaceBeneath(DXControl box, bool right)
+        {
+            box.Location = Beneath(Size, box.Size, GameScene.Game.UISize, GameScene.Game.InventoryBox.Size.Width, right);
+        }
+
+        /// <summary>
+        /// The place of a shopkeeper's window: beneath the talk; where the screen is too low for that (a phone, a large
+        /// interface scale) beside it if the bag leaves room, or else raised until its lower edge, with its buttons, shows.
+        /// </summary>
+        public static Point Beneath(Size talk, Size box, Size screen, int bagWidth, bool right)
+        {
+            if (talk.Height + box.Height <= screen.Height) return new Point(right ? talk.Width - box.Width : 0, talk.Height);
+            if (talk.Width + box.Width <= screen.Width - bagWidth) return new Point(talk.Width, 0);
+            return new Point(right ? Math.Max(0, talk.Width - box.Width) : 0, Math.Max(0, screen.Height - box.Height));
+        }
+
         private void ShowQuestList()
         {
             GameScene.Game.NPCQuestListBox.NPCInfo = null;
-            GameScene.Game.NPCQuestListBox.Location = new Point(0, GameScene.Game.NPCBox.Size.Height);
+            PlaceBeneath(GameScene.Game.NPCQuestListBox, false);
 
             foreach (MapObject ob in GameScene.Game.MapControl.Objects)
             {

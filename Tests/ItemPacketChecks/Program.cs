@@ -108,6 +108,13 @@ void Check(bool success, string name)
     p.ItemMove(new C.ItemMove { FromGrid = GridType.PartsStorage, FromSlot = 3, ToGrid = GridType.PartsStorage, ToSlot = 5 });
     Check(p.PartsStorage[3] == b && p.PartsStorage[5] == a && a.Slot == 5 + Globals.PartsStorageOffset && b.Slot == 3 + Globals.PartsStorageOffset, "swapped parts stay in the parts storage");
 
+    a.Slot = 150; b.Slot = 0; // as the old program saved them; 0 is where the normal storage's first item is
+    var normal = Put(p, 0, stack, 3); p.Inventory[0] = null; normal.Character = null; normal.Account = p.Character.Account; normal.Slot = 0;
+    var again = new PlayerObject(p.Character, p.Connection);
+    Check(again.Storage[0] == normal && again.Storage[150] == null && again.PartsStorage.Contains(a) && again.PartsStorage.Contains(b)
+        && a.Slot >= Globals.PartsStorageOffset && b.Slot >= Globals.PartsStorageOffset, "parts saved into the normal storage come back to the parts storage");
+    normal.Account = null; normal.Delete();
+
     var quest = SEnvir.QuestInfoList.CreateNewObject();
     var task = quest.Tasks.AddNew(); task.Task = QuestTaskType.GainItem; task.ItemParameter = stack; task.Amount = 5;
     var started = SEnvir.UserQuestList.CreateNewObject(); started.QuestInfo = quest; started.Character = p.Character;
@@ -422,6 +429,43 @@ Check(reloadedMove.Character?.Index == characterIndex && reloadedMove.Account ==
     Check(twice.Character.Magics.Count == 2 && twice.LearntMagic(a) == best && best.Level == 3 && !best.ItemRequired && best.Set1Key == SpellKey.Spell01
           && twice.LearntMagic(b) == once && once.Level == 1, "a spell kept twice becomes one: the best level, learnt, its key kept; others untouched");
     Check(twice.GetCurrency((CurrencyInfo)null!) == null, "a loot box without a currency: none found, no error");
+}
+
+// Second round of 2026-12-30: loot boxes, releasing companions, materials used by crafting.
+{
+    var p = Player();
+    var box = SEnvir.LootBoxInfoList.CreateNewObject();
+    box.Contents.AddNew();
+    var boxInfo = Definition(ItemType.LootBox, 1); boxInfo.Shape = box.Index;
+    var bought = SEnvir.CreateFreshItem(new ItemCheck(boxInfo, 1, UserItemFlags.None, TimeSpan.Zero));
+    var dropped = SEnvir.CreateDropItem(new ItemCheck(boxInfo, 1, UserItemFlags.None, TimeSpan.Zero));
+    var copied = SEnvir.CreateFreshItem(new ItemCheck(bought, 1, UserItemFlags.None, TimeSpan.Zero));
+    Check(new[] { bought, dropped, copied }.All(x => x.Stats[Stat.Counter2] == 2 && x.Stats[Stat.Counter1] == Globals.LootBoxRerollCount) && copied.Stats[Stat.Random1] == bought.Stats[Stat.Random1],
+        "a loot box bought, dropped or copied is set up once and can be opened");
+
+    p.NPC = (NPCObject)RuntimeHelpers.GetUninitializedObject(typeof(NPCObject));
+    p.NPCPage = session.GetCollection<NPCPage>().CreateNewObject();
+    p.NPCPage.DialogType = NPCDialogType.CompanionManage;
+    UserCompanion Pet(string name) { var c = SEnvir.UserCompanionList.CreateNewObject(); c.Account = p.Character.Account; c.Name = name; return c; }
+    UserCompanion active = Pet("A"), stored = Pet("B");
+    active.Character = p.Character;
+    var carried = SEnvir.UserItemList.CreateNewObject(); carried.Info = stack; carried.Count = 1; carried.Companion = stored;
+    p.CompanionRelease(stored.Index);
+    Check(p.Character.Account.Companions.Contains(stored) && stored.Items.Count == 1, "a companion that carries items is not released");
+    carried.Companion = null; carried.Delete();
+    p.CompanionRelease(stored.Index);
+    Check(!p.Character.Account.Companions.Contains(stored) && p.Character.Companion == active, "releasing a stored companion leaves the one that is out");
+
+    var ringInfo = Definition(ItemType.Ring, 1);
+    UserItem refined = Put(p, 0, ring), better = Put(p, 1, ring), plain = Put(p, 2, ring);
+    refined.Level = 3; refined.Flags = UserItemFlags.Locked; better.Level = 2; plain.Level = 1; plain.Flags = UserItemFlags.Locked;
+    var hidden = BindingFlags.NonPublic | BindingFlags.Instance;
+    var totals = (Dictionary<ItemInfo, long>)typeof(PlayerObject).GetMethod("GetCraftingMaterialTotals", hidden)!.Invoke(p, null)!;
+    var take = typeof(PlayerObject).GetMethod("TakeCraftingItem", hidden, new[] { typeof(ItemInfo), typeof(long) })!;
+    take.Invoke(p, new object[] { ring, 1L });
+    bool plainFirst = p.Inventory[0] == refined && p.Inventory[1] == better && p.Inventory[2] == null;
+    take.Invoke(p, new object[] { ring, 2L });
+    Check(totals[ring] == 2 && plainFirst && p.Inventory[0] == refined && p.Inventory[1] == null, "crafting uses plain items first and never an improved one that is locked");
 }
 
 Console.WriteLine($"Passed {checks} item packet regression checks. Disposable database: {root}");

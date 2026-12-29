@@ -8,11 +8,11 @@ namespace Client.Envir.Translations
         [ConfigSection("Message")]
         public override string CannotChangeGenderWhileWearingArmour { get; set; } = "衣服穿戴中无法进行变性操作.";
         public override string WearingArmourBeforeDye { get; set; } = "穿戴盔甲后才能使用染料。";
-        public override string UnableToRepairHere { get; set; } = "无法在 {0} 这里进行修复.";
+        public override string UnableToRepairHere { get; set; } = "这里不能修理 {0}。";
         public override string UnableToRepairFullyRepaired { get; set; } = "无法重复修复 {0}, 它已经完全修复好了.";
         public override string UnableToCraft { get; set; } = "无法使用 {0} 进行制作。";
         public override string UnableToFragment { get; set; } = "无法分解 {0}，该物品不可分解。";
-        public override string UnableToSellHere { get; set; } = "无法在 {0} 这里进行售卖.";
+        public override string UnableToSellHere { get; set; } = "这里不收 {0}。";
         public override string UnableToSellHereCannotSold { get; set; } = "无法出售 {0}，该物品不可出售。";
         public override string UnableToLevel { get; set; } = "无法升级 {0}。";
         public override string UnableToUseToLevel { get; set; } = "无法使用 {0} 进行升级。";
@@ -56,8 +56,8 @@ namespace Client.Envir.Translations
         public override string ItemStatsEffected { get; set; } = "你的 {0} 属性发生变化：{1}。";
         public override string ItemDurabilityDrop { get; set; } = "你的物品 {0} 耐久度已降至 0。";
         public override string RefineSuccess { get; set; } = "精炼已成功提交，请在 {0} 后领取武器。";
-        public override string GroupJoin { get; set; } = "-{0} 已经加入了编组.";
-        public override string GroupRemove { get; set; } = "-{0} 已经离开了编组.";
+        public override string GroupJoin { get; set; } = "-{0} 加入了队伍。";
+        public override string GroupRemove { get; set; } = "-{0} 离开了队伍。";
         public override string GuildWarStarted { get; set; } = "你与 {0} 的行会战争将持续 {1}。";
         public override string GuildWarFinished { get; set; } = "与行会 {0} 的行会战已结束.";
         public override string CompanionItemGained { get; set; } = "你的宠物获得 {0}.";
@@ -261,7 +261,7 @@ namespace Client.Envir.Translations
         public override string CommonControlConfigWindowColoursTabGMWhisperInLabel { get; set; } = "GM 私聊(进)";
         public override string CommonControlConfigWindowColoursTabWhisperInLabel { get; set; } = "私聊(进)";
         public override string CommonControlConfigWindowColoursTabWhisperOutLabel { get; set; } = "私聊(出)";
-        public override string CommonControlConfigWindowColoursTabGroupChatLabel { get; set; } = "编组";
+        public override string CommonControlConfigWindowColoursTabGroupChatLabel { get; set; } = "组队";
         public override string CommonControlConfigWindowColoursTabGuildChatLabel { get; set; } = "行会";
         public override string CommonControlConfigWindowColoursTabShoutChatLabel { get; set; } = "普通";
         public override string CommonControlConfigWindowColoursTabGlobalChatLabel { get; set; } = "所有";
@@ -491,7 +491,7 @@ namespace Client.Envir.Translations
         public override string ChatOptionsPanelFadeOutLabel { get; set; } = "淡出特效:";
         public override string ChatOptionsPanelLocalChatLabel { get; set; } = "本地:";
         public override string ChatOptionsPanelWhisperChatLabel { get; set; } = "私聊:";
-        public override string ChatOptionsPanelGroupChatLabel { get; set; } = "编组:";
+        public override string ChatOptionsPanelGroupChatLabel { get; set; } = "组队:";
         public override string ChatOptionsPanelGuildChatLabel { get; set; } = "行会:";
         public override string ChatOptionsPanelShoutChatLabel { get; set; } = "普通:";
         public override string ChatOptionsPanelGlobalChatLabel { get; set; } = "全局:";
@@ -503,11 +503,11 @@ namespace Client.Envir.Translations
 
         public override string ChatTextBoxOptionsButtonLabel { get; set; } = "选项";
 
-        public override string CommunicationDialogTitle { get; set; } = "聊天";
+        public override string CommunicationDialogTitle { get; set; } = "好友与邮件";
         public override string CommunicationDialogFriendTabLabel { get; set; } = "好友";
         public override string CommunicationDialogReceivedTabLabel { get; set; } = "接收邮件";
         public override string CommunicationDialogSendTabLabel { get; set; } = "发送邮件";
-        public override string CommunicationDialogBlockedTabLabel { get; set; } = "封禁";
+        public override string CommunicationDialogBlockedTabLabel { get; set; } = "屏蔽";
         public override string CommunicationDialogFriendTabStatusLabel { get; set; } = "状态:";
         public override string CommunicationDialogFriendTabViewStatusLabel { get; set; } = "状态查看:";
         public override string CommunicationDialogFriendTabFriendAddButtonLabel { get; set; } = "添加好友";
@@ -599,12 +599,12 @@ namespace Client.Envir.Translations
         public override string ItemLabelShowSetDetails { get; set; } = "显示套装详情";
         public override string ItemLabelHideSetDetails { get; set; } = "隐藏套装详情";
 
-        public override string GroupDialogTitle { get; set; } = "编组";
-        public override string GroupDialogAllowGroupButtonAllowingHint { get; set; } = "编组状态: 允许";
-        public override string GroupDialogAllowGroupButtonNotAllowingHint { get; set; } = "编组状态: 禁止";
-        public override string GroupDialogMemberTabLabel { get; set; } = "编组成员";
+        public override string GroupDialogTitle { get; set; } = "组队";
+        public override string GroupDialogAllowGroupButtonAllowingHint { get; set; } = "组队状态: 允许";
+        public override string GroupDialogAllowGroupButtonNotAllowingHint { get; set; } = "组队状态: 禁止";
+        public override string GroupDialogMemberTabLabel { get; set; } = "队伍成员";
         public override string GroupDialogAddButtonConfirmMessage { get; set; } = "请输入你想要组队的玩家名字.";
-        public override string GroupDialogAddButtonConfirmCaption { get; set; } = "邀请编组成员";
+        public override string GroupDialogAddButtonConfirmCaption { get; set; } = "邀请队伍成员";
         public override string GroupDialogAddButtonHint { get; set; } = "添加成员";
         public override string GroupDialogRemoveButtonHint { get; set; } = "移除成员";
         public override string GroupLootTitle { get; set; } = "队伍背包";
@@ -738,7 +738,7 @@ namespace Client.Envir.Translations
         public override string MainPanelQuestButtonHint { get; set; } = "任务 [{0}]";
         public override string MainPanelMailButtonHint { get; set; } = "聊天 [{0}]";
         public override string MainPanelBeltButtonHint { get; set; } = "腰带 [{0}]";
-        public override string MainPanelGroupButtonHint { get; set; } = "编组 [{0}]";
+        public override string MainPanelGroupButtonHint { get; set; } = "组队 [{0}]";
         public override string MainPanelMenuButtonHint { get; set; } = "菜单 [{0}]";
         public override string MainPanelAttackModeButtonHint { get; set; } = "攻击模式 [{0}]";
         public override string MainPanelPetModeButtonHint { get; set; } = "宠物模式 [{0}]";

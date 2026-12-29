@@ -798,6 +798,8 @@ namespace Client.Scenes.Views
 
             if (GameScene.Game.Observer) return;
 
+            _phoneBody = null; // a touch on the ground ends the cutting
+
             if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right)
                 GameScene.Game.CancelAutoPath();
 
@@ -960,16 +962,45 @@ namespace Client.Scenes.Views
         public void PhoneHarvest()
         {
             if (User.Horse != HorseType.None || FishingState != FishingState.None || TamingState != TamingState.None) return;
-            if (CEnvir.Now < User.NextActionTime || User.ActionQueue.Count != 0) return;
+            if (CEnvir.Now < User.NextActionTime || CEnvir.Now < User.ServerTime || User.ActionQueue.Count != 0) return;
             MapObject body = Objects.Where(ob => ob.Race == ObjectType.Monster && ob.Dead && !ob.Skeleton && Functions.InRange(ob.CurrentLocation, User.CurrentLocation, 1))
-                .OrderBy(ob => Functions.Distance(ob.CurrentLocation, User.CurrentLocation)).LastOrDefault();
+                .OrderBy(ob => !_phoneCutBodies.Contains(ob.ObjectID)).ThenBy(ob => Functions.Distance(ob.CurrentLocation, User.CurrentLocation)).LastOrDefault();
             if (body == null)
             {
                 GameScene.Game.ReceiveChat(Assist.Text("旁边没有可以挖的尸体，先走到尸体旁边。", "No corpse beside you."), MessageType.Hint);
                 return;
             }
-            MirDirection direction = body.CurrentLocation == User.CurrentLocation ? User.Direction : Functions.DirectionFromPoint(User.CurrentLocation, body.CurrentLocation);
+            _phoneBody = body;
+            _phoneCuts = 0;
+            CutPhoneBody();
+        }
+
+        // A body gives its meat after three or four cuts: on a computer the key is held, on a phone one touch goes on until it is done.
+        private const int PhoneCuts = 8; // a body that keeps its items (the bag is full) must not be cut for ever
+        private readonly HashSet<uint> _phoneCutBodies = new(); // gave nothing (most monsters have nothing to cut): the others go first
+        private MapObject _phoneBody;
+        private int _phoneCuts;
+
+        private void CutPhoneBody()
+        {
+            MirDirection direction = _phoneBody.CurrentLocation == User.CurrentLocation ? User.Direction : Functions.DirectionFromPoint(User.CurrentLocation, _phoneBody.CurrentLocation);
+            _phoneCuts++;
             User.AttemptAction(new ObjectAction(MirAction.Harvest, direction, User.CurrentLocation));
+        }
+
+        /// <summary>True while the character is busy with the body a phone's player chose.</summary>
+        private bool PhoneCutting(bool stop)
+        {
+            if (_phoneBody == null) return false;
+            if (stop || _phoneCuts >= PhoneCuts || _phoneBody.Skeleton || !_phoneBody.Dead || !Objects.Contains(_phoneBody) || User.Horse != HorseType.None
+                || GameScene.Game.AutoHuntActive || !Functions.InRange(_phoneBody.CurrentLocation, User.CurrentLocation, 1))
+            {
+                if (_phoneCuts >= PhoneCuts) _phoneCutBodies.Add(_phoneBody.ObjectID);
+                _phoneBody = null;
+                return false;
+            }
+            if (CEnvir.Now >= User.NextActionTime && CEnvir.Now >= User.ServerTime && User.ActionQueue.Count == 0) CutPhoneBody();
+            return true;
         }
 
         /// <summary>A phone's cast of the rod at the water ahead, or of the lasso at the horse touched; again: stops. True when it began.</summary>
@@ -1154,6 +1185,8 @@ namespace Client.Scenes.Views
             // Not while the server hunts: it strikes itself.
             // Phase 10: a phone's joystick; while it is pushed the character goes there, whatever it was striking.
             var stick = GameScene.Game.PhoneButtons?.Pushed;
+
+            if (PhoneCutting(stick != null || MapObject.TargetObject != null && !MapObject.TargetObject.Dead)) return;
 
             if (stick == null && !haselementalhurricane && !GameScene.Game.AutoHuntActive && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift || Assist.NoShiftAttack(MapButtons) || PhoneButtons.Strikes(MapObject.TargetObject)))
             {

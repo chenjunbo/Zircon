@@ -270,7 +270,7 @@ namespace Client.Scenes.Views
 
                 var lootBoxContent = lootBoxItems.FirstOrDefault(x => x.Slot == i);
 
-                if (lootBoxContent == null && lootboxState == 2)
+                if (lootBoxContent == null && lootboxState >= 2) // boxes made before 2026-12-30 can say 4
                 {
                     ClientUserItem lootBoxItem = new(item.Info, 1);
 
@@ -279,7 +279,7 @@ namespace Client.Scenes.Views
                 }
                 else
                 {
-                    if (lootBoxContent.ItemInfo == null)
+                    if (lootBoxContent?.ItemInfo == null)
                     {
                         Grid.Grid[i].Item = null;
                     }
