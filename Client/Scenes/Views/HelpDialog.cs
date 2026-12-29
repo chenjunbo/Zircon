@@ -155,6 +155,15 @@ namespace Client.Scenes.Views
             };
 
             Add();
+
+            if (Globals.HelpInfoList.Binding.Count == 0) // an empty window looked broken
+                _ = new DXLabel
+                {
+                    Parent = this, AutoSize = false, IsControl = false,
+                    Location = new Point(Size.Width / 4, Size.Height / 3), Size = new Size(Size.Width / 2, 60),
+                    DrawFormat = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak,
+                    Text = Assist.Text("这个服务器还没有写帮助内容。", "This server has no help pages yet."),
+                };
         }
 
         #region Methods

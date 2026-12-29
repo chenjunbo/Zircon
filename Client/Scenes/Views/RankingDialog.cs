@@ -1082,7 +1082,7 @@ namespace Client.Scenes.Views
 
             if (CEnvir.Now < UpdateTime) return;
 
-            LastUpdate.Text = CEnvir.Now.ToString("F");
+            LastUpdate.Text = CEnvir.Now.ToLocalTime().ToString("F");
 
             UpdateTime = CEnvir.Now.AddSeconds(10);
 

@@ -127,7 +127,7 @@ namespace Client.Scenes.Views
 
             ReadSenderBox.TextBox.Text = ReadMail.Sender;
             ReadSubjectBox.TextBox.Text = ReadMail.Subject;
-            ReadDateBox.TextBox.Text = ReadMail.Date.ToLongDateString() + " " + ReadMail.Date.ToLongTimeString();
+            ReadDateBox.TextBox.Text = ReadMail.Date.ToLocalTime().ToLongDateString() + " " + ReadMail.Date.ToLocalTime().ToLongTimeString();
             ReadMessageLabel.Text = ReadMail.Message;
 
             int height = DXLabel.GetHeight(ReadMessageLabel, ReadMessageLabel.Size.Width).Height;
@@ -1853,7 +1853,7 @@ namespace Client.Scenes.Views
 
             SubjectLabel.Text = Mail.Subject;
             SenderLabel.Text = Mail.Sender;
-            DateLabel.Text = Mail.Date.ToString("ddd, dd MMM yy");
+            DateLabel.Text = Mail.Date.ToLocalTime().ToString("ddd, dd MMM yy");
 
             RefreshIcon();
 

@@ -57,7 +57,7 @@ namespace Server.Models.Magics
             {
                 TimeSpan delay = TimeSpan.FromMilliseconds(CurrentMap.Info.SkillDelay);
 
-                Connection.ReceiveChat(con => string.Format(con.Language.SkillEffort, con.Language.Show(GameText.Magics, magic.Info.Name), Functions.ToString(delay, true)), MessageType.System);
+                Connection.ReceiveChat(con => string.Format(con.Language.SkillEffort, con.Language.Show(GameText.Magics, magic.Info.Name), Functions.ToString(delay, true, chinese: con.Language.IsChinese())), MessageType.System);
 
                 UseItemTime = (UseItemTime < SEnvir.Now ? SEnvir.Now : UseItemTime) + delay;
                 Enqueue(new S.ItemUseDelay { Delay = SEnvir.Now - UseItemTime });

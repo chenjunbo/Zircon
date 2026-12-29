@@ -210,7 +210,10 @@ namespace Server.Models
 
             long capacity = projected.Count(x => x.Count == 0) * Math.Max(1, recipe.Item.StackSize);
             if (recipe.Item.StackSize > 1)
-                capacity += projected.Where(x => x.Info == recipe.Item && x.Count > 0).Sum(x => recipe.Item.StackSize - x.Count);
+                for (int i = 0; i < projected.Count; i++) // only stacks the new item can join (GainItem): not bound, worthless, expiring or with own stats
+                    if (projected[i].Info == recipe.Item && projected[i].Count > 0 && Inventory[i].Stats.Compare(new Stats())
+                        && (Inventory[i].Flags & (UserItemFlags.Bound | UserItemFlags.Worthless | UserItemFlags.Expirable | UserItemFlags.NonRefinable)) == 0)
+                        capacity += recipe.Item.StackSize - projected[i].Count;
 
             return capacity >= recipe.Amount;
         }

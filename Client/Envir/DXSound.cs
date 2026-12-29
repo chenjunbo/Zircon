@@ -43,7 +43,7 @@ namespace Client.Envir
             if (Clip == null && (BufferList.Count == 0 || !Loop) && !Load(audio)) return;
             if (BufferList.Count == 0)
             {
-                CreateBuffer();
+                if (CreateBuffer() == null) return;
                 ReleaseMusicData(audio);
             }
 
@@ -82,7 +82,7 @@ namespace Client.Envir
             }
 
             IAudioVoice buff = CreateBuffer();
-            buff.Play(false);
+            buff?.Play(false);
         }
 
         /// <summary>
@@ -156,9 +156,21 @@ namespace Client.Envir
             }
         }
 
+        /// <summary>Null (and logged) when streamed music's file can no longer be read: the game goes on without it.</summary>
+        private IAudioVoice CreateVoice()
+        {
+            try { return Clip.CreateVoice(); }
+            catch (IOException ex)
+            {
+                CEnvir.SaveException(ex);
+                return null;
+            }
+        }
+
         private IAudioVoice CreateBuffer()
         {
-            IAudioVoice buff = Clip.CreateVoice();
+            IAudioVoice buff = CreateVoice();
+            if (buff == null) return null;
             buff.Volume = Volume;
             BufferList.Add(buff);
 
@@ -228,7 +240,8 @@ namespace Client.Envir
 
             for (int i = BufferList.Count - 1; i >= 0; i--)
             {
-                IAudioVoice buffer = Clip.CreateVoice();
+                IAudioVoice buffer = CreateVoice();
+                if (buffer == null) return; // keeps the voice it has
                 buffer.Volume = Volume;
                 BufferList.Add(buffer);
 
@@ -274,7 +287,7 @@ namespace Client.Envir
                 NAudioWave.WaveFormat source = reader.WaveFormat;
                 var format = new PcmFormat((int)source.Encoding, source.SampleRate, source.Channels, source.BitsPerSample, source.BlockAlign, source.AverageBytesPerSecond);
                 if (audio.Supports(format))
-                    return (format, ReadAllBytes(reader));
+                    return (format, ReadAllBytes(reader, reader is NAudioWave.WaveFileReader ? new FileInfo(fileName).Length : long.MaxValue));
 
                 // Float, 24/32-bit or extensible data, or more than two channels: 16-bit PCM, at most stereo.
                 NAudioWave.ISampleProvider samples = NAudioWave.WaveExtensionMethods.ToSampleProvider(reader);
@@ -295,13 +308,14 @@ namespace Client.Envir
             }
         }
 
-        private static byte[] ReadAllBytes(NAudioWave.WaveStream stream)
+        /// <param name="limit">A .wav holds no more than its file, whatever its header says (0xFFFFFFFF from some encoders).</param>
+        private static byte[] ReadAllBytes(NAudioWave.WaveStream stream, long limit)
         {
             stream.Position = 0;
 
             // Into one array of the right size: growing a stream to a music file's 28-41 MB left about 100 MB of garbage.
             int block = Math.Max(1, stream.BlockAlign);
-            byte[] data = new byte[Math.Clamp(stream.Length, 0, int.MaxValue / 2)];
+            byte[] data = new byte[Math.Clamp(Math.Min(stream.Length, limit), 0, int.MaxValue / 2)];
             byte[] more = null;
             int total = 0;
             while (true)

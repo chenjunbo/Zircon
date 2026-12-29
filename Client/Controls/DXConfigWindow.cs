@@ -365,6 +365,9 @@ namespace Client.Controls
             };
             GraphicsTab.AddSection(displayGraphicsSection);
 
+            // A phone's game always fills its screen: these four rows did nothing there or left the picture in a corner.
+            bool phone = Client.Platform.PlatformServices.Touch != null;
+
             FullScreenCheckBox = new DXCheckBox
             {
                 Label = { Text = CEnvir.Language.CommonControlConfigWindowGraphicsTabFullScreenLabel },
@@ -386,7 +389,7 @@ namespace Client.Controls
                 }
             };
 
-            displayGraphicsSection.AddControl("", FullScreenCheckBox);
+            if (!phone) displayGraphicsSection.AddControl("", FullScreenCheckBox);
 
             BorderlessCheckbox = new DXCheckBox
             {
@@ -402,7 +405,7 @@ namespace Client.Controls
                 UpdateScaleControlState();
             };
 
-            displayGraphicsSection.AddControl("", BorderlessCheckbox);
+            if (!phone) displayGraphicsSection.AddControl("", BorderlessCheckbox);
 
             RenderingPipelineComboBox = new DXComboBox
             {
@@ -466,7 +469,7 @@ namespace Client.Controls
                     Item = resolution
                 };
 
-            displayGraphicsSection.AddControl(CEnvir.Language.CommonControlConfigWindowGraphicsTabGameSizeLabel, GameSizeComboBox);
+            if (!phone) displayGraphicsSection.AddControl(CEnvir.Language.CommonControlConfigWindowGraphicsTabGameSizeLabel, GameSizeComboBox);
 
             WindowScaleComboBox = new DXComboBox
             {
@@ -490,7 +493,7 @@ namespace Client.Controls
                 Config.WindowScalePercent = percent;
                 Client.Platform.PlatformServices.Window.ApplyWindowScale();
             };
-            displayGraphicsSection.AddControl(CEnvir.Language.CommonControlConfigWindowScaleLabel, WindowScaleComboBox);
+            if (!phone) displayGraphicsSection.AddControl(CEnvir.Language.CommonControlConfigWindowScaleLabel, WindowScaleComboBox);
 
             DXComboBox AddGraphicsChoice(string label, string[] choices, int selected, Action<int> change)
             {

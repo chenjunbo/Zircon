@@ -1065,7 +1065,7 @@ namespace Client.Controls
 
                 if (Item?.Count > 1)
                 {
-                    DXItemAmountWindow window = new DXItemAmountWindow("Amount", Item);
+                    DXItemAmountWindow window = new DXItemAmountWindow(Assist.Text("数量", "Amount"), Item);
 
                     window.ConfirmButton.MouseClick += (o, e) =>
                     {
@@ -1150,7 +1150,7 @@ namespace Client.Controls
                             default:
                                 if (Item.Count > 1 && !skipCount)
                                 {
-                                    DXItemAmountWindow window = new DXItemAmountWindow("Amount", Item);
+                                    DXItemAmountWindow window = new DXItemAmountWindow(Assist.Text("数量", "Amount"), Item);
 
                                     window.ConfirmButton.MouseClick += (o, e) =>
                                     {
@@ -1874,11 +1874,19 @@ namespace Client.Controls
                         //Link Item
                         return;
                     }
-                    if (CEnvir.Shift)
+                    if (PhoneActionsDialog.ItemTap == PhoneItemTap.Lock)
                     {
+                        if (Item == null) return;
+                        PhoneActionsDialog.ItemTap = PhoneItemTap.Normal;
+                        CEnvir.Enqueue(new C.ItemLock { GridType = GridType, SlotIndex = Slot, Locked = (Item.Flags & UserItemFlags.Locked) != UserItemFlags.Locked });
+                        return;
+                    }
+                    if (CEnvir.Shift || PhoneActionsDialog.ItemTap == PhoneItemTap.Split)
+                    {
+                        if (Item != null) PhoneActionsDialog.ItemTap = PhoneItemTap.Normal;
                         if (Item == null || (GridType != GridType.Inventory && GridType != GridType.Storage && GridType != GridType.PartsStorage && GridType != GridType.GuildStorage && GridType != GridType.CompanionInventory) || Item.Count <= 1) return;
 
-                        DXItemAmountWindow window = new DXItemAmountWindow("Item Split", Item);
+                        DXItemAmountWindow window = new DXItemAmountWindow(Assist.Text("拆分物品", "Item Split"), Item);
 
                         window.ConfirmButton.MouseClick += (o, e1) =>
                         {

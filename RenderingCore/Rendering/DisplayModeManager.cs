@@ -203,12 +203,25 @@ namespace Shared.Rendering
 
             if (!sizes.Contains(configuredSize))
                 sizes.Add(configuredSize);
+            AddUsualSizes(sizes, minimumSize, configuredSize);
 
             sizes.Sort((s1, s2) => (s1.Width * s1.Height).CompareTo(s2.Width * s2.Height));
             return sizes;
         }
 
-        /// <summary>Usual landscape game sizes, smallest first (for a portrait monitor).</summary>
+        /// <summary>
+        /// Remote desktop reports one mode, the size of its own window: the game was forced to that size (the player's was
+        /// overwritten) and no other could be chosen. A window can have any size that fits, so the usual ones are offered.
+        /// </summary>
+        public static void AddUsualSizes(List<Size> sizes, Size minimumSize, Size desktop)
+        {
+            if (sizes.Count > 1) return;
+            foreach (Size size in LandscapeSizes)
+                if (size.Width <= desktop.Width && size.Height <= desktop.Height && size.Width >= minimumSize.Width && size.Height >= minimumSize.Height && !sizes.Contains(size))
+                    sizes.Add(size);
+        }
+
+        /// <summary>Usual landscape game sizes, smallest first (for a portrait monitor or a remote desktop).</summary>
         public static readonly Size[] LandscapeSizes =
         [
             new(800, 600), new(1024, 768), new(1152, 864), new(1280, 720), new(1280, 800), new(1280, 960), new(1280, 1024),

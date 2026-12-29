@@ -1416,6 +1416,14 @@ namespace Client.Envir
         public static bool Chinese => CEnvir.Language is Translations.ChineseMessages;
         public static string Text(string chinese, string english) => Chinese ? chinese : english;
 
+        /// <summary>A currency's name for the player: the official database has "Gold" / "GG"; a name the owner changed is kept.</summary>
+        public static string CurrencyName(Library.SystemModels.CurrencyInfo info, bool shortName = true)
+        {
+            string name = shortName ? info.Abbreviation : info.Name;
+            if (!Chinese || string.IsNullOrEmpty(name) || name.Any(x => x > 127)) return name;
+            return info.Type switch { CurrencyType.Gold => "金币", CurrencyType.GameGold => "元宝", CurrencyType.HuntGold => "赏金", _ => name };
+        }
+
         /// <summary>Draws "health/maximum" centred over a health bar at (x, y). One label per object, changed only when the numbers change
         /// (disposed when the object leaves, <see cref="MapObject.Remove"/>).</summary>
         public static void DrawHealthText(MapObject ob, int x, int y, int health, int maxHealth)

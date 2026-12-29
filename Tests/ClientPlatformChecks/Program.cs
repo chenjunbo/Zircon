@@ -674,6 +674,36 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(full && faint && least && clamped, $"skill effects setting: full as before; faint halves lasting spells and drops their light; least keeps them visible but still, without effect lights ({full} {faint} {least} {clamped})");
 }
 
+// The day/night hint on the small map: the server's UTC times all move to the player's clock.
+{
+    string cycle = Client.Scenes.Views.MiniMapDialog.LocalDayCycle("[##GAME_TIME##] Current: Day (20:00–22:29) Next: Dusk (22:30–01:14)",
+        new DateTime(2026, 12, 30, 21, 5, 0, DateTimeKind.Utc), TimeSpan.FromHours(8), true);
+    Check(cycle == "[05:05] 现在：白天 (04:00–06:29) 接着：黄昏 (06:30–09:14)", $"the day and night hint shows the player's own clock ({cycle})");
+}
+
+// Times, buffs and currencies in the player's language.
+{
+    bool was = Library.GameText.Chinese;
+    Library.GameText.Chinese = true;
+    string[] zh = { Library.Functions.ToString(TimeSpan.FromSeconds(2), true), Library.Functions.ToString(new TimeSpan(1, 2, 30, 5), true), Library.Functions.ToString(TimeSpan.FromMinutes(1), true, true),
+        Library.Functions.ToString(TimeSpan.Zero, true), Client.Scenes.Views.BuffDialog.BuffText("Magic Shield\n"), Client.Scenes.Views.BuffDialog.BuffText("Red Gem\n\nYour weapon gains a red aura.") };
+    Library.GameText.Chinese = false;
+    string en = Library.Functions.ToString(new TimeSpan(1, 2, 30, 5), true) + Client.Scenes.Views.BuffDialog.BuffText("Might\n");
+    Library.GameText.Chinese = was;
+    Check(string.Join("|", zh) == "2 秒|1 天 2 小时|1 分|0 秒|魔法盾\n|红宝石\n\n武器带有红色光环。" && en == "1 Day 2 HoursMight\n", $"lengths of time and buffs are Chinese in a Chinese client ({string.Join("|", zh).Replace("\n", "/")})");
+}
+
+// Remote desktop has one mode, its own size: the usual sizes that fit are offered too; a normal monitor's list stays as it is.
+{
+    var minimum = new System.Drawing.Size(1024, 768); var desktop = new System.Drawing.Size(2984, 1961);
+    var remote = new System.Collections.Generic.List<System.Drawing.Size> { desktop };
+    Shared.Rendering.DisplayModeManager.AddUsualSizes(remote, minimum, desktop);
+    var normal = new System.Collections.Generic.List<System.Drawing.Size> { minimum, desktop };
+    Shared.Rendering.DisplayModeManager.AddUsualSizes(normal, minimum, desktop);
+    Check(remote.Contains(minimum) && remote.Contains(new System.Drawing.Size(1920, 1080)) && remote.Contains(desktop) && !remote.Contains(new System.Drawing.Size(3840, 2160))
+        && remote.All(x => x.Width >= 1024) && normal.Count == 2, $"on a remote desktop, which has one mode, the usual window sizes can be chosen ({remote.Count})");
+}
+
 // A portrait monitor (1440×2560) lists the usual landscape game sizes that fit on it, not its own 1200×1600-like modes.
 {
     var portrait = Shared.Rendering.DisplayModeManager.GetSupportedSizes(null, new System.Drawing.Size(1024, 768), new System.Drawing.Size(1440, 2560));
@@ -884,9 +914,9 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
             if (area.Width != area.Height || area.Right > ui.Width || area.Top < 0 || area.Bottom > ui.Height - bar) bad.Add($"{ui} {places[i].Kind}{places[i].Index} {area} outside");
             for (int j = 0; j < i; j++) if (Math.Sqrt(Math.Pow(area.X + area.Width / 2.0 - places[j].Area.X - places[j].Area.Width / 2.0, 2) + Math.Pow(area.Y + area.Height / 2.0 - places[j].Area.Y - places[j].Area.Height / 2.0, 2)) < (area.Width + places[j].Area.Width) / 2.0 + 1) bad.Add($"{ui} {places[i].Kind}{places[i].Index} on {places[j].Kind}{places[j].Index}");
         }
-        if (places.Count(x => x.Kind == Client.Scenes.Views.PhoneButtonKind.Skill) != 8 || places.Count != 17) bad.Add($"{ui}: {places.Count} buttons");
+        if (places.Count(x => x.Kind == Client.Scenes.Views.PhoneButtonKind.Skill) != 8 || places.Count != 18) bad.Add($"{ui}: {places.Count} buttons");
     }
-    Check(bad.Count == 0, $"phone buttons: 16 on the right, the joystick on the left, above the main bar, none on another, on five screen shapes {string.Join("; ", bad)}");
+    Check(bad.Count == 0, $"phone buttons: 17 on the right, the joystick on the left, above the main bar, none on another, on five screen shapes {string.Join("; ", bad)}");
 }
 
 // Phase 10: a phone's interface scale.

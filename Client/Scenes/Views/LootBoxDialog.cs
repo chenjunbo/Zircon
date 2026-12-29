@@ -42,6 +42,16 @@ namespace Client.Scenes.Views
 
         #endregion
 
+        public override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+
+            // Escape (a phone's Back button) closes this window like the others.
+            if (e.KeyCode != Keys.Escape || !CloseButton.Visible) return;
+            CloseButton.InvokeMouseClick();
+            if (!Config.EscapeCloseAll) e.Handled = true;
+        }
+
         public LootBoxDialog()
         {
             LibraryFile = LibraryFile.GameInter2;
@@ -224,7 +234,7 @@ namespace Client.Scenes.Views
             var lootboxState = item.AddedStats[Stat.Counter2];
 
             RerollCount.Label.Text = string.Format(CEnvir.Language.LootBoxRerollCountLabel, remainingRerolls);
-            RerollButton.Label.Text = string.Format(CEnvir.Language.LootBoxRerollButtonLabel, Globals.LootBoxRerollCost, currency.Abbreviation);
+            RerollButton.Label.Text = string.Format(CEnvir.Language.LootBoxRerollButtonLabel, Globals.LootBoxRerollCost, Assist.CurrencyName(currency));
 
             RerollCount.Enabled = remainingRerolls > 0;
             RerollButton.Enabled = remainingRerolls > 0;

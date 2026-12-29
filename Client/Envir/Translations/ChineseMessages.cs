@@ -707,7 +707,7 @@ namespace Client.Envir.Translations
         public override string HorseTameDialogTitle { get; set; } = "套索";
         public override string InventoryDialogTitle { get; set; } = "背包";
         public override string InventoryDialogPrimaryCurrencyTitle { get; set; } = "金币";
-        public override string InventoryDialogSecondaryCurrencyTitle { get; set; } = "游戏币";
+        public override string InventoryDialogSecondaryCurrencyTitle { get; set; } = "元宝";
         public override string InventoryDialogSortButtonHint { get; set; } = "排序";
         public override string InventoryDialogTrashButtonHint { get; set; } = "移除";
         public override string InventoryDialogWalletLabelHint { get; set; } = "钱包 [{0}]";
@@ -760,11 +760,11 @@ namespace Client.Envir.Translations
 
         public override string GameStoreDialogTitle { get; set; } = "游戏商店";
         public override string GameStoreDialogSearchButtonLabel { get; set; } = "搜索";
-        public override string GameStoreDialogHuntGoldLabel { get; set; } = "狩猎币";
-        public override string GameStoreDialogGameGoldLabel { get; set; } = "游戏币";
-        public override string GameStoreDialogRechargeButtonLabel { get; set; } = "购买游戏币";
+        public override string GameStoreDialogHuntGoldLabel { get; set; } = "赏金";
+        public override string GameStoreDialogGameGoldLabel { get; set; } = "元宝";
+        public override string GameStoreDialogRechargeButtonLabel { get; set; } = "购买元宝";
         public override string GameStoreDialogRechargeConfirmMessage { get; set; } = "即将打开网页，游戏窗口可能会最小化。\n是否继续？";
-        public override string GameStoreDialogRechargeConfirmCaption { get; set; } = "购买游戏币";
+        public override string GameStoreDialogRechargeConfirmCaption { get; set; } = "购买元宝";
         public override string GameStoreDialogSortByLabel { get; set; } = "排序方式";
         public override string GameStoreDialogSortNameLabel { get; set; } = "名称";
         public override string GameStoreDialogSortHighestPriceLabel { get; set; } = "价格从高到低";
@@ -777,8 +777,8 @@ namespace Client.Envir.Translations
         public override string GameStoreDialogThirdPlaceLabel { get; set; } = "第3名";
         public override string GameStoreDialogFourthPlaceLabel { get; set; } = "第4名";
         public override string GameStoreDialogFifthPlaceLabel { get; set; } = "第5名";
-        public override string GameStoreDialogUseGameGoldLabel { get; set; } = "使用游戏币";
-        public override string GameStoreDialogUseHuntGoldLabel { get; set; } = "使用狩猎币";
+        public override string GameStoreDialogUseGameGoldLabel { get; set; } = "使用元宝";
+        public override string GameStoreDialogUseHuntGoldLabel { get; set; } = "使用赏金";
         public override string GameStoreDialogFavouritesLabel { get; set; } = "收藏";
         public override string GameStoreDialogCategoriesLabel { get; set; } = "分类";
         public override string GameStoreDialogNewItemsLabel { get; set; } = "新品";
@@ -889,7 +889,7 @@ namespace Client.Envir.Translations
         public override string QuestAbandonConfirmationCaption { get; set; } = "取消任务";
         public override string QuestAbandonConfirmationMessage { get; set; } = "你确定要取消这次任务吗?";
 
-        public override string RankingDialogTitle { get; set; } = "排行版";
+        public override string RankingDialogTitle { get; set; } = "排行榜";
         public override string RankingDialogGlobalTabLabel { get; set; } = "全局";
         public override string RankingDialogSearchButtonLabel { get; set; } = "搜索";
         public override string RankingDialogObserveButtonLabel { get; set; } = "观察";

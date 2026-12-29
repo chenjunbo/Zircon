@@ -3,6 +3,7 @@ using MirDB;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Text;
 
 namespace Library
@@ -623,8 +624,17 @@ namespace Library
         /// <param name="time">The TimeSpan to convert.</param>
         /// <param name="details">If true, includes smaller time units (e.g., "2 Hours 30 Minutes").</param>
         /// <param name="small">If true, uses short labels (e.g., "2 Hrs" instead of "2 Hours").</param>
-        public static string ToString(TimeSpan time, bool details, bool small = false)
+        /// <param name="chinese">In Chinese ("2 小时 30 分钟"); null: as the client's language is (<see cref="GameText.Chinese"/>).</param>
+        public static string ToString(TimeSpan time, bool details, bool small = false, bool? chinese = null)
         {
+            if (chinese ?? GameText.Chinese)
+            {
+                string[] parts = new[] { (time.Days, "天"), (time.Hours, "小时"), (time.Minutes, small ? "分" : "分钟"), (time.Seconds, "秒") }
+                    .Where(x => x.Item1 >= 1).Select(x => $"{x.Item1} {x.Item2}").ToArray();
+                if (parts.Length == 0) return time > TimeSpan.Zero ? "不到 1 秒" : "0 秒";
+                return details && parts.Length > 1 ? parts[0] + " " + parts[1] : parts[0];
+            }
+
             string textD = null;
             string textH = null;
             string textM = null;

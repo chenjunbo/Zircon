@@ -99,7 +99,7 @@ Check(opened >= 3 && images > 0, $"libraries: {opened} opened by Windows-style n
         var session = new MirDB.Session(MirDB.SessionMode.Users, copy + Path.DirectorySeparatorChar) { BackUp = false };
         session.Initialize(typeof(Library.SystemModels.ItemInfo).Assembly);
         List<string> Missing<T>(string table, Func<T, string> name) where T : MirDB.DBObject, new() =>
-            session.GetCollection<T>().Binding.Select(name).Where(n => !string.IsNullOrWhiteSpace(n) && GameText.ChineseName(table, n) == null).Distinct().ToList();
+            session.GetCollection<T>().Binding.Select(name).Where(n => !string.IsNullOrWhiteSpace(n) && !n.Any(c => c >= 0x4E00 && c <= 0x9FFF) /* added in Chinese by the owner */ && GameText.ChineseName(table, n) == null).Distinct().ToList();
         var mItems = Missing<Library.SystemModels.ItemInfo>(GameText.Items, x => x.ItemName);
         var mMagic = Missing<Library.SystemModels.MagicInfo>(GameText.Magics, x => x.Name);
         var mMon = Missing<Library.SystemModels.MonsterInfo>(GameText.Monsters, x => x.MonsterName);

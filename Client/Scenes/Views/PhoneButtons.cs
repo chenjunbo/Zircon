@@ -14,7 +14,7 @@ using C = Library.Network.ClientPackets;
 
 namespace Client.Scenes.Views
 {
-    public enum PhoneButtonKind { Attack, PickUp, Skill, SkillSet, Belt, Chat, Stick }
+    public enum PhoneButtonKind { Attack, PickUp, Skill, SkillSet, Belt, Chat, Stick, Actions }
 
     /// <summary>
     /// Phase 10: a phone's controls, as phone games have them: a joystick on the left to walk (pushed a little) and run (pushed
@@ -71,6 +71,7 @@ namespace Client.Scenes.Views
             list.Add((PhoneButtonKind.PickUp, 0, Circle(left, second, small)));
             list.Add((PhoneButtonKind.SkillSet, 0, Circle(left - step, second, small)));
             list.Add((PhoneButtonKind.Chat, 0, Circle(left - step * 2, second, small)));
+            list.Add((PhoneButtonKind.Actions, 0, Circle(left - step * 3, second, small)));
             for (int i = 0; i < BeltSlots; i++) list.Add((PhoneButtonKind.Belt, i, Circle(left - (BeltSlots - 1 - i) * step, bottom - gap - small, small)));
             list.Add((PhoneButtonKind.Stick, 0, Circle(gap * 3 + stick, bottom - gap * 2 - stick, stick)));
             return list;
@@ -179,7 +180,9 @@ namespace Client.Scenes.Views
             switch (button.Kind)
             {
                 case PhoneButtonKind.Attack:
-                    if (Nearest(game, Globals.MagicRange) is MapObject near) MapObject.TargetObject = MapObject.MagicObject = near;
+                    // A player (or somebody's pet) touched on the map is struck when the attack mode allows it; else the nearest monster.
+                    Striking = Chosen(game);
+                    if ((Striking ?? Nearest(game, Globals.MagicRange)) is MapObject near) MapObject.TargetObject = MapObject.MagicObject = near;
                     break;
                 case PhoneButtonKind.Stick:
                     if (_stickFinger != null) break;
@@ -189,6 +192,10 @@ namespace Client.Scenes.Views
                     game.AutoRun = false;
                     // Walking away from a monster is leaving it, as with the right mouse button's setting.
                     if (MapObject.TargetObject?.Race == ObjectType.Monster) MapObject.TargetObject = null;
+                    Striking = null;
+                    break;
+                case PhoneButtonKind.Actions:
+                    game.PhoneActionsBox.Visible = !game.PhoneActionsBox.Visible;
                     break;
                 case PhoneButtonKind.Chat:
                     game.ChatTextBox.Visible = true;
@@ -218,6 +225,24 @@ namespace Client.Scenes.Views
                     break;
             }
             return true;
+        }
+
+        /// <summary>The player or pet the attack button goes on striking, as holding Shift does on a computer.</summary>
+        public static MapObject Striking;
+        public static bool Strikes(MapObject target) => target != null && target == Striking && !target.Dead;
+
+        /// <summary>The other player touched last who is still in sight.</summary>
+        public static PlayerObject TouchedPlayer => MapObject.MouseObject is PlayerObject player && player != MapObject.User ? player
+            : MapObject.TargetObject is PlayerObject target && target != MapObject.User ? target : null;
+
+        private static MapObject Chosen(GameScene game)
+        {
+            if (game.User.AttackMode == AttackMode.Peace || game.User.InSafeZone) return null;
+            foreach (MapObject ob in new[] { MapObject.MouseObject, MapObject.TargetObject })
+                if (ob != null && ob != game.User && game.CanAttackTarget(ob) && Functions.InRange(ob.CurrentLocation, game.User.CurrentLocation, Globals.MagicRange)
+                    && (ob is PlayerObject ? !game.IsAlly(ob.ObjectID) : !string.IsNullOrEmpty(ob.PetOwner) && ob.PetOwner != game.User.Name))
+                    return ob;
+            return null;
         }
 
         /// <summary>
@@ -317,6 +342,7 @@ namespace Client.Scenes.Views
                         PhoneButtonKind.Attack => Assist.Text("攻击", "Attack"),
                         PhoneButtonKind.PickUp => Assist.Text("拾取", "Take"),
                         PhoneButtonKind.Chat => Assist.Text("聊天", "Chat"),
+                        PhoneButtonKind.Actions => Assist.Text("动作", "More"),
                         PhoneButtonKind.Skill => (index + 1).ToString(),
                         _ => "",
                     },
@@ -333,7 +359,7 @@ namespace Client.Scenes.Views
 
             public void Refresh(GameScene game)
             {
-                if (Kind is PhoneButtonKind.Attack or PhoneButtonKind.PickUp or PhoneButtonKind.Chat or PhoneButtonKind.Stick) return;
+                if (Kind is PhoneButtonKind.Attack or PhoneButtonKind.PickUp or PhoneButtonKind.Chat or PhoneButtonKind.Stick or PhoneButtonKind.Actions) return;
                 string text = "";
                 int image = -1;
                 bool dim = false;

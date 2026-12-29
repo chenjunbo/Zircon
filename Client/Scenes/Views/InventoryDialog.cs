@@ -594,7 +594,7 @@ namespace Client.Scenes.Views
 
             var userCurrency = GameScene.Game.User.GetCurrency(PrimaryCurrency);
 
-            PrimaryCurrencyTitle.Text = userCurrency.Info.Abbreviation;
+            PrimaryCurrencyTitle.Text = Assist.CurrencyName(userCurrency.Info);
             PrimaryCurrencyLabel.Text = userCurrency.Amount.ToString("#,##0");
         }
 
@@ -611,7 +611,7 @@ namespace Client.Scenes.Views
 
             var userCurrency = GameScene.Game.User.GetCurrency(SecondaryCurrency);
 
-            SecondaryCurrencyTitle.Text = userCurrency.Info.Abbreviation;
+            SecondaryCurrencyTitle.Text = Assist.CurrencyName(userCurrency.Info);
             SecondaryCurrencyTitle.ForeColour = Color.DarkOrange;
             SecondaryCurrencyLabel.Text = userCurrency.Amount.ToString("#,##0");
         }
@@ -682,7 +682,7 @@ namespace Client.Scenes.Views
 
                         SellButton.Visible = true;
 
-                        TitleLabel.Text = CEnvir.Language.InventoryDialogTitle + " [Sell]";
+                        TitleLabel.Text = CEnvir.Language.InventoryDialogTitle + Assist.Text(" [出售]", " [Sell]");
                     }
                     break;
             }

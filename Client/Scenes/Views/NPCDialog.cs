@@ -4052,7 +4052,7 @@ namespace Client.Scenes.Views
             RefreshUnlockButton();
 
             PriceLabel.Text = SelectedCompanionInfo.Price.ToString("#,##0");
-            PriceCurrencyLabel.Text = SelectedCompanionInfo.Currency.Abbreviation;
+            PriceCurrencyLabel.Text = Assist.CurrencyName(SelectedCompanionInfo.Currency);
             NameLabel.Text = SelectedCompanionInfo.MonsterInfo.MonsterName;
             DescriptionLabel.Text = SelectedCompanionInfo.Description;
             SelectedCompanionInfoChanged?.Invoke(this, EventArgs.Empty);

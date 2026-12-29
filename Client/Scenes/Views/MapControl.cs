@@ -850,7 +850,7 @@ namespace Client.Scenes.Views
                     return;
                 }
 
-                DXItemAmountWindow window = new DXItemAmountWindow("Drop Item", cell.Item);
+                DXItemAmountWindow window = new DXItemAmountWindow(Assist.Text("丢弃物品", "Drop Item"), cell.Item);
 
                 window.ConfirmButton.MouseClick += (o, a) =>
                 {
@@ -874,7 +874,7 @@ namespace Client.Scenes.Views
 
                 int index = GameScene.Game.CurrencyPickedUp.Info.Index;
 
-                DXItemAmountWindow window = new DXItemAmountWindow("Drop Item", new ClientUserItem(GameScene.Game.CurrencyPickedUp.Info.DropItem, GameScene.Game.CurrencyPickedUp.Amount));
+                DXItemAmountWindow window = new DXItemAmountWindow(Assist.Text("丢弃物品", "Drop Item"), new ClientUserItem(GameScene.Game.CurrencyPickedUp.Info.DropItem, GameScene.Game.CurrencyPickedUp.Amount));
 
                 window.ConfirmButton.MouseClick += (o, a) =>
                 {
@@ -902,7 +902,7 @@ namespace Client.Scenes.Views
                 {
 
                     GameScene.Game.OutputTime = CEnvir.Now.AddSeconds(1);
-                    GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.GameSceneThrowTooFar, "Shuriken"), MessageType.Hint);
+                    GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.GameSceneThrowTooFar, Assist.Text("手里剑", "Shuriken")), MessageType.Hint);
 
                     Stop();
 
@@ -954,6 +954,63 @@ namespace Client.Scenes.Views
             MapObject.TargetObject = null;
             GameScene.Game.FocusObject = null;
             //GameScene.Game.OldTargetObjectID = 0;
+        }
+
+        /// <summary>A phone's "cut up the corpse" (Alt and a click on a computer): the nearest one beside the player, else ahead.</summary>
+        public void PhoneHarvest()
+        {
+            if (User.Horse != HorseType.None || FishingState != FishingState.None || TamingState != TamingState.None) return;
+            if (CEnvir.Now < User.NextActionTime || User.ActionQueue.Count != 0) return;
+            MapObject body = Objects.Where(ob => ob.Race == ObjectType.Monster && ob.Dead && !ob.Skeleton && Functions.InRange(ob.CurrentLocation, User.CurrentLocation, 1))
+                .OrderBy(ob => Functions.Distance(ob.CurrentLocation, User.CurrentLocation)).LastOrDefault();
+            if (body == null)
+            {
+                GameScene.Game.ReceiveChat(Assist.Text("旁边没有可以挖的尸体，先走到尸体旁边。", "No corpse beside you."), MessageType.Hint);
+                return;
+            }
+            MirDirection direction = body.CurrentLocation == User.CurrentLocation ? User.Direction : Functions.DirectionFromPoint(User.CurrentLocation, body.CurrentLocation);
+            User.AttemptAction(new ObjectAction(MirAction.Harvest, direction, User.CurrentLocation));
+        }
+
+        /// <summary>A phone's cast of the rod at the water ahead, or of the lasso at the horse touched; again: stops. True when it began.</summary>
+        public bool PhoneFishOrTame()
+        {
+            if (FishingState != FishingState.None) { FishingState = FishingState.Cancel; return false; }
+            if (TamingState != TamingState.None) { TamingState = TamingState.Cancel; return false; }
+            if (User.Horse != HorseType.None) return false;
+            ItemEffect? weapon = GameScene.Game.Equipment[(int)EquipmentSlot.Weapon]?.Info.ItemEffect;
+            if (weapon == ItemEffect.TamingLasso)
+            {
+                if (MapObject.TargetObject is MonsterObject horse && !horse.Dead && horse.MonsterInfo.AI == 135 && Functions.Distance(User.CurrentLocation, horse.CurrentLocation) <= Globals.TamingDistance)
+                {
+                    TamingObject = horse;
+                    TamingState = TamingState.Cast;
+                    return true;
+                }
+                GameScene.Game.ReceiveChat(Assist.Text("先点一下要套的野马，再靠近一些。", "Tap the wild horse and go nearer."), MessageType.Hint);
+                return false;
+            }
+            if (weapon != ItemEffect.FishingRod || GameScene.Game.Equipment[(int)EquipmentSlot.Armour]?.Info.ItemEffect != ItemEffect.FishingRobe)
+            {
+                GameScene.Game.ReceiveChat(Assist.Text("钓鱼要拿着鱼竿、穿着钓鱼服；套野马要拿着套马索。", "Hold a rod and wear the robe, or hold a lasso."), MessageType.Hint);
+                return false;
+            }
+            for (int turn = 0; turn < 8; turn++) // where the player looks first
+            {
+                MirDirection direction = Functions.ShiftDirection(User.Direction, turn);
+                for (int far = Globals.MagicRange; far > 0; far--)
+                {
+                    Point place = Functions.Move(User.CurrentLocation, direction, far);
+                    if (!Functions.ValidFishingDistance(Functions.Distance(User.CurrentLocation, place), User.Stats[Stat.ThrowDistance])
+                        || Functions.FishingZone(Globals.FishingInfoList, MapInfo, Width, Height, place) == null) continue;
+                    FloatLocation = place;
+                    FishingDirection = direction;
+                    FishingState = FishingState.Cast;
+                    return true;
+                }
+            }
+            GameScene.Game.ReceiveChat(Assist.Text("附近没有能钓鱼的水面。", "No water to fish in here."), MessageType.Hint);
+            return false;
         }
 
         private void Stop()
@@ -1098,7 +1155,7 @@ namespace Client.Scenes.Views
             // Phase 10: a phone's joystick; while it is pushed the character goes there, whatever it was striking.
             var stick = GameScene.Game.PhoneButtons?.Pushed;
 
-            if (stick == null && !haselementalhurricane && !GameScene.Game.AutoHuntActive && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift || Assist.NoShiftAttack(MapButtons)))
+            if (stick == null && !haselementalhurricane && !GameScene.Game.AutoHuntActive && MapObject.TargetObject != null && !MapObject.TargetObject.Dead && ((MapObject.TargetObject.Race == ObjectType.Monster && string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) || CEnvir.Shift || Assist.NoShiftAttack(MapButtons) || PhoneButtons.Strikes(MapObject.TargetObject)))
             {
                 if (Functions.Distance(MapObject.TargetObject.CurrentLocation, MapObject.User.CurrentLocation) == 1 && CEnvir.Now > User.AttackTime && User.Horse == HorseType.None)
                 {
@@ -1364,7 +1421,7 @@ namespace Client.Scenes.Views
             if (MapObject.TargetObject == null || MapObject.TargetObject.Dead) return;
             // Decision 18: while the server hunts it walks the player; a step of ours would read as "you moved" and stop it.
             if (GameScene.Game.AutoHuntActive) return;
-            if ((MapObject.TargetObject.Race == ObjectType.Player || !string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) && !CEnvir.Shift) return;
+            if ((MapObject.TargetObject.Race == ObjectType.Player || !string.IsNullOrEmpty(MapObject.TargetObject.PetOwner)) && !CEnvir.Shift && !PhoneButtons.Strikes(MapObject.TargetObject)) return;
             if (Functions.InRange(MapObject.TargetObject.CurrentLocation, MapObject.User.CurrentLocation, 1)) return;
             if (Assist.StabPosition(User) != null) return; // 隔位刺杀: stays two cells away between the blows
 

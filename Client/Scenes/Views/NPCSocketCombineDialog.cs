@@ -70,6 +70,16 @@ namespace Client.Scenes.Views
         private S.NPCSocketCombine _pendingResult;
         private bool _operating, _combineAnimationFinished, _resultAnimationStarted;
 
+        public override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+
+            // Escape (a phone's Back button) closes this window like the others.
+            if (e.KeyCode != Keys.Escape || !CloseButton.Visible) return;
+            CloseButton.InvokeMouseClick();
+            if (!Config.EscapeCloseAll) e.Handled = true;
+        }
+
         public NPCSocketCombineDialog()
         {
             LibraryFile = LibraryFile.GameInter;

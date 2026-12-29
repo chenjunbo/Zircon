@@ -37,7 +37,7 @@ namespace Server.Envir.Commands
                 }
                 else
                 {
-                    player.Connection.ReceiveChat(string.Format("Command @{0} does not exist.", commandIdentifier), MessageType.System);
+                    player.Connection.ReceiveChat(player.Connection.Language.IsChinese() ? $"没有 @{commandIdentifier} 这个命令。" : string.Format("Command @{0} does not exist.", commandIdentifier), MessageType.System);
                 }
             }
             catch (UserCommandException exception)

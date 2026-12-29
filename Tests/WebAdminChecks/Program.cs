@@ -2934,6 +2934,12 @@ async Task RunPatchChecks(TestServer server)
             await using var player = await GameBot.ConnectAsync(server.GamePort);
             var login = await player.LoginAsync(GameEmail, GamePassword);
             for (int i = 0; i < 40 && login.Result == LoginResult.AlreadyLoggedIn; i++) { await Task.Delay(500); login = await player.LoginAsync(GameEmail, GamePassword); } // after a fight the character stays 10 s
+            if (login.Result == LoginResult.Banned) // on a busy computer the ban for made-up refining comes after the loop above
+            {
+                int account = (await ReadJson(await Get(http, "api/accounts?q=" + GameEmail, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+                await Call(HttpMethod.Post, $"api/accounts/{account}/unban");
+                login = await player.LoginAsync(GameEmail, GamePassword);
+            }
             var into = await player.StartGameAsync(login.Characters[0].CharacterIndex);
             foreach (int far in new[] { int.MinValue, int.MaxValue, int.MaxValue - 1 })
                 for (int shift = 0; shift < 2; shift++)

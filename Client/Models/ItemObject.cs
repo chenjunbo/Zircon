@@ -48,13 +48,13 @@ namespace Client.Models
 
             if (info.Item.Info.ItemEffect == ItemEffect.ItemPart)
             {
-                Title = "[Part]";
+                Title = Envir.Assist.Text("[碎片]", "[Part]");
             }
 
             Name = Item.Count > 1 ? $"{itemInfo.ItemName} ({Item.Count})" : itemInfo.ItemName;
 
             if ((Item.Flags & UserItemFlags.QuestItem) == UserItemFlags.QuestItem)
-                Title = "(Quest)";
+                Title = Envir.Assist.Text("（任务）", "(Quest)");
 
             switch (itemInfo.Rarity)
             {

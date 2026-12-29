@@ -121,6 +121,9 @@ namespace Client.Platform
         protected readonly WavFile File;
         private readonly Timer _timer;
         private bool _playing;
+        private int _failures;
+        /// <summary>After this many failures in a row (a second) the voice counts as stopped: the next Play starts it again.</summary>
+        private const int GiveUpAfter = 10;
 
         /// <summary>Bytes in one piece: a quarter of a second, whole frames.</summary>
         protected int PieceSize => Math.Max(1, File.Format.SampleRate / 4) * File.Format.BlockAlign;
@@ -149,10 +152,25 @@ namespace Client.Platform
             if (!Monitor.TryEnter(Lock)) return;
             try
             {
-                if (_playing && !IsDisposed) Feed();
+                if (!_playing || IsDisposed) return;
+                Feed();
+                _failures = 0;
             }
-            catch (Exception) { } // the device went away: an exception here would end the game
+            catch (Exception ex) // the device went away; an exception that left this thread would end the game
+            {
+                if (++_failures < GiveUpAfter) return;
+                GiveUp();
+                Client.Envir.ClientLog.Write("Music stopped, the sound device does not take it: " + ex.Message);
+            }
             finally { Monitor.Exit(Lock); }
+        }
+
+        private void GiveUp()
+        {
+            _playing = false;
+            _failures = 0;
+            _timer.Change(Timeout.Infinite, Timeout.Infinite);
+            try { Halt(); } catch (Exception) { }
         }
 
         public void Play(bool loop)
@@ -160,7 +178,14 @@ namespace Client.Platform
             lock (Lock)
             {
                 if (IsDisposed || _playing) return;
-                Start();
+                _failures = 0;
+                try { Start(); }
+                catch (Exception ex) // no device now: silent, tried again when the music is next asked for
+                {
+                    GiveUp();
+                    Client.Envir.ClientLog.Write("Music could not start: " + ex.Message);
+                    return;
+                }
                 _playing = true;
                 _timer.Change(FeedEvery, FeedEvery);
             }

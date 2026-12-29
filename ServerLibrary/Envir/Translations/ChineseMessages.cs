@@ -17,12 +17,12 @@ namespace Server.Envir.Translations
         public override string CaptionRefused { get; set; } = "这个称号含有不允许使用的文字";
 
 
-        public override string PaymentComplete { get; set; } = "你成功购买{0}游戏币";
-        public override string PaymentFailed { get; set; } = "你因为支付失败被扣除{0}游戏币";
-        public override string ReferralPaymentComplete { get; set; } = "你推荐的一个用户购买了游戏币，你因此获得{0}赏金奖励";
-        public override string ReferralPaymentFailed { get; set; } = "你推荐的用户购买游戏币失败，你被扣除之前得到的{0}赏金奖励";
-        public override string GameGoldLost { get; set; } = "你被移除{0}游戏币";
-        public override string GameGoldRefund { get; set; } = "你获得{0}游戏币返还";
+        public override string PaymentComplete { get; set; } = "你成功购买{0}元宝";
+        public override string PaymentFailed { get; set; } = "你因为支付失败被扣除{0}元宝";
+        public override string ReferralPaymentComplete { get; set; } = "你推荐的一个用户购买了元宝，你因此获得{0}赏金奖励";
+        public override string ReferralPaymentFailed { get; set; } = "你推荐的用户购买元宝失败，你被扣除之前得到的{0}赏金奖励";
+        public override string GameGoldLost { get; set; } = "你被移除{0}元宝";
+        public override string GameGoldRefund { get; set; } = "你获得{0}元宝返还";
         public override string HuntGoldRefund { get; set; } = "你获得{0}赏金返还";
 
 

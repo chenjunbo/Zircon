@@ -91,6 +91,45 @@ void Check(bool success, string name)
     checks++;
 }
 
+// Full check of 2026-12-30: parts keep their storage's own numbers when swapped or split; quests take only what they lack; a
+// second mail unlocks its items; a binned item is gone.
+{
+    var p = Player();
+    
+    p.Character.Account.TempAdmin = true; // no safe zone here
+    var partInfo = Definition(ItemType.ItemPart, 100);
+    var partInfo2 = Definition(ItemType.ItemPart, 100);
+    partInfo.ItemEffect = partInfo2.ItemEffect = ItemEffect.ItemPart;
+    UserItem Part(int slot, ItemInfo info, long count) { var i = Put(p, 0, info, count); p.Inventory[0] = null; i.Character = null; i.Account = p.Character.Account; i.Slot = slot + Globals.PartsStorageOffset; p.PartsStorage[slot] = i; return i; }
+    UserItem a = Part(3, partInfo, 10), b = Part(5, partInfo2, 1);
+    p.ItemSplit(new C.ItemSplit { Grid = GridType.PartsStorage, Slot = 3, Count = 4 });
+    var half = p.PartsStorage[0];
+    Check(a.Count == 6 && half?.Count == 4 && half.Slot == Globals.PartsStorageOffset, "a split part stays in the parts storage");
+    p.ItemMove(new C.ItemMove { FromGrid = GridType.PartsStorage, FromSlot = 3, ToGrid = GridType.PartsStorage, ToSlot = 5 });
+    Check(p.PartsStorage[3] == b && p.PartsStorage[5] == a && a.Slot == 5 + Globals.PartsStorageOffset && b.Slot == 3 + Globals.PartsStorageOffset, "swapped parts stay in the parts storage");
+
+    var quest = SEnvir.QuestInfoList.CreateNewObject();
+    var task = quest.Tasks.AddNew(); task.Task = QuestTaskType.GainItem; task.ItemParameter = stack; task.Amount = 5;
+    var started = SEnvir.UserQuestList.CreateNewObject(); started.QuestInfo = quest; started.Character = p.Character;
+    UserItem New(long count) { var i = SEnvir.CreateFreshItem(new ItemCheck(stack, count, UserItemFlags.None, TimeSpan.Zero)); return i; }
+    long Bag() => p.Inventory.Where(x => x?.Info == stack).Sum(x => x.Count);
+    p.GainItem(New(2));
+    Check(Bag() == 0 && started.Tasks[0].Amount == 2, "a quest takes the items it needs");
+    p.GainItem(New(10));
+    Check(Bag() == 7 && started.Tasks[0].Completed, "a quest takes only what it lacks, the rest goes into the bag");
+    p.GainItem(New(4));
+    Check(Bag() == 11, "items for a finished task go into the bag instead of vanishing");
+
+    p.Connection.SendList.Clear();
+    p.MailTime = SEnvir.Now.AddSeconds(5);
+    p.MailSend(new C.MailSend { Links = new List<CellLinkInfo> { Link(0) }, Recipient = "x", Subject = "x", Message = "x" });
+    Check(p.Connection.SendList.Any(x => x is Library.Network.ServerPackets.ItemsChanged) && p.Connection.SendList.Any(x => x is Library.Network.ServerPackets.Chat), "a mail too soon after another unlocks its items and says so");
+
+    int slot = Array.FindIndex(p.Inventory, x => x?.Info == stack);
+    p.ItemDelete(new C.ItemDelete { Grid = GridType.Inventory, Slot = slot });
+    Check(p.Inventory[slot] == null, "a binned item is gone");
+}
+
 // Costume restrictions apply to direct requests and re-casts, independent of shape.
 var fisher = Player();
 var costume = Put(fisher, 0, Definition(ItemType.Costume, 1));

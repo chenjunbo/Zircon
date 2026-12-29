@@ -449,7 +449,7 @@ namespace Client.Scenes.Views
                 CurrencyImage.Index = 2683;
             }
 
-            CurrencyNameLabel.Text = Currency.Info.Name;
+            CurrencyNameLabel.Text = Assist.CurrencyName(Currency.Info, false);
 
             UpdateAmount();
 

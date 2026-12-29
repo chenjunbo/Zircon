@@ -93,13 +93,16 @@ namespace Client.Platform
 
             private void WriteNext()
             {
+                int from = File.Position;
                 File.ReadLooped(_piece);
-                _buffer.Write(_piece, _next * _piece.Length, LockFlags.None);
+                try { _buffer.Write(_piece, _next * _piece.Length, LockFlags.None); }
+                catch { File.Position = from; throw; } // tried again: nothing is left out
                 _next = (_next + 1) % Pieces;
             }
 
             protected override void Start()
             {
+                if (((BufferStatus)_buffer.Status).HasFlag(BufferStatus.BufferLost)) _buffer.Restore();
                 _buffer.SetCurrentPosition(0);
                 _next = 0;
                 for (int i = 0; i < Pieces; i++) WriteNext();
@@ -108,6 +111,7 @@ namespace Client.Platform
 
             protected override void Feed()
             {
+                if (!((BufferStatus)_buffer.Status).HasFlag(BufferStatus.Playing)) throw new InvalidOperationException("the buffer stopped.");
                 _buffer.GetCurrentPosition(out int play, out _);
                 int playing = play / _piece.Length;
                 for (int i = 0; i < Pieces && _next != playing; i++) WriteNext(); // every piece already played

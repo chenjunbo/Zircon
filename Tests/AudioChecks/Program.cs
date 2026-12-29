@@ -324,6 +324,39 @@ var secondRun = Follow(streamed, firstRun.From + firstRun.Length + 1000);
 Check(firstRun.Length > 44100 * 4.7 && firstRun.Wrong == 0, $"OpenAL: streamed music is heard sample for sample as in the file, round the loop, without a gap ({firstRun.Length / 44100.0:F2} s, {firstRun.Wrong} samples differ)");
 Check(secondRun.Length > 44100 * 0.4 && secondRun.Wrong == 0, $"OpenAL: and from its start after a stop ({secondRun.Length / 44100.0:F2} s, {secondRun.Wrong} samples differ)");
 
+// A header that claims 4 GB must not ask for that much memory.
+{
+    string claims = Path.Combine(work, "claims.wav");
+    byte[] bytes = File.ReadAllBytes(files[0].Path);
+    int at = bytes.AsSpan().IndexOf("data"u8) + 4;
+    BitConverter.TryWriteBytes(bytes.AsSpan(at), 0xFFFFFFF0u);
+    File.WriteAllBytes(claims, bytes);
+    long before = GC.GetTotalAllocatedBytes();
+    int decoded = 0;
+    Record(audio => decoded = DXSound.Decode(claims, audio).Data.Length);
+    long used = (GC.GetTotalAllocatedBytes() - before) / 1048576;
+    Check(decoded == bytes.Length - at - 4 && used < 50, $"a .wav whose header claims 4 GB is read as what it holds ({decoded} bytes, {used} MB used)");
+}
+
+// An engine that stops taking music: the voice counts as stopped after a second, and Play starts it again.
+using (var voice = new FailingVoice(WavFile.Open(noisePath, _ => true)))
+{
+    voice.Play(true);
+    Thread.Sleep(300);
+    bool plays = voice.IsPlaying;
+    voice.Broken = true;
+    Thread.Sleep(1600);
+    bool gaveUp = !voice.IsPlaying;
+    int feeds = voice.Feeds;
+    Thread.Sleep(300);
+    bool idle = voice.Feeds == feeds;
+    voice.Play(true);
+    bool still = !voice.IsPlaying; // still broken: no exception, still silent
+    voice.Broken = false;
+    voice.Play(true);
+    Check(plays && gaveUp && idle && still && voice.IsPlaying, $"streamed music: a lost device stops it ({gaveUp}), nothing more is read ({idle}), and it starts again when asked ({voice.IsPlaying})");
+}
+
 // The default on Windows, DirectSound, behind the same interfaces (played at volume -10000: silent). Skipped without a sound card.
 try
 {
@@ -364,6 +397,19 @@ try
     Check(goesOn && silent && again && afterRelease, $"DirectSound: music ({files[which].Name}) goes on when background play is switched ({goesOn}), stops ({silent}), plays again ({again}), also after it was released ({afterRelease})");
     }
 
+    // The file disappears while its music plays: switching background play keeps the old voice and raises nothing.
+    {
+        string gone = Path.Combine(work, "gone.wav");
+        File.Copy(files[0].Path, gone);
+        var music = new DXSound(gone, SoundType.Music) { Loop = true };
+        music.Play();
+        File.Move(gone, gone + ".old");
+        bool quiet = true;
+        try { music.UpdateFlags(); } catch (Exception) { quiet = false; }
+        Check(quiet && music.BufferList.Count == 1 && music.BufferList[0].IsPlaying, "DirectSound: music whose file disappeared plays on when background play is switched");
+        music.DisposeSoundBuffer();
+    }
+
     // What the sound card is about to play must be the file's next samples, also after going round the loop.
     using (IAudioClip clip = direct.CreateStream(noisePath))
     using (IAudioVoice stream = clip.CreateVoice())
@@ -401,3 +447,16 @@ catch (SharpGen.Runtime.SharpGenException ex)
 try { Directory.Delete(work, true); } catch (IOException) { }
 Console.WriteLine(failures == 0 ? $"Passed {checks} audio checks." : $"{failures} of {checks} audio checks failed.");
 return failures == 0 ? 0 : 1;
+
+sealed class FailingVoice : MusicVoice
+{
+    public volatile bool Broken;
+    public volatile int Feeds;
+    public FailingVoice(WavFile file) : base(file) { }
+    protected override void Start() { if (Broken) throw new InvalidOperationException("no device"); }
+    protected override void Feed() { Feeds++; if (Broken) throw new InvalidOperationException("no device"); }
+    protected override void Halt() { }
+    protected override void Release() { }
+    protected override int Ahead => 0;
+    public override int Volume { get; set; }
+}

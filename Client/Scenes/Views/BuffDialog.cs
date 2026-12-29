@@ -303,6 +303,20 @@ namespace Client.Scenes.Views
         private static string Short(TimeSpan time) =>
             time.TotalHours >= 1 ? $"{(int)time.TotalHours}h" : time.TotalMinutes >= 1 ? $"{(int)time.TotalMinutes}m" : $"{Math.Max(0, (int)time.TotalSeconds)}s";
 
+        private static readonly Dictionary<string, string> ChineseBuffs = new()
+        {
+            ["Server Settings"] = "服务器加成", ["Hunt Gold"] = "赏金", ["Observable"] = "允许观战", ["You are allowing people to watch you play."] = "别人可以观看你的游戏画面。",
+            ["Veteran"] = "老玩家", ["Brown"] = "灰名", ["PK Points"] = "PK 值", ["Redemption Key Stone"] = "赎罪石", ["Castle Owner"] = "城堡主人", ["Guild"] = "行会",
+            ["Map Effect"] = "地图效果", ["Instance Effect"] = "副本效果", ["Permanent Item Buffs"] = "永久道具加成", ["Companion"] = "伙伴",
+            ["Red Gem"] = "红宝石", ["Your weapon gains a red aura."] = "武器带有红色光环。", ["Blue Gem"] = "蓝宝石", ["Your armour gains a blue aura."] = "衣服带有蓝色光环。",
+            ["Cursed Gem"] = "诅咒宝石", ["Your equipment gains a cursed aura."] = "装备带有诅咒光环。", ["Hide in plain sight."] = "怪物看不见你。",
+            ["Allows you to move faster whilst cloaked."] = "潜行时移动更快。", ["Magic Weakness"] = "魔法虚弱", ["Your Magic Resistance has been greatly reduced."] = "魔法防御大幅降低。",
+        };
+
+        /// <summary>A buff's name and description in the player's language, line by line: the skills' names come from the dictionary.</summary>
+        public static string BuffText(string text) => !GameText.Chinese ? text
+            : string.Join("\n", text.Split('\n').Select(line => ChineseBuffs.TryGetValue(line, out string zh) ? zh : GameText.ChineseName(GameText.Magics, line) ?? line));
+
         private string GetBuffHint(ClientBuffInfo buff)
         {
             string text = string.Empty;
@@ -504,6 +518,8 @@ namespace Client.Scenes.Views
                     break;
             }
 
+            text = BuffText(text);
+
             if (stats != null && stats.Count > 0)
             {
                 foreach (KeyValuePair<Stat, int> pair in stats.Values)
@@ -521,9 +537,9 @@ namespace Client.Scenes.Views
             }
 
             if (buff.RemainingTime != TimeSpan.MaxValue)
-                text += $"\nDuration: {Functions.ToString(buff.RemainingTime, true)}";
+                text += "\n" + Assist.Text("剩余时间：", "Duration: ") + Functions.ToString(buff.RemainingTime, true);
 
-            if (buff.Pause) text += "\nPaused (Not in Effect).";
+            if (buff.Pause) text += "\n" + Assist.Text("已暂停（不生效）", "Paused (Not in Effect).");
 
             return text;
         }
@@ -559,7 +575,7 @@ namespace Client.Scenes.Views
                 pair.Value.ForeColour = Functions.Lerp(Color.White, Color.CadetBlue, rate);
             }
 
-            Hint = Icons.Count > 0 ? null : "Buff Area";
+            Hint = Icons.Count > 0 ? null : Assist.Text("状态图标", "Buff Area");
         }
         #endregion
 

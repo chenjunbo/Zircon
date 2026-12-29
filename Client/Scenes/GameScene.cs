@@ -298,6 +298,7 @@ namespace Client.Scenes
         public MagicBarDialog MagicBarBox;
         /// <summary>Phase 10: a phone's buttons on the screen; null on computers.</summary>
         public PhoneButtons PhoneButtons;
+        public PhoneActionsDialog PhoneActionsBox;
         public EditCharacterDialog EditCharacterBox;
         public FortuneCheckerDialog FortuneCheckerBox;
         public NPCWeaponCraftWindow NPCWeaponCraftBox;
@@ -600,6 +601,8 @@ namespace Client.Scenes
                 Parent = this,
                 Visible = false
             };
+
+            if (Client.Platform.PlatformServices.Touch != null) PhoneActionsBox = new PhoneActionsDialog { Parent = this, Visible = false };
 
             ExitBox = new ExitDialog
             {
@@ -1127,6 +1130,7 @@ namespace Client.Scenes
 
             ChatOptionsBox.Location = new Point((uiSize.Width - ChatOptionsBox.Size.Width) / 2, (uiSize.Height - ChatOptionsBox.Size.Height) / 2);
 
+            if (PhoneActionsBox != null) PhoneActionsBox.Location = new Point((uiSize.Width - PhoneActionsBox.Size.Width) / 2, (uiSize.Height - PhoneActionsBox.Size.Height) / 3);
             ExitBox.Location = new Point((uiSize.Width - ExitBox.Size.Width) / 2, (uiSize.Height - ExitBox.Size.Height) / 2);
 
             TradeBox.Location = new Point((uiSize.Width - TradeBox.Size.Width) / 2, (uiSize.Height - TradeBox.Size.Height) / 2);
@@ -2105,7 +2109,7 @@ namespace Client.Scenes
             if ((MouseItem.Flags & UserItemFlags.Locked) == UserItemFlags.Locked)
             {
                 builder.StartSection();
-                builder.AddIconLine(CEnvir.Language.GameUiItemLocked, Color.FromArgb(150, 135, 105), LibraryFile.GameInter, 370);
+                builder.AddIconLine(PhoneButtons == null ? CEnvir.Language.GameUiItemLocked : Assist.Text("已锁定：防止误卖或误丢弃\n点「动作」里的「锁定 / 解锁物品」解锁", "Locked\nMore > Lock item unlocks it"), Color.FromArgb(150, 135, 105), LibraryFile.GameInter, 370);
             }
 
             builder.Complete();
@@ -5388,6 +5392,13 @@ namespace Client.Scenes
 
                     MonsterBox = null;
                 }
+
+                if (PhoneActionsBox != null)
+                {
+                    if (!PhoneActionsBox.IsDisposed) PhoneActionsBox.Dispose();
+                    PhoneActionsBox = null;
+                }
+                PhoneButtons.Striking = null;
 
                 if (PhoneButtons != null)
                 {

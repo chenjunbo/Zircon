@@ -161,9 +161,9 @@ Check(Server.Models.PlayerObject.AutoHuntSpellsUseless(new Server.Models.Monster
 {
     var names = Server.Models.PlayerObject.ParseMonsterNames(" 鸡；鹿,鸡 ;、稻草人;;" + new string('长', 31));
     var hpInfo = userSession.GetCollection<ItemInfo>().CreateNewObject();
-    hpInfo.ItemName = "测试红药"; hpInfo.ItemType = ItemType.Consumable; hpInfo.Shape = 0; hpInfo.Stats[Stat.Health] = 50;
+    hpInfo.ItemName = "测试红药"; hpInfo.ItemType = ItemType.Consumable; hpInfo.Shape = 0; hpInfo.CanAutoPot = true; hpInfo.Stats[Stat.Health] = 50;
     var mpInfo = userSession.GetCollection<ItemInfo>().CreateNewObject();
-    mpInfo.ItemName = "测试蓝药"; mpInfo.ItemType = ItemType.Consumable; mpInfo.Shape = 0; mpInfo.Stats[Stat.Mana] = 50;
+    mpInfo.ItemName = "测试蓝药"; mpInfo.ItemType = ItemType.Consumable; mpInfo.Shape = 0; mpInfo.CanAutoPot = true; mpInfo.Stats[Stat.Mana] = 50;
     var hp = userSession.GetCollection<Server.DBModels.UserItem>().CreateNewObject(); hp.Info = hpInfo; hp.Count = 1;
     var mp = userSession.GetCollection<Server.DBModels.UserItem>().CreateNewObject(); mp.Info = mpInfo; mp.Count = 1;
     var bag = new Server.DBModels.UserItem[4];

@@ -260,7 +260,7 @@ namespace Client.Scenes.Views
             _scrollRow = Math.Min(_scrollRow, rows - VisibleRows);
             Grid.ScrollValue = _scrollRow;
 
-            WeightLabel.Text = $"{Info.Weight} of {Info.Capacity}";
+            WeightLabel.Text = $"{Info.Weight} / {Info.Capacity}";
             WeightLabel.ForeColour = Info.Weight > Info.Capacity ? Color.Red : Color.White;
             ModeLabel.Text = GetModeText(Info.Mode);
             RefreshFilterDisplay();

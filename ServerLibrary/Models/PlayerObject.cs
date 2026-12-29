@@ -199,15 +199,23 @@ namespace Server.Models
             if (Character.CraftingLevel < 1)
                 Character.CraftingLevel = 1;
 
+            List<UserItem> misplaced = new List<UserItem>();
             foreach (UserItem item in Character.Account.Items)
             {
-                if (item.Slot >= Globals.PartsStorageOffset)
-                {
-                    PartsStorage[item.Slot - Globals.PartsStorageOffset] = item;
-                    continue;
-                }
-
-                Storage[item.Slot] = item;
+                (UserItem[] grid, int slot) = item.Slot >= Globals.PartsStorageOffset ? (PartsStorage, item.Slot - Globals.PartsStorageOffset) : (Storage, item.Slot);
+                if (slot < 0 || slot >= grid.Length || grid[slot] != null) misplaced.Add(item);
+                else grid[slot] = item;
+            }
+            // Parts swapped or split in the parts storage used to be saved into a place of the normal one, where another item
+            // can be: neither was lost, but only one was seen. Such an item gets a free place.
+            foreach (UserItem item in misplaced)
+            {
+                bool part = item.Info?.ItemEffect == ItemEffect.ItemPart;
+                UserItem[] grid = part ? PartsStorage : Storage;
+                int free = Array.IndexOf(grid, null);
+                if (free < 0) continue;
+                grid[free] = item;
+                item.Slot = part ? free + Globals.PartsStorageOffset : free;
             }
 
             foreach (UserItem item in Character.Items)
@@ -594,7 +602,7 @@ namespace Server.Models
                 {
                     if (i >= Companion.Stats[Stat.CompanionInventory]) break;
 
-                    if (Companion.Inventory[i] == null || Companion.Inventory[i].Info.Index != link.LinkInfoIndex) continue;
+                    if (Companion.Inventory[i] == null || Companion.Inventory[i].Info.Index != link.LinkInfoIndex || !Companion.Inventory[i].Info.CanAutoPot) continue;
 
                     if ((Companion.Inventory[i].Info.Stats[Stat.Health] == 0 || CurrentHP == Stats[Stat.Health]) &&
                         (Companion.Inventory[i].Info.Stats[Stat.Mana] == 0 || CurrentMP == Stats[Stat.Mana])) continue;
@@ -3201,7 +3209,7 @@ namespace Server.Models
 
             if (SEnvir.Now < Character.MarriageTeleportTime)
             {
-                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.MarryTeleportDelay, Functions.ToString(Character.MarriageTeleportTime - SEnvir.Now, true)), MessageType.System);
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.MarryTeleportDelay, Functions.ToString(Character.MarriageTeleportTime - SEnvir.Now, true, chinese: con.Language.IsChinese())), MessageType.System);
                 return;
             }
 
@@ -3848,13 +3856,17 @@ namespace Server.Models
         {
             Enqueue(new S.MailSend { ObserverPacket = false });
 
-            if (MailTime > SEnvir.Now) return;
-
-            MailTime = SEnvir.Now.AddSeconds(10);
-
             S.ItemsChanged result = new S.ItemsChanged { Links = p.Links };
 
-            Enqueue(result);
+            Enqueue(result); // first: it unlocks the items, also when nothing is sent
+
+            if (MailTime > SEnvir.Now)
+            {
+                Connection.ReceiveChat(Say("刚寄过信，等 10 秒再寄。这封没有寄出，物品还在背包里。", "Wait 10 seconds between mails. This one was not sent."), MessageType.System);
+                return;
+            }
+
+            MailTime = SEnvir.Now.AddSeconds(10);
 
             if (!ParseLinks(p.Links, 0, 5)) return;
 
@@ -5408,7 +5420,7 @@ namespace Server.Models
                 }
                 else
                 {
-                    var percent = Math.Abs(mob.CurrentHP) * 100 / mob.Stats[Stat.Health];
+                    var percent = 100 - (int)Math.Clamp(mob.CurrentHP * 100L / Math.Max(1, mob.Stats[Stat.Health]), 0, 100); // what is missing (it charged what was left)
 
                     cost += (gate.RepairCost * percent / 100);
                 }
@@ -5479,7 +5491,7 @@ namespace Server.Models
                 }
                 else
                 {
-                    var percent = Math.Abs(mob.CurrentHP) * 100 / mob.Stats[Stat.Health];
+                    var percent = 100 - (int)Math.Clamp(mob.CurrentHP * 100L / Math.Max(1, mob.Stats[Stat.Health]), 0, 100); // what is missing (it charged what was left)
 
                     cost += (guard.RepairCost * percent / 100);
                 }
@@ -5530,7 +5542,7 @@ namespace Server.Models
 
             if (Character.Account.GuildTime > SEnvir.Now)
             {
-                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.GuildJoinTime, Functions.ToString(Character.Account.GuildTime - SEnvir.Now, true)), MessageType.System);
+                Connection.ReceiveChatWithObservers(con => string.Format(con.Language.GuildJoinTime, Functions.ToString(Character.Account.GuildTime - SEnvir.Now, true, chinese: con.Language.IsChinese())), MessageType.System);
                 return;
             }
 
@@ -6395,11 +6407,25 @@ namespace Server.Models
 
                         UserQuestTask userTask = quest.Tasks.FirstOrDefault(x => x.Task == task);
 
+                        if (userTask != null && userTask.Completed) continue; // it has enough: the item is the player's (it used to vanish)
+
                         if (userTask == null)
                         {
                             userTask = SEnvir.UserQuestTaskList.CreateNewObject();
                             userTask.Task = task;
                             userTask.Quest = quest;
+                        }
+
+                        long missing = task.Amount - userTask.Amount;
+                        if (item.UserTask == null && item.Count > missing) // the task takes what it lacks, the rest goes into the bag
+                        {
+                            userTask.Amount = task.Amount;
+                            item.Count -= missing;
+                            changedQuests.Add(quest);
+                            for (int i = userTask.Objects.Count - 1; i >= 0; i--)
+                                userTask.Objects[i].Despawn();
+                            LogMilestone(MilestoneType.ItemGain, missing, item: item.Info);
+                            continue;
                         }
 
                         item.UserTask = userTask;
@@ -7070,7 +7096,7 @@ namespace Server.Models
 
                             if (weapon == null)
                             {
-                                Connection.ReceiveChat("You are not holding a weapon.", MessageType.System);
+                                Connection.ReceiveChat(Say("你没有拿着武器。", "You are not holding a weapon."), MessageType.System);
                                 return;
                             }
 
@@ -7082,19 +7108,19 @@ namespace Server.Models
 
                             if (weapon.Info.ItemEffect == ItemEffect.SpiritBlade)
                             {
-                                Connection.ReceiveChat($"You cannot extract a {weapon.Info.ItemName}.", MessageType.System);
+                                Connection.ReceiveChat(Say($"{Connection.Language.Show(GameText.Items, weapon.Info.ItemName)}不能提取属性。", $"You cannot extract a {weapon.Info.ItemName}."), MessageType.System);
                                 return;
                             }
 
                             if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                             {
-                                Connection.ReceiveChat("Your weapon is not the max level.", MessageType.System);
+                                Connection.ReceiveChat(Say("武器还没有到最高等级。", "Your weapon is not the max level."), MessageType.System);
                                 return;
                             }
 
                             if (weapon.AddedStats.Count == 0)
                             {
-                                Connection.ReceiveChat("Your weapon does not have any added stats.", MessageType.System);
+                                Connection.ReceiveChat(Say("武器没有附加属性。", "Your weapon does not have any added stats."), MessageType.System);
                                 return;
                             }
 
@@ -7110,7 +7136,7 @@ namespace Server.Models
 
                             if (!hasSpace)
                             {
-                                Connection.ReceiveChat("You do not have any empty inventory slot", MessageType.System);
+                                Connection.ReceiveChat(Say("背包没有空格。", "You do not have any empty inventory slot"), MessageType.System);
                                 return;
                             }
 
@@ -7140,7 +7166,7 @@ namespace Server.Models
 
                             if (weapon == null)
                             {
-                                Connection.ReceiveChat("You are not holding a weapon.", MessageType.System);
+                                Connection.ReceiveChat(Say("你没有拿着武器。", "You are not holding a weapon."), MessageType.System);
                                 return;
                             }
                             if (!ExtractorLock)
@@ -7151,13 +7177,13 @@ namespace Server.Models
 
                             if (weapon.Info.ItemEffect == ItemEffect.SpiritBlade)
                             {
-                                Connection.ReceiveChat($"You cannot apply to a {weapon.Info.ItemName}.", MessageType.System);
+                                Connection.ReceiveChat(Say($"不能用在{Connection.Language.Show(GameText.Items, weapon.Info.ItemName)}上。", $"You cannot apply to a {weapon.Info.ItemName}."), MessageType.System);
                                 return;
                             }
 
                             if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                             {
-                                Connection.ReceiveChat("Your weapon is not the max level.", MessageType.System);
+                                Connection.ReceiveChat(Say("武器还没有到最高等级。", "Your weapon is not the max level."), MessageType.System);
                                 return;
                             }
 
@@ -7187,7 +7213,7 @@ namespace Server.Models
 
                             if (weapon == null)
                             {
-                                Connection.ReceiveChat("You are not holding a weapon.", MessageType.System);
+                                Connection.ReceiveChat(Say("你没有拿着武器。", "You are not holding a weapon."), MessageType.System);
                                 return;
                             }
                             if (!ExtractorLock)
@@ -7198,7 +7224,7 @@ namespace Server.Models
 
                             if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                             {
-                                Connection.ReceiveChat("Your weapon is not the max level.", MessageType.System);
+                                Connection.ReceiveChat(Say("武器还没有到最高等级。", "Your weapon is not the max level."), MessageType.System);
                                 return;
                             }
 
@@ -7214,7 +7240,7 @@ namespace Server.Models
 
                             if (!hasRefine)
                             {
-                                Connection.ReceiveChat("Your weapon does not have any refine stats.", MessageType.System);
+                                Connection.ReceiveChat(Say("武器没有精炼属性。", "Your weapon does not have any refine stats."), MessageType.System);
                                 return;
                             }
 
@@ -7230,7 +7256,7 @@ namespace Server.Models
 
                             if (!hasSpace)
                             {
-                                Connection.ReceiveChat("You do not have any empty inventory slot", MessageType.System);
+                                Connection.ReceiveChat(Say("背包没有空格。", "You do not have any empty inventory slot"), MessageType.System);
                                 return;
                             }
 
@@ -7262,7 +7288,7 @@ namespace Server.Models
 
                             if (weapon == null)
                             {
-                                Connection.ReceiveChat("You are not holding a weapon.", MessageType.System);
+                                Connection.ReceiveChat(Say("你没有拿着武器。", "You are not holding a weapon."), MessageType.System);
                                 return;
                             }
                             if (!ExtractorLock)
@@ -7273,7 +7299,7 @@ namespace Server.Models
 
                             if (weapon.Level < SEnvir.WeaponMaxLevel(weapon.Info.Rarity))
                             {
-                                Connection.ReceiveChat("Your weapon is not the max level.", MessageType.System);
+                                Connection.ReceiveChat(Say("武器还没有到最高等级。", "Your weapon is not the max level."), MessageType.System);
                                 return;
                             }
 
@@ -8012,7 +8038,7 @@ namespace Server.Models
                 case GridType.PartsStorage:
                     if (toItem == null) break;
 
-                    toItem.Slot = p.FromSlot;
+                    toItem.Slot = p.FromSlot + Globals.PartsStorageOffset; // without it the part was in the normal storage after a login
                     toItem.Account = Character.Account;
                     break;
                 case GridType.Storage:
@@ -8338,8 +8364,10 @@ namespace Server.Models
             if ((item.Flags & UserItemFlags.Marriage) == UserItemFlags.Marriage) return;
 
             RemoveItem(item);
+            item.Delete();
             array[p.Slot] = null;
             result.Success = true;
+            RefreshWeight();
         }
         public long GetItemCount(ItemInfo info)
         {
@@ -8554,6 +8582,7 @@ namespace Server.Models
                         newItem.Character = Character;
                         break;
                     case GridType.PartsStorage:
+                        newItem.Slot = i + Globals.PartsStorageOffset;
                         newItem.Account = Character.Account;
                         break;
                     case GridType.Storage:
@@ -9426,26 +9455,29 @@ namespace Server.Models
 
             SendChangeUpdate();
         }
+        /// <summary>A line in the player's language.</summary>
+        private string Say(string chinese, string english) => Connection.Language.IsChinese() ? chinese : english;
+
         public void NameChange(string newName)
         {
-            if (!Globals.CharacterReg.IsMatch(newName) || NameFilter.Refuses(newName, Character.Account))
+            if (newName == null || !Globals.CharacterReg.IsMatch(newName) || NameFilter.Refuses(newName, Character.Account))
             {
-                Connection.ReceiveChat("Unacceptable character name.", MessageType.System);
+                Connection.ReceiveChat(Say("这个名字不能用。", "Unacceptable character name."), MessageType.System);
                 return;
             }
 
             if (newName == Name)
             {
-                Connection.ReceiveChat($"Your name is already {newName}.", MessageType.System);
+                Connection.ReceiveChat(Say($"你的名字已经是{newName}了。", $"Your name is already {newName}."), MessageType.System);
                 return;
             }
 
             for (int i = 0; i < SEnvir.CharacterInfoList.Count; i++)
                 if (string.Compare(SEnvir.CharacterInfoList[i].CharacterName, newName, StringComparison.OrdinalIgnoreCase) == 0)
                 {
-                    if (SEnvir.CharacterInfoList[i].Account == Character.Account) continue;
+                    if (SEnvir.CharacterInfoList[i] == Character || SEnvir.CharacterInfoList[i].Account == Character.Account && SEnvir.CharacterInfoList[i].Deleted) continue; // a deleted one of one's own only
 
-                    Connection.ReceiveChat("This name is already in use.", MessageType.System);
+                    Connection.ReceiveChat(Say("这个名字已经有人用了。", "This name is already in use."), MessageType.System);
                     return;
                 }
 
@@ -9539,7 +9571,7 @@ namespace Server.Models
             Character.Caption = newCaption;
             Caption = newCaption;
             SEnvir.Log($"[CAPTION CHANGED] {Character.CharacterName} caption changed to: {Caption}", true);
-            Connection.ReceiveChat($"Your caption changed to: {Caption}.", MessageType.System);
+            Connection.ReceiveChat(Say($"你的称号改成了：{Caption}。", $"Your caption changed to: {Caption}."), MessageType.System);
 
 
             SendChangeUpdate();
@@ -11239,7 +11271,7 @@ namespace Server.Models
 
             RefreshStats();
 
-            if (targetItem.Experience >= Globals.AccessoryExperienceList[targetItem.Level])
+            if (targetItem.Level < Globals.AccessoryExperienceList.Count && targetItem.Experience >= Globals.AccessoryExperienceList[targetItem.Level])
             {
                 targetItem.Experience -= Globals.AccessoryExperienceList[targetItem.Level];
                 targetItem.Level++;
@@ -12003,11 +12035,11 @@ namespace Server.Models
             else
             {
                 Connection.ReceiveChatWithObservers(con => string.Format(con.Language.AccessoryRefineFailed, con.Language.Show(GameText.Items, targetItem.Info.ItemName)), MessageType.System);
-                targetArray[targetItem.Slot] = null;
+                targetArray[p.Target.Slot] = null; // a worn item's own Slot is 1000 and more: that threw here
                 result.Links.Add(p.Target);
                 RemoveItem(targetItem);
                 targetItem.Delete();
-
+                RefreshStats(); // a worn one no longer counts
             }
 
             Gold.Amount -= 50000;
@@ -12095,7 +12127,7 @@ namespace Server.Models
                 }
                 if (p.Special && SEnvir.Now < item.SpecialRepairCoolDown)
                 {
-                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFailCooldown, con.Language.Show(GameText.Items, item.Info.ItemName), Functions.ToString(item.SpecialRepairCoolDown - SEnvir.Now, false)), MessageType.System);
+                    Connection.ReceiveChatWithObservers(con => string.Format(con.Language.RepairFailCooldown, con.Language.Show(GameText.Items, item.Info.ItemName), Functions.ToString(item.SpecialRepairCoolDown - SEnvir.Now, false, chinese: con.Language.IsChinese())), MessageType.System);
 
                     return;
                 }
@@ -14113,7 +14145,7 @@ namespace Server.Models
 
                 if (!CanGainItems(false, new ItemCheck(weap, 1, UserItemFlags.None, TimeSpan.Zero)))
                 {
-                    Connection.ReceiveChat("Not enough bag space available.", MessageType.System);
+                    Connection.ReceiveChat(Say("背包空间不够。", "Not enough bag space available."), MessageType.System);
                     return;
                 }
             }
@@ -14664,7 +14696,7 @@ namespace Server.Models
                     {
                         state = FishingState.Reel;
 
-                        Connection.ReceiveChat("Not enough bait.", MessageType.System);
+                        Connection.ReceiveChat(Say("鱼饵不够。", "Not enough bait."), MessageType.System);
                     }
                     else
                     {
@@ -14715,7 +14747,7 @@ namespace Server.Models
                         {
                             perfectCatch = true;
 
-                            Connection.ReceiveChat("Perfect Catch!", MessageType.System);
+                            Connection.ReceiveChat(Say("完美收竿！", "Perfect Catch!"), MessageType.System);
 
                             LogMilestone(MilestoneType.FishingPerfect, 1);
                         }
@@ -15311,7 +15343,7 @@ namespace Server.Models
 
             if (!GetMagic(p.Magic, out MagicObject magic))
             {
-                Connection.ReceiveChat("Spell Not Implemented", MessageType.System);
+                Connection.ReceiveChat(Say("这个技能还没有做。", "Spell Not Implemented"), MessageType.System);
                 Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
                 return;
             }

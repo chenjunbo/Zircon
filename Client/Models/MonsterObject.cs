@@ -4416,7 +4416,7 @@ namespace Client.Models
         public override void UpdateQuests()
         {
             if (GameScene.Game.HasQuest(MonsterInfo, GameScene.Game.MapControl.MapInfo)) //Todo Optimize by variable.
-                Title = "(Quest)";
+                Title = Envir.Assist.Text("（任务）", "(Quest)");
             else
                 Title = string.Empty;
         }

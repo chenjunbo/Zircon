@@ -1094,7 +1094,10 @@ namespace Server.Envir
             if (!player.Character.Observable && (Account == null || (!Account.TempAdmin && !Account.Observer))) return;
 
             if (Stage == GameStage.Game)
+            {
+                if (SEnvir.Now < Player.CombatTime.AddSeconds(10)) return; // as for leaving the game; the client does not offer it then
                 Player.StopGame();
+            }
 
             if (Stage == GameStage.Observer)
             {

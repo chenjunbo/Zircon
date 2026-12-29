@@ -272,7 +272,7 @@ namespace Server.Models
         }
 
         private static bool IsHpPotion(UserItem item) => item?.Info != null && item.Info.ItemType == ItemType.Consumable && item.Info.Shape == 0 && item.Info.CanAutoPot && item.Info.Stats[Stat.Health] > 0;
-        private static bool IsMpPotion(UserItem item) => item?.Info != null && item.Info.ItemType == ItemType.Consumable && item.Info.Shape == 0 && item.Info.Stats[Stat.Mana] > 0;
+        private static bool IsMpPotion(UserItem item) => item?.Info != null && item.Info.ItemType == ItemType.Consumable && item.Info.Shape == 0 && item.Info.CanAutoPot && item.Info.Stats[Stat.Mana] > 0;
 
         /// <summary>大补帖 hunt+ 自动回城: why the hunter should go back to town now (out of potions it started with, bag full), else null.</summary>
         /// <paramref name="companionPotions"/>: the companion's bag, which auto-potion uses too.

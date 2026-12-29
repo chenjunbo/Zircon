@@ -4183,7 +4183,7 @@ namespace Server.Envir
             for (int i = 0; i < CharacterInfoList.Count; i++)
                 if (string.Compare(CharacterInfoList[i].CharacterName, p.CharacterName, StringComparison.OrdinalIgnoreCase) == 0)
                 {
-                    if (CharacterInfoList[i].Account == con.Account) continue;
+                    if (CharacterInfoList[i].Account == con.Account && CharacterInfoList[i].Deleted) continue; // a deleted one of one's own only
 
                     con.Enqueue(new S.NewCharacter { Result = NewCharacterResult.AlreadyExists });
                     return;

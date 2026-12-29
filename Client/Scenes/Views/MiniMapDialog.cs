@@ -777,7 +777,24 @@ namespace Client.Scenes.Views
             TimeOfDayImage.Draw();
         }
 
-        private static string TimeOfDayLabel => GameScene.Game.TimeOfDayLabel.Replace("##GAME_TIME##", CEnvir.Now.ToShortTimeString());
+        private static string TimeOfDayLabel => LocalDayCycle(GameScene.Game.TimeOfDayLabel, CEnvir.Now, TimeZoneInfo.Local.GetUtcOffset(CEnvir.Now), Assist.Chinese);
+
+        /// <summary>
+        /// The server's day cycle text for the player: it names the parts of the day in English with their start and end in
+        /// UTC. All its times are moved to the player's clock together, so they still agree with the time shown above them.
+        /// </summary>
+        public static string LocalDayCycle(string label, DateTime utcNow, TimeSpan offset, bool chinese)
+        {
+            label = System.Text.RegularExpressions.Regex.Replace(label ?? "", @"\b(\d\d):(\d\d)\b", m =>
+            {
+                double minutes = (int.Parse(m.Groups[1].Value) * 60 + int.Parse(m.Groups[2].Value) + offset.TotalMinutes + 2880) % 1440;
+                return $"{(int)minutes / 60:00}:{(int)minutes % 60:00}";
+            });
+            if (chinese)
+                foreach (var (english, text) in new[] { ("Current: ", "现在："), ("Next: ", "接着："), ("After: ", "之后："), ("Dawn", "黎明"), ("Dusk", "黄昏"), ("Night", "夜晚"), ("Day", "白天") })
+                    label = label.Replace(english, text);
+            return label.Replace("##GAME_TIME##", (utcNow + offset).ToString("HH:mm"));
+        }
 
         #endregion
 

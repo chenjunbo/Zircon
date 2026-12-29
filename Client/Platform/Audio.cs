@@ -214,7 +214,7 @@ namespace Client.Platform
             private readonly uint _source;
             private readonly uint[] _buffers = new uint[Buffers];
             private readonly byte[] _piece;
-            private int _queued;
+            private int _queued, _starved;
             private int _volume;
 
             public Stream(OpenALAudio owner, WavFile file) : base(file)
@@ -247,6 +247,7 @@ namespace Client.Platform
 
             protected override void Start()
             {
+                _starved = 0;
                 foreach (uint buffer in _buffers) Queue(buffer);
                 _owner._al.SourcePlay(_source);
             }
@@ -255,6 +256,10 @@ namespace Client.Platform
             {
                 AL al = _owner._al;
                 al.GetSourceProperty(_source, GetSourceInteger.BuffersProcessed, out int done);
+                // All of them played once in a while: this thread was held up. Every time: the output device is gone, and
+                // reading the file on for it would go on for ever.
+                _starved = done == Buffers ? _starved + 1 : 0;
+                if (_starved > 3) throw new InvalidOperationException("the output device plays nothing.");
                 for (; done > 0; done--)
                 {
                     uint buffer;
