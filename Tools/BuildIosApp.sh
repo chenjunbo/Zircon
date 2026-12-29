@@ -29,6 +29,9 @@ if [ "$xcode" != "Xcode 26.4" ]; then
   [ "$kind" = device ] && echo "Note: phones on iOS 27 will not open this build (no UIScene); use Xcode 26.4 for them."
   check=("-p:ValidateXcodeVersion=false")
 fi
+# The SDK's incremental build keeps an app manifest made from an older Info.plist: drop it when Info.plist changed.
+manifest="ClientIOS/obj/Release/net10.0-ios26.4/$rid/AppManifest.plist"
+[ -f "$manifest" ] && [ ClientIOS/Info.plist -nt "$manifest" ] && rm "$manifest"
 dotnet build ClientIOS -c Release -nologo -v q "-p:PhoneRid=$rid" "-p:ApplicationId=$bundle" ${sign[@]+"${sign[@]}"} ${check[@]+"${check[@]}"}
 app="ClientIOS/bin/Release/net10.0-ios26.4/$rid/ZirconIOS.app"
 [ -d "$app" ] || { echo "No app at $app"; exit 1; }
