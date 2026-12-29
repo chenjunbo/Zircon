@@ -304,8 +304,8 @@ namespace Client.Controls
             {
                 ReleaseWindowRenderTarget();
 
-                Size backBufferSize = RenderingPipelineManager.GetBackBufferSize();
-                _windowRenderTarget = RenderingPipelineManager.CreateRenderTarget(backBufferSize);
+                // Only the window's own size is ever drawn on it and shown: it was as big as the screen (33 MB each in 4K).
+                _windowRenderTarget = RenderingPipelineManager.CreateRenderTarget(DisplayArea.Size);
 
                 WindowTexture = _windowRenderTarget.Texture;
                 WindowSurface = _windowRenderTarget.Surface;

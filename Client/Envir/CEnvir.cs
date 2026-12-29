@@ -366,7 +366,7 @@ namespace Client.Envir
             if (first) return;
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             const long MB = 1024 * 1024;
-            ClientLog.Write($"Memory: {process.PrivateMemorySize64 / MB:#,##0} MB private, {GC.GetTotalMemory(false) / MB:#,##0} MB managed; " +
+            ClientLog.Write($"Memory: {process.PrivateMemorySize64 / MB:#,##0} MB private, {process.WorkingSet64 / MB:#,##0} MB in RAM, {GC.GetTotalMemory(false) / MB:#,##0} MB managed; " +
                 $"pictures {MirLibrary.TextureBytes / MB:#,##0} MB of {MirLibrary.GetTextureMemoryBudget() / MB:#,##0} in {MirLibrary.LoadedPictures:#,##0}, HD {MirLibrary.HdBytes / MB:#,##0} MB (shown {MirLibrary.GetUseHd()}); " +
                 $"{Shared.Rendering.RenderingStats.Describe()}; " +
                 $"game {Config.GameSize.Width}x{Config.GameSize.Height}, window {Target?.ClientSize.Width}x{Target?.ClientSize.Height}, " +

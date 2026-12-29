@@ -188,7 +188,7 @@ namespace Client.Scenes.Views
                     }
                 }
                 TextureValid = true;
-                ExpireTime = CEnvir.Now + Config.CacheDuration;
+                ExpireTime = CEnvir.Now + Config.CacheTime();
             }
 
             public override void DisposeTexture()

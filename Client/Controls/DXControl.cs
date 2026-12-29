@@ -1161,7 +1161,7 @@ namespace Client.Controls
 
         public void RefreshTextureExpiry()
         {
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
         }
 
         /// <summary>P8-5: how many texels the cached texture has per logical pixel (the HD world's map: 2).</summary>
@@ -1195,7 +1195,7 @@ namespace Client.Controls
             finally { RenderingPipelineManager.SetSurface(previous); }
             TextureValid = true;
 
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
         }
         protected virtual void OnClearTexture()
         {
@@ -2235,7 +2235,7 @@ BorderInformation = new[]
 
             RenderingPipelineManager.SetOpacity(oldOpacity);
 
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
         }
 
         public static void PresentTexture(RenderTexture texture, DXControl parent, Rectangle displayArea, Color colour, DXControl control, int offX = 0, int offY = 0, float scale = 1.0f, bool intersectParent = true)

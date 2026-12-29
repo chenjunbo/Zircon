@@ -411,7 +411,7 @@ namespace Client.Controls
 
             RenderingPipelineManager.SetOpacity(previousOpacity);
 
-            image.ExpireTime = Time.Now + Config.CacheDuration;
+            image.ExpireTime = Time.Now + Config.CacheTime();
         }
 
         protected internal override void UpdateDisplayArea()

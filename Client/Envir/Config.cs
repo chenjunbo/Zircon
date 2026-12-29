@@ -83,6 +83,9 @@ namespace Client.Envir
         public static bool UseZlAtlasPages { get; set; } = true;
         public static bool UseD3D11SpriteBatch { get; set; } = false;
         public static TimeSpan CacheDuration { get; set; } = TimeSpan.FromMinutes(30);
+        /// <summary>How long pictures, texts, window textures and sounds stay after they were last used: 5 minutes at most.
+        /// Every settings file says 30 (upstream's), which kept half an hour of closed windows and left places in memory.</summary>
+        public static TimeSpan CacheTime() => CacheDuration < TimeSpan.FromMinutes(5) ? CacheDuration : TimeSpan.FromMinutes(5);
         public static string FontName { get; set; } = "Segoe UI"; // upstream 2026-12 (was Microsoft Sans Serif)
         /// <summary>P4-2: GDI (TextRenderer, Windows) or Skia (SkiaSharp, any OS; always used off Windows).</summary>
         public static string TextEngine { get; set; } = "GDI";

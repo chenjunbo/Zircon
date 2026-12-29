@@ -32,7 +32,7 @@ namespace Shared.Rendering
 
         public bool Loaded, Loading;
 
-        public MirImage[] Images;
+        public MirImageTable Images;
         public MirAtlasPage[] AtlasPages;
         public int AtlasGroupImageCount;
         public int AtlasPageSize;
@@ -192,9 +192,7 @@ namespace Shared.Rendering
             {
                 // Every picture of an HD copy is counted and keeps no pixel copy, however it gets uploaded.
                 hd._hdMarked = true;
-                if (hd.Images != null)
-                    foreach (MirImage picture in hd.Images)
-                        if (picture != null) { picture.IsHd = true; picture.KeepData = false; }
+                hd.Images?.MarkHd();
             }
             if (image.HdScale == 0)
             {
@@ -257,7 +255,8 @@ namespace Shared.Rendering
 
             _BReader.BaseStream.Seek(0, SeekOrigin.Begin);
 
-            using (MemoryStream mstream = new MemoryStream(_BReader.ReadBytes(_BReader.ReadInt32())))
+            byte[] header = _BReader.ReadBytes(_BReader.ReadInt32());
+            using (MemoryStream mstream = new MemoryStream(header))
             using (BinaryReader reader = new BinaryReader(mstream))
             {
                 int value = reader.ReadInt32();
@@ -274,19 +273,7 @@ namespace Shared.Rendering
 
                 }
 
-                Images = new MirImage[count];
-
-                for (int i = 0; i < Images.Length; i++)
-                {
-                    if (!reader.ReadBoolean()) continue;
-
-                    Images[i] = new MirImage(reader, Version)
-                    {
-                        OwnerName = Path.GetFileNameWithoutExtension(FileName),
-                        Index = i,
-                    };
-                }
-
+                Images = new MirImageTable(header, reader, count, Version, Path.GetFileNameWithoutExtension(FileName));
             }
 
             Loaded = true;
@@ -325,25 +312,15 @@ namespace Shared.Rendering
             }
 
             _BReader.BaseStream.Seek(metadataOffset, SeekOrigin.Begin);
-            using (MemoryStream metadataStream = new MemoryStream(_BReader.ReadBytes(metadataSize)))
+            byte[] header = _BReader.ReadBytes(metadataSize);
+            using (MemoryStream metadataStream = new MemoryStream(header))
             using (BinaryReader reader = new BinaryReader(metadataStream))
             {
                 Version = reader.ReadInt32();
                 int count = reader.ReadInt32();
                 AtlasGroupImageCount = reader.ReadInt32();
                 AtlasPageSize = reader.ReadInt32();
-                Images = new MirImage[count];
-
-                for (int i = 0; i < Images.Length; i++)
-                {
-                    if (!reader.ReadBoolean()) continue;
-
-                    Images[i] = new MirImage(reader, Version)
-                    {
-                        OwnerName = Path.GetFileNameWithoutExtension(FileName),
-                        Index = i,
-                    };
-                }
+                Images = new MirImageTable(header, reader, count, Version, Path.GetFileNameWithoutExtension(FileName));
 
                 if ((flags & ZlContainerHeader.HasAtlasFlag) != 0 && reader.BaseStream.Position < reader.BaseStream.Length)
                 {
@@ -375,22 +352,15 @@ namespace Shared.Rendering
             for (int i = 0; i < imageLayerCount; i++)
             {
                 int imageIndex = reader.ReadInt32();
-                int shadowPage = reader.ReadInt32();
-                Rectangle shadowSource = ReadRectangle(reader);
-                int overlayPage = reader.ReadInt32();
-                Rectangle overlaySource = ReadRectangle(reader);
-
-                if (imageIndex < 0 || imageIndex >= Images.Length || Images[imageIndex] == null)
-                    continue;
-
-                Images[imageIndex].ShadowAtlasPage = shadowPage;
-                Images[imageIndex].ShadowSourceRectangle = shadowSource;
-                Images[imageIndex].OverlayAtlasPage = overlayPage;
-                Images[imageIndex].OverlaySourceRectangle = overlaySource;
+                Images.SetLayers(imageIndex, (int)reader.BaseStream.Position);
+                reader.ReadInt32(); // the shadow's page and place, then the overlay's: read with the picture (MirImageTable)
+                ReadRectangle(reader);
+                reader.ReadInt32();
+                ReadRectangle(reader);
             }
         }
 
-        private static Rectangle ReadRectangle(BinaryReader reader)
+        internal static Rectangle ReadRectangle(BinaryReader reader)
         {
             return new Rectangle(reader.ReadInt16(), reader.ReadInt16(), reader.ReadInt16(), reader.ReadInt16());
         }
@@ -636,7 +606,7 @@ namespace Shared.Rendering
             while (!Loaded)
                 Thread.Sleep(1);
 
-            return index >= 0 && index < Images.Length && Images[index] != null;
+            return Images.Has(index);
         }
 
         private byte[] ReadCompressedPayload(int entryId)
@@ -1212,8 +1182,8 @@ namespace Shared.Rendering
 
             if (Images != null)
             {
-                foreach (MirImage image in Images)
-                    image?.DisposeTexture();
+                foreach (MirImage image in Images.Made())
+                    image.DisposeTexture();
             }
 
             if (AtlasPages != null)

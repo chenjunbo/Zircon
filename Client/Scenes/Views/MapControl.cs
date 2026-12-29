@@ -171,7 +171,7 @@ namespace Client.Scenes.Views
 
         public bool ShadowPixelShaderEnabled { get; set; } = true;
 
-        public Cell[,] Cells;
+        public MapCells Cells;
         public int Width, Height;
 
         public List<DXControl> MapInfoObjects = new List<DXControl>();
@@ -723,52 +723,9 @@ namespace Client.Scenes.Views
 
                 if (!File.Exists(path)) return;
 
-                using (MemoryStream mStream = new MemoryStream(File.ReadAllBytes(path)))
-                using (BinaryReader reader = new BinaryReader(mStream))
-                {
-                    mStream.Seek(22, SeekOrigin.Begin);
-                    Width = reader.ReadInt16();
-                    Height = reader.ReadInt16();
-
-                    mStream.Seek(28, SeekOrigin.Begin);
-
-                    Cells = new Cell[Width, Height];
-                    for (int x = 0; x < Width; x++)
-                        for (int y = 0; y < Height; y++)
-                            Cells[x, y] = new Cell();
-
-                    for (int x = 0; x < Width / 2; x++)
-                        for (int y = 0; y < Height / 2; y++)
-                        {
-                            Cells[(x * 2), (y * 2)].BackFile = reader.ReadByte();
-                            Cells[(x * 2), (y * 2)].BackImage = reader.ReadUInt16();
-                        }
-
-                    for (int x = 0; x < Width; x++)
-                        for (int y = 0; y < Height; y++)
-                        {
-                            byte flag = reader.ReadByte();
-                            Cells[x, y].MiddleAnimationFrame = reader.ReadByte();
-
-                            byte value = reader.ReadByte();
-                            Cells[x, y].FrontAnimationFrame = value == 255 ? 0 : value;
-                            Cells[x, y].FrontAnimationFrame &= 0x8F; //Probably a Blend Flag
-
-                            Cells[x, y].FrontFile = reader.ReadByte();
-                            Cells[x, y].MiddleFile = reader.ReadByte();
-
-                            Cells[x, y].MiddleImage = reader.ReadUInt16() + 1;
-                            Cells[x, y].FrontImage = reader.ReadUInt16() + 1;
-
-                            mStream.Seek(3, SeekOrigin.Current);
-
-                            Cells[x, y].Light = (byte)(reader.ReadByte() & 0x0F) * 2;
-
-                            mStream.Seek(1, SeekOrigin.Current);
-
-                            Cells[x, y].Flag = ((flag & 0x01) != 1) || ((flag & 0x02) != 2);
-                        }
-                }
+                Cells = new MapCells(File.ReadAllBytes(path));
+                Width = Cells.Width;
+                Height = Cells.Height;
             }
             catch (Exception ex)
             {
@@ -1706,7 +1663,7 @@ namespace Client.Scenes.Views
         {
             if (location.X < 0 || location.Y < 0 || location.X >= Width || location.Y >= Height) return false;
 
-            return !Cells[location.X, location.Y].Flag;
+            return !Cells.Blocked(location.X, location.Y);
         }
         #endregion
 

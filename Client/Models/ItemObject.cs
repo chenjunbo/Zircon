@@ -29,7 +29,7 @@ namespace Client.Models
         private bool currency;
         private int drawIndex;
         private long appearanceCount = -1;
-        private MirImage[] sizeImages;
+        private object sizeImages;
         private Size imageSize;
         private string labelSettings;
         private bool labelsDirty = true;

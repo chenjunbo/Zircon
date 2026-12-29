@@ -14,7 +14,7 @@ namespace Client.Models
         private const int LightRadius = 60;
         private static readonly TimeSpan[] delays = CreateDelays();
         private static readonly Dictionary<Color, Color[]> colours = new Dictionary<Color, Color[]>();
-        private MirImage[] boundsImages;
+        private object boundsImages;
         private Rectangle animationBounds;
         private bool boundsReady;
 

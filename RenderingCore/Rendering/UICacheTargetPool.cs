@@ -11,6 +11,7 @@ namespace Shared.Rendering
             public PipelineSession Owner;
             public Size Size;
             public bool Pooled;
+            public long Since; // when it came back to the pool (Environment.TickCount64)
             public long Bytes => (long)Size.Width * Size.Height * 4;
         }
 
@@ -48,11 +49,22 @@ namespace Shared.Rendering
                 UICachePool.Count < MaxPooledTargets && RenderDiagnostics.PooledBytes + target.Bytes <= MaxPooledBytes)
             {
                 target.Pooled = true;
+                target.Since = System.Environment.TickCount64;
                 UICachePool.Add(target);
                 RenderDiagnostics.PooledBytes += target.Bytes;
                 return;
             }
             ReleaseUICacheTarget(target);
+        }
+
+        /// <summary>The pool is for caches rebuilt right away; what nobody took back for this long is released.</summary>
+        private const long PoolIdleMilliseconds = 10_000;
+
+        private static void TrimUICachePool()
+        {
+            long now = System.Environment.TickCount64;
+            for (int i = UICachePool.Count - 1; i >= 0; i--)
+                if (now - UICachePool[i].Since > PoolIdleMilliseconds) ReleaseUICacheTarget(UICachePool[i]);
         }
 
         private static void ReleaseUICacheTarget(CacheTarget target)

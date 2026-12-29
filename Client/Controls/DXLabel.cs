@@ -551,7 +551,7 @@ namespace Client.Controls
                     DrawOriginalText(textureLock, rasterFont, width, height, radius);
             }
             TextureValid = true;
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
         }
 
         private void DrawOriginalText(TextureLock textureLock, Font rasterFont, int width, int height, int outlineOffset)
@@ -690,7 +690,7 @@ namespace Client.Controls
 
             RenderingPipelineManager.SetOpacity(oldOpacity);
 
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
         }
 
         internal void DrawTextureTo(RectangleF destination)
@@ -706,7 +706,7 @@ namespace Client.Controls
 
             RenderingPipelineManager.DrawTexture(ControlTexture, new Rectangle(Point.Empty, TextureSize), destination, IsEnabled ? Color.White : Color.FromArgb(75, 75, 75));
 
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
         }
         #endregion
 

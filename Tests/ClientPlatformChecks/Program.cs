@@ -820,6 +820,33 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(Render(4).Where((_, i) => i % 2 == 0).SequenceEqual(new short[] { 0, 500, 1000, 1500 }), "mixer: a 22050 Hz sound plays at its own speed (points between are filled in)");
     half.Stop();
 
+    // Music from the file must sound exactly as from memory: across the pieces read, round the loop, any format.
+    {
+        string wav = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zircon-mixer-" + Guid.NewGuid().ToString("N") + ".wav");
+        bool same = true, freed = true;
+        foreach (var (rate, channels, bits) in new[] { (44100, 2, 16), (22050, 1, 16), (44100, 1, 8) })
+        {
+            var samples = new byte[150_000 / (channels * bits / 8) * (channels * bits / 8)]; new Random(7).NextBytes(samples);
+            using (var w = new System.IO.BinaryWriter(System.IO.File.Create(wav)))
+            {
+                w.Write("RIFF"u8); w.Write(0); w.Write("WAVE"u8); w.Write("LIST"u8); w.Write(3); w.Write(new byte[4]); // an odd chunk first, with its padding
+                w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)channels); w.Write(rate); w.Write(rate * channels * bits / 8); w.Write((short)(channels * bits / 8)); w.Write((short)bits);
+                w.Write("data"u8); w.Write(samples.Length); w.Write(samples); w.Write("tail"u8); w.Write(0);
+            }
+            var format = new PcmFormat(PcmFormat.Pcm, rate, channels, bits, channels * bits / 8, rate * channels * bits / 8);
+            var whole = mixer.CreateClip(format, samples).CreateVoice(); whole.Play(true); short[] expected = Render(350_000); whole.Stop();
+            var clip = mixer.CreateStream(wav); var voice = clip.CreateVoice(); voice.Play(true); short[] heard = Render(350_000);
+            same &= heard.SequenceEqual(expected) && heard.Any(v => v != 0);
+            clip.Dispose();
+            freed &= !voice.IsPlaying && Render(2).All(v => v == 0);
+            using (System.IO.File.Open(wav, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None)) { } // throws while still open
+        }
+        System.IO.File.WriteAllText(wav, "no sound");
+        bool refused = mixer.CreateStream(wav) == null;
+        System.IO.File.Delete(wav);
+        Check(same && freed && refused, $"mixer: music played from its file sounds exactly as from memory, the file is let go afterwards (same {same}, freed {freed}, not a wav refused {refused})");
+    }
+
     var eight = mixer.CreateClip(new PcmFormat(PcmFormat.Pcm, 44100, 1, 8, 1, 44100), new byte[] { 128, 255, 0 }).CreateVoice();
     eight.Play(false);
     Check(Render(3).Where((_, i) => i % 2 == 0).SequenceEqual(new short[] { 0, 32512, -32768 }), "mixer: 8-bit sounds");
@@ -875,6 +902,47 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     int before = At(1651);
     (Client.Envir.Config.GameSize, Client.Envir.Config.UIScalePercent, Client.Envir.Config.PhoneUIScalePercent) = (size, ui, phone);
     Check((first, grown, own, before) == (137, 133, 100, 150), $"phones: the interface scale follows the screen until the player picks one ({first}, {grown}, {own}, {before})");
+}
+
+// Memory: a library's pictures and a map's cells are made when asked for, with the file's values.
+{
+    var bytes = new System.IO.MemoryStream(); var writer = new System.IO.BinaryWriter(bytes);
+    writer.Write(150);
+    bool Holds(int i) => i % 3 == 1 || i is 63 or 64 or 149;
+    for (int i = 0; i < 150; i++)
+    {
+        writer.Write(Holds(i));
+        if (!Holds(i)) continue;
+        writer.Write(1000 + i); foreach (int v in new[] { i, i + 1, -i, i + 2 }) writer.Write((short)v);
+        writer.Write((byte)7); for (int k = 0; k < 6; k++) writer.Write((short)(i + k));
+    }
+    writer.Write(12345);
+    byte[] header = bytes.ToArray();
+    var reader = new System.IO.BinaryReader(new System.IO.MemoryStream(header)); reader.ReadInt32();
+    var table = new Shared.Rendering.MirImageTable(header, reader, 150, 0, "Test");
+    bool behind = reader.ReadInt32() == 12345, none = table.Made().Count == 0;
+    bool right = true;
+    foreach (int i in new[] { 149, 64, 63, 1, 0, 100, 2, 148 })
+    {
+        var image = table[i];
+        right &= table.Has(i) == Holds(i) && (image != null) == Holds(i)
+            && (image == null || (image.Index, image.Position, (int)image.Width, (int)image.OffSetX, (int)image.OverlayHeight, image.OwnerName) == (i, 1000 + i, i, -i, i + 5, "Test") && image == table[i]);
+    }
+    int made = table.Made().Count;
+    table.MarkHd();
+    Check(behind && none && right && made == 6 && table[149].IsHd && table[4].IsHd && !table.Has(-1) && !table.Has(150),
+        $"memory: a library makes a picture's object when it is asked for, with the file's values (none at first {none}, right {right}, {made} made, HD marked later too)");
+
+    var file = new byte[28 + 2 * 1 * 3 + 5 * 3 * 14]; file[22] = 5; file[24] = 3; // 5 x 3 cells, ground for 2 x 1
+    file[28 + 3] = 9; file[28 + 4] = 44; // the ground of 2,0
+    int at = 28 + 6 + (2 * 3 + 1) * 14; // cell 2,1
+    file[at] = 3; file[at + 1] = 5; file[at + 2] = 0x92; file[at + 3] = 11; file[at + 4] = 12; file[at + 5] = 20; file[at + 7] = 30; file[at + 12] = 0xF3;
+    var cells = new Client.Scenes.Views.MapCells(file);
+    bool open = !cells.Blocked(2, 1) && cells.Blocked(4, 2);
+    var cell = cells[2, 1]; cell.Flag = true;
+    Check(open && cells.Blocked(2, 1) && cells[2, 1] == cell && (cells[2, 0].BackFile, cells[2, 0].BackImage, cells[4, 2].BackFile) == (9, 44, 0)
+          && (cell.MiddleAnimationFrame, cell.FrontAnimationFrame, cell.FrontFile, cell.MiddleFile, cell.MiddleImage, cell.FrontImage, cell.Light) == (5, 0x82, 11, 12, 21, 31, 6),
+        "memory: a map makes a cell when it is asked for, with the file's values, and keeps it");
 }
 
 // Phase 10: the joystick.

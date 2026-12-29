@@ -39,36 +39,12 @@ namespace Client.Envir
             IAudioDevice audio = DXSoundManager.Audio;
             if (audio == null) return;
 
-            if (RawData == null)
-            {
-                string soundFileName = GetResolvedFileName();
-
-                if (soundFileName == null)
-                {
-                    return;
-                }
-
-                (Format, RawData) = Decode(soundFileName, audio);
-                RenderingPipelineManager.RegisterSoundCache(this);
-            }
-
-            if (Clip == null)
-            {
-                try
-                {
-                    Clip = audio.CreateClip(Format, RawData);
-                }
-                catch (Exception ex) when (ex is NotSupportedException || ex is InvalidOperationException)
-                {
-                    CEnvir.SaveException(new Exception("Sound " + FileName + ": " + ex.Message, ex));
-                    return;
-                }
-            }
-
             BufferList.RemoveAll(b => b.IsDisposed); // idle voices freed by the audio backend come back as new ones
+            if (Clip == null && (BufferList.Count == 0 || !Loop) && !Load(audio)) return;
             if (BufferList.Count == 0)
             {
                 CreateBuffer();
+                ReleaseMusicData(audio);
             }
 
             if (Loop)
@@ -81,7 +57,7 @@ namespace Client.Envir
                 ExpireTime = DateTime.MaxValue;
                 return;
             }
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
 
             for (int i = BufferList.Count - 1; i >= 0; i--)
             {
@@ -108,6 +84,51 @@ namespace Client.Envir
             IAudioVoice buff = CreateBuffer();
             buff.Play(false);
         }
+
+        /// <summary>
+        /// Makes the clip. The music files are 28 to 41 MB of plain samples: a copy of our own next to the audio engine's
+        /// doubled that, so it is let go as soon as the engine has the sound; phones read music from the file as it plays.
+        /// </summary>
+        private bool Load(IAudioDevice audio)
+        {
+            if (RawData == null)
+            {
+                string soundFileName = GetResolvedFileName();
+                if (soundFileName == null) return false;
+
+                if (Loop && audio is MixerAudio mixer) Clip = mixer.CreateStream(soundFileName);
+                if (Clip == null) (Format, RawData) = Decode(soundFileName, audio);
+                if (!_registered) RenderingPipelineManager.RegisterSoundCache(this);
+                _registered = true;
+            }
+
+            if (Clip != null) return true;
+
+            try
+            {
+                Clip = audio.CreateClip(Format, RawData);
+            }
+            catch (Exception ex) when (ex is NotSupportedException || ex is InvalidOperationException)
+            {
+                CEnvir.SaveException(new Exception("Sound " + FileName + ": " + ex.Message, ex));
+                return false; // RawData stays: it is not decoded again each time the sound is asked for
+            }
+            RawData = null; // a clip that still needs it (DirectSound, the mixer) holds it itself
+            return true;
+        }
+        private bool _registered;
+
+        /// <summary>A DirectSound voice has its own copy of the samples; music plays in one voice, so its clip is not needed.</summary>
+        private void ReleaseMusicData(IAudioDevice audio)
+        {
+            if (!Loop || audio.Engine != AudioEngine.DirectSound) return;
+            Clip?.Dispose();
+            Clip = null;
+        }
+
+        /// <summary>How long stopped music stays (walking back over a map's border); it is far bigger than any other sound.</summary>
+        private static readonly TimeSpan MusicKept = TimeSpan.FromSeconds(30);
+
         public void Stop()
         {
             if (BufferList == null)
@@ -117,7 +138,8 @@ namespace Client.Envir
 
             if (Loop)
             {
-                ExpireTime = CEnvir.Now + Config.CacheDuration;
+                TimeSpan keep = Config.CacheTime();
+                ExpireTime = CEnvir.Now + (keep < MusicKept ? keep : MusicKept);
             }
 
             for (int i = BufferList.Count - 1; i >= 0; i--)
@@ -157,6 +179,7 @@ namespace Client.Envir
             Clip = null;
 
             RenderingPipelineManager.UnregisterSoundCache(this);
+            _registered = false;
             ExpireTime = DateTime.MinValue;
         }
 
@@ -178,7 +201,9 @@ namespace Client.Envir
 
         public void UpdateFlags()
         {
-            if (Clip == null || DXSoundManager.Audio is not { RecreateVoicesForBackground: true }) return;
+            if (DXSoundManager.Audio is not { RecreateVoicesForBackground: true } audio) return;
+            BufferList.RemoveAll(b => b.IsDisposed);
+            if (BufferList.Count == 0 || Clip == null && !Load(audio)) return;
 
             for (int i = BufferList.Count - 1; i >= 0; i--)
             {
@@ -201,6 +226,7 @@ namespace Client.Envir
                 BufferList.RemoveAt(0);
             }
 
+            ReleaseMusicData(audio);
         }
 
         /// <summary>

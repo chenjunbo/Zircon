@@ -288,6 +288,24 @@ try
     sound.Play();
     Check(sound.BufferList.Count == 1 && sound.BufferList[0].IsPlaying, "DirectSound: DXSound plays a game sound as before");
     sound.DisposeSoundBuffer();
+
+    // Music lets go of its samples once the voice has them: everything after that must still work.
+    Config.MusicVolumeMuted = true;
+    var music = new DXSound(files[0].Path, SoundType.Music) { Loop = true };
+    music.Play();
+    Thread.Sleep(100);
+    direct.PlayInBackground = !direct.PlayInBackground;
+    music.UpdateFlags();
+    bool goesOn = music.BufferList.Count == 1 && music.BufferList[0].IsPlaying;
+    music.Stop();
+    bool silent = !music.BufferList[0].IsPlaying;
+    music.Play();
+    bool again = music.BufferList.Count == 1 && music.BufferList[0].IsPlaying;
+    music.DisposeSoundBuffer();
+    music.Play();
+    bool afterRelease = music.BufferList.Count == 1 && music.BufferList[0].IsPlaying;
+    music.DisposeSoundBuffer();
+    Check(goesOn && silent && again && afterRelease, $"DirectSound: music goes on when background play is switched ({goesOn}), stops ({silent}), plays again ({again}), also after it was released ({afterRelease})");
     DXSoundManager.Audio = null;
 }
 catch (SharpGen.Runtime.SharpGenException ex)

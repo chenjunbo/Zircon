@@ -335,7 +335,7 @@ namespace Client.Controls
                     if (!Library.TryGetTexture(index, ImageType.Image, out MirImage image, out texture, out sourceRectangle))
                         return;
 
-                    image.ExpireTime = CEnvir.Now + Config.CacheDuration;
+                    image.ExpireTime = CEnvir.Now + Config.CacheTime();
                 }
             }
 

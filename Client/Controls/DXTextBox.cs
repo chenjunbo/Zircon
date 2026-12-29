@@ -524,7 +524,7 @@ namespace Client.Controls
 #endif
 
             TextureValid = true;
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
         }
         public override void DisposeTexture()
         {
@@ -801,7 +801,7 @@ namespace Client.Controls
 
             RenderingPipelineManager.SetOpacity(oldOpacity);
 
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
         }
         #endregion
 

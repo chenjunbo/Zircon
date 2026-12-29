@@ -80,7 +80,7 @@ namespace Client
 #endif
 
             MirLibrary.GetNow = () => CEnvir.Now;
-            MirLibrary.GetCacheDuration = () => Config.CacheDuration;
+            MirLibrary.GetCacheDuration = () => Config.CacheTime();
             MirLibrary.GetUseZlAtlasPages = () => Config.UseZlAtlasPages;
             MirLibrary.DrawCounted = () => CEnvir.DPSCounter++;
             // HD art only where the picture is shown at least ~2x bigger than its pixels (4K, UI scale 2): shrinking a 4x

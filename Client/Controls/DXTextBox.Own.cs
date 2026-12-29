@@ -342,7 +342,7 @@ namespace Client.Controls
             }
 
             TextureValid = true;
-            ExpireTime = CEnvir.Now + Config.CacheDuration;
+            ExpireTime = CEnvir.Now + Config.CacheTime();
             OwnPlaceInputMethod();
         }
 

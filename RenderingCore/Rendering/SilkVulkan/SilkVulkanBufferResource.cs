@@ -84,7 +84,11 @@ namespace Shared.Rendering.SilkVulkan
             _ownsImage = ownsImage;
             _keepCpuData = keepCpuData;
             FlipVerticallyWhenSampling = flipVerticallyWhenSampling;
+            _bytes = memory == null ? 0 : (long)memory.Size;
+            if (_bytes > 0) RenderingStats.Texture(_bytes, false, 1, size);
         }
+
+        private readonly long _bytes;
 
         public Size Size { get; }
         public RenderTextureFormat Format { get; }
@@ -111,6 +115,7 @@ namespace Shared.Rendering.SilkVulkan
                 return;
 
             _disposed = true;
+            if (_bytes > 0) RenderingStats.Texture(_bytes, false, -1, Size);
 
             if (DescriptorSet.Handle != 0 && DescriptorPool.Handle != 0)
             {

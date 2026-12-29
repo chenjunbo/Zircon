@@ -2352,7 +2352,7 @@ namespace Client.Scenes
 
                 Rectangle drawArea = new Rectangle(DisplayArea.Location, new Size(image.Width, image.Height));
                 PresentTexture(texture, sourceRectangle, Parent, drawArea, IsEnabled ? ForeColour : Color.FromArgb(75, 75, 75), this, 0, 0, RenderScale, false);
-                image.ExpireTime = Time.Now + Config.CacheDuration;
+                image.ExpireTime = Time.Now + Config.CacheTime();
             }
         }
 

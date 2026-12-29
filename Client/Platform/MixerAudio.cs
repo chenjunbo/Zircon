@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using Microsoft.Win32.SafeHandles;
 
 namespace Client.Platform
 {
@@ -32,6 +34,55 @@ namespace Client.Platform
             return new Clip(this, format, data);
         }
 
+        /// <summary>
+        /// Music: a .wav file played from the file, a piece at a time, instead of being held in memory whole (30 to 40 MB).
+        /// Null when the file is not a plain 8/16-bit PCM .wav: it must be decoded then.
+        /// </summary>
+        public IAudioClip CreateStream(string fileName)
+        {
+            if (!string.Equals(Path.GetExtension(fileName), ".wav", StringComparison.OrdinalIgnoreCase)) return null;
+            SafeFileHandle file = null;
+            try
+            {
+                file = File.OpenHandle(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (FindSamples(file) is (PcmFormat format, long start, long length) && Supports(format) && format.BlockAlign == format.Channels * format.BitsPerSample / 8)
+                {
+                    var clip = new Clip(this, format, file, start, (int)Math.Min(length, int.MaxValue));
+                    file = null;
+                    return clip;
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            finally { file?.Dispose(); }
+            return null;
+        }
+
+        /// <summary>The format and the place of the samples in a .wav file.</summary>
+        private static (PcmFormat Format, long Start, long Length)? FindSamples(SafeFileHandle file)
+        {
+            long size = RandomAccess.GetLength(file);
+            Span<byte> head = stackalloc byte[16];
+            if (RandomAccess.Read(file, head[..12], 0) < 12 || !head[..4].SequenceEqual("RIFF"u8) || !head.Slice(8, 4).SequenceEqual("WAVE"u8)) return null;
+
+            PcmFormat? format = null;
+            for (long at = 12; at + 8 <= size;)
+            {
+                if (RandomAccess.Read(file, head[..8], at) < 8) return null;
+                long length = BitConverter.ToUInt32(head.Slice(4, 4));
+                bool isFormat = head[..4].SequenceEqual("fmt "u8), isData = head[..4].SequenceEqual("data"u8);
+                at += 8;
+                if (isData) return format is { } found ? (found, at, Math.Min(length, size - at)) : null;
+                if (isFormat)
+                {
+                    if (length < 16 || RandomAccess.Read(file, head, at) < 16) return null;
+                    format = new PcmFormat(BitConverter.ToUInt16(head), BitConverter.ToInt32(head[4..]), BitConverter.ToUInt16(head[2..]),
+                        BitConverter.ToUInt16(head[14..]), BitConverter.ToUInt16(head[12..]), BitConverter.ToInt32(head[8..]));
+                }
+                at += length + (length & 1);
+            }
+            return null;
+        }
+
         /// <summary>Fills <paramref name="output"/> (left, right, left...) with the next piece of sound; silence when nothing plays.</summary>
         public void Render(Span<short> output)
         {
@@ -58,14 +109,44 @@ namespace Client.Platform
         {
             public readonly MixerAudio Owner;
             public readonly PcmFormat Format;
-            public readonly byte[] Data;
             public readonly int Frames;
+            private readonly byte[] _data;       // all samples, or the piece of the file read last
+            private readonly SafeFileHandle _file;
+            private readonly long _start;
+            private readonly int _length;
+            private int _pieceAt = -1;
+            private const int PieceSize = 64 * 1024; // about 0.4 s of music
             private readonly List<Voice> _voices = new();
 
             public Clip(MixerAudio owner, PcmFormat format, byte[] data)
             {
-                Owner = owner; Format = format; Data = data;
+                Owner = owner; Format = format; _data = data;
                 Frames = data.Length / (format.Channels * format.BitsPerSample / 8);
+            }
+
+            public Clip(MixerAudio owner, PcmFormat format, SafeFileHandle file, long start, int length)
+            {
+                Owner = owner; Format = format; _file = file; _start = start; _length = length; _data = new byte[PieceSize];
+                Frames = length / (format.Channels * format.BitsPerSample / 8);
+            }
+
+            /// <summary>Where this byte of the samples is in <see cref="_data"/> (under the owner's lock, on the sound thread).</summary>
+            private int Find(int index)
+            {
+                if (_file == null) return index;
+                int piece = index - index % PieceSize;
+                if (piece != _pieceAt)
+                {
+                    int wanted = Math.Min(PieceSize, _length - piece), read = 0;
+                    try
+                    {
+                        while (read < wanted && RandomAccess.Read(_file, _data.AsSpan(read, wanted - read), _start + piece + read) is > 0 and int got) read += got;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ObjectDisposedException) { }
+                    if (read < wanted) _data.AsSpan(read, wanted - read).Fill((byte)(Format.BitsPerSample == 8 ? 128 : 0)); // unreadable: silence
+                    _pieceAt = piece;
+                }
+                return index - piece;
             }
 
             public IAudioVoice CreateVoice()
@@ -79,12 +160,15 @@ namespace Client.Platform
             {
                 foreach (Voice voice in _voices) voice.Dispose();
                 _voices.Clear();
+                _file?.Dispose(); // no voice reads it any more: each was stopped under the lock
             }
 
             public float Sample(int frame, int channel)
             {
                 int index = frame * Format.Channels + (Format.Channels == 1 ? 0 : channel);
-                return Format.BitsPerSample == 8 ? (Data[index] - 128) * 256F : (short)(Data[index * 2] | Data[index * 2 + 1] << 8);
+                if (Format.BitsPerSample == 8) return (_data[Find(index)] - 128) * 256F;
+                int at = Find(index * 2); // a piece is an even number of bytes: both are in it
+                return (short)(_data[at] | _data[at + 1] << 8);
             }
         }
 

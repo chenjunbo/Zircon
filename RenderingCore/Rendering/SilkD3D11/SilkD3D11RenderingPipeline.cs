@@ -2045,7 +2045,7 @@ namespace Shared.Rendering.SilkD3D11
                 if (format is RenderTextureFormat.Dxt1) _bytes /= 8;
                 else if (format is RenderTextureFormat.Dxt5 or RenderTextureFormat.Bc7) _bytes /= 4;
                 _target = renderTargetView.Handle != null;
-                RenderingStats.Texture(_bytes, _target, 1);
+                RenderingStats.Texture(_bytes, _target, 1, Size);
             }
 
             private readonly long _bytes;
@@ -2080,7 +2080,7 @@ namespace Shared.Rendering.SilkD3D11
                 if (!_disposed)
                 {
                     _disposed = true;
-                    RenderingStats.Texture(_bytes, _target, -1);
+                    RenderingStats.Texture(_bytes, _target, -1, Size);
                     if (_stagingCounted) RenderingStats.StagingCopy(_bytes, -1);
                 }
                 // Free clears each pointer: Silk's ComPtr.Dispose does not, so a second Dispose would release it again.

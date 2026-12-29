@@ -1467,6 +1467,7 @@ namespace Shared.Rendering
 
         public static void MemoryClear()
         {
+            TrimUICachePool();
             if (_activePipeline != null)
             {
                 _activePipeline.MemoryClear();
