@@ -1,0 +1,3 @@
+   at Server.Models.ConquestWar.ShowNPCs(Boolean visible) in D:\code\Zircon\ServerLibrary\Models\ConquestWar.cs:line 51
+   at Server.Models.ConquestWar.<EndWar>b__11_0() in D:\code\Zircon\ServerLibrary\Models\ConquestWar.cs:line 78
+   at Server.Envir.SEnvir.Guard(String part, Action action) in D:\code\Zircon\ServerLibrary\Envir\SEnvir.cs:line 227

@@ -31,14 +31,8 @@ namespace Server.Models
 
             Map = SEnvir.GetMap(Castle.Map);
 
-            for (int i = Map.NPCs.Count - 1; i >= 0; i--)
-            {
-                NPCObject npc = Map.NPCs[i];
-                if (!Castle.ObjectiveRegion.PointList.Contains(npc.CurrentLocation)) continue;
-
-                npc.Visible = false;
-                npc.RemoveAllObjects();
-            }
+            // Each step on its own: one that fails must not leave the registrations gone and the NPCs hidden without a war that ends.
+            SEnvir.Guard("conquest: hide NPCs", () => ShowNPCs(false));
 
             foreach (GuildInfo guild in Participants)
                 guild.Conquest?.Delete();
@@ -47,9 +41,22 @@ namespace Server.Models
 
             PingPlayers();
 
-            SpawnBoss();
+            SEnvir.Guard("conquest: castle target", SpawnBoss);
 
             SEnvir.ConquestWars.Add(this);
+        }
+
+        private void ShowNPCs(bool visible)
+        {
+            for (int i = Map.NPCs.Count - 1; i >= 0; i--)
+            {
+                NPCObject npc = Map.NPCs[i];
+                if (!Castle.ObjectiveRegion.PointList.Contains(npc.CurrentLocation)) continue;
+
+                npc.Visible = visible;
+                if (visible) npc.AddAllObjects();
+                else npc.RemoveAllObjects();
+            }
         }
 
         public void Process()
@@ -67,21 +74,20 @@ namespace Server.Models
 
             Ended = true;
 
-            for (int i = Map.NPCs.Count - 1; i >= 0; i--)
-            {
-                NPCObject npc = Map.NPCs[i];
-                if (!Castle.ObjectiveRegion.PointList.Contains(npc.CurrentLocation)) continue;
-
-                npc.Visible = true;
-                npc.AddAllObjects();
-            }
+            // Whatever fails, the war is over: left in the list it would end again every second.
+            SEnvir.Guard("conquest: show NPCs", () => ShowNPCs(true));
 
             PingPlayers();
 
-            DespawnBoss();
+            SEnvir.Guard("conquest: remove castle target", DespawnBoss);
 
             SEnvir.ConquestWars.Remove(this);
 
+            SEnvir.Guard("conquest: tell the result", TellResult);
+        }
+
+        private void TellResult()
+        {
             SEnvir.Broadcast(new S.GuildConquestFinished { Index = Castle.Index });
 
             GuildInfo ownerGuild = SEnvir.GuildInfoList.Binding.FirstOrDefault(x => x.Castle == Castle);
@@ -121,13 +127,15 @@ namespace Server.Models
 
         public void PingPlayers()
         {
-            foreach (PlayerObject player in Map.Players)
+            if (Map?.Players == null) return;
+
+            foreach (PlayerObject player in Map.Players.ToList()) // the start may be on another map: they leave the list on the way
             {
                 //if (!Castle.CastleRegion.PointList.Contains(player.CurrentLocation)) continue;
 
                 if (player.Character.Account.GuildMember?.Guild?.Castle == Castle) continue;
 
-                player.Teleport(Castle.AttackSpawnRegion, null, 0);
+                SEnvir.Guard("conquest: move players", () => player.Teleport(Castle.AttackSpawnRegion, null, 0));
             }
         }
 
@@ -135,11 +143,13 @@ namespace Server.Models
         {
             if (CastleTarget == null) return;
 
-            CastleTarget.EXPOwner = null;
-            CastleTarget.War = null;
-            CastleTarget.Die();
-            CastleTarget.Despawn();
+            CastleObject target = CastleTarget;
             CastleTarget = null;
+            target.EXPOwner = null;
+            target.War = null;
+            if (target.Node == null) return; // it never got onto the map
+            target.Die();
+            if (target.Node != null) target.Despawn();
         }
         public void SpawnBoss()
         {

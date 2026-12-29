@@ -222,7 +222,7 @@ namespace Server.Envir
 
         private static readonly Dictionary<string, DateTime> _guardLogged = new();
         /// <summary>Runs one part of the main loop; an error there is logged (each part once a minute) and the world goes on.</summary>
-        private static void Guard(string part, Action action)
+        public static void Guard(string part, Action action)
         {
             try { action(); }
             catch (Exception ex)

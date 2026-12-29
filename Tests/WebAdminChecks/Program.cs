@@ -2229,6 +2229,16 @@ if (Part("E"))
             Check(await nester.WaitClosedAsync(TimeSpan.FromSeconds(30)) && await World() == "running", "a packet that only a server sends closes the connection, unread");
         }
 
+        // A siege whose every step fails (no map data at all) is over all the same, once.
+        {
+            var war = new Server.Models.ConquestWar { Castle = (Library.SystemModels.CastleInfo)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Library.SystemModels.CastleInfo)), Participants = new(),
+                Map = (Server.Models.Map)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Server.Models.Map)), EndTime = DateTime.MinValue };
+            war.CastleTarget = (Server.Models.Monsters.CastleLord)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Server.Models.Monsters.CastleLord));
+            Server.Envir.SEnvir.ConquestWars.Add(war);
+            string thrown = "nothing"; try { war.Process(); } catch (Exception e) { thrown = e.ToString(); }
+            Check(war.Ended && war.CastleTarget == null && !Server.Envir.SEnvir.ConquestWars.Contains(war) && thrown == "nothing", $"a siege that cannot end properly ends all the same and is not ended again (thrown: {thrown})");
+        }
+
         // Packets cut off after their number, before logging in: every kind a client can send.
         {
             var kinds = typeof(C.Login).Assembly.GetTypes().Where(x => x.IsSubclassOf(typeof(Library.Network.Packet)) && !x.IsAbstract && x.Namespace == typeof(C.Login).Namespace).ToList();

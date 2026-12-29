@@ -76,6 +76,7 @@ namespace Client.Envir
         public void Process(G.Disconnect p)
         {
             Disconnecting = true;
+            if (CEnvir.Connection == this) CEnvir.CancelClientDataUpdate(); // or no update would ever start again: Disconnect() no longer knows this connection
 
             LoginScene scene = DXControl.ActiveScene as LoginScene;
 
