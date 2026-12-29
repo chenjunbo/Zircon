@@ -7,5 +7,6 @@
   <uses-feature android:name="android.hardware.vulkan.level" android:version="0" android:required="true" />
   <!-- Private servers often have no https: the update site is a plain http address the player types in. -->
   <!-- Back is the game's Escape key: Android 16 would otherwise close the game without telling it. -->
-  <application android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:usesCleartextTraffic="true" android:label="Zircon" />
+  <!-- pageSizeCompat: SDL, SkiaSharp and Sentry are built for 4 KB memory pages; Android 16 phones with 16 KB pages run them in this mode. -->
+  <application android:pageSizeCompat="enabled" android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:usesCleartextTraffic="true" android:label="Zircon" />
 </manifest>
