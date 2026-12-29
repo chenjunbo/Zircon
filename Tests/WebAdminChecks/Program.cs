@@ -2687,8 +2687,8 @@ async Task RunHuntPushChecks(TestServer server)
             {
                 if (!await Surround(1, 10)) continue;
                 player.Send(new C.ZZAutoHuntSet { Active = true, SkipMonsters = "", SearchRange = 15 });
-                moves = "";
-                try { while (moves.Length < 8 && !moves.Contains('2')) moves += (await player.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(4))).Distance; } catch (TimeoutException) { }
+                // Kept over the tries: one that follows a walked step at once may begin with a run.
+                try { while (moves.Length < 24 && !moves.Contains('2')) moves += (await player.WaitAsync<S.ObjectMove>(m => m.ObjectID == self, TimeSpan.FromSeconds(4))).Distance; } catch (TimeoutException) { }
                 await Stop();
             }
             Check(moves.StartsWith("1") && moves.Contains('2'), $"auto-hunt runs on its way after a first walked step (cells a step: {moves})");

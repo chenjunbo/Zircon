@@ -3408,6 +3408,8 @@ namespace Server.Models
 
         public void SetFilters(C.SendCompanionFilters p)
         {
+            p.FilterClass ??= new(); p.FilterRarity ??= new(); p.FilterItemType ??= new(); // an empty packet threw and closed the connection
+
             Character.FiltersClass = String.Join(",", p.FilterClass);
             Character.FiltersRarity = String.Join(",", p.FilterRarity);
             Character.FiltersItemType = String.Join(",", p.FilterItemType);
