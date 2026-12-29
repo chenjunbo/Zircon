@@ -305,6 +305,7 @@ namespace Client.Envir
             // nothing above this to catch it, so the game closed; WinForms showed its error box).
             Guarded(UpdateRealtime);
             Guarded(() => Client.Platform.UiTimer.Process(DateTime.UtcNow));
+            Guarded(() => Client.Platform.PlatformServices.Touch?.Tick(DateTime.UtcNow));
             Guarded(ProcessClientData);
             Guarded(UpdateSimulation);
             Guarded(RenderGame);

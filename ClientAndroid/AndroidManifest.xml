@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- The game draws with Vulkan. -->
+  <uses-feature android:name="android.hardware.vulkan.level" android:version="0" android:required="true" />
+  <!-- Private servers often have no https: the update site is a plain http address the player types in. -->
+  <application android:allowBackup="false" android:usesCleartextTraffic="true" android:label="Zircon" />
+</manifest>

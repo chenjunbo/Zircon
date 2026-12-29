@@ -76,12 +76,16 @@ namespace Library
         /// </summary>
         public static string ConfigBaseDirectory(string baseDirectory)
         {
+            if (!string.IsNullOrEmpty(DataFolder)) return Path.TrimEndingDirectorySeparator(DataFolder) + Path.DirectorySeparatorChar;
             string dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory));
             int app = dir.Replace('\\', '/').LastIndexOf(".app/Contents/MacOS", StringComparison.OrdinalIgnoreCase);
             if (app < 0) return dir + Path.DirectorySeparatorChar;
             string bundle = dir.Substring(0, app + ".app".Length);
             return Path.GetDirectoryName(bundle) + Path.DirectorySeparatorChar;
         }
+
+        /// <summary>Phones: the app's own writable folder holds the settings and the game's files (the program's folder is read only).</summary>
+        public static string DataFolder { get; set; }
 
         private static string GetSubFolder(Assembly assembly)
         {

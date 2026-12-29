@@ -21,12 +21,12 @@ namespace Client
         /// The main entry point for the application.
         /// </summary>
         [STAThread]
-        static void Main(string[] args)
+        internal static void Main(string[] args)
         {
 #if !WINDOWS
             // P4-7: the game reads Data, Map, Sound and Zircon.ini from the client folder. An app started from Finder
             // runs in "/": use the folder holding Zircon.app (as the Launcher updates it), else the program's folder.
-            Directory.SetCurrentDirectory(PatchUpdater.ClientFolderFor(AppContext.BaseDirectory, null));
+            Directory.SetCurrentDirectory(ConfigReader.DataFolder ?? PatchUpdater.ClientFolderFor(AppContext.BaseDirectory, null));
 #endif
 #if WINDOWS
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);

@@ -769,6 +769,20 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                 }
             }
         }
+        // Phase 10: phones have no shader compiler: the shaders built into the library are the current sources compiled.
+        {
+            var pipeline = typeof(R).Assembly.GetType("Shared.Rendering.SilkVulkan.SilkVulkanRenderingPipeline");
+            var compile = pipeline.GetMethod("CompileShaderFromFile", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            var stale = new System.Collections.Generic.List<string>();
+            foreach (var (file, kind) in new[] { ("Texture.vert", 0), ("Texture.frag", 1), ("Line.vert", 0), ("Line.frag", 1) })
+            {
+                byte[] now = (byte[])compile.Invoke(null, new object[] { file, Enum.ToObject(compile.GetParameters()[1].ParameterType, kind) });
+                if (Environment.GetEnvironmentVariable("WRITE_SPIRV") is string folder && folder.Length > 1) System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, file + ".spv"), now);
+                byte[] builtIn = (byte[])pipeline.GetMethod("BuiltInShader").Invoke(null, new object[] { file });
+                if (builtIn == null || !builtIn.AsSpan().SequenceEqual(now)) stale.Add(file);
+            }
+            Check(stale.Count == 0, $"the built-in shaders for phones are the current ones{(stale.Count == 0 ? "" : ": make them again with WRITE_SPIRV=<Shaders folder>, stale: " + string.Join(", ", stale))}");
+        }
         // Lines wider than one pixel where the device has no wide lines (MoltenVK on a Mac): drawn as quads.
         foreach (bool forceQuads in new[] { false, true })
         {

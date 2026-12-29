@@ -43,7 +43,32 @@ namespace Client.Platform
             _window.CloseRequested = GameInput.CloseRequested;
             // The game's keys are keys until a text box asks for text (StartTextInput).
             Sdl.StopTextInput();
+
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+            {
+                Sdl.SetHint("SDL_TOUCH_MOUSE_EVENTS", "0"); // the fingers come through TouchInput instead
+                PlatformServices.Touch = new TouchInput(OnTouch, () => DXControl.MouseControl is Client.Scenes.Views.MapControl)
+                {
+                    Slip = Math.Max(16, Math.Min(ClientSize.Width, ClientSize.Height) / 50),
+                };
+            }
         }
+
+        private void OnTouch(TouchAction action, MirMouseButtons button, Point at, int clicks)
+        {
+            _mouse = at;
+            var e = new MouseEventArgs(button, clicks, at.X, at.Y, 0);
+            switch (action)
+            {
+                case TouchAction.Move: GameInput.MouseMove(e, ClientSize, WindowScale); break;
+                case TouchAction.Down: GameInput.MouseDown(e, ClientSize, WindowScale); break;
+                case TouchAction.Click: GameInput.MouseClick(e, ClientSize, WindowScale); break;
+                case TouchAction.Up: GameInput.MouseUp(e, ClientSize, WindowScale); break;
+            }
+        }
+
+        /// <summary>A finger's place in window pixels (SDL gives 0..1 of the window).</summary>
+        private Point FingerAt(TouchFingerEvent finger) => new((int)(finger.X * ClientSize.Width), (int)(finger.Y * ClientSize.Height));
 
         public SdlRenderWindow RenderWindow => _window;
 
@@ -291,6 +316,15 @@ namespace Client.Platform
                 case EventType.Textediting:
                     _composing = e.Edit.Text[0] != 0;
                     break;
+                case EventType.Fingerdown:
+                    PlatformServices.Touch?.Down(e.Tfinger.FingerId, FingerAt(e.Tfinger), DateTime.UtcNow);
+                    break;
+                case EventType.Fingermotion:
+                    PlatformServices.Touch?.Move(e.Tfinger.FingerId, FingerAt(e.Tfinger), DateTime.UtcNow);
+                    break;
+                case EventType.Fingerup:
+                    PlatformServices.Touch?.Up(e.Tfinger.FingerId, FingerAt(e.Tfinger), DateTime.UtcNow);
+                    break;
                 case EventType.Mousemotion:
                     _mouse = new Point(e.Motion.X, e.Motion.Y);
                     if (Config.ClipMouse && _focused) Sdl.SetWindowGrab(_window.Native, SdlBool.True);
@@ -352,6 +386,7 @@ namespace Client.Platform
                             _focused = false;
                             _pressed = MirMouseButtons.None;
                             _composing = false;
+                            PlatformServices.Touch?.Cancel();
                             Sdl.SetWindowGrab(_window.Native, SdlBool.False);
                             GameInput.Deactivated();
                             break;

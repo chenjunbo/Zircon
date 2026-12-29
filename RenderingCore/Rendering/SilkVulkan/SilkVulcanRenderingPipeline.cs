@@ -2064,8 +2064,21 @@ namespace Shared.Rendering.SilkVulkan
             }
         }
 
+        /// <summary>The shader compiled beforehand and built into the library (phones have no shader compiler), or null.</summary>
+        public static byte[] BuiltInShader(string fileName)
+        {
+            using Stream stream = typeof(SilkVulkanRenderingPipeline).Assembly.GetManifestResourceStream("Shaders." + fileName + ".spv");
+            if (stream == null) return null;
+            byte[] spirv = new byte[stream.Length];
+            stream.ReadExactly(spirv);
+            return spirv;
+        }
+
         private static byte[] CompileShaderFromFile(string fileName, ShaderKind shaderKind)
         {
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                return BuiltInShader(fileName) ?? throw new FileNotFoundException($"The built-in Vulkan shader '{fileName}' is missing.");
+
             string shaderPath = FindShaderPath(fileName);
 
             if (string.IsNullOrEmpty(shaderPath) || !File.Exists(shaderPath))

@@ -748,5 +748,89 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
     Check(kept && off, $"system message log: only system lines, hints and announcements, the last 300, newest first; off keeps nothing new ({kept} {off}, {lines.Length} lines)");
 }
 
+// Phase 10: the phones' sound mixer.
+{
+    var mixer = new MixerAudio();
+    byte[] Pcm(params short[] s) { var b = new byte[s.Length * 2]; Buffer.BlockCopy(s, 0, b, 0, b.Length); return b; }
+    short[] Render(int frames) { var o = new short[frames * 2]; mixer.Render(o); return o; }
+
+    var mono = mixer.CreateClip(PcmFormat.Pcm16(44100, 1), Pcm(1000, 2000, 3000)).CreateVoice();
+    mono.Play(false);
+    short[] monoHeard = Render(5);
+    Check(monoHeard.SequenceEqual(new short[] { 1000, 1000, 2000, 2000, 3000, 3000, 0, 0, 0, 0 }) && !mono.IsPlaying && mono.Position == 0,
+        "mixer: a mono sound plays once on both sides, then silence, and is back at its start");
+
+    var stereo = mixer.CreateClip(PcmFormat.Pcm16(44100, 2), Pcm(100, -100, 200, -200)).CreateVoice();
+    stereo.Play(true);
+    bool loops = Render(4).SequenceEqual(new short[] { 100, -100, 200, -200, 100, -100, 200, -200 }) && stereo.IsPlaying;
+    stereo.Volume = -10000;
+    bool mute = Render(2).All(v => v == 0) && stereo.IsPlaying;
+    stereo.Stop();
+    Check(loops && mute && !stereo.IsPlaying, "mixer: a loop goes round with left and right kept apart; volume -10000 is silent but goes on");
+
+    var half = mixer.CreateClip(PcmFormat.Pcm16(22050, 1), Pcm(0, 1000, 2000)).CreateVoice();
+    half.Play(false);
+    Check(Render(4).Where((_, i) => i % 2 == 0).SequenceEqual(new short[] { 0, 500, 1000, 1500 }), "mixer: a 22050 Hz sound plays at its own speed (points between are filled in)");
+    half.Stop();
+
+    var eight = mixer.CreateClip(new PcmFormat(PcmFormat.Pcm, 44100, 1, 8, 1, 44100), new byte[] { 128, 255, 0 }).CreateVoice();
+    eight.Play(false);
+    Check(Render(3).Where((_, i) => i % 2 == 0).SequenceEqual(new short[] { 0, 32512, -32768 }), "mixer: 8-bit sounds");
+
+    var loud = mixer.CreateClip(PcmFormat.Pcm16(44100, 1), Pcm(30000, -30000));
+    IAudioVoice a = loud.CreateVoice(), b = loud.CreateVoice();
+    a.Play(true); b.Play(true);
+    bool clipped = Render(2).SequenceEqual(new short[] { 32767, 32767, -32768, -32768 });
+    mixer.PlayInBackground = false; mixer.SetWindowFocused(false);
+    bool hidden = Render(2).All(v => v == 0) && a.IsPlaying;
+    mixer.SetWindowFocused(true);
+    loud.Dispose();
+    Check(clipped && hidden && a.IsDisposed && !b.IsPlaying && Render(2).All(v => v == 0), "mixer: loud sounds together stop at the limit; silent in the background when asked; a freed sound ends");
+}
+
+// Phase 10: a finger as the mouse.
+{
+    var sent = new System.Collections.Generic.List<string>();
+    bool map = true;
+    TouchInput touch = null;
+    DateTime start = new DateTime(2026, 12, 29, 21, 0, 0);
+    void New() { sent.Clear(); touch = new TouchInput((x, button, at, clicks) => sent.Add($"{x} {button} {at.X},{at.Y} {clicks}"), () => map) { Slip = 16 }; }
+    string Sent() => string.Join("; ", sent);
+    System.Drawing.Point P(int x, int y) => new(x, y);
+
+    New();
+    touch.Down(1, P(50, 60), start); touch.Up(1, P(52, 60), start.AddMilliseconds(80));
+    bool waits = Sent() == "Move None 50,60 0";
+    touch.Tick(start.AddMilliseconds(90)); // the game now sees what is under the finger
+    bool still = sent.Count == 1;
+    touch.Tick(start.AddMilliseconds(106)); bool pressed = sent.Count == 2;
+    touch.Tick(start.AddMilliseconds(122)); touch.Tick(start.AddMilliseconds(140));
+    Check(waits && still && pressed && Sent() == "Move None 50,60 0; Down Left 50,60 1; Click Left 50,60 1; Up Left 50,60 1", $"touch: a tap is a left click, pressed a frame after the move and let go a frame later ({Sent()})");
+
+    touch.Down(1, P(51, 61), start.AddMilliseconds(200)); touch.Up(1, P(51, 61), start.AddMilliseconds(260));
+    for (int i = 0; i < 4; i++) touch.Tick(start.AddMilliseconds(270 + i * 16));
+    Check(sent.Contains("Click Left 51,61 2"), "touch: two quick taps are a double click");
+
+    New(); map = true;
+    touch.Down(1, P(100, 100), start); touch.Tick(start.AddMilliseconds(100)); touch.Tick(start.AddMilliseconds(260));
+    touch.Move(1, P(300, 100), start.AddMilliseconds(300)); touch.Move(2, P(9, 9), start.AddMilliseconds(310)); touch.Up(1, P(300, 100), start.AddMilliseconds(900));
+    Check(Sent() == "Move None 100,100 0; Down Right 100,100 1; Move Right 300,100 0; Up Right 300,100 1", $"touch: a finger held on the map runs (right button) and follows the finger; a second finger does nothing ({Sent()})");
+
+    New(); map = false;
+    touch.Down(1, P(10, 10), start); touch.Move(1, P(15, 10), start.AddMilliseconds(50)); bool slip = sent.Count == 1;
+    touch.Move(1, P(60, 10), start.AddMilliseconds(100)); touch.Up(1, P(80, 10), start.AddMilliseconds(200));
+    Check(slip && Sent() == "Move None 10,10 0; Down Left 10,10 1; Move Left 60,10 0; Click Left 80,10 1; Up Left 80,10 1", $"touch: on a window a finger drags with the left button ({Sent()})");
+
+    New();
+    touch.Down(1, P(10, 10), start); touch.Tick(start.AddMilliseconds(300)); bool early = sent.Count == 1;
+    for (int i = 0; i < 4; i++) touch.Tick(start.AddMilliseconds(510 + i * 16));
+    touch.Up(1, P(10, 10), start.AddMilliseconds(700)); touch.Tick(start.AddMilliseconds(720));
+    Check(early && Sent() == "Move None 10,10 0; Down Right 10,10 1; Click Right 10,10 1; Up Right 10,10 1", $"touch: a finger held still on a window is one right click ({Sent()})");
+
+    New(); map = true;
+    touch.Down(1, P(10, 10), start); touch.Tick(start.AddMilliseconds(300)); touch.Cancel(); touch.Up(1, P(10, 10), start.AddMilliseconds(400));
+    Check(Sent() == "Move None 10,10 0; Down Right 10,10 1; Up Right 10,10 1", "touch: losing the window's focus lets go once");
+}
+
 Console.WriteLine(failures == 0 ? $"Passed {checks} client platform checks." : $"{failures} of {checks} client platform checks failed.");
 return failures == 0 ? 0 : 1;

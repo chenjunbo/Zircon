@@ -25,6 +25,8 @@
     <None Update="Rendering\SilkD3D11\Shaders\OutlineD3D11.hlsl" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Rendering\SilkD3D11\Shaders\SolidShadowFillD3D11.hlsl" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Rendering\SilkD3D11\Shaders\SpriteD3D11.hlsl" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Made from the four files below by the window checks (WRITE_SPIRV=1), which also compare them each run. -->
+    <EmbeddedResource Include="Rendering\SilkVulkan\Shaders\*.spv" LogicalName="Shaders.%(Filename)%(Extension)" />
     <None Update="Rendering\SilkVulkan\Shaders\Line.frag" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Rendering\SilkVulkan\Shaders\Line.vert" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Rendering\SilkVulkan\Shaders\Texture.frag" CopyToOutputDirectory="PreserveNewest" />

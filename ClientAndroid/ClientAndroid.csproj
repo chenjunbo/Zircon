@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Phase 10: the Android client. The game's sources are the desktop client's (Client\**), the same set as its macOS / Linux build;
+       this project adds the activity, touch input and the phone's own files. Not in Zircon.sln: it needs the Android workload. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Client</RootNamespace>
+    <AssemblyName>ZirconAndroid</AssemblyName>
+    <ApplicationId>org.zircon.client</ApplicationId>
+    <ApplicationTitle>Zircon</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <!-- Phones are arm64; -p:PhoneAbi=android-x64 makes the one for an emulator on a PC. -->
+    <PhoneAbi Condition="'$(PhoneAbi)' == ''">android-arm64</PhoneAbi>
+    <RuntimeIdentifiers>$(PhoneAbi)</RuntimeIdentifiers>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- The settings, packets and game data are read by reflection: nothing may be trimmed away. -->
+    <!-- The package holds the whole program: it is copied to phones by hand, not only by the debugger. -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <PublishTrimmed>false</PublishTrimmed>
+    <AndroidLinkMode>None</AndroidLinkMode>
+    <NoWarn>1701;1702;CA1416;CA1422;XA0101</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Client\**\*.cs" LinkBase="Game" Exclude="..\Client\obj\**;..\Client\bin\**;..\Client\TargetForm*.cs;..\Client\Properties\Resources.Designer.cs;..\Client\Properties\Settings.Designer.cs;..\Client\Platform\WinFormsInput.cs;..\Client\Platform\DirectSoundAudio.cs;..\Client\Controls\DirectWriteLabel.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LibraryCore\LibraryCore.csproj" />
+    <ProjectReference Include="..\RenderingCore\RenderingCore.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.Windowing.Sdl" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.OpenAL" Version="2.23.0" />
+    <!-- Their Linux libraries would be packed for the phone too, where they cannot load (Android's SDL comes with Silk.NET.Windowing.Sdl). -->
+    <PackageReference Include="Silk.NET.Shaderc.Native" Version="2.23.0" ExcludeAssets="native;runtime" />
+    <PackageReference Include="Ultz.Native.SDL" Version="2.32.10" ExcludeAssets="native;runtime" />
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Android" Version="2.88.9" />
+    <PackageReference Include="NLayer.NAudioSupport" Version="1.4.0" />
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="NAudio.Vorbis" Version="1.5.0" />
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Sentry" Version="4.13.0" />
+    <PackageReference Include="System.Runtime.Serialization.Formatters" Version="10.0.6" />
+  </ItemGroup>
+</Project>

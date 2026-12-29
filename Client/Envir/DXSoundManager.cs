@@ -1067,7 +1067,7 @@ namespace Client.Envir
                     : new Client.Platform.DirectSoundAudio(CEnvir.Target.NativeHandle);
 #else
                 // P4-7: DirectSound is Windows only.
-                Audio = new Client.Platform.OpenALAudio();
+                Audio = Client.Platform.AudioSettings.PhoneDevice?.Invoke() ?? new Client.Platform.OpenALAudio();
 #endif
                 Audio.PlayInBackground = Config.SoundInBackground;
                 AdjustVolume();

@@ -212,9 +212,11 @@ namespace Client.Envir
             string extension = Path.GetExtension(fileName);
             NAudioWave.WaveStream reader;
             if (string.Equals(extension, ".mp3", StringComparison.OrdinalIgnoreCase))
-                reader = audio.Engine == AudioEngine.DirectSound
-                    ? new NAudioWave.Mp3FileReader(fileName)
-                    : new NAudioWave.Mp3FileReaderBase(fileName, wf => new NLayer.NAudioSupport.Mp3FrameDecompressor(wf));
+                reader =
+#if !ANDROID && !IOS
+                    audio.Engine == AudioEngine.DirectSound ? new NAudioWave.Mp3FileReader(fileName) :
+#endif
+                    new NAudioWave.Mp3FileReaderBase(fileName, wf => new NLayer.NAudioSupport.Mp3FrameDecompressor(wf));
             else if (string.Equals(extension, ".ogg", StringComparison.OrdinalIgnoreCase))
                 reader = new NAudioVorbis.VorbisWaveReader(fileName);
             else

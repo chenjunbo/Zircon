@@ -11,6 +11,8 @@ namespace Client.Platform
         DirectSound,
         /// <summary>OpenAL Soft (Silk.NET): Windows, macOS and Linux.</summary>
         OpenAL,
+        /// <summary>Phase 10: the game's own mixer into the phone's player (Android).</summary>
+        Mixer,
     }
 
     /// <summary>The layout of decoded sound data (as a WAV file's format chunk).</summary>
@@ -60,6 +62,9 @@ namespace Client.Platform
 
     public static class AudioSettings
     {
+        /// <summary>Phase 10: makes the phone's sound output; null on computers.</summary>
+        public static Func<IAudioDevice> PhoneDevice { get; set; }
+
         public static AudioEngine Default => OperatingSystem.IsWindows() ? AudioEngine.DirectSound : AudioEngine.OpenAL;
 
         /// <summary>Config [Sound] AudioEngine: "DirectSound" or "OpenAL"; off Windows always OpenAL.</summary>

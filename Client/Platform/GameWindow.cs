@@ -114,6 +114,9 @@ namespace Client.Platform
     {
         public static IGameWindow Window { get; set; }
 
+        /// <summary>Phase 10: a phone's touch screen as the mouse; null on computers.</summary>
+        public static TouchInput Touch { get; set; }
+
         /// <summary>The system clipboard (text).</summary>
         public static IClipboardText Clipboard { get; set; }
 
