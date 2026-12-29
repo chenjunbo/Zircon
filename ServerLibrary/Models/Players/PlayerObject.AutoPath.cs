@@ -1,6 +1,7 @@
 using Library;
 using Library.SystemModels;
 using Server.Models.AutoPath;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 
@@ -9,6 +10,7 @@ namespace Server.Models
     public partial class PlayerObject
     {
         internal AutoPathState AutoPath;
+        internal DateTime NextAutoPathSearch;
 
         public bool StartAutoPath(MapInfo map, Point point)
             => AutoPathService.Instance.TryStart(this, map, point);

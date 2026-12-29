@@ -466,6 +466,23 @@ Check(reloadedMove.Character?.Index == characterIndex && reloadedMove.Account ==
     bool plainFirst = p.Inventory[0] == refined && p.Inventory[1] == better && p.Inventory[2] == null;
     take.Invoke(p, new object[] { ring, 2L });
     Check(totals[ring] == 2 && plainFirst && p.Inventory[0] == refined && p.Inventory[1] == null, "crafting uses plain items first and never an improved one that is locked");
+
+    // Bound materials make a bound product (user 2026-12-30); the ones not bound are used up first.
+    var oreInfo = Definition(ItemType.Ore, 10); var made = Definition(ItemType.Ore, 10);
+    var recipe = session.GetCollection<CraftingRecipeInfo>().CreateNewObject();
+    recipe.Item = made; recipe.Amount = 1; recipe.SuccessRate = 100;
+    var ingredient = recipe.Design1Ingredients.AddNew(); ingredient.Item = oreInfo; ingredient.Amount = 2;
+    Array.Clear(p.Inventory); Array.Clear(p.Storage);
+    typeof(MapObject).GetProperty("Node")?.SetValue(p, new LinkedListNode<MapObject>(p));
+    if (p.Node == null) typeof(MapObject).GetField("Node")!.SetValue(p, new LinkedListNode<MapObject>(p));
+    UserItem boundOre = Put(p, 0, oreInfo), freeOre = Put(p, 1, oreInfo);
+    boundOre.Count = 5; boundOre.Flags = UserItemFlags.Bound; freeOre.Count = 3;
+    void Make() { p.StartCrafting(new C.CraftingStart { RecipeIndex = recipe.Index, Design = 1 }); p.CraftingCompleteTime = DateTime.MinValue; p.ProcessCrafting(); }
+    UserItem Product(UserItemFlags flags) => p.Inventory.FirstOrDefault(x => x?.Info == made && (x.Flags & UserItemFlags.Bound) == flags);
+    Make();
+    Check(Product(UserItemFlags.None)?.Count == 1 && Product(UserItemFlags.Bound) == null && boundOre.Count == 5 && freeOre.Count == 1, "materials not bound are used first and make a free product");
+    Make(); Make();
+    Check(Product(UserItemFlags.None)?.Count == 1 && Product(UserItemFlags.Bound)?.Count == 2 && boundOre.Count == 2, "a bound material makes the product bound, in a stack of its own");
 }
 
 Console.WriteLine($"Passed {checks} item packet regression checks. Disposable database: {root}");

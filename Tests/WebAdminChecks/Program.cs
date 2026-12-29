@@ -2681,6 +2681,33 @@ async Task RunHuntPushChecks(TestServer server)
             }
             Check(off && rounds > 0, $"auto-hunt does not push with the player's option off ({rounds} rounds)");
 
+            // Automatic walking: closed on every map of the official data, open once the maps are ticked (user 2026-12-30).
+            {
+                var shops = Globals.NPCInfoList.Binding.Where(n => n.Region?.Map != null).GroupBy(n => n.Region.Map.Index).Select(g => g.First()).Take(12).ToList();
+                async Task<List<AutoPathRoute>> Route(NPCInfo npc)
+                {
+                    player.Drain<S.AutoPathChanged>();
+                    player.Send(new C.AutoPathStart { NPCIndex = npc.Index });
+                    try { return (await player.WaitAsync<S.AutoPathChanged>(_ => true, TimeSpan.FromSeconds(3))).Routes ?? new(); } catch (TimeoutException) { return new(); }
+                }
+                bool closed = (await Route(shops[0])).Count == 0;
+                await Call(HttpMethod.Post, "api/db/MapInfo/batch", new { rows = Globals.MapInfoList.Binding.Select(m => new { index = m.Index, values = new Dictionary<string, object> { ["CanAutoPath"] = true } }).ToList() });
+                await Call(HttpMethod.Post, "api/db/save", new { });
+                await Task.Delay(1500);
+                var found = new List<AutoPathRoute>();
+                foreach (var shop in shops)
+                {
+                    var r = await Route(shop);
+                    player.Send(new C.AutoPathCancel());
+                    await Task.Delay(1500); // the next search has to wait ten times as long as the last one took
+                    if (r.Count > 0) found.Add(r[0]);
+                    if (found.Any(x => x.Legs.Count > 1)) break;
+                }
+                bool joined = found.All(x => x.Legs.All(l => l.Points.Zip(l.Points.Skip(1)).All(p => Functions.Distance(p.First, p.Second) == 1)));
+                Check(closed && found.Any(x => x.Legs.Count > 1) && joined, $"automatic walking: no route while the maps are closed, a route over several maps once they are open (maps on the way: {string.Join(", ", found.Select(x => x.Legs.Count))})");
+                await Stop();
+            }
+
             // On its way it runs: a walked step first, then two cells at a time.
             string moves = "";
             for (int tries = 0; tries < 6 && !moves.Contains('2'); tries++)

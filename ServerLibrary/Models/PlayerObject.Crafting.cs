@@ -61,6 +61,9 @@ namespace Server.Models
             CraftingCompleteTime = SEnvir.Now + duration;
 
             Enqueue(new S.CraftingStarted { RecipeIndex = recipe.Index, Design = packet.Design, Duration = duration });
+
+            if (CraftingUsesBound(GetCraftingRequirements(recipe, packet.Design)) && !SEnvir.IsCurrencyItem(recipe.Item)) // said now, while it can still be stopped
+                Connection.ReceiveChat(Say("用到了绑定材料，做出来的物品也会绑定。", "Bound materials are used: the product will be bound too."), MessageType.System);
         }
 
         public void ProcessCrafting()
@@ -85,6 +88,7 @@ namespace Server.Models
             }
 
             Dictionary<ItemInfo, long> requirements = GetCraftingRequirements(recipe, design);
+            bool bound = CraftingUsesBound(requirements); // user 2026-12-30: bound materials make a bound product, as with weapon crafting
             foreach (KeyValuePair<ItemInfo, long> pair in requirements)
                 TakeCraftingItem(pair.Key, pair.Value);
 
@@ -105,7 +109,7 @@ namespace Server.Models
                 while (remaining > 0)
                 {
                     long count = Math.Min(remaining, Math.Max(1, recipe.Item.StackSize));
-                    GainItem(SEnvir.CreateFreshItem(new ItemCheck(recipe.Item, count, UserItemFlags.None, TimeSpan.Zero)));
+                    GainItem(SEnvir.CreateFreshItem(new ItemCheck(recipe.Item, count, bound ? UserItemFlags.Bound : UserItemFlags.None, TimeSpan.Zero)));
                     remaining -= count;
                 }
 
@@ -200,16 +204,36 @@ namespace Server.Models
 
         private static bool Improved(UserItem item) => item.Level > 1 || item.AddedStats.Count > 0;
 
-        /// <summary>The slots holding this material, in the order they are used up: plain ones first.</summary>
+        private static bool IsBound(UserItem item) => (item.Flags & UserItemFlags.Bound) == UserItemFlags.Bound;
+
+        /// <summary>Whether TakeCraftingItem will use up a bound material for these requirements (same order: bag, then storage).</summary>
+        private bool CraftingUsesBound(Dictionary<ItemInfo, long> requirements)
+        {
+            foreach (KeyValuePair<ItemInfo, long> requirement in requirements)
+            {
+                long remaining = requirement.Value;
+                foreach (UserItem[] grid in new[] { Inventory, Storage })
+                    foreach (int i in CraftingSlots(grid, requirement.Key))
+                    {
+                        if (remaining <= 0) break;
+                        if (IsBound(grid[i])) return true;
+                        remaining -= grid[i].Count;
+                    }
+            }
+            return false;
+        }
+
+        /// <summary>The slots holding this material, in the order they are used up: plain ones first, and of those the ones not bound.</summary>
         private static List<int> CraftingSlots(UserItem[] items, ItemInfo info)
         {
-            return Enumerable.Range(0, items.Length).Where(i => items[i]?.Info == info && CraftingMaterial(items[i])).OrderBy(i => Improved(items[i])).ToList();
+            return Enumerable.Range(0, items.Length).Where(i => items[i]?.Info == info && CraftingMaterial(items[i])).OrderBy(i => Improved(items[i])).ThenBy(i => IsBound(items[i])).ToList();
         }
 
         private bool CanGainCraftingResult(CraftingRecipeInfo recipe, int design)
         {
             if (SEnvir.IsCurrencyItem(recipe.Item) || recipe.Item.ItemEffect == ItemEffect.Experience) return true;
 
+            UserItemFlags binding = CraftingUsesBound(GetCraftingRequirements(recipe, design)) ? UserItemFlags.Bound : UserItemFlags.None;
             List<(ItemInfo Info, long Count)> projected = Inventory.Select(x => (x?.Info, x?.Count ?? 0)).ToList();
             foreach (KeyValuePair<ItemInfo, long> requirement in GetCraftingRequirements(recipe, design))
             {
@@ -225,9 +249,9 @@ namespace Server.Models
 
             long capacity = projected.Count(x => x.Count == 0) * Math.Max(1, recipe.Item.StackSize);
             if (recipe.Item.StackSize > 1)
-                for (int i = 0; i < projected.Count; i++) // only stacks the new item can join (GainItem): not bound, worthless, expiring or with own stats
+                for (int i = 0; i < projected.Count; i++) // only stacks the new item can join (GainItem): bound alike, not worthless, expiring or with own stats
                     if (projected[i].Info == recipe.Item && projected[i].Count > 0 && Inventory[i].Stats.Compare(new Stats())
-                        && (Inventory[i].Flags & (UserItemFlags.Bound | UserItemFlags.Worthless | UserItemFlags.Expirable | UserItemFlags.NonRefinable)) == 0)
+                        && (Inventory[i].Flags & (UserItemFlags.Bound | UserItemFlags.Worthless | UserItemFlags.Expirable | UserItemFlags.NonRefinable)) == binding)
                         capacity += recipe.Item.StackSize - projected[i].Count;
 
             return capacity >= recipe.Amount;

@@ -3,6 +3,7 @@ using Library.SystemModels;
 using Server.Envir;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using S = Library.Network.ServerPackets;
@@ -84,7 +85,11 @@ namespace Server.Models.AutoPath
                 : SEnvir.MapInfoList.Binding.FirstOrDefault(x => x.Index == previous.DestinationMapIndex);
             Point start = previous?.Destination ?? player.CurrentLocation;
 
-            if (!AutoPathRoutePlanner.TryBuild(player, startMap, start, destination, false, out AutoPathPlan plan))
+            if (TooSoon(player)) return false;
+            long started = Stopwatch.GetTimestamp();
+            bool found = AutoPathRoutePlanner.TryBuild(player, startMap, start, destination, false, out AutoPathPlan plan);
+            Searched(player, started);
+            if (!found)
             {
                 SayNoRoute(player, map);
                 return false;
@@ -335,8 +340,21 @@ namespace Server.Models.AutoPath
             return true;
         }
 
+        private static bool TooSoon(PlayerObject player) => SEnvir.Now < player.NextAutoPathSearch;
+
+        /// <summary>
+        /// The game stands still while a route is looked for (up to about 0.1 s over many maps). The next request waits ten times
+        /// as long as the last one took, so that one client asking without end cannot slow everybody down.
+        /// </summary>
+        private static void Searched(PlayerObject player, long started)
+        {
+            player.NextAutoPathSearch = SEnvir.Now + Stopwatch.GetElapsedTime(started) * 10;
+        }
+
         private bool Start(PlayerObject player, AutoPathDestination destination)
         {
+            if (TooSoon(player)) return false;
+
             AutoPathState state = player.AutoPath;
             if (state == null)
             {
@@ -358,7 +376,10 @@ namespace Server.Models.AutoPath
             state.WaitingForMovementStart = false;
             state.FullStrideAvailable = false;
 
-            if (Rebuild(player, state))
+            long started = Stopwatch.GetTimestamp();
+            bool found = Rebuild(player, state);
+            Searched(player, started);
+            if (found)
             {
                 StartAutoPathLog(player, state);
                 return true;

@@ -45,26 +45,21 @@ namespace Server.Models.AutoPath
             SearchNode start = new SearchNode
             {
                 Map = startMap,
-                Location = startLocation,
+                Locations = new[] { startLocation },
             };
 
             PriorityQueue<SearchNode, int> open = new PriorityQueue<SearchNode, int>();
             open.Enqueue(start, 0);
 
-            Dictionary<(MapInfo Map, Point Location), int> bestCosts =
-                new Dictionary<(MapInfo Map, Point Location), int>
-                {
-                    [(start.Map, start.Location)] = 0
-                };
+            // One node for a whole doorway: a node for each of its cells searched the next map again and again (seconds over a few maps).
+            Dictionary<(MapInfo Map, MapRegion Entrance), int> bestCosts = new Dictionary<(MapInfo Map, MapRegion Entrance), int>();
 
             AutoPathPlan bestPlan = null;
             int bestRouteCost = int.MaxValue;
 
             while (open.TryDequeue(out SearchNode node, out _))
             {
-                var nodeKey = (node.Map, node.Location);
-                if (!bestCosts.TryGetValue(nodeKey, out int knownCost) || node.Cost != knownCost)
-                    continue;
+                if (node.Entrance != null && bestCosts[(node.Map, node.Entrance)] != node.Cost) continue;
                 if (node.Cost >= bestRouteCost) continue;
 
                 Map map = SEnvir.GetMap(node.Map);
@@ -76,7 +71,7 @@ namespace Server.Models.AutoPath
                 {
                     NPCObject destinationNPC = GetDestinationNPC(actor, map, destination);
                     HashSet<Point> targets = GetDestinationTargets(map, destination, destinationNPC);
-                    if (TryFindPreferredPath(actor, map, node.Location, targets,
+                    if (TryFindPreferredPath(actor, map, node.Locations, targets,
                             avoidObjectsOnMap, out List<Point> finalPath))
                     {
                         int finalCost = node.Cost + Math.Max(0, finalPath.Count - 1);
@@ -122,7 +117,7 @@ namespace Server.Models.AutoPath
 
                     HashSet<Point> sourcePoints = GetValidPoints(
                         map, GetRegionPoints(movement.SourceRegion, map));
-                    if (!TryFindPreferredPath(actor, map, node.Location, sourcePoints,
+                    if (!TryFindPreferredPath(actor, map, node.Locations, sourcePoints,
                             avoidObjectsOnMap, out List<Point> legPath))
                         continue;
 
@@ -141,29 +136,25 @@ namespace Server.Models.AutoPath
                     if (destinationPoints.Count == 0) continue;
 
                     int cost = node.Cost + Math.Max(1, legPath.Count - 1);
-                    foreach (Point destinationPoint in destinationPoints)
+                    var key = (destinationMap, movement.DestinationRegion);
+                    if (bestCosts.TryGetValue(key, out int oldCost) && oldCost <= cost)
+                        continue;
+
+                    bestCosts[key] = cost;
+
+                    open.Enqueue(new SearchNode
                     {
-                        var key = (destinationMap, destinationPoint);
-                        if (bestCosts.TryGetValue(key, out int oldCost) && oldCost <= cost)
-                            continue;
-
-                        bestCosts[key] = cost;
-
-                        SearchNode next = new SearchNode
+                        Map = destinationMap,
+                        Entrance = movement.DestinationRegion,
+                        Locations = destinationPoints,
+                        Cost = cost,
+                        Previous = node,
+                        IncomingLeg = new AutoPathRouteLeg
                         {
-                            Map = destinationMap,
-                            Location = destinationPoint,
-                            Cost = cost,
-                            Previous = node,
-                            IncomingLeg = new AutoPathRouteLeg
-                            {
-                                MapIndex = node.Map.Index,
-                                Points = legPath
-                            },
-                        };
-
-                        open.Enqueue(next, cost);
-                    }
+                            MapIndex = node.Map.Index,
+                            Points = legPath
+                        },
+                    }, cost);
                 }
             }
 
@@ -176,7 +167,7 @@ namespace Server.Models.AutoPath
             path = null;
             if (actor?.CurrentMap?.GetCell(destination) == null) return false;
 
-            return TryFindPreferredPath(actor, actor.CurrentMap, actor.CurrentLocation, new HashSet<Point> { destination }, avoidLiveObjects, out path);
+            return TryFindPreferredPath(actor, actor.CurrentMap, new[] { actor.CurrentLocation }, new HashSet<Point> { destination }, avoidLiveObjects, out path);
         }
 
         private static Dictionary<MapInfo, int> GetMapDistances(MapObject actor, MapInfo destination)
@@ -378,7 +369,7 @@ namespace Server.Models.AutoPath
             foreach (MirDirection direction in Directions)
             {
                 Point point = Functions.Move(centre, direction);
-                if (map.GetCell(point) != null)
+                if (map.IsWalkable(point.X, point.Y))
                     result.Add(point);
             }
 
@@ -389,22 +380,22 @@ namespace Server.Models.AutoPath
         {
             return points == null
                 ? new HashSet<Point>()
-                : new HashSet<Point>(points.Where(point => map.GetCell(point) != null));
+                : new HashSet<Point>(points.Where(point => map.IsWalkable(point.X, point.Y)));
         }
 
-        private static bool TryFindPreferredPath(MapObject actor, Map map, Point start, HashSet<Point> targets, bool avoidLiveObjects, out List<Point> path)
+        private static bool TryFindPreferredPath(MapObject actor, Map map, IReadOnlyCollection<Point> starts, HashSet<Point> targets, bool avoidLiveObjects, out List<Point> path)
         {
             path = null;
             if (targets.Count == 0) return false;
 
-            if (!TryFindPath(actor, map, start, targets, avoidLiveObjects, null,
+            if (!TryFindPath(actor, map, starts, targets, avoidLiveObjects, null,
                     out List<Point> directPath))
                 return false;
 
             HashSet<Point> guides = (map.Info.Regions ?? Enumerable.Empty<MapRegion>())
                 .Where(x => x.RegionType == RegionType.Path)
                 .SelectMany(x => GetRegionPoints(x, map))
-                .Where(point => map.GetCell(point) != null)
+                .Where(point => map.IsWalkable(point.X, point.Y))
                 .ToHashSet();
 
             if (guides.Count == 0)
@@ -417,7 +408,7 @@ namespace Server.Models.AutoPath
             guides.RemoveWhere(point => !directPathArea[point.X, point.Y]);
 
             if (guides.Count == 0 ||
-                !TryFindPath(actor, map, start, targets, avoidLiveObjects, guides, out path))
+                !TryFindPath(actor, map, starts, targets, avoidLiveObjects, guides, out path))
                 path = directPath;
 
             return true;
@@ -457,13 +448,53 @@ namespace Server.Models.AutoPath
             return result;
         }
 
+        /// <summary>
+        /// Search memory, one entry per cell of the map, used again by every search of the thread. An entry only counts when its
+        /// stamp is the current search's, so nothing has to be cleared.
+        /// </summary>
+        private sealed class SearchBuffer
+        {
+            public int[] Stamps = Array.Empty<int>(), Costs = Array.Empty<int>(), Previous = Array.Empty<int>();
+            public bool[] Closed = Array.Empty<bool>();
+            public int Stamp;
+            public readonly PriorityQueue<int, (int Cost, long Distance)> Open = new PriorityQueue<int, (int Cost, long Distance)>();
+
+            public void Begin(int cells)
+            {
+                Open.Clear();
+                if (Stamps.Length < cells || Stamp == int.MaxValue)
+                {
+                    Stamps = new int[cells];
+                    Costs = new int[cells];
+                    Previous = new int[cells];
+                    Closed = new bool[cells];
+                    Stamp = 0;
+                }
+                Stamp++;
+            }
+
+            public bool Known(int cell) => Stamps[cell] == Stamp;
+
+            public void Set(int cell, int cost, int previous)
+            {
+                Stamps[cell] = Stamp;
+                Costs[cell] = cost;
+                Previous[cell] = previous;
+                Closed[cell] = false;
+            }
+        }
+
+        [ThreadStatic] private static SearchBuffer Buffer;
+
+        /// <summary>The shortest path from any of the starts (all reached at the same cost: the cells of one doorway) to any of the targets.</summary>
         private static bool TryFindPath(MapObject actor, Map map,
-            Point start, HashSet<Point> targets, bool avoidLiveObjects,
+            IReadOnlyCollection<Point> starts, HashSet<Point> targets, bool avoidLiveObjects,
             HashSet<Point> preferredPoints, out List<Point> path)
         {
             path = null;
-            if (targets.Contains(start))
+            foreach (Point start in starts)
             {
+                if (!targets.Contains(start)) continue;
                 path = new List<Point> { start };
                 return true;
             }
@@ -471,42 +502,53 @@ namespace Server.Models.AutoPath
             GetBounds(targets, out int minimumX, out int maximumX,
                 out int minimumY, out int maximumY);
 
-            PriorityQueue<Point, (int Cost, long Distance)> open = new PriorityQueue<Point, (int Cost, long Distance)>();
-            Dictionary<Point, Point> previous = new Dictionary<Point, Point>();
-            Dictionary<Point, int> costs = new Dictionary<Point, int> { [start] = 0 };
-            HashSet<Point> closed = new HashSet<Point>();
-            open.Enqueue(start, (0, DistanceSquaredToBounds(start, minimumX, maximumX, minimumY, maximumY)));
+            int width = map.Width;
+            SearchBuffer buffer = Buffer ??= new SearchBuffer();
+            buffer.Begin(width * map.Height);
 
-            while (open.TryDequeue(out Point current, out _))
+            foreach (Point start in starts)
             {
-                if (!closed.Add(current)) continue;
+                if (start.X < 0 || start.X >= width || start.Y < 0 || start.Y >= map.Height) continue;
+                int cell = start.Y * width + start.X;
+                buffer.Set(cell, 0, -1);
+                buffer.Open.Enqueue(cell, (0, DistanceSquaredToBounds(start, minimumX, maximumX, minimumY, maximumY)));
+            }
 
+            while (buffer.Open.TryDequeue(out int currentCell, out _))
+            {
+                if (buffer.Closed[currentCell]) continue;
+                buffer.Closed[currentCell] = true;
+
+                Point current = new Point(currentCell % width, currentCell / width);
                 if (targets.Contains(current))
                 {
-                    path = Reconstruct(previous, current);
+                    path = Reconstruct(buffer, currentCell, width);
                     return true;
                 }
 
                 foreach (MirDirection direction in Directions)
                 {
                     Point next = Functions.Move(current, direction);
-                    if (closed.Contains(next) || map.GetCell(next) == null ||
+                    if (!map.IsWalkable(next.X, next.Y)) continue; // not GetCell, which would make a cell object for every place looked at
+
+                    int nextCell = next.Y * width + next.X;
+                    bool known = buffer.Known(nextCell);
+                    if (known && buffer.Closed[nextCell] ||
                         avoidLiveObjects && IsBlockedByLiveObject(actor, map, next))
                         continue;
 
                     int stepCost = preferredPoints == null || preferredPoints.Contains(next)
                         ? 1
                         : NormalPathCost;
-                    int newCost = costs[current] + stepCost;
-                    if (costs.TryGetValue(next, out int oldCost) && oldCost <= newCost)
+                    int newCost = buffer.Costs[currentCell] + stepCost;
+                    if (known && buffer.Costs[nextCell] <= newCost)
                         continue;
 
-                    costs[next] = newCost;
-                    previous[next] = current;
+                    buffer.Set(nextCell, newCost, currentCell);
 
                     int heuristic = DistanceToBounds(next, minimumX, maximumX, minimumY, maximumY);
                     long distance = DistanceSquaredToBounds(next, minimumX, maximumX, minimumY, maximumY);
-                    open.Enqueue(next, (newCost + heuristic, distance));
+                    buffer.Open.Enqueue(nextCell, (newCost + heuristic, distance));
                 }
             }
 
@@ -558,19 +600,14 @@ namespace Server.Models.AutoPath
         {
             if (actor.CurrentMap != map) return false;
 
-            Cell cell = map.GetCell(point);
-            return cell == null || cell.IsBlocking(actor, false);
+            return map.PeekCell(point.X, point.Y)?.IsBlocking(actor, false) == true; // a cell never used has nothing on it
         }
 
-        private static List<Point> Reconstruct(
-            Dictionary<Point, Point> previous, Point end)
+        private static List<Point> Reconstruct(SearchBuffer buffer, int cell, int width)
         {
-            List<Point> result = new List<Point> { end };
-            while (previous.TryGetValue(end, out Point point))
-            {
-                end = point;
-                result.Add(end);
-            }
+            List<Point> result = new List<Point>();
+            for (; cell >= 0; cell = buffer.Previous[cell])
+                result.Add(new Point(cell % width, cell / width));
 
             result.Reverse();
             return result;
@@ -579,8 +616,10 @@ namespace Server.Models.AutoPath
         private sealed class SearchNode
         {
             public MapInfo Map;
-            public Point Location;
+            /// <summary>Where this map may be entered: the player's place, or every cell of the doorway (the game picks one of them).</summary>
+            public IReadOnlyCollection<Point> Locations;
             public int Cost;
+            public MapRegion Entrance;
             public SearchNode Previous;
             public AutoPathRouteLeg IncomingLeg;
         }
