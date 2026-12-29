@@ -112,6 +112,11 @@ void IgnoreChecks()
           && result.Ignored.Contains("Data\\Tools\\b.txt") && result.Ignored.Contains(PatchIgnore.FileName) && !result.Ignored.Contains("Default.ini"),
           $"the files left out are listed ({result.Ignored.Count}: {string.Join(", ", result.Ignored)})");
     Check(!File.Exists(Path.Combine(site, "Users.db.gz")) && !File.Exists(Path.Combine(site, "Zircon.ini.gz")), "nothing left out is compressed onto the patch site");
+    // A copy packed before the rule was there goes away at the next build; what is sent and files not from the client stay.
+    foreach (string old in new[] { "Users.db.gz", "notes.txt" }) File.WriteAllText(Path.Combine(site, old), "x");
+    PatchBuilder.Build(src, site);
+    Check(!File.Exists(Path.Combine(site, "Users.db.gz")) && File.Exists(Path.Combine(site, "notes.txt")) && File.Exists(Path.Combine(site, "Data-System.db.gz")),
+          "a left-out file packed earlier is removed from the patch site at the next build; nothing else is");
 
     var platform = PatchBuilder.PlatformSources(src, new[] { "Data" }, Path.Combine(src, "Map"));
     Check(platform.ContainsKey("Data\\System.db") && !platform.ContainsKey("Data\\System.db.upstream") && !platform.ContainsKey("Data\\Old\\c.Zl"),

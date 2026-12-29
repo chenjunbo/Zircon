@@ -234,8 +234,13 @@ namespace Library
             string root = Path.GetFullPath(clientFolder), output = Path.GetFullPath(outputFolder);
             if (IsInside(output, root)) throw new ArgumentException("The output folder must not be inside the client folder.");
             var ignored = new List<string>();
-            Result result = Build(Sources(root, ignored, pack), output, progress);
+            Dictionary<string, string> sources = Sources(root, ignored, pack);
+            Result result = Build(sources, output, progress);
             result.Ignored.AddRange(ignored);
+            // Packed before it was left out (such as an accounts database): it must not stay there to be downloaded.
+            var kept = new HashSet<string>(sources.Keys.Select(WebName), StringComparer.OrdinalIgnoreCase);
+            foreach (string name in ignored.Select(WebName).Where(n => !kept.Contains(n)))
+                if (File.Exists(Path.Combine(output, name))) File.Delete(Path.Combine(output, name));
             return result;
         }
 
