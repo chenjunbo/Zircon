@@ -3358,6 +3358,10 @@ namespace Client.Scenes
             CastMagic(magic);
         }
 
+        /// <summary>The character's level allows the spell, or its ring does at any level, learnt or not (the same rule as the server).</summary>
+        public bool MagicAllowed(ClientUserMagic magic) => (!magic.ItemRequired && User.Level >= magic.Info.NeedLevel1)
+            || Equipment.Any(x => x != null && x.Info.ItemEffect == ItemEffect.MagicRing && x.Info.Shape == magic.Info.Index);
+
         /// <summary>Casts a spell the way its key does, with every check of a key press; also used by the assist (P6-3).</summary>
         /// <param name="at">The assist's own target (oneself or a pet): used instead of the mouse for the target and the
         /// place an area spell lands; the range check uses it too.</param>
@@ -3371,9 +3375,7 @@ namespace Client.Scenes
 
             Assist.PrepareMagicItem(magic.Info.Magic); // 大补帖 魔法 page: the chosen amulet or poison goes on first
 
-            // The spell's ring allows it at any level, learnt or not (the same rule as the server).
-            if ((magic.ItemRequired || User.Level < magic.Info.NeedLevel1)
-                && !Equipment.Any(x => x != null && x.Info.ItemEffect == ItemEffect.MagicRing && x.Info.Shape == magic.Info.Index)) return;
+            if (!MagicAllowed(magic)) return;
 
             switch (magic.Info.Magic)
             {

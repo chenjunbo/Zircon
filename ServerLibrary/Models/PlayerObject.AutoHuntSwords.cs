@@ -58,6 +58,9 @@ namespace Server.Models
             && cells.Contains(o.CurrentLocation) && CanAttackTarget(o));
 
         private IEnumerable<Point> AutoHuntAround() => Enumerable.Range(0, 8).Select(i => Functions.Move(CurrentLocation, (MirDirection)i));
+        /// <summary>The places Destructive Surge reaches; its augment also strikes two cells away.</summary>
+        private IEnumerable<Point> AutoHuntSurge() => GetMagic(MagicType.AugmentDestructiveSurge, out MagicObject _)
+            ? AutoHuntAround().Concat(Enumerable.Range(0, 8).Select(i => Functions.Move(CurrentLocation, (MirDirection)i, 2))) : AutoHuntAround();
         /// <summary>The places Half Moon and Dragon Rise reach beside the target.</summary>
         private IEnumerable<Point> AutoHuntArc(MirDirection direction) => new[] { -1, 1, 2 }.Select(i => Functions.Move(CurrentLocation, Functions.ShiftDirection(direction, i)));
         private IEnumerable<Point> AutoHuntLine(MirDirection direction) => new[] { Functions.Move(CurrentLocation, direction), Functions.Move(CurrentLocation, direction, 2) };
@@ -103,10 +106,10 @@ namespace Server.Models
             MagicType flower = Buffs.Any(b => b.Type == BuffType.RedLotus) ? MagicType.SweetBrier : Buffs.Any(b => b.Type == BuffType.WhiteLotus) ? MagicType.RedLotus
                 : Buffs.Any(b => b.Type == BuffType.FullBloom) ? MagicType.WhiteLotus : MagicType.FullBloom;
             if (Usable(flower)) return flower;
-            if (!MagicObjects.ContainsKey(flower) && Usable(MagicType.FullBloom)) return MagicType.FullBloom; // that one is not learnt: start again
+            if (!GetMagic(flower, out MagicObject _) && Usable(MagicType.FullBloom)) return MagicType.FullBloom; // that one is not learnt or not usable: start again
             bool Monster(Point at) => VisibleObjects.Any(o => o is MonsterObject { PetOwner: null } m && !m.Dead && m.CurrentLocation == at && CanAttackTarget(m));
 
-            if (Usable(MagicType.DestructiveSurge) && AutoHuntAround().Count(Monster) >= 3 && !AutoHuntHurts(AutoHuntAround())) return MagicType.DestructiveSurge;
+            if (Usable(MagicType.DestructiveSurge) && AutoHuntAround().Count(Monster) >= 3 && !AutoHuntHurts(AutoHuntSurge())) return MagicType.DestructiveSurge;
             if (Usable(MagicType.HalfMoon) && AutoHuntArc(direction).Any(Monster) && !AutoHuntHurts(AutoHuntArc(direction))) return MagicType.HalfMoon;
             if (Usable(MagicType.Thrusting) && Monster(Functions.Move(CurrentLocation, direction, 2)) && !AutoHuntHurts(AutoHuntLine(direction))) return MagicType.Thrusting;
             return GetMagic(MagicType.Slaying, out Slaying slaying) && slaying.CanPowerAttack ? MagicType.Slaying : MagicType.None;

@@ -728,7 +728,7 @@ namespace Client.Envir
         private static ClientUserMagic ComboStorm(UserObject user)
         {
             if (!Settings.SwordCombo || !Rules.ClassSkills || Settings.PauseAll) return null;
-            ClientUserMagic storm = Known(MagicType.BladeStorm);
+            ClientUserMagic storm = Castable(MagicType.BladeStorm);
             return storm != null && (user.CanBladeStorm || storm.Cost <= user.CurrentMP) ? storm : null;
         }
 
@@ -749,7 +749,7 @@ namespace Client.Envir
         {
             if (!Settings.StabFromTwo || !Rules.ClassSkills || Settings.PauseAll || user.Horse != HorseType.None || MapObject.TargetObject is not MonsterObject m || m.Dead
                 || !string.IsNullOrEmpty(m.PetOwner) || m.CompanionObject != null) return null;
-            ClientUserMagic stab = Known(MagicType.Thrusting);
+            ClientUserMagic stab = Castable(MagicType.Thrusting);
             if (stab == null || stab.Cost > user.CurrentMP) return null;
             MirDirection direction = Functions.DirectionFromPoint(user.CurrentLocation, m.CurrentLocation);
             if (Functions.Move(user.CurrentLocation, direction, 2) != m.CurrentLocation) return null;
@@ -769,6 +769,9 @@ namespace Client.Envir
             }
             return null;
         }
+
+        /// <summary>The learnt spell when the character's level or the spell's ring allows it now (GameScene.CastMagic's rule), else null.</summary>
+        private static ClientUserMagic Castable(MagicType type) => Known(type) is { } magic && GameScene.Game.MagicAllowed(magic) ? magic : null;
 
         /// <summary>The user's learnt spell of this type, if any.</summary>
         public static ClientUserMagic Known(MagicType type)
@@ -992,7 +995,7 @@ namespace Client.Envir
                 MagicType next = user.Buffs.Any(x => x.Type == BuffType.RedLotus) ? MagicType.SweetBrier
                     : user.Buffs.Any(x => x.Type == BuffType.WhiteLotus) ? MagicType.RedLotus
                     : user.Buffs.Any(x => x.Type == BuffType.FullBloom) ? MagicType.WhiteLotus : MagicType.FullBloom;
-                ClientUserMagic magic = Known(next) ?? Known(next = MagicType.FullBloom); // a step not learnt: start again
+                ClientUserMagic magic = Castable(next) ?? Castable(next = MagicType.FullBloom); // a step not learnt: start again
                 if (magic != null && user.AttackMagic != next && CEnvir.Now >= magic.NextCast && magic.Cost <= user.CurrentMP
                     && !(SkillWait.TryGetValue(next, out DateTime w) && CEnvir.Now < w))
                 {
