@@ -9,6 +9,7 @@ namespace Client.Phone
 {
     /// <summary>Phase 10: the game itself, in SDL's Android activity (its surface, touch and keyboard events).</summary>
     [Activity(Label = "Zircon", ScreenOrientation = ScreenOrientation.SensorLandscape, LaunchMode = LaunchMode.SingleInstance,
+        WindowSoftInputMode = SoftInput.AdjustPan, // the keyboard moves the picture up to the box being typed in
         ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.Keyboard
             | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation | ConfigChanges.UiMode | ConfigChanges.Density)]
     public class GameActivity : SilkActivity

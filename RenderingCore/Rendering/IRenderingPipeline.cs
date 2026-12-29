@@ -29,6 +29,8 @@ namespace Shared.Rendering
         bool SupportsBc7Textures => false;
         /// <summary>False where DXT / BC7 pictures are turned into plain pixels (most phones): they then take 4 to 8 times the memory.</summary>
         bool KeepsCompressedTextures => true;
+        /// <summary>The window has a new drawing surface (a phone app back from the background): the next frame uses it.</summary>
+        void SurfaceLost() { }
 
         void ToggleFullScreen();
 

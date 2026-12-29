@@ -868,7 +868,7 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
         foreach (bool forceQuads in new[] { false, true })
         {
             Environment.SetEnvironmentVariable("ZIRCON_VK_NO_WIDE_LINES", forceQuads ? "1" : null);
-            byte[] lines = null; Size linesSize = Size.Empty;
+            byte[] lines = null; Size linesSize = Size.Empty; bool back = false;
             using (R.CreateSession(RenderingPipelineIds.SilkVulkan, new RenderingPipelineContext(vkWindow, new RenderingHostSettings
             {
                 GameSize = new Size(1024, 768), GetActiveSceneSize = () => new Size(1024, 768), GetMonitorScale = _ => 1F, VSync = false,
@@ -888,7 +888,21 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                     R.DrawLine(new[] { new LinePoint(100, 100), new LinePoint(300, 100), new LinePoint(300, 200) }, Color.FromArgb(255, 0, 255, 0));
                     R.SetLineWidth(1F);
                 });
+                if (forceQuads) // phase 10: twice, as a player switches apps more than once
+                {
+                    back = true;
+                    for (int round = 0; round < 2; round++)
+                    {
+                        R.SurfaceLost();
+                        byte[] after = null;
+                        for (int i = 0; i < 3; i++) R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.Black, 0, 0));
+                        R.CaptureNextFrame((pixels, _) => after = pixels);
+                        bool drawn = R.RenderFrame(() => R.Clear(RenderClearFlags.Target, Color.FromArgb(255, 10, 200, 30), 0, 0));
+                        back &= drawn && after != null && after[(400 * 1024 + 500) * 4 + 1] is > 195 and < 205;
+                    }
+                }
             }
+            if (forceQuads) Check(back, "back from the background: with its drawing surface taken away the game makes a new one and draws on");
             int Green(int x, int y) => lines == null ? -1 : lines[(y * linesSize.Width + x) * 4 + 1];
             Check(lines != null && linesSize == new Size(1024, 768) && Green(200, 98) > 200 && Green(200, 102) > 200 && Green(200, 105) < 50 && Green(302, 150) > 200 && Green(310, 150) < 50,
                 $"a 5 px line is 5 px thick{(forceQuads ? " drawn as quads (no wide lines, as on MoltenVK)" : "")} (green at 200,98/102: {Green(200, 98)}/{Green(200, 102)}, past it: {Green(200, 105)})");
@@ -1418,6 +1432,8 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         finally { Client.Envir.CEnvir.Language = before; }
         Check(ok, $"combat words: English keeps the art, Chinese draws 闪避 / 格挡 / 暴击 as text, one label each ({why})");
     }
+
+    Check(Client.Platform.SdlGameWindow.ToMir((Scancode)270) == Client.Platform.MirKeys.Escape, "a phone's Back button is the Escape key");
 
     // Clipboard through SDL (the user's clipboard is put back afterwards).
     string saved = game.GetText();

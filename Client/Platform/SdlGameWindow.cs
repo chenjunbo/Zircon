@@ -46,6 +46,8 @@ namespace Client.Platform
 
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
             {
+                // The Back button is the Escape key.
+                Sdl.SetHint("SDL_ANDROID_TRAP_BACK_BUTTON", "1");
                 Sdl.SetHint("SDL_TOUCH_MOUSE_EVENTS", "0"); // the fingers come through TouchInput instead
                 PlatformServices.Touch = new TouchInput(OnTouch, () => DXControl.MouseControl is Client.Scenes.Views.MapControl)
                 {
@@ -381,6 +383,7 @@ namespace Client.Platform
                         case WindowEventID.Restored:
                         case WindowEventID.Shown:
                         case WindowEventID.Maximized:
+                            if (_minimized && PlatformServices.Touch != null) RenderingPipelineManager.SurfaceLost();
                             _minimized = false;
                             break;
                         case WindowEventID.FocusLost:
@@ -490,6 +493,7 @@ namespace Client.Platform
             {
                 40 => MirKeys.Enter,
                 41 => MirKeys.Escape,
+                270 => MirKeys.Escape, // a phone's Back button (SDL_SCANCODE_AC_BACK)
                 42 => MirKeys.Back,
                 43 => MirKeys.Tab,
                 44 => MirKeys.Space,

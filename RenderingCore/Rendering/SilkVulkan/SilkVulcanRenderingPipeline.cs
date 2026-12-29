@@ -145,6 +145,14 @@ namespace Shared.Rendering.SilkVulkan
         public bool SupportsBc7Textures => _supportsBcTextures;
         public bool KeepsCompressedTextures => _supportsBcTextures;
 
+        private bool _surfaceLost;
+        public void SurfaceLost()
+        {
+            _surfaceLost = true;
+            _swapchainPending = true;
+            _nextSwapchainRetry = DateTime.MinValue;
+        }
+
         internal static void ForceNextSwapchainFifoPresentMode()
         {
             _forceNextSwapchainFifoPresentMode = true;
@@ -239,8 +247,9 @@ namespace Shared.Rendering.SilkVulkan
 
                 uint imageIndex = 0;
                 Result acquire = _swapchainApi.AcquireNextImage(_device, _swapchain, ulong.MaxValue, frame.ImageAvailableSemaphore, default, ref imageIndex);
-                if (acquire == Result.ErrorOutOfDateKhr)
+                if (acquire == Result.ErrorOutOfDateKhr || acquire == Result.ErrorSurfaceLostKhr)
                 {
+                    _surfaceLost |= acquire == Result.ErrorSurfaceLostKhr;
                     RecreateSwapchain();
                     return false;
                 }
@@ -341,7 +350,9 @@ namespace Shared.Rendering.SilkVulkan
                 };
 
                 Result present = _swapchainApi.QueuePresent(_graphicsQueue, in presentInfo);
-                if (present == Result.ErrorOutOfDateKhr || present == Result.SuboptimalKhr)
+                _surfaceLost |= present == Result.ErrorSurfaceLostKhr;
+                if (_surfaceLost) _swapchainPending = true; // the next frame makes both again
+                else if (present == Result.ErrorOutOfDateKhr || present == Result.SuboptimalKhr)
                     RecreateSwapchain();
                 else
                     Check(present, "present Vulkan frame");
@@ -3276,6 +3287,18 @@ namespace Shared.Rendering.SilkVulkan
             RenderingPipelineManager.InvalidateUICacheGeneration();
             if (_device.Handle == IntPtr.Zero)
                 return;
+
+            if (_surfaceLost)
+            {
+                // Phase 10: a phone takes the screen away while the app is in the background and gives a new one afterwards.
+                _swapchainPending = true;
+                _vk.DeviceWaitIdle(_device);
+                DestroySwapchainResources();
+                if (_surface.Handle != 0) _surfaceApi.DestroySurface(_instance, _surface, null);
+                _surface = default;
+                CreateSurface(); // throws while there is none yet: RenderFrame tries again
+                _surfaceLost = false;
+            }
 
             // A minimized window's surface can be 0×0: no swapchain then; RenderFrame tries again later.
             _surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, out SurfaceCapabilitiesKHR caps);

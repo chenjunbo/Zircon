@@ -106,6 +106,7 @@ namespace Client.Phone
             // The game reads its server from Zircon.ini: the two lines are put in, the player's other settings stay.
             bool first = !File.Exists(Path.Combine(folder, "Zircon.ini"));
             ConfigReader.Load(typeof(Client.Envir.Config).Assembly);
+            if (first) Client.Envir.Config.SoundInBackground = false; // no battle noise from a pocket
             if (first && Java.Util.Locale.Default?.Language == "zh") Client.Envir.Config.Language = "Chinese";
             Client.Envir.Config.UseNetworkConfig = true;
             Client.Envir.Config.IPAddress = host;

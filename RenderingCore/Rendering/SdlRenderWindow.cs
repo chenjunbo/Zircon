@@ -34,6 +34,9 @@ namespace Shared.Rendering
         /// If that fails the window is made without it, and Vulkan then uses its Win32 handle on Windows.</param>
         public SdlRenderWindow(string title, Size clientSize, bool hidden = false, bool vulkan = false)
         {
+            // Phase 10: in the background the game goes on without drawing for as long as the phone lets it, so a short look at a
+            // message does not drop the connection. SDL reads this only as it starts.
+            Sdl.SetHint("SDL_ANDROID_BLOCK_ON_PAUSE", "0");
             if (Sdl.Init(Sdl.InitVideo | Sdl.InitEvents) != 0)
                 throw new InvalidOperationException("SDL: " + Error());
 

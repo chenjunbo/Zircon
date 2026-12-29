@@ -292,6 +292,7 @@ namespace Shared.Rendering
         public static bool SupportsCachedRenderTargets => _activePipeline?.SupportsCachedRenderTargets ?? false;
         public static bool SupportsAtlasTextures => _activePipeline?.SupportsAtlasTextures ?? false;
         public static bool SupportsBc7Textures => _activePipeline?.SupportsBc7Textures ?? false;
+        public static void SurfaceLost() => _activePipeline?.SurfaceLost();
         /// <summary>The graphics memory a picture of <paramref name="size"/> takes whose data is <paramref name="dataLength"/> bytes long.</summary>
         public static int TextureBytes(Size size, int dataLength) =>
             _activePipeline?.KeepsCompressedTextures ?? true ? dataLength : Math.Max(dataLength, size.Width * size.Height * 4);
