@@ -574,6 +574,7 @@ namespace Client.Scenes
             if (LoginBox != null) LoginBox.LoginAttempted = false;
             if (AccountBox != null) AccountBox.CreateAttempted = false;
             if (ChangeBox != null) ChangeBox.ChangeAttempted = false;
+            HumanCheckDialog.Current?.Dispose(); // P9-17: its question went with the connection
         }
 
         public void ShowActivationBox(DXControl window)

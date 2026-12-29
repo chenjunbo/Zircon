@@ -2156,30 +2156,57 @@ if (Part("E"))
             await using var robot = await GameBot.ConnectAsync(server.GamePort);
             robot.Send(ask);
             var asked = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
-            robot.Send(new C.ZZZZZZZZHumanAnswer { Answer = "" });
+            robot.Send(new C.ZZZZZZZZHumanAnswer { Number = asked.Number, Answer = "" });
+            robot.Send(new C.ZZZZZZZZHumanAnswer { Number = asked.Number, Answer = "nope" }); // about the picture before: must not count
             var other = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
             Check(asked is { State: S.HumanCheckState.Ask, Registering: true, TriesLeft: 3 } && asked.Seconds is > 20 and <= 30 && asked.Picture.Length == asked.Width * asked.Height && !other.Picture.SequenceEqual(asked.Picture) && other.TriesLeft == 3
                   && robot.Drain<S.NewAccount>().Count == 0, "registering waits for the digits in a picture; another picture can be asked for");
             var answers = new List<(S.HumanCheckState, int)>();
-            for (int i = 0; i < 3; i++) { robot.Send(new C.ZZZZZZZZHumanAnswer { Answer = "nope" }); var r = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(); answers.Add((r.State, r.TriesLeft)); }
-            robot.Send(new C.ZZZZZZZZHumanAnswer { Answer = "nope" }); // nothing to answer any more
+            int number = other.Number;
+            for (int i = 0; i < 3; i++) { robot.Send(new C.ZZZZZZZZHumanAnswer { Number = number++, Answer = "nope" }); var r = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(); answers.Add((r.State, r.TriesLeft)); }
+            robot.Send(new C.ZZZZZZZZHumanAnswer { Number = number, Answer = "nope" }); // nothing to answer any more
             Check(answers.SequenceEqual(new[] { (S.HumanCheckState.Ask, 2), (S.HumanCheckState.Ask, 1), (S.HumanCheckState.Failed, 0) }) && (await Refused()).ContainsKey("human-register")
                   && (await LogIn("human9@test.local", "Robot1234")).Result == LoginResult.AccountNotExists, $"three wrong answers: no account is made, and it is listed ({string.Join(", ", answers)})");
             int pictures = 0; bool ended = false;
             for (int i = 0; i < 12 && !ended; i++) { robot.Send(ask); var r = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(); if (r.State == S.HumanCheckState.Ask) pictures++; else ended = true; }
             Check(ended && pictures == Server.Envir.HumanCheck.Pictures, $"asking again and again gives no endless pictures ({pictures})");
-            robot.Send(ask); await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
-            robot.Send(new C.ZZZZZZZZHumanAnswer { Cancel = true }); robot.Send(new C.ZZZZZZZZHumanAnswer { Answer = "" });
+            robot.Send(ask); var third = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
+            robot.Send(new C.ZZZZZZZZHumanAnswer { Cancel = true }); robot.Send(new C.ZZZZZZZZHumanAnswer { Number = third.Number, Answer = "" });
             bool silent = false; try { await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(1)); } catch (TimeoutException) { silent = true; }
             Check(silent && !robot.Closed, "closing the window ends it");
-            robot.Send(ask); await robot.WaitAsync<S.ZZZZZZZZHumanCheck>();
-            var late = await robot.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(40));
-            Check(late.State == S.HumanCheckState.Failed && !robot.Closed, "no answer in time ends it too");
+            for (int i = 0; i < 12; i++) try { robot.Send(new C.ZZZZZZZZHumanAnswer { Cancel = true }); robot.Send(ask); } catch (IOException) { break; }
+            Check(await robot.WaitClosedAsync(TimeSpan.FromSeconds(30)), "closing the window and starting again gives no endless pictures either: the connection is closed");
+            await using var slow = await GameBot.ConnectAsync(server.GamePort);
+            slow.Send(ask); await slow.WaitAsync<S.ZZZZZZZZHumanCheck>();
+            var late = await slow.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(40));
+            Check(late.State == S.HumanCheckState.Failed && !slow.Closed, "no answer in time ends it too");
             await Set(("HumanCheckRegister", false));
-            robot.Send(ask);
-            Check((await robot.WaitAsync<S.NewAccount>()).Result == NewAccountResult.Success, "switched off, registering needs no answer");
+            slow.Send(ask);
+            Check((await slow.WaitAsync<S.NewAccount>()).Result == NewAccountResult.Success, "switched off, registering needs no answer");
         }
         await HumanCheckAnswers();
+
+        // Packets cut off after their number, before logging in: every kind a client can send.
+        {
+            var kinds = typeof(C.Login).Assembly.GetTypes().Where(x => x.IsSubclassOf(typeof(Library.Network.Packet)) && !x.IsAbstract && x.Namespace == typeof(C.Login).Namespace).ToList();
+            var packets = Library.Network.Packet.PacketTypes.ToList();
+            async Task<bool> Answers() { await using var b = await GameBot.ConnectAsync(server.GamePort); b.Send(new C.Login { EMailAddress = "nobody@test.local", Password = "Nobody123", CheckSum = "" }); return (await b.WaitAsync<S.Login>()).Result == LoginResult.AccountNotExists; } // no account stays logged in
+            byte[] Short(Type kind) => BitConverter.GetBytes(6).Concat(BitConverter.GetBytes((short)packets.IndexOf(kind))).ToArray();
+            await using (var b = await GameBot.ConnectAsync(server.GamePort))
+            {
+                b.SendRaw(Short(typeof(C.NewAccount)));
+                Check(await b.WaitClosedAsync(TimeSpan.FromSeconds(30)) && await World() == "running" && await Answers(), "a registration cut off after its number closes that connection only; the server goes on");
+            }
+            foreach (Type[] some in kinds.Chunk(20)) // each on a connection of its own: one that fails closes it
+                await Task.WhenAll(some.Select(async kind =>
+                {
+                    await using var b = await GameBot.ConnectAsync(server.GamePort);
+                    b.SendRaw(Short(kind));
+                    await Task.Delay(500);
+                }));
+            await Task.Delay(1000);
+            Check(kinds.Count > 100 && await World() == "running" && await Answers(), $"{kinds.Count} kinds of cut-off packets do not stop the server");
+        }
 
         // P9-11 characters deleted long ago
         {
@@ -2217,7 +2244,7 @@ if (Part("E"))
                   && File.Exists(Path.Combine(server.Folder, "Backup", "Manual", backup, "Users.db")), $"it is removed after a backup, the others stay ({purge.Body})");
             Check((await Call(HttpMethod.Post, $"api/characters/{justGone}/restore", new { })).Status == HttpStatusCode.OK && (await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body.GetProperty("count").GetInt32() == 0
                   && (await Call(HttpMethod.Post, $"api/characters/{justGone}/delete", new { })).Status == HttpStatusCode.OK && (await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body.GetProperty("count").GetInt32() == 0,
-                "restoring clears the date and deleting again starts it anew");
+                $"restoring clears the date and deleting again starts it anew ({(await Call(HttpMethod.Get, "api/characters/purge?days=7")).Body})");
             Check((await LogIn(plain.Email, plain.Password)).Result == LoginResult.Success, "the account still logs in");
         }
 
@@ -2412,11 +2439,61 @@ async Task RunPatchChecks(TestServer server)
             var sent = round == 0 ? await Call(HttpMethod.Post, $"api/players/{ch.CharacterIndex}/human-check", JsonContent.Create(new { })) : default;
             var again = round == 0 ? await Call(HttpMethod.Post, $"api/players/{ch.CharacterIndex}/human-check", JsonContent.Create(new { })) : default;
             var asked = await player.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(30));
-            for (int i = 0; i < 3; i++) player.Send(new C.ZZZZZZZZHumanAnswer { Answer = "nope" });
+            for (int i = 0; i < 3; i++) player.Send(new C.ZZZZZZZZHumanAnswer { Number = asked.Number + i, Answer = "nope" });
             bool gone = await player.WaitClosedAsync(TimeSpan.FromSeconds(20));
             Check(into.Result == StartGameResult.Success && asked is { State: S.HumanCheckState.Ask, Registering: false } && gone && (round == 1 || sent.Status == HttpStatusCode.OK && again.Status == HttpStatusCode.Conflict),
                 round == 0 ? $"a player picked on the web is asked once and leaves the game after three wrong answers ({sent.Status}, {again.Status}, closed {gone})" : $"it is asked again by itself at the next log-in (closed {gone})");
             await Task.Delay(4000);
+        }
+        // The same cut-off packets as in run E, from a player in the game; who is thrown out comes back and goes on.
+        {
+            var kinds = new Queue<Type>(typeof(C.Login).Assembly.GetTypes().Where(x => x.IsSubclassOf(typeof(Library.Network.Packet)) && !x.IsAbstract && x.Namespace == typeof(C.Login).Namespace
+                && typeof(Server.Envir.SConnection).GetMethod("Process", new[] { x }) != null // one without a handler is closed too, but the character stays for 20 s
+                && x != typeof(C.Logout) && x != typeof(C.ZZZZZZZZHumanAnswer)));
+            int all = kinds.Count, entries = 0;
+            var failed = new List<string>();
+            while (kinds.Count > 0 && entries++ < 60)
+            {
+                await using var player = await GameBot.ConnectAsync(server.GamePort);
+                S.Login login = null!;
+                for (int i = 0; i < 60 && (login = await player.LoginAsync(GameEmail, GamePassword)).Result == LoginResult.AlreadyLoggedIn; i++) await Task.Delay(500);
+                if (login.Result == LoginResult.Banned) // made-up refining gets a ban, rightly
+                {
+                    int account = (await ReadJson(await Get(http, "api/accounts?q=" + GameEmail, token))).GetProperty("items")[0].GetProperty("index").GetInt32();
+                    await Call(HttpMethod.Post, $"api/accounts/{account}/unban");
+                    failed[^1] += " (banned)";
+                    login = await player.LoginAsync(GameEmail, GamePassword);
+                }
+                if (login.Result != LoginResult.Success) { failed.Add($"login: {login.Result} {login.Message}"); break; }
+                await player.StartGameAsync(login.Characters[0].CharacterIndex);
+                while (kinds.Count > 0)
+                {
+                    Type kind = kinds.Dequeue();
+                    try { player.SendRaw(BitConverter.GetBytes(6).Concat(BitConverter.GetBytes((short)Library.Network.Packet.PacketTypes.ToList().IndexOf(kind))).ToArray()); } catch (IOException) { }
+                    if (!await player.WaitClosedAsync(TimeSpan.FromMilliseconds(60))) continue;
+                    failed.Add(kind.Name);
+                    break;
+                }
+            }
+            string world = (await ReadJson(await http.GetAsync("api/health"))).GetProperty("environment").GetString()!;
+            Check(kinds.Count == 0 && world == "running", $"{all} kinds of cut-off packets from a player in the game do not stop the server; closed at: {string.Join(", ", failed)}");
+            await Task.Delay(4000);
+        }
+        // Back to choosing a character and in again: a new picture, not a silent end. Cancelled on the web: nothing more.
+        {
+            await using var player = await GameBot.ConnectAsync(server.GamePort);
+            var ch = (await player.LoginAsync(GameEmail, GamePassword)).Characters[0];
+            await player.StartGameAsync(ch.CharacterIndex);
+            var one = await player.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(30));
+            player.Send(new C.Logout());
+            await player.WaitAsync<S.GameLogout>(null, TimeSpan.FromSeconds(10));
+            await player.StartGameAsync(ch.CharacterIndex);
+            var two = await player.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(30));
+            var off = await Call(HttpMethod.Post, $"api/players/{ch.CharacterIndex}/human-check/cancel", JsonContent.Create(new { }));
+            var end = await player.WaitAsync<S.ZZZZZZZZHumanCheck>(null, TimeSpan.FromSeconds(10));
+            var none = await Call(HttpMethod.Post, $"api/players/{ch.CharacterIndex}/human-check/cancel", JsonContent.Create(new { }));
+            Check(one.State == S.HumanCheckState.Ask && two is { State: S.HumanCheckState.Ask, TriesLeft: 3 } && two.Number > one.Number && off.Status == HttpStatusCode.OK && end.State == S.HumanCheckState.Passed && none.Status == HttpStatusCode.Conflict && !player.Closed,
+                $"asked again after choosing a character; cancelled on the web it ends ({off.Status}, {end.State}, {none.Status})");
         }
     }
     await Call(HttpMethod.Put, "api/config", JsonContent.Create(new { values = new Dictionary<string, object> { ["PatchServeHttp"] = false, ["PatchClientFolder"] = "" } }));
@@ -5998,10 +6075,10 @@ async Task HumanCheckAnswers()
         var account = new C.NewAccount { EMailAddress = "x@test.local" };
         bool held = Server.Envir.HumanCheck.Holds(con, account);
         string code = con.Human.Code;
-        Server.Envir.HumanCheck.Answer(con, new C.ZZZZZZZZHumanAnswer { Answer = " " + string.Concat(code.Select(c => (char)(c - '0' + '０'))) + " " }); // typed with full-width digits
+        Server.Envir.HumanCheck.Answer(con, new C.ZZZZZZZZHumanAnswer { Number = con.HumanNumber, Answer = " " + string.Concat(code.Select(c => (char)(c - '0' + '０'))) + " " }); // typed with full-width digits
         bool passed = con.Human == null && con.HumanPassed, once = !Server.Envir.HumanCheck.Holds(con, account) && Server.Envir.HumanCheck.Holds(con, account);
         string second = con.Human.Code;
-        Server.Envir.HumanCheck.Answer(con, new C.ZZZZZZZZHumanAnswer { Answer = second == "00000" ? "11111" : "00000" });
+        Server.Envir.HumanCheck.Answer(con, new C.ZZZZZZZZHumanAnswer { Number = con.HumanNumber, Answer = second == "00000" ? "11111" : "00000" });
         Check(held && code.Length == 5 && passed && once && con.Human is { TriesLeft: 2 } && !con.HumanPassed, $"the right digits let the registration go on, for one account ({held} {passed} {once})");
 
         // The picture is not the same twice, dark enough to read, and no digit stands where a program could expect it.

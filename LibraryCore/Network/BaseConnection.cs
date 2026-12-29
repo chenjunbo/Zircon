@@ -119,6 +119,12 @@ namespace Library.Network
             }
         }
 
+        private DateTime _sendStarted;
+        private static readonly TimeSpan StuckSending = TimeSpan.FromMinutes(5);
+
+        /// <summary>A packet could not be handled (an error in the program or a made-up packet). True: this connection was dealt with and the program goes on.</summary>
+        protected virtual bool PacketFailed() => false;
+
         /// <summary>Receiving or reading a packet failed (the connection is then closed).</summary>
         protected virtual void ReceiveFailed(Exception ex)
         {
@@ -132,6 +138,7 @@ namespace Library.Network
             try
             {
                 Sending = true;
+                _sendStarted = Time.Now;
                 TotalBytesSent += data.Count;
                 Client.Client.BeginSend(data.ToArray(), 0, data.Count, SocketFlags.None, SendData, null);
                 UpdateTimeOut();
@@ -239,7 +246,9 @@ namespace Library.Network
                 return;
             }
 
-            while (ReceiveList is { IsEmpty: false } && !Disconnecting) // a packet may end the connection, which clears the lists
+            // Only what is there now: who sends faster than it is worked off must not hold up everybody else.
+            int left = ReceiveList.Count;
+            while (left-- > 0 && ReceiveList is { IsEmpty: false } && !Disconnecting) // a packet may end the connection, which clears the lists
             {
                 try
                 {
@@ -256,7 +265,8 @@ namespace Library.Network
                 catch (Exception ex)
                 {
                     OnException(this, ex);
-                    throw;
+                    if (!PacketFailed()) throw;
+                    if (!Connected) return;
                 }
             }
 
@@ -272,7 +282,7 @@ namespace Library.Network
                 return;
             }
 
-            if (!Disconnecting && Sending)
+            if (!Disconnecting && Sending && Time.Now < _sendStarted + StuckSending) // who does not read what is sent times out
                 UpdateTimeOut();
 
             if (SendList.IsEmpty || Sending) return;

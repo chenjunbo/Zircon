@@ -734,6 +734,7 @@ namespace Client.Scenes.Views
             switch (e.KeyCode)
             {
                 case Keys.Escape:
+                    if (GameScene.Game?.Observer == true) break; // the watched player closes it
                     if (Visible && !Config.EscapeCloseAll) e.Handled = true; // one window at a time, also without Zircon's close button
                     Visible = false;
                     break;

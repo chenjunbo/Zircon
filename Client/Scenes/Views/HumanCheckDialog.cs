@@ -26,6 +26,8 @@ namespace Client.Scenes.Views
         private readonly DXButton ConfirmButton, OtherButton;
         private bool _registering;
         private DateTime _until;
+        private int _number;
+        private bool _sent;
 
         public override WindowType Type => WindowType.None;
         public override bool CustomSize => false;
@@ -82,13 +84,17 @@ namespace Client.Scenes.Views
             ConfirmButton = new DXButton { Parent = this, Location = new Point(Size.Width / 2 - 110, Size.Height - 43), Size = new Size(100, DefaultHeight), LabelStyle = ButtonLabelStyle.Gold, Label = { Text = CEnvir.Language.CommonControlConfirm } };
             ConfirmButton.MouseClick += (o, e) => Send();
             OtherButton = new DXButton { Parent = this, Location = new Point(Size.Width / 2 + 10, Size.Height - 43), Size = new Size(100, DefaultHeight), LabelStyle = ButtonLabelStyle.Gold, Label = { Text = Assist.Text("看不清，换一张", "Another picture") } };
-            OtherButton.MouseClick += (o, e) => CEnvir.Enqueue(new C.ZZZZZZZZHumanAnswer { Answer = "" });
+            OtherButton.MouseClick += (o, e) => Send("");
             Location = new Point((SceneLayoutSize.Width - Size.Width) / 2, registering ? (SceneLayoutSize.Height - Size.Height) / 2 : 60);
         }
 
         private void Show(S.ZZZZZZZZHumanCheck p)
         {
             Picture.Set(p.Picture, p.Width, p.Height);
+            _number = p.Number;
+            _sent = false;
+            ConfirmButton.Enabled = true;
+            OtherButton.Enabled = p.PicturesLeft > 0;
             _until = CEnvir.Now.AddSeconds(p.Seconds);
             Hint.Text = (_registering ? Assist.Text("请输入图里的 5 个数字，然后完成注册。", "Type the 5 digits in the picture to finish registering.")
                 : Assist.Text("请输入图里的 5 个数字，否则会离开游戏。", "Type the 5 digits in the picture, or you will leave the game."))
@@ -102,8 +108,16 @@ namespace Client.Scenes.Views
         private void Send()
         {
             string text = AnswerBox.TextBox.Text.Trim();
-            if (text.Length == 0) return;
-            CEnvir.Enqueue(new C.ZZZZZZZZHumanAnswer { Answer = text });
+            if (text.Length > 0) Send(text);
+        }
+
+        /// <summary>One answer to each picture: pressing twice must not use up two tries.</summary>
+        private void Send(string text)
+        {
+            if (_sent) return;
+            _sent = true;
+            ConfirmButton.Enabled = OtherButton.Enabled = false;
+            CEnvir.Enqueue(new C.ZZZZZZZZHumanAnswer { Number = _number, Answer = text });
         }
 
         /// <summary>The window was closed (only when registering): the registration does not go on.</summary>

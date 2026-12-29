@@ -26,7 +26,19 @@ namespace Server.Envir
         private bool PingSent;
         public int Ping { get; private set; }
 
-        public GameStage Stage { get; set; }
+        public GameStage Stage
+        {
+            get => _stage;
+            set
+            {
+                if (_stage == value) return;
+                _stage = value;
+                Human = null; // P9-17: the window went with the screen; who still owes an answer is asked again in the game
+                HumanPassed = false;
+                InGameSince = default;
+            }
+        }
+        private GameStage _stage;
         public AccountInfo Account { get; set; }
         public PlayerObject Player { get; set; }
         public string IPAddress { get; }
@@ -34,6 +46,7 @@ namespace Server.Envir
 
         // P9-17, see HumanCheck
         public HumanCheck.Question Human;
+        public int HumanNumber, HumanPictures, HumanFails;
         public bool HumanPassed;
         public DateTime InGameSince;
 
@@ -91,6 +104,22 @@ namespace Server.Envir
 
             CleanUp();
         }
+        /// <summary>
+        /// One player's packet that fails must not stop the world (it would also lose what was not saved yet): only this
+        /// connection is closed. The error is in the log and in Errors.txt.
+        /// </summary>
+        protected override bool PacketFailed()
+        {
+            SEnvir.Log($"[Packet] The connection of {Account?.EMailAddress ?? IPAddress} is closed after this error; the server goes on.");
+            try { TrySendDisconnect(new G.Disconnect { Reason = DisconnectReason.Crashed }); }
+            catch (Exception ex)
+            {
+                SEnvir.Log(ex.ToString());
+                Disconnecting = true;
+            }
+            return true;
+        }
+
         private bool _unreadableLogged;
         /// <summary>
         /// A packet this server cannot read nearly always comes from a client built from other code (its packet numbers

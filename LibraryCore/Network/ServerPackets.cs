@@ -1643,7 +1643,9 @@ namespace Library.Network.ServerPackets
         public byte[] Picture { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }
+        public int Number { get; set; }
         public int TriesLeft { get; set; }
+        public int PicturesLeft { get; set; }
         public int Seconds { get; set; }
     }
     /// <summary>P6-12 大补帖统计: the player was credited with a monster kill (experience from it, alone or in a group).

@@ -20,6 +20,8 @@ namespace Server.Envir
     public static class HumanCheck
     {
         public const int Digits = 5, Tries = 3, Pictures = 8, Width = 160, Height = 56;
+        /// <summary>For one connection as long as it lasts, however often it starts again: then it is closed.</summary>
+        public const int RegisterPictures = 16, RegisterFails = 3;
 
         /// <summary>The question a connection has to answer now.</summary>
         public sealed class Question
@@ -32,7 +34,7 @@ namespace Server.Envir
         }
 
         private static readonly Dictionary<int, DateTime> Passed = new(); // by account
-        private static readonly HashSet<int> Owing = new(); // asked and not answered: asked again at the next log-in
+        private static readonly Dictionary<int, bool> Owing = new(); // asked and not answered: asked again at the next log-in; true: picked on the web
         private static DateTime _next, _nextLook;
 
         private static bool Listed(string ip) => (Config.BotGuardExemptIPs ?? "").Split(new[] { ' ', ',', ';', '，', '；' }, StringSplitOptions.RemoveEmptyEntries).Contains(ip);
@@ -43,24 +45,45 @@ namespace Server.Envir
             // Players behind a tunnel all look local, and this check does not count by address: the server's own address is asked too.
             if (!Config.HumanCheckRegister || Listed(con.IPAddress)) return false;
             if (con.HumanPassed) { con.HumanPassed = false; return false; } // good for one account
+            if (!BotGuard.RegistrationOpen(con, p.CheckSum)) return false; // refused anyway: no picture for nothing
+            if (BotGuard.TooManyWrongAnswers(con.IPAddress))
+            {
+                con.Human = null;
+                con.Enqueue(new S.ZZZZZZZZHumanCheck { State = S.HumanCheckState.Failed, Registering = true, Picture = Array.Empty<byte>() });
+                BotGuard.Note("human-register", con.IPAddress, p.EMailAddress);
+                return true;
+            }
             Ask(con, p);
             return true;
         }
 
         /// <summary>Asks a player in the game; false when they are a GM or are being asked already.</summary>
-        public static bool Ask(PlayerObject player)
+        public static bool Ask(PlayerObject player, bool picked = false)
         {
             SConnection con = player?.Connection;
             if (con?.Account == null || con.Stage != GameStage.Game || con.Human != null || CommandLevels.Rank(con.Account) > GMLevel.None) return false;
-            Owing.Add(con.Account.Index);
+            Owing[con.Account.Index] = picked || Owing.GetValueOrDefault(con.Account.Index);
             Ask(con, null);
+            return true;
+        }
+
+        /// <summary>Lets a player off (one with an old client, say) as if the answer had been right; false: nothing was asked.</summary>
+        public static bool Excuse(AccountInfo account)
+        {
+            if (account == null || !Owing.Remove(account.Index)) return false;
+            Passed[account.Index] = SEnvir.Now;
+            if (account.Connection is { Human.Registration: null } con)
+            {
+                Send(con, S.HumanCheckState.Passed);
+                con.Human = null;
+            }
             return true;
         }
 
         /// <summary>This player did something a program would: asked soon, when the check is on.</summary>
         public static void Suspect(AccountInfo account)
         {
-            if (Config.HumanCheckInGame && account != null) Owing.Add(account.Index);
+            if (Config.HumanCheckInGame && account != null) Owing.TryAdd(account.Index, false);
         }
 
         private static void Ask(SConnection con, C.NewAccount registration)
@@ -74,7 +97,9 @@ namespace Server.Envir
         private static void NewPicture(SConnection con)
         {
             Question q = con.Human;
+            if (q.Registration != null && ++con.HumanPictures > RegisterPictures) { Fail(con, "too many pictures"); return; }
             q.PicturesLeft--;
+            con.HumanNumber++;
             q.Code = string.Concat(Enumerable.Range(0, Digits).Select(_ => (char)('0' + RandomNumberGenerator.GetInt32(10))));
             Send(con, S.HumanCheckState.Ask, Draw(q.Code));
         }
@@ -82,6 +107,7 @@ namespace Server.Envir
         private static void Send(SConnection con, S.HumanCheckState state, byte[] picture = null) => con.Enqueue(new S.ZZZZZZZZHumanCheck
         {
             State = state, Picture = picture ?? Array.Empty<byte>(), Width = Width, Height = Height, Registering = con.Human?.Registration != null,
+            Number = con.HumanNumber, PicturesLeft = con.Human?.PicturesLeft ?? 0,
             TriesLeft = con.Human?.TriesLeft ?? 0, Seconds = con.Human == null ? 0 : Math.Max(0, (int)(con.Human.Until - SEnvir.Now).TotalSeconds),
         });
 
@@ -94,6 +120,7 @@ namespace Server.Envir
                 if (q.Registration != null) con.Human = null; // the window was closed; in the game there is no way round it
                 return;
             }
+            if (p.Number != con.HumanNumber) return; // pressed twice: the picture it was about is gone
             string text = p.Answer?.Trim() ?? "";
             if (text.Length == 0) // another picture, please
             {
@@ -128,7 +155,15 @@ namespace Server.Envir
             Send(con, S.HumanCheckState.Failed);
             con.Human = null; // the connection itself closes later: this may run while its packets are read
             BotGuard.Note(q.Registration != null ? "human-register" : "human-game", con.IPAddress, $"{q.Registration?.EMailAddress ?? con.Account?.EMailAddress} ({why})");
-            if (q.Registration == null) con.SendDisconnect(new G.Disconnect { Reason = Library.DisconnectReason.Kicked });
+            if (q.Registration != null)
+            {
+                BotGuard.WrongAnswers(con.IPAddress);
+                if (++con.HumanFails < RegisterFails && con.HumanPictures < RegisterPictures) return;
+            }
+            var kick = new G.Disconnect { Reason = Library.DisconnectReason.Kicked };
+            // In a fight the character stays as long as after any lost connection: failing must be no way out of it.
+            if (con.Stage == GameStage.Game && SEnvir.Now < con.Player.CombatTime.AddSeconds(10)) con.TrySendDisconnect(kick);
+            else con.SendDisconnect(kick);
         }
 
         /// <summary>From the game loop: runs out the time and looks for players to ask.</summary>
@@ -136,6 +171,16 @@ namespace Server.Envir
         {
             if (SEnvir.Now < _next) return;
             _next = SEnvir.Now.AddSeconds(1);
+            try { Look(); }
+            catch (Exception ex) // never worth stopping the world for
+            {
+                _next = SEnvir.Now.AddMinutes(1);
+                SEnvir.Log("[Human Check] " + ex);
+            }
+        }
+
+        private static void Look()
+        {
             foreach (SConnection con in SEnvir.Connections.Where(c => c.Human != null && SEnvir.Now > c.Human.Until).ToList())
                 Fail(con, "no answer");
 
@@ -157,11 +202,11 @@ namespace Server.Envir
         {
             AccountInfo account = player.Connection.Account;
             string ip = player.Connection.IPAddress;
-            if (Owing.Contains(account.Index)) return true;
+            if (Owing.TryGetValue(account.Index, out bool picked) && (picked || Config.HumanCheckInGame)) return true;
             if (!Config.HumanCheckInGame || Listed(ip)) return false;
             DateTime since = player.Connection.InGameSince, last = Passed.GetValueOrDefault(account.Index);
             if (Config.HumanCheckEveryMinutes > 0 && SEnvir.Now >= (last > since ? last : since).AddMinutes(Config.HumanCheckEveryMinutes)) return true;
-            if (last != default && SEnvir.Now < last.AddHours(Math.Max(1, Config.HumanCheckValidHours))) return false;
+            if (last != default && SEnvir.Now < last.AddHours(Math.Clamp(Config.HumanCheckValidHours, 1, 87600))) return false;
             if (Config.HumanCheckPlayersPerDevice > 0 && !string.IsNullOrEmpty(account.LastSum) && perDevice[account.LastSum] >= Config.HumanCheckPlayersPerDevice) return true;
             return Config.HumanCheckPlayersPerIP > 0 && perIp[ip] >= Config.HumanCheckPlayersPerIP && !BotGuard.IsExempt(ip); // behind a tunnel everybody has one address
         }

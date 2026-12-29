@@ -936,6 +936,8 @@ namespace Library.Network.ClientPackets
     public sealed class ZZZZZZZZHumanAnswer : Packet
     {
         public ZZZZZZZZHumanAnswer() { ObserverPacket = false; }
+        /// <summary>The picture this is about: an answer to one that was replaced does not count.</summary>
+        public int Number { get; set; }
         public string Answer { get; set; }
         public bool Cancel { get; set; }
     }

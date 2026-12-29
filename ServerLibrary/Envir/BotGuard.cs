@@ -150,6 +150,15 @@ namespace Server.Envir
                 c.Disconnecting = true;
         }
 
+        /// <summary>Whether <see cref="MayRegister"/> would let this one through now; counts nothing.</summary>
+        public static bool RegistrationOpen(SConnection con, string device) => IsExempt(con.IPAddress)
+            || !(device?.Length > MaxDeviceKey) && !(!string.IsNullOrEmpty(device) && UsedUp("register-device", device, Limit(Config.MaxNewAccountsPerDevicePerDay), TimeSpan.FromDays(1)))
+            && !UsedUp("register-all", "", Limit(Config.MaxNewAccountsPerMinute), TimeSpan.FromMinutes(1));
+
+        /// <summary>P9-17: wrong answers from one address in an hour; behind a tunnel everybody has one address, so only the connection counts there.</summary>
+        public static bool TooManyWrongAnswers(string ip) => !IsExempt(ip) && UsedUp("human", ip, 10, TimeSpan.FromHours(1));
+        public static void WrongAnswers(string ip) { if (!IsExempt(ip)) Count("human", ip); }
+
         /// <summary>Whether this registration may go on (the per-address daily limit is checked with the accounts themselves); counts it when so.</summary>
         public static bool MayRegister(SConnection con, string device)
         {

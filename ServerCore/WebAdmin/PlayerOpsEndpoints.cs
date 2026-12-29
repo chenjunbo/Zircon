@@ -58,6 +58,7 @@ namespace Server.WebAdmin
             p.MapPost("/{index:int}/currency", (int index, CurrencyOps.CurrencyRequest body, HttpContext c) => GameThread.Run(() => Currency(index, body, c)));
             p.MapPost("/{index:int}/pk", (int index, PkRequest body, HttpContext c) => GameThread.Run(() => Pk(index, body, c)));
             p.MapPost("/{index:int}/human-check", (int index, HttpContext c) => GameThread.Run(() => AskHuman(index, c)));
+            p.MapPost("/{index:int}/human-check/cancel", (int index, HttpContext c) => GameThread.Run(() => ExcuseHuman(index, c)));
             p.MapPost("/{index:int}/revive", (int index, HttpContext c) => GameThread.Run(() => Revive(index, c)));
             p.MapPost("/{index:int}/buffs", (int index, BuffRequest body, HttpContext c) => GameThread.Run(() => AddBuff(index, body, c)));
             p.MapPost("/{index:int}/buffs/remove", (int index, BuffRemoveRequest body, HttpContext c) => GameThread.Run(() => RemoveBuff(index, body, c)));
@@ -124,9 +125,19 @@ namespace Server.WebAdmin
             PlayerObject player = Find(index);
             if (player == null) return GameThread.NotFound("Online player");
             if (Server.Envir.Commands.CommandLevels.Rank(player.Character.Account) > Server.Envir.Commands.GMLevel.None) return GameThread.Error(StatusCodes.Status409Conflict, "human_gm", "Game masters are not asked.");
-            if (!HumanCheck.Ask(player)) return GameThread.Error(StatusCodes.Status409Conflict, "human_asked", "This player is being asked already.");
+            if (!HumanCheck.Ask(player, true)) return GameThread.Error(StatusCodes.Status409Conflict, "human_asked", "This player is being asked already.");
             SEnvir.Log($"[Web Admin] Human check: {player.Name}; by {GameThread.Who(context)}");
             return Results.Ok(new { seconds = Math.Clamp(Config.HumanCheckSeconds, 30, 3600) });
+        }
+
+        /// <summary>P9-17: this player need not answer (an old client does not show the picture), nor at the next log-in.</summary>
+        private static IResult ExcuseHuman(int index, HttpContext context)
+        {
+            PlayerObject player = Find(index);
+            if (player == null) return GameThread.NotFound("Online player");
+            if (!HumanCheck.Excuse(player.Character.Account)) return GameThread.Error(StatusCodes.Status409Conflict, "human_none", "This player is not being asked.");
+            SEnvir.Log($"[Web Admin] Human check cancelled: {player.Name}; by {GameThread.Who(context)}");
+            return Results.Ok(new { cancelled = true });
         }
 
         private static IResult Revive(int index, HttpContext context)

@@ -311,6 +311,8 @@ namespace Library.Network
             {
                 if (item.GetCustomAttribute<IgnorePropertyPacket>() != null) continue;
                 // P2-16: a packet written before a field was added ends early; the missing fields keep their defaults.
+                // Texts stay null then: that is how an older client is told apart. A made-up short packet only costs its sender
+                // the connection (BaseConnection.PacketFailed).
                 if (reader.BaseStream.Position >= reader.BaseStream.Length) break;
 
                 Func<BinaryReader, object> readAction;
