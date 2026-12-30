@@ -66,7 +66,7 @@ namespace Server.Models.Magics
                 return;
             }
 
-            MagicConsume();
+            base.MagicConsume();
         }
 
         public override void MagicFinalise()

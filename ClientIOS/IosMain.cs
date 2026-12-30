@@ -30,12 +30,18 @@ namespace Client.Phone
 
             PlatformServices.ProgramFile = Path.Combine(NSBundle.MainBundle.BundlePath, "ZirconIOS.dll");
             AudioSettings.PhoneDevice = () => new IosAudio();
-            PlatformServices.RightEdge = () =>
+            static float Edge(Func<UIEdgeInsets, nfloat> side)
             {
                 foreach (UIWindow window in UIApplication.SharedApplication.Windows)
-                    if (window.IsKeyWindow && window.Bounds.Width > 0) return (float)(window.SafeAreaInsets.Right / window.Bounds.Width);
+                    if (window.IsKeyWindow && window.Bounds.Width > 0) return (float)(side(window.SafeAreaInsets) / window.Bounds.Width);
                 return 0F;
-            };
+            }
+            PlatformServices.RightEdge = () => Edge(insets => insets.Right);
+            bool keyboard = false;
+            UIKeyboard.Notifications.ObserveDidShow((_, _) => keyboard = true);
+            UIKeyboard.Notifications.ObserveWillHide((_, _) => keyboard = false);
+            PlatformServices.KeyboardShown = () => keyboard;
+            PlatformServices.LeftEdge = () => Edge(insets => insets.Left);
             UIApplication.SharedApplication.IdleTimerDisabled = true;
             try { Program.Main(Array.Empty<string>()); }
             catch (Exception ex)

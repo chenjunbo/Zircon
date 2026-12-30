@@ -447,6 +447,7 @@ namespace Client.Scenes.Views
         }
         public void StartPM(string name)
         {
+            Visible = true; // it may be hidden, as on a phone
             TextBox.TextBox.Text = $"/{name} ";
             LinkedItemIndexes.Clear();
             TextBox.SetFocus();
@@ -458,6 +459,7 @@ namespace Client.Scenes.Views
         {
             if (item == null || LinkedItemIndexes.Count >= Globals.MaxChatItemLinks) return;
 
+            Visible = true;
             TextBox.TextBox.Text += $"[{item.Info.ItemName}]";
             LinkedItemIndexes.Add(item.Index);
             TextBox.SetFocus();

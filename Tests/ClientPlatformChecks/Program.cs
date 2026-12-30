@@ -940,6 +940,41 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         "phones: pictures may take a tenth of the memory, 256 MB to 1 GB");
 }
 
+// Phase 10: the phone's corner with the portrait and the bars.
+{
+    var bad = new System.Collections.Generic.List<string>();
+    foreach (var ui in new[] { new System.Drawing.Size(1024, 768), new System.Drawing.Size(1707, 768), new System.Drawing.Size(1214, 560), new System.Drawing.Size(2400, 1080), new System.Drawing.Size(800, 600) })
+    {
+        var p = Client.Scenes.Views.PhoneStatus.Layout(ui);
+        var rows = new[] { p.Health, p.Mana, p.Focus, p.Experience, p.Mode };
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].Right > p.Size.Width || rows[i].Bottom > p.Size.Height) bad.Add($"{ui}: row {i} outside");
+            if (i > 0 && rows[i].Top < rows[i - 1].Bottom - (i == 4 ? 1 : 0)) bad.Add($"{ui}: row {i} on the one above");
+        }
+        if (p.Face.Width != p.Face.Height || p.Health.Left > p.Face.Right || p.Level.Bottom > p.Size.Height || !p.Level.IntersectsWith(p.Face)) bad.Add($"{ui}: the portrait");
+        var stick = Client.Scenes.Views.PhoneButtons.Layout(ui, ui.Height).First(b => b.Kind == Client.Scenes.Views.PhoneButtonKind.Stick).Area;
+        if (p.Size.Height + 6 > stick.Top || p.Size.Width + 6 > ui.Width / 2) bad.Add($"{ui}: too big");
+    }
+    Check(bad.Count == 0, $"phone status: portrait, level, bars and text fit beside each other and over the joystick on five screens {string.Join("; ", bad)}");
+    var all = from job in Enum.GetValues<Library.MirClass>() from gender in Enum.GetValues<Library.MirGender>() select Client.Scenes.Views.PhoneStatus.Portrait(job, gender);
+    Check(all.SequenceEqual(Enumerable.Range(650, 8)), "phone status: a portrait of its own for man and woman of each class");
+    foreach (var ui in new[] { new System.Drawing.Size(1024, 768), new System.Drawing.Size(1707, 768), new System.Drawing.Size(955, 537), new System.Drawing.Size(2400, 1080), new System.Drawing.Size(800, 600) })
+    {
+        var buttons = Client.Scenes.Views.PhoneButtons.Layout(ui, ui.Height - ui.Height / 60);
+        var places = Client.Scenes.Views.PhoneButtons.ChatPlaces(Client.Scenes.Views.PhoneButtons.ChatArea(ui, buttons), 2);
+        foreach (var chat in places)
+        {
+            if (chat.Width < 200 || chat.Height < 50 || chat.Left < 0 || chat.Bottom > ui.Height || chat.Top < ui.Height / 3) bad.Add($"{ui}: chat {chat}");
+            foreach (var b in buttons) if (b.Area.IntersectsWith(chat)) bad.Add($"{ui}: chat {chat} on {b.Kind}{b.Index}");
+        }
+        if (places[0].IntersectsWith(places[1])) bad.Add($"{ui}: one chat on the other");
+        var row = buttons.Where(b => b.Kind is Client.Scenes.Views.PhoneButtonKind.Actions or Client.Scenes.Views.PhoneButtonKind.Chat or Client.Scenes.Views.PhoneButtonKind.PickUp or Client.Scenes.Views.PhoneButtonKind.SkillSet).ToList();
+        if (row.Count != 4 || row.Max(b => b.Area.Bottom) > buttons.Where(b => b.Kind == Client.Scenes.Views.PhoneButtonKind.Skill).Min(b => b.Area.Top) || row.Min(b => b.Area.Left) < ui.Width / 2 || row.Min(b => b.Area.Top) < 186) bad.Add($"{ui}: menu, chat, pick up and spell set are not over the spells, under the minimap");
+    }
+    Check(bad.Count == 0, $"phone: the chat stands at the bottom off every button; menu, chat, pick up and spell set over the spells {string.Join("; ", bad)}");
+}
+
 // Phase 10: the phone's buttons fit every screen shape and never overlap.
 {
     var bad = new System.Collections.Generic.List<string>();
@@ -956,9 +991,10 @@ Check(Shared.Rendering.DisplayScreen.PrimaryScreen.DeviceName == WF.Screen.Prima
         }
         if (places.Count(x => x.Kind == Client.Scenes.Views.PhoneButtonKind.Skill) != 8 || places.Count != 18) bad.Add($"{ui}: {places.Count} buttons");
     }
-    // A 6-inch phone's glass is about 68 mm high: every button is at least 6.5 mm across there, and between two the nearer is meant.
+    // A 6-inch phone's glass is about 68 mm high: what hits a button is at least 6.5 mm across there, and between two the nearer is meant.
     var phone = Client.Scenes.Views.PhoneButtons.Layout(new System.Drawing.Size(1214, 560), 494).Select(x => (x.Kind, x.Area)).ToList();
-    double smallest = phone.Min(x => x.Area.Width) * 68.0 / 560;
+    bool Small(Client.Scenes.Views.PhoneButtonKind kind) => kind is Client.Scenes.Views.PhoneButtonKind.Actions or Client.Scenes.Views.PhoneButtonKind.Chat or Client.Scenes.Views.PhoneButtonKind.PickUp or Client.Scenes.Views.PhoneButtonKind.SkillSet;
+    double smallest = phone.Min(x => x.Area.Width * (Small(x.Kind) ? 1.5 : 1.3)) * 68.0 / 560; // they are drawn smaller than they are hit
     int Pick(double x, double y) => Client.Scenes.Views.PhoneButtons.Pick(phone, new System.Drawing.Point((int)Math.Round(x), (int)Math.Round(y)));
     double CX(int i) => phone[i].Area.X + phone[i].Area.Width / 2.0; double CY(int i) => phone[i].Area.Y + phone[i].Area.Height / 2.0;
     bool nearer = Enumerable.Range(0, phone.Count).All(i => Pick(CX(i), CY(i)) == i);

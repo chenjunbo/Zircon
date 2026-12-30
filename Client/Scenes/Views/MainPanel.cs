@@ -720,7 +720,7 @@ namespace Client.Scenes.Views
         /// <summary>The 1.45 libraries' files are there (made from the player's own 1.45 client; cheap: does not read them).</summary>
         public static bool ClassicInstalled => CEnvir.LibraryList.ContainsKey(LibraryFile.Classic145GameInter);
 
-        public static bool ClassicAvailable =>
+        public static bool ClassicAvailable => Client.Platform.PlatformServices.Touch == null && // a phone shows no bar
             CEnvir.LibraryList.TryGetValue(LibraryFile.Classic145GameInter, out MirLibrary library) && library.HasImage(1160);
 
         /// <summary>Shows the bar of <see cref="Config.UITheme"/>: 0 Zircon, 1 the classic 1.45 bar (when its art is installed).</summary>

@@ -237,6 +237,13 @@ namespace Client.Scenes.Views
         }
 
         #region Methods
+        /// <summary>A belt made shorter has at least this many places again.</summary>
+        public void AtLeast(int slots)
+        {
+            if (_classic || Grid == null || Grid.Grid.Length >= slots) return;
+            Size = GetSize(new Size(slots * (DXItemCell.CellWidth - 1) + 11, DXItemCell.CellHeight));
+        }
+
         public void UpdateLinks()
         {
             foreach (ClientBeltLink link in Links)

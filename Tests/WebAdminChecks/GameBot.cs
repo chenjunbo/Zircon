@@ -139,7 +139,7 @@ sealed class GameBot : IAsyncDisposable
         Send(new C.NewCharacter
         {
             CharacterName = name, Class = cls, Gender = MirGender.Male, HairType = 1,
-            HairColour = System.Drawing.Color.FromArgb(255, 60, 40, 30), ArmourColour = System.Drawing.Color.FromArgb(255, 120, 120, 120),
+            HairColour = System.Drawing.Color.FromArgb(255, 60, 40, 30), ArmourColour = cls == MirClass.Assassin ? System.Drawing.Color.Empty : System.Drawing.Color.FromArgb(255, 120, 120, 120),
             CheckSum = "",
         });
         return await WaitAsync<S.NewCharacter>();

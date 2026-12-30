@@ -954,12 +954,18 @@ namespace Server.Envir
                     {
                         movement.DestinationRegion.PointList = movement.DestinationRegion.PointRegion.ToList();
                     }
+                    else if (movement.DestinationRegion.BitRegion != null && movement.DestinationRegion.Map != null)
+                    {
+                        // A large region is kept as one bit per cell and needs its map's width; that map may not be loaded yet.
+                        // Left out here, the way would be missing for as long as the source map stays loaded.
+                        try { movement.DestinationRegion.CreatePoints(MapGrid.Load(movement.DestinationRegion.Map.FileName)?.Width ?? 0); }
+                        catch (Exception ex) { Log($"[Movement] Destination map cannot be read: {movement.DestinationRegion.ServerDescription}. {ex.Message}"); }
+                    }
                 }
 
                 if (movement.DestinationRegion.PointList == null || movement.DestinationRegion.PointList.Count == 0)
                 {
-                    if (targetMap == null)
-                        Log($"[Movement] Bad Destination, Dest: {movement.DestinationRegion.ServerDescription}, No Points");
+                    Log($"[Movement] Bad Destination, Dest: {movement.DestinationRegion.ServerDescription}, No Points");
 
                     continue;
                 }
@@ -982,7 +988,7 @@ namespace Server.Envir
                     }
                 }
 
-                foreach (Point sPoint in movement.SourceRegion.PointRegion)
+                foreach (Point sPoint in movement.SourceRegion.GetPoints(sourceMap.Width))
                 {
                     Cell source = sourceMap.GetCell(sPoint);
 

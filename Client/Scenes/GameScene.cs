@@ -299,6 +299,7 @@ namespace Client.Scenes
         /// <summary>Phase 10: a phone's buttons on the screen; null on computers.</summary>
         public PhoneButtons PhoneButtons;
         public PhoneActionsDialog PhoneActionsBox;
+        public PhoneStatus PhoneStatus;
         public EditCharacterDialog EditCharacterBox;
         public FortuneCheckerDialog FortuneCheckerBox;
         public NPCWeaponCraftWindow NPCWeaponCraftBox;
@@ -663,6 +664,7 @@ namespace Client.Scenes
                 Visible = false,
             };
             if (Client.Platform.PlatformServices.Touch != null) PhoneButtons = new PhoneButtons { Parent = this }; // first: under every window
+            if (PhoneButtons != null) { PhoneStatus = new PhoneStatus { Parent = this }; MainPanel.Visible = false; } // a phone has its own controls instead of the bar
             BeltBox = new BeltDialog
             {
                 Parent = this,
@@ -1072,7 +1074,7 @@ namespace Client.Scenes
             // 1.45: the bar spans the screen (scaled up, as at 800x600); the Zircon bar keeps its size.
             MainPanel.SetBarScale(Views.MainPanel.ClassicBarScale(uiSize));
             Size shown = MainPanel.VisualBounds.Size;
-            MainPanel.Location = new Point((uiSize.Width - shown.Width) / 2, uiSize.Height - shown.Height);
+            MainPanel.Location = new Point((uiSize.Width - shown.Width) / 2, uiSize.Height - (MainPanel.Visible ? shown.Height : 0)); // not shown on a phone: the windows have its place
             MainPanel.InvalidateChildCache();
             int shift = MainPanel.Location.Y - oldTop;
 
@@ -1153,7 +1155,7 @@ namespace Client.Scenes
             MapControl.Size = Size;
 
             MainPanel.SetBarScale(Views.MainPanel.ClassicBarScale(uiSize));
-            MainPanel.Location = new Point((uiSize.Width - MainPanel.VisualBounds.Width) / 2, uiSize.Height - MainPanel.VisualBounds.Height);
+            MainPanel.Location = new Point((uiSize.Width - MainPanel.VisualBounds.Width) / 2, uiSize.Height - (MainPanel.Visible ? MainPanel.VisualBounds.Height : 0));
 
             ChatTextBox.Location = new Point((uiSize.Width - ChatTextBox.Size.Width) / 2, (uiSize.Height - ChatTextBox.Size.Height) / 2);
 
@@ -1229,7 +1231,7 @@ namespace Client.Scenes
             Size bounds = UISize;
             foreach (DXControl control in Controls)
             {
-                if (control == MapControl || control.AllowDragOut) continue;
+                if (control == MapControl || control.AllowDragOut || control == MainPanel && !MainPanel.Visible) continue;
 
                 control.Location = new Point(
                     Math.Clamp(control.Location.X, Math.Min(0, bounds.Width - control.Size.Width), Math.Max(0, bounds.Width - control.Size.Width)),
@@ -5415,6 +5417,12 @@ namespace Client.Scenes
                 }
                 PhoneButtons.Striking = null;
                 PhoneActionsDialog.ItemTap = PhoneItemTap.Normal;
+
+                if (PhoneStatus != null)
+                {
+                    if (!PhoneStatus.IsDisposed) PhoneStatus.Dispose();
+                    PhoneStatus = null;
+                }
 
                 if (PhoneButtons != null)
                 {

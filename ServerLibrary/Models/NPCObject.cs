@@ -24,13 +24,20 @@ namespace Server.Models
 
         public void NPCCall(PlayerObject ob, NPCPage page)
         {
+            bool refused = false;
             while (true)
             {
-                if (page == null) return;
+                if (page == null)
+                {
+                    // A check that failed and has no page of its own to say so: the click must not seem to do nothing.
+                    if (refused) ob.Connection.ReceiveChat("现在不满足条件（等级、物品、金币或任务）。", MessageType.System);
+                    return;
+                }
 
                 if (!CheckPage(ob, page, out NPCPage failPage))
                 {
                     page = failPage;
+                    refused = true;
                     continue;
                 }
 

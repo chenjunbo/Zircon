@@ -10590,12 +10590,21 @@ namespace Server.Models
 
             foreach (Library.SystemModels.NPCButton button in NPCPage.Buttons)
             {
-                if (button.ButtonID != buttonID || button.DestinationPage == null) continue;
+                if (button.ButtonID != buttonID) continue;
+
+                // A "Back" of a page shared by several NPCs has no page of its own: back to where this one's talk begins.
+                NPCPage next = button.DestinationPage ?? NPC.NPCInfo?.EntryPage;
+                if (next == null) continue;
 
                 PendingNPCRollPage = null;
-                NPC.NPCCall(this, button.DestinationPage);
+                NPC.NPCCall(this, next);
                 return;
             }
+
+            // The same when the page's text shows the button but nobody gave it a row.
+            if (NPC.NPCInfo?.EntryPage == null || NPCPage.Say?.Contains($":{buttonID}]") != true) return;
+            PendingNPCRollPage = null;
+            NPC.NPCCall(this, NPC.NPCInfo.EntryPage);
         }
 
         public void NPCRoll(int type)

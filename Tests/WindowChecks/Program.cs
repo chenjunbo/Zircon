@@ -840,6 +840,21 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         }
                         if (frame != null && Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string phoneShots && phoneShots.Length > 1)
                             File.WriteAllBytes(Path.Combine(phoneShots, $"phone-{frameSize.Width}x{frameSize.Height}.bgra"), frame);
+                        // The corner with the bars: half the health is half a red bar, the rest dark; full mana is blue to its end.
+                        using (var status = new Client.Scenes.Views.PhoneStatus { Parent = phoneScene })
+                        {
+                            status.Arrange(new Size(1024, 768));
+                            var draw = typeof(Client.Scenes.Views.PhoneStatus).GetMethod("Draw", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, [typeof(int), typeof(float), typeof(float), typeof(float?), typeof(float)]);
+                            byte[] shown = null; Size wide = Size.Empty;
+                            void Frame() => R.RenderFrame(() => { R.Clear(RenderClearFlags.Target, Color.FromArgb(255, 60, 110, 60), 0, 0); draw.Invoke(status, [650, 0.5F, 1F, null, 0.25F]); });
+                            Frame();
+                            R.CaptureNextFrame((pixels, size) => { shown = pixels; wide = size; });
+                            Frame();
+                            var at = Client.Scenes.Views.PhoneStatus.Layout(new Size(1024, 768));
+                            (int B, int G, int R) Dot(Rectangle row, float along) { int i = ((status.Location.Y + row.Y + row.Height * 3 / 4) * wide.Width + status.Location.X + row.X + (int)(row.Width * along)) * 4; return (shown[i], shown[i + 1], shown[i + 2]); }
+                            var full = shown == null ? default : Dot(at.Health, 0.4F); var empty = shown == null ? default : Dot(at.Health, 0.6F); var mana = shown == null ? default : Dot(at.Mana, 0.95F);
+                            Check(full.R > 150 && full.G < 60 && empty.R < 60 && empty.G < 60 && mana.B > 150 && mana.R < 80, $"phone status: the bars are as long as what is left ({full}, {empty}, {mana})");
+                        }
                         // The bag is a picture, not a DXWindow: it takes the finger all the same; what is hidden or no control does not.
                         using (var bag = new Client.Controls.DXControl { Parent = phoneScene, Location = new Point(600, 300), Size = new Size(200, 200) })
                         {

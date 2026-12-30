@@ -35,11 +35,31 @@ namespace Client.Phone
             Window?.AddFlags(WindowManagerFlags.KeepScreenOn | WindowManagerFlags.Fullscreen);
         }
 
-        /// <summary>How much of the picture's width a camera hole takes on the right (none where the system keeps the game beside it).</summary>
-        private float CutoutRight()
+        /// <summary>How much of the picture's width a camera hole takes on the right or the left (none where the system keeps the game beside it).</summary>
+        private float Cutout(bool right)
         {
             if (!OperatingSystem.IsAndroidVersionAtLeast(28) || Window?.DecorView is not { Width: > 0 } view) return 0F;
-            return (view.RootWindowInsets?.DisplayCutout?.SafeInsetRight ?? 0) / (float)view.Width;
+            var cutout = view.RootWindowInsets?.DisplayCutout;
+            return cutout == null ? 0F : (right ? cutout.SafeInsetRight : cutout.SafeInsetLeft) / (float)view.Width;
+        }
+
+        private (float Left, float Right) _edges;
+        private long _edgesAt = -1000;
+        /// <summary>Asked every frame; the system is asked twice a second.</summary>
+        private (float Left, float Right) Edges()
+        {
+            if (System.Environment.TickCount64 - _edgesAt < 500) return _edges;
+            _edgesAt = System.Environment.TickCount64;
+            return _edges = (Cutout(right: false), Cutout(right: true));
+        }
+
+        /// <summary>The system keeps less of the window visible while its keyboard is there (a computer's keyboard covers nothing).</summary>
+        private bool KeyboardShown()
+        {
+            if (Window?.DecorView is not { Height: > 0 } view) return false;
+            using var seen = new Android.Graphics.Rect();
+            view.GetWindowVisibleDisplayFrame(seen);
+            return seen.Bottom > 0 && seen.Bottom < view.Height * 0.8F;
         }
 
         /// <summary>SDL calls this on its own thread once the surface is there.</summary>
@@ -47,7 +67,9 @@ namespace Client.Phone
         {
             Client.Platform.PlatformServices.ProgramFile = PackageCodePath;
             Client.Platform.AudioSettings.PhoneDevice = () => new AndroidAudio();
-            Client.Platform.PlatformServices.RightEdge = CutoutRight;
+            Client.Platform.PlatformServices.RightEdge = () => Edges().Right;
+            Client.Platform.PlatformServices.KeyboardShown = KeyboardShown;
+            Client.Platform.PlatformServices.LeftEdge = () => Edges().Left;
             try { Program.Main(Array.Empty<string>()); }
             catch (Exception ex)
             {

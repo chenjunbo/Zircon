@@ -148,6 +148,11 @@ namespace Client.Platform
 
         /// <summary>Phase 10: the part of the screen's width at its right edge that a notch or round corners take (iPhone); null: none.</summary>
         public static System.Func<float> RightEdge { get; set; }
+        /// <summary>Phase 10: whether the phone's keyboard covers the lower part of the screen now; null: there is none.</summary>
+        public static System.Func<bool> KeyboardShown { get; set; }
+
+        /// <summary>The same at its left edge.</summary>
+        public static System.Func<float> LeftEdge { get; set; }
 
         /// <summary>Phase 10: the system is taking the game's screen away for good: the game ends without asking.</summary>
         public static volatile bool Ending;
