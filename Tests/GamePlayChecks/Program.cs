@@ -31,5 +31,9 @@ static class Parts
         ["magic-assassin"] = () => FightPart.MagicAsync(MirClass.Assassin),
         ["loot"] = FightPart.LootAsync,
         ["players"] = PlayersPart.RunAsync,
+        ["wear"] = ItemsPart.WearAsync,
+        ["use"] = ItemsPart.UseAsync,
+        ["bag"] = ItemsPart.BagAsync,
+        ["work"] = ItemsPart.WorkAsync,
     };
 }

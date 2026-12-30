@@ -4058,19 +4058,19 @@ namespace Client.Scenes.Views
         {
             CompanionDisplay = null;
 
-            if (SelectedCompanionInfo?.MonsterInfo == null || SelectedCompanionInfo.Currency == null) return;
+            if (SelectedCompanionInfo?.MonsterInfo == null) return;
 
             CompanionDisplay = new MonsterObject(SelectedCompanionInfo);
 
             RefreshUnlockButton();
 
             PriceLabel.Text = SelectedCompanionInfo.Price.ToString("#,##0");
-            PriceCurrencyLabel.Text = Assist.CurrencyName(SelectedCompanionInfo.Currency);
+            PriceCurrencyLabel.Text = Assist.CurrencyName(PriceCurrency);
             NameLabel.Text = SelectedCompanionInfo.MonsterInfo.MonsterName;
             DescriptionLabel.Text = SelectedCompanionInfo.Description;
             SelectedCompanionInfoChanged?.Invoke(this, EventArgs.Empty);
 
-            switch (SelectedCompanionInfo.Currency.Type)
+            switch (PriceCurrency.Type)
             {
                 case CurrencyType.Gold:
                     PriceCurrencyLabel.ForeColour = Color.Goldenrod;
@@ -4142,7 +4142,10 @@ namespace Client.Scenes.Views
 
         #endregion
 
-        public bool CanAdopt => GameScene.Game.User != null && SelectedCompanionInfo != null && SelectedCompanionInfo.Currency != null && SelectedCompanionInfo.Price <= GameScene.Game.User.GetCurrency(SelectedCompanionInfo.Currency).Amount && !AdoptAttempted && !UnlockButton.Visible;
+        /// <summary>None set in the game data: gold, as in the shops (the server takes gold too).</summary>
+        private CurrencyInfo PriceCurrency => SelectedCompanionInfo.Currency ?? Globals.CurrencyInfoList.Binding.First(x => x.Type == CurrencyType.Gold);
+
+        public bool CanAdopt => GameScene.Game.User != null && SelectedCompanionInfo != null && SelectedCompanionInfo.Price <= GameScene.Game.User.GetCurrency(PriceCurrency).Amount && !AdoptAttempted && !UnlockButton.Visible;
 
         #endregion
 

@@ -3379,7 +3379,7 @@ namespace Server.Models
                 return;
             }
 
-            var userCurrency = GetCurrency(info.Currency);
+            var userCurrency = GetCurrency(info.Currency) ?? Gold; // none set in the game data: gold, as in the shops
 
             if (info.Price > userCurrency.Amount)
             {
@@ -7467,9 +7467,9 @@ namespace Server.Models
 
                     break;
                 case ItemType.ItemPart:
-                    ItemInfo partInfo = SEnvir.ItemInfoList.Binding.First(x => x.Index == item.Stats[Stat.ItemIndex]);
+                    ItemInfo partInfo = SEnvir.ItemInfoList.Binding.FirstOrDefault(x => x.Index == item.Stats[Stat.ItemIndex]);
 
-                    if (partInfo.PartCount < 1 || partInfo.PartCount > item.Count) return;
+                    if (partInfo == null || partInfo.PartCount < 1 || partInfo.PartCount > item.Count) return;
 
                     if (!CanGainItems(false, new ItemCheck(partInfo, 1, UserItemFlags.None, TimeSpan.Zero))) return;
 

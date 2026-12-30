@@ -189,17 +189,19 @@ static class NpcPart
                         int slot = await h.Give(item);
                         if (!await OpenAsync(h, npc, page)) break;
                         var currency = page.Currency ?? SEnvir.CurrencyInfoList.Binding.First(x => x.Type == CurrencyType.Gold);
-                        await World.Do(() => h.P.GetCurrency(currency).Amount = 1000);
+                        long worth = await World.Get(() => { h.P.GetCurrency(currency).Amount = 1000; return h.P.Inventory[slot].Price(1); });
                         h.Bot.Drain<S.ItemsChanged>();
                         h.Bot.Send(new C.NPCSell { Links = new() { Hero.Link(slot) } });
                         var answer = await h.Bot.WaitAsync<S.ItemsChanged>(timeout: TimeSpan.FromSeconds(5));
                         var (now, left) = await World.Get(() => (h.P.GetCurrency(currency).Amount, h.P.Inventory[slot]));
-                        if (!answer.Success || left != null || now <= 1000) lock (problems) problems.Add($"{npc.NPCInfo.Index} {npc.Name}: {type} {item.ItemName} (price {item.Price}): success {answer.Success}, money {now - 1000} {h.Told()}");
+                        if (!answer.Success || left != null || now != 1000 + worth || worth <= 0 && item.SellRate > 0 && item.Price * item.SellRate >= 1) lock (problems) problems.Add($"{npc.NPCInfo.Index} {npc.Name}: {type} {item.ItemName} (price {item.Price}): success {answer.Success}, money {now - 1000} {h.Told()}");
                         else Interlocked.Increment(ref sold);
                     }
                 }
             }));
             Console.WriteLine($"  {jobs.Count} pages that buy, {sold} sales");
+            var nothing = await World.Get(() => SEnvir.ItemInfoList.Binding.Where(x => x.CanSell && x.Price > 0 && x.SellRate <= 0).Select(x => $"{x.Index} {x.ItemName}").ToList());
+            if (nothing.Count > 0) World.Notes.Add("sold for nothing, their sell rate is 0 in the data: " + string.Join(", ", nothing));
             World.Check("every shop buys what it says and pays", problems.Count == 0, "\n        " + string.Join("\n        ", problems.Take(60)));
         });
 
