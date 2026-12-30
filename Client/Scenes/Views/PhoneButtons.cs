@@ -120,13 +120,12 @@ namespace Client.Scenes.Views
                 if (chats[i].Size != places[i].Size) chats[i].Size = places[i].Size;
                 if (chats[i].Location != places[i].Location) chats[i].Location = places[i].Location;
             }
-            // Over the chat; higher when the phone's keyboard covers the lower half.
+            // Over the chat. The phone itself moves the picture up when its keyboard would cover the line.
             ChatTextBox line = game.ChatTextBox;
             // Not left lying over the map: it goes some seconds after the last use.
             if (!line.Visible || DXTextBox.ActiveTextBox == line.TextBox || !string.IsNullOrEmpty(line.TextBox.TextBox.Text)) _typed = CEnvir.Now;
             else if (CEnvir.Now > _typed.AddSeconds(5)) line.Visible = false;
-            bool typing = line.Visible && Client.Platform.PlatformServices.KeyboardShown?.Invoke() == true;
-            var at = new Point(Math.Clamp(area.X, 0, Math.Max(0, _laidOut.Width - line.Size.Width)), typing ? _laidOut.Height / 4 : Math.Max(0, area.Y - line.Size.Height));
+            var at = new Point(Math.Clamp(area.X, 0, Math.Max(0, _laidOut.Width - line.Size.Width)), Math.Max(0, area.Y - line.Size.Height));
             if (line.Location != at) line.Location = at;
         }
 

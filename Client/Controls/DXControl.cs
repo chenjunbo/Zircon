@@ -1247,11 +1247,10 @@ namespace Client.Controls
         {
             ProcessAction?.Invoke();
 
-            foreach (DXControl control in Controls)
+            // By number: a control may bring a window to the front, open or close one while it is processed.
+            for (int i = 0; Controls != null && i < Controls.Count; i++)
             {
-                if (!control.IsVisible) continue;
-
-                control.Process();
+                if (Controls[i].IsVisible) Controls[i].Process();
             }
         }
 

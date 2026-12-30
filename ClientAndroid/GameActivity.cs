@@ -53,22 +53,12 @@ namespace Client.Phone
             return _edges = (Cutout(right: false), Cutout(right: true));
         }
 
-        /// <summary>The system keeps less of the window visible while its keyboard is there (a computer's keyboard covers nothing).</summary>
-        private bool KeyboardShown()
-        {
-            if (Window?.DecorView is not { Height: > 0 } view) return false;
-            using var seen = new Android.Graphics.Rect();
-            view.GetWindowVisibleDisplayFrame(seen);
-            return seen.Bottom > 0 && seen.Bottom < view.Height * 0.8F;
-        }
-
         /// <summary>SDL calls this on its own thread once the surface is there.</summary>
         protected override void OnRun()
         {
             Client.Platform.PlatformServices.ProgramFile = PackageCodePath;
             Client.Platform.AudioSettings.PhoneDevice = () => new AndroidAudio();
             Client.Platform.PlatformServices.RightEdge = () => Edges().Right;
-            Client.Platform.PlatformServices.KeyboardShown = KeyboardShown;
             Client.Platform.PlatformServices.LeftEdge = () => Edges().Left;
             try { Program.Main(Array.Empty<string>()); }
             catch (Exception ex)

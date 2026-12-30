@@ -841,6 +841,18 @@ using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), h
                         if (frame != null && Environment.GetEnvironmentVariable("WINDOWCHECKS_SHOTS") is string phoneShots && phoneShots.Length > 1)
                             File.WriteAllBytes(Path.Combine(phoneShots, $"phone-{frameSize.Width}x{frameSize.Height}.bgra"), frame);
                         // The corner with the bars: half the health is half a red bar, the rest dark; full mana is blue to its end.
+                        using (var several = new Client.Controls.DXControl { Parent = phoneScene, Size = new Size(50, 50) })
+                        {
+                            // A window that comes to the front while its neighbours are being processed (the belt on a phone's first frame).
+                            var first = new Client.Controls.DXControl { Parent = several, Size = new Size(9, 9) };
+                            var second = new Client.Controls.DXControl { Parent = several, Size = new Size(9, 9) };
+                            var third = new Client.Controls.DXControl { Parent = several, Size = new Size(9, 9) };
+                            int ran = 0; string stopped = "";
+                            second.ProcessAction = () => first.BringToFront();
+                            third.ProcessAction = () => ran++;
+                            try { several.Process(); several.Process(); } catch (Exception ex) { stopped = ex.Message; }
+                            Check(stopped == "" && ran > 0, $"a window coming to the front does not stop the others' processing ({stopped} {ran})");
+                        }
                         using (var status = new Client.Scenes.Views.PhoneStatus { Parent = phoneScene })
                         {
                             status.Arrange(new Size(1024, 768));

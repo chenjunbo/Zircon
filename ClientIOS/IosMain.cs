@@ -37,10 +37,6 @@ namespace Client.Phone
                 return 0F;
             }
             PlatformServices.RightEdge = () => Edge(insets => insets.Right);
-            bool keyboard = false;
-            UIKeyboard.Notifications.ObserveDidShow((_, _) => keyboard = true);
-            UIKeyboard.Notifications.ObserveWillHide((_, _) => keyboard = false);
-            PlatformServices.KeyboardShown = () => keyboard;
             PlatformServices.LeftEdge = () => Edge(insets => insets.Left);
             UIApplication.SharedApplication.IdleTimerDisabled = true;
             try { Program.Main(Array.Empty<string>()); }
