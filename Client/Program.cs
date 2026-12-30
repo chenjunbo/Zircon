@@ -179,7 +179,8 @@ namespace Client
             // before Main wrote Zircon.ini. Each step is logged, so a client log shows where an exit stopped.
             ClientLog.Write("Closing: game loop ended");
             Config.Save("closing");
-            CEnvir.Session?.Save(true);
+            try { if (CEnvir.Loaded) CEnvir.Session?.Save(true); } // closed while loading: the tables are not there yet
+            catch (Exception ex) { CEnvir.SaveException(ex); }
             CEnvir.Unload();
             ClientLog.Write("Closing: renderer");
 #if WINDOWS

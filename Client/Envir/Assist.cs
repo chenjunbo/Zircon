@@ -522,7 +522,7 @@ namespace Client.Envir
                 if (pair.Value != combo) continue;
                 ClientUserMagic magic = MapObject.User.Magics?.Values.FirstOrDefault(m => m?.Info != null && m.Info.Magic == pair.Key);
                 if (magic == null) return false; // not learnt: the key does what the game makes it do
-                GameScene.Game.CastMagic(magic);
+                GameScene.Game.CastByHand(magic);
                 return true;
             }
             return false;
@@ -703,6 +703,9 @@ namespace Client.Envir
         private static void ResetWaits()
         {
             NextSkill = NextSwap = NextToggle = NextPoisonSwap = NextPractice = DateTime.MinValue;
+            NextProtect = NextQuit = TownRefusedUntil = RandomRefusedUntil = DateTime.MinValue;
+            RandomHpAtUse = int.MaxValue;
+            LastScrollShape = 0;
             QuitArmed = false;
             Array.Fill(NextTimed, DateTime.MinValue);
             SkillWait.Clear();

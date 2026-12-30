@@ -123,6 +123,8 @@ namespace Client.Controls
 
             if (disposing)
             {
+                MessageBoxList.Remove(this);
+
                 if (ConfirmButton != null)
                 {
                     if (!ConfirmButton.IsDisposed)

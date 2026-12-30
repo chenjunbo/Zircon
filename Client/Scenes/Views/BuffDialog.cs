@@ -18,6 +18,8 @@ namespace Client.Scenes.Views
         private Dictionary<ClientBuffInfo, DXImageControl> Icons = new Dictionary<ClientBuffInfo, DXImageControl>();
         /// <summary>P6-1 大补帖: time left under each icon.</summary>
         private Dictionary<ClientBuffInfo, DXLabel> TimeLabels = new Dictionary<ClientBuffInfo, DXLabel>();
+        /// <summary>Six buffs in a row.</summary>
+        public const int FullWidth = 3 + 6 * 27;
         private int RowHeight => Assist.BuffTimes ? 40 : 27;
 
         public override WindowType Type => WindowType.BuffBox;
@@ -80,6 +82,9 @@ namespace Client.Scenes.Views
             buffs.Sort((x1, x2) => x2.RemainingTime.CompareTo(x1.RemainingTime));
 
             Size = new Size(3 + Math.Min(6, Math.Max(1, buffs.Count)) * 27, 3 + Math.Max(1, 1 + (buffs.Count - 1) / 6) * RowHeight);
+            // It grows to the right with every buff: not off the screen.
+            if (GameScene.Game != null && Location.X + Size.Width > GameScene.Game.UISize.Width)
+                Location = new Point(Math.Max(0, GameScene.Game.UISize.Width - Size.Width), Location.Y);
 
             foreach (ClientBuffInfo buff in buffs)
             {

@@ -131,17 +131,16 @@ namespace Shared.Rendering
 
         void UnregisterTextureCache(ITextureCacheItem texture);
 
-        void RegisterSoundCache(ISoundCacheItem sound);
-
-        void UnregisterSoundCache(ISoundCacheItem sound);
-
         void MemoryClear();
 
         void InvalidateTextureCaches()
         {
         }
 
-        IReadOnlyList<ISoundCacheItem> GetRegisteredSoundCaches();
+        /// <summary>Gives back at once what was released; while no frame is drawn nothing else does.</summary>
+        void FreeReleased()
+        {
+        }
 
         RenderTexture GetColourPaletteTexture();
 

@@ -10,6 +10,31 @@ namespace Library
     /// </summary>
     public static class PathUtil
     {
+        /// <summary>
+        /// Writes a file so that it is never left half written (a phone ends programs in the background, a disk is full):
+        /// <paramref name="write"/> makes a new file next to it, which then takes its place. Where that cannot be done
+        /// (a folder in which no file can be made) it is written in place.
+        /// </summary>
+        public static void WriteSafely(string path, Action<string> write)
+        {
+            string temp = path + ".tmp";
+            try
+            {
+                write(temp);
+                File.Move(temp, path, overwrite: true);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                write(path);
+            }
+            catch (IOException)
+            {
+                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                throw;
+            }
+        }
+
         public static string Native(string path)
         {
             if (string.IsNullOrEmpty(path) || Path.DirectorySeparatorChar == '\\') return path;

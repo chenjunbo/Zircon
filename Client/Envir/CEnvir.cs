@@ -328,8 +328,12 @@ namespace Client.Envir
         public static void SaveInBackground()
         {
             if (Client.Platform.PlatformServices.Touch == null) return;
-            Config.Save("in the background");
-            Session?.Save(true);
+            try
+            {
+                Config.Save("in the background");
+                if (Loaded) Session?.Save(true); // still loading: nothing of the player's to keep, and the tables are not there yet
+            }
+            catch (Exception ex) { SaveException(ex); } // called while the window reads its events: an error there ends the game
         }
 
         public static void GameLoop()
@@ -339,6 +343,7 @@ namespace Client.Envir
 
             // An error in one packet or one scene step is logged and the game goes on (the SDL window of Mac/Linux had
             // nothing above this to catch it, so the game closed; WinForms showed its error box).
+            Guarded(DXControl.DisposeOrphans);
             Guarded(UpdateRealtime);
             Guarded(() => Client.Platform.UiTimer.Process(DateTime.UtcNow));
             Guarded(() => Client.Platform.PlatformServices.Touch?.Tick(DateTime.UtcNow));
@@ -378,7 +383,26 @@ namespace Client.Envir
         private static DateTime _minimizedSince;
         private static bool _releasedWhileMinimized;
 
-        /// <summary>P8-5: a minute minimized releases the picture textures (read again when drawn after restoring).</summary>
+        private static DateTime _nextLowMemory;
+
+        /// <summary>The phone runs short of memory and will end programs: let go of what can be read again.</summary>
+        public static void LowMemory()
+        {
+            if (DateTime.UtcNow < _nextLowMemory) return;
+            _nextLowMemory = DateTime.UtcNow.AddSeconds(30);
+            Guarded(() => ReleasePictures("The phone is short of memory"));
+        }
+
+        private static void ReleasePictures(string why)
+        {
+            long before = MirLibrary.TextureBytes;
+            MirLibrary.ReleaseTextures(hdOnly: false);
+            RenderingPipelineManager.FreeReleased();
+            ClientLog.Write($"{why}: released {(before - MirLibrary.TextureBytes) / (1024 * 1024):#,##0} MB of picture textures.");
+        }
+
+        /// <summary>P8-5: a minute minimized releases the picture textures (read again when drawn after restoring). A phone stops
+        /// a game soon after it leaves the screen, and ends the big ones first: there at once.</summary>
         private static void ReleaseWhileMinimized()
         {
             if (Target == null || !Target.Minimized)
@@ -389,11 +413,10 @@ namespace Client.Envir
             }
             DateTime now = DateTime.UtcNow;
             if (_minimizedSince == DateTime.MinValue) _minimizedSince = now;
-            if (_releasedWhileMinimized || now - _minimizedSince < TimeSpan.FromMinutes(1)) return;
+            bool phone = Client.Platform.PlatformServices.Touch != null;
+            if (_releasedWhileMinimized || now - _minimizedSince < (phone ? TimeSpan.FromSeconds(1) : TimeSpan.FromMinutes(1))) return;
             _releasedWhileMinimized = true;
-            long before = MirLibrary.TextureBytes;
-            MirLibrary.ReleaseTextures(hdOnly: false);
-            ClientLog.Write($"Minimized for a minute: released {(before - MirLibrary.TextureBytes) / (1024 * 1024):#,##0} MB of picture textures.");
+            ReleasePictures(phone ? "In the background" : "Minimized for a minute");
         }
 
         private static DateTime _nextLoopErrorLog;

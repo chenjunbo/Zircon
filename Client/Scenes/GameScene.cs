@@ -1174,7 +1174,7 @@ namespace Client.Scenes
 
             MilestoneAchievedBox.Location = new Point((uiSize.Width - MilestoneAchievedBox.Size.Width) / 2, ((uiSize.Height - MilestoneAchievedBox.Size.Height) / 2) + 100);
 
-            BuffBox.Location = new Point(uiSize.Width - MiniMapBox.Size.Width - BuffBox.Size.Width - 5, 0);
+            BuffBox.Location = new Point(uiSize.Width - MiniMapBox.Size.Width - BuffDialog.FullWidth - 5, 0);
 
             MagicBox.Location = new Point(uiSize.Width - MagicBox.Size.Width, 0);
 
@@ -3341,7 +3341,15 @@ namespace Client.Scenes
         public void UseMagic(SpellKey key)
         {
             if (Game.Observer || User == null || MagicBarBox == null) return;
-            if (MagicForKey(key) is ClientUserMagic magic) CastMagic(magic);
+            if (MagicForKey(key) is ClientUserMagic magic) CastByHand(magic);
+        }
+
+        /// <summary>A spell the player asked for: it ends the automatic walk, or it would wait for the end of the way.</summary>
+        public void CastByHand(ClientUserMagic magic, MapObject at = null)
+        {
+            ObjectAction before = User.MagicAction;
+            CastMagic(magic, at);
+            if (User.MagicAction != null && User.MagicAction != before) CancelAutoPath();
         }
 
         /// <summary>The spell on <paramref name="key"/> in the current spell set, or null.</summary>
@@ -3984,6 +3992,7 @@ namespace Client.Scenes
 
         public void Displacement(MirDirection direction, Point location, bool clearQueue = false)
         {
+            DropAutoPathMove(); // a step to the place the server has just told
             MapObject.User.ServerTime = DateTime.MinValue;
             MapObject.User.SetAction(new ObjectAction(MirAction.Standing, direction, location));
             MapObject.User.NextActionTime = CEnvir.Now.AddMilliseconds(300);
@@ -4438,10 +4447,7 @@ namespace Client.Scenes
                 cell.UpdateColours();
             }
 
-            //foreach (CurrencyCell cell in CurrencyBox.Cells)
-            //{
-            //    cell.UpdateAmount();
-            //}
+            CurrencyBox?.RefreshAmounts();
         }
         public void SafeZoneChanged()
         {
@@ -4937,6 +4943,8 @@ namespace Client.Scenes
             if (disposing)
             {
                 if (Game == this) Game = null;
+                MapObject.ChatLabels.Clear();
+                MapObject.NameLabels.Clear();
 
                 _SelectedCell = null;
 

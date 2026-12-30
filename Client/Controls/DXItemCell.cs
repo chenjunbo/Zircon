@@ -1670,7 +1670,7 @@ namespace Client.Controls
                     PlayItemSound();
                     break;
                 case ItemType.Bundle:
-                    if (!GameScene.Game.CanUseItem(Item)) return false;
+                    if (!GameScene.Game.CanUseItem(Item) || GridType != GridType.Inventory) return false; // the request names a bag slot
 
                     if (CEnvir.Now < GameScene.Game.UseItemTime || MapObject.User.Horse != HorseType.None) return false;
 
@@ -1683,7 +1683,7 @@ namespace Client.Controls
                     PlayItemSound();
                     break;
                 case ItemType.LootBox:
-                    if (!GameScene.Game.CanUseItem(Item)) return false;
+                    if (!GameScene.Game.CanUseItem(Item) || GridType != GridType.Inventory) return false;
 
                     if (CEnvir.Now < GameScene.Game.UseItemTime || MapObject.User.Horse != HorseType.None) return false;
 
@@ -1879,6 +1879,14 @@ namespace Client.Controls
                         if (Item == null) return;
                         PhoneActionsDialog.ItemTap = PhoneItemTap.Normal;
                         CEnvir.Enqueue(new C.ItemLock { GridType = GridType, SlotIndex = Slot, Locked = (Item.Flags & UserItemFlags.Locked) != UserItemFlags.Locked });
+                        return;
+                    }
+                    if (PhoneActionsDialog.ItemTap == PhoneItemTap.Chat)
+                    {
+                        if (Item == null) return;
+                        PhoneActionsDialog.ItemTap = PhoneItemTap.Normal;
+                        GameScene.Game.ChatTextBox.Visible = true;
+                        GameScene.Game.ChatTextBox.LinkItem(Item);
                         return;
                     }
                     if (CEnvir.Shift || PhoneActionsDialog.ItemTap == PhoneItemTap.Split)

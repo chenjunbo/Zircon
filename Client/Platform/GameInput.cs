@@ -55,11 +55,11 @@ namespace Client.Platform
             CEnvir.Alt = e.Alt;
             CEnvir.Ctrl = e.Control;
 
-            if (e.KeyCode == MirKeys.Pause || e.KeyCode == MirKeys.PrintScreen)
-                CreateScreenShot();
-
             try
             {
+                if (e.KeyCode == MirKeys.Pause || e.KeyCode == MirKeys.PrintScreen)
+                    CreateScreenShot();
+
                 if (DXTextBox.ActiveTextBox is { UsesOwnEditor: true } box)
                 {
                     box.OwnKeyUp(e);
@@ -261,6 +261,9 @@ namespace Client.Platform
             CEnvir.Ctrl = false;
             Command = false;
 
+            // A button let go over another program is never told to this one: the window being dragged stuck to the mouse.
+            if (DXControl.FocusControl is not (null or DXTextBox)) DXControl.FocusControl = null;
+
             DXSoundManager.Audio?.SetWindowFocused(false);
         }
 
@@ -291,7 +294,7 @@ namespace Client.Platform
             string text = $"Date: {CEnvir.Now.ToShortDateString()}{Environment.NewLine}";
             text += $"Time: {CEnvir.Now.TimeOfDay:hh\\:mm\\:ss}{Environment.NewLine}";
             if (GameScene.Game != null && MapObject.User != null)
-                text += $"Player: {MapObject.User.Name}{Environment.NewLine}";
+                text += $"Player: {MapObject.User?.Name}{Environment.NewLine}";
             return text;
         }
 
@@ -315,13 +318,20 @@ namespace Client.Platform
             string path = Path.Combine(Library.ConfigReader.ConfigBaseDirectory(AppContext.BaseDirectory), "Screenshots"); // next to the .app on a Mac
             if (!Directory.Exists(path))
                 Directory.CreateDirectory(path);
-            int count = Directory.GetFiles(path, "*.png").Length;
-            string fileName = $"Image {count}.png";
+            string fileName = FreeScreenshotName(path);
             using (var image = SkiaSharp.SKImage.FromBitmap(bitmap))
             using (var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100))
             using (var file = File.Create(Path.Combine(path, fileName)))
                 data.SaveTo(file);
             return fileName;
+        }
+
+        /// <summary>The next name that is free; counting the files gave a used one after one had been deleted.</summary>
+        public static string FreeScreenshotName(string folder)
+        {
+            int count = Directory.GetFiles(folder, "*.png").Length;
+            while (File.Exists(Path.Combine(folder, $"Image {count}.png"))) count++;
+            return $"Image {count}.png";
         }
 
         public static void CreateScreenShot()
@@ -352,7 +362,7 @@ namespace Client.Platform
                 string text = $"Date: {CEnvir.Now.ToShortDateString()}{Environment.NewLine}";
                 text += $"Time: {CEnvir.Now.TimeOfDay:hh\\:mm\\:ss}{Environment.NewLine}";
                 if (GameScene.Game != null)
-                    text += $"Player: {MapObject.User.Name}{Environment.NewLine}";
+                    text += $"Player: {MapObject.User?.Name}{Environment.NewLine}";
 
                 using (Font font = new Font(Config.FontName, CEnvir.FontSize(8F) * CEnvir.Target.TextRasterScale))
                 {
@@ -368,8 +378,7 @@ namespace Client.Platform
             if (!Directory.Exists(path))
                 Directory.CreateDirectory(path);
 
-            int count = Directory.GetFiles(path, "*.png").Length;
-            string fileName = $"Image {count}.png";
+            string fileName = FreeScreenshotName(path);
 
             image.Save(Path.Combine(path, fileName), ImageFormat.Png);
             image.Dispose();

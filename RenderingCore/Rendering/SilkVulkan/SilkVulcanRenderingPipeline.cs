@@ -46,7 +46,7 @@ namespace Shared.Rendering.SilkVulkan
 
         private readonly List<WeakReference<ITextureCacheItem>> _controlCache = new();
         private readonly List<ITextureCacheItem> _textureCache = new();
-        private readonly List<ISoundCacheItem> _soundCache = new();
+        private VkSemaphore[] _renderFinished = Array.Empty<VkSemaphore>(); // one for each picture of the swapchain: only showing it again proves it free
         private readonly List<SilkVulkanRenderTarget> _renderTargets = new();
         private readonly List<SilkVulkanTextureResource> _textures = new();
         private readonly Queue<DeferredDisposal> _deferredDisposals = new();
@@ -226,7 +226,11 @@ namespace Shared.Rendering.SilkVulkan
                 if (DateTime.UtcNow < _nextSwapchainRetry) { Thread.Sleep(1); return false; }
                 _nextSwapchainRetry = DateTime.UtcNow.AddMilliseconds(250);
                 try { RecreateSwapchain(); }
-                catch (Exception ex) { RenderingPipelineManager.HostSettings.ReportException(ex); }
+                catch (Exception ex)
+                {
+                    RenderingPipelineManager.HostSettings.ReportException(ex);
+                    if (ex is DeviceLostException) RenderingPipelineManager.DeviceLost();
+                }
                 if (_backBufferTargets.Length == 0 || _swapchainPending) { Thread.Sleep(1); return false; }
             }
 
@@ -307,7 +311,7 @@ namespace Shared.Rendering.SilkVulkan
 
                 PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
                 VkSemaphore imageAvailableSemaphore = frame.ImageAvailableSemaphore;
-                VkSemaphore renderFinishedSemaphore = frame.RenderFinishedSemaphore;
+                VkSemaphore renderFinishedSemaphore = _renderFinished[imageIndex];
                 CommandBuffer commandBuffer = _activeCommandBuffer;
                 SubmitInfo submitInfo = new SubmitInfo
                 {
@@ -362,6 +366,7 @@ namespace Shared.Rendering.SilkVulkan
 
                 _frameIndex = (_frameIndex + 1) % _frames.Length;
                 if (drawError != null) RenderingPipelineManager.HostSettings.ReportException(drawError);
+                if (drawError is DeviceLostException) RenderingPipelineManager.DeviceLost();
                 return true;
             }
             catch (Exception ex)
@@ -370,7 +375,9 @@ namespace Shared.Rendering.SilkVulkan
                 if (capture != null) try { capture(null, Size.Empty); } catch { }
                 if (drawError != null) RenderingPipelineManager.HostSettings.ReportException(drawError);
                 RenderingPipelineManager.HostSettings.ReportException(ex);
-                if (acquired && !submitted)
+                if (ex is DeviceLostException || drawError is DeviceLostException)
+                    RenderingPipelineManager.DeviceLost(); // nothing on it can be mended: all of it is made again
+                else if (acquired && !submitted)
                 {
                     // The frame was abandoned after taking an image: its semaphore stays signalled and its fence may be
                     // reset. Start this frame slot and the swapchain afresh, so the next frame neither hangs nor misuses them.
@@ -964,18 +971,6 @@ namespace Shared.Rendering.SilkVulkan
                 _textureCache.Remove(texture);
         }
 
-        public void RegisterSoundCache(ISoundCacheItem sound)
-        {
-            if (sound != null && !_soundCache.Contains(sound))
-                _soundCache.Add(sound);
-        }
-
-        public void UnregisterSoundCache(ISoundCacheItem sound)
-        {
-            if (sound != null)
-                _soundCache.Remove(sound);
-        }
-
         public void MemoryClear()
         {
             DateTime now = RenderingPipelineManager.HostSettings.CurrentTime;
@@ -1008,21 +1003,6 @@ namespace Shared.Rendering.SilkVulkan
 
                 image.DisposeTexture();
             }
-
-            for (int i = _soundCache.Count - 1; i >= 0; i--)
-            {
-                ISoundCacheItem sound = _soundCache[i];
-                if (sound == null)
-                {
-                    _soundCache.RemoveAt(i);
-                    continue;
-                }
-
-                if (now < sound.ExpireTime)
-                    continue;
-
-                sound.DisposeSoundBuffer();
-            }
         }
 
         public void InvalidateTextureCaches()
@@ -1041,12 +1021,11 @@ namespace Shared.Rendering.SilkVulkan
             _controlCache.RemoveAll(x => !x.TryGetTarget(out _));
         }
 
-        public IReadOnlyList<ISoundCacheItem> GetRegisteredSoundCaches()
+        public void FreeReleased()
         {
-            if (_soundCache.Count == 0)
-                return Array.Empty<ISoundCacheItem>();
-
-            return _soundCache;
+            if (_frameActive || _device.Handle == IntPtr.Zero) return;
+            _vk.DeviceWaitIdle(_device);
+            FlushDeferredDisposals(true);
         }
 
         public RenderTexture GetColourPaletteTexture()
@@ -1199,10 +1178,6 @@ namespace Shared.Rendering.SilkVulkan
             for (int i = _textureCache.Count - 1; i >= 0; i--)
                 _textureCache[i]?.DisposeTexture();
             _textureCache.Clear();
-
-            for (int i = _soundCache.Count - 1; i >= 0; i--)
-                _soundCache[i]?.DisposeSoundBuffer();
-            _soundCache.Clear();
         }
 
         private void DrawTextureCore(RenderTexture texture, Rectangle sourceRectangle, RectangleF destinationRectangle, Matrix3x2 transform, Color colour)
@@ -1836,7 +1811,6 @@ namespace Shared.Rendering.SilkVulkan
 
                 SemaphoreCreateInfo semaphoreInfo = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
                 Check(_vk.CreateSemaphore(_device, in semaphoreInfo, null, out VkSemaphore imageAvailable), "create Vulkan image semaphore");
-                Check(_vk.CreateSemaphore(_device, in semaphoreInfo, null, out VkSemaphore renderFinished), "create Vulkan render semaphore");
 
                 FenceCreateInfo fenceInfo = new FenceCreateInfo
                 {
@@ -1845,7 +1819,7 @@ namespace Shared.Rendering.SilkVulkan
                 };
                 Check(_vk.CreateFence(_device, in fenceInfo, null, out Fence fence), "create Vulkan frame fence");
 
-                _frames[i] = new FrameResources(commandBuffer, vertexBuffer, imageAvailable, renderFinished, fence);
+                _frames[i] = new FrameResources(commandBuffer, vertexBuffer, imageAvailable, fence);
             }
         }
 
@@ -1894,6 +1868,11 @@ namespace Shared.Rendering.SilkVulkan
             _swapchainImages = new VkImage[actualImageCount];
             fixed (VkImage* imagePtr = _swapchainImages)
                 Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, ref actualImageCount, imagePtr), "get Vulkan swapchain images");
+
+            _renderFinished = new VkSemaphore[actualImageCount];
+            SemaphoreCreateInfo semaphoreInfo = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
+            for (int i = 0; i < _renderFinished.Length; i++)
+                Check(_vk.CreateSemaphore(_device, in semaphoreInfo, null, out _renderFinished[i]), "create Vulkan render semaphore");
         }
 
         /// <summary>Upright: the system turns the picture for a phone held sideways. The current transform would say the game had turned it.</summary>
@@ -2431,13 +2410,29 @@ namespace Shared.Rendering.SilkVulkan
                 usage |= ImageUsageFlags.ColorAttachmentBit;
 
             VkImage image = CreateImage(safeSize, vulkanFormat, usage);
-            SilkVulkanAllocation memory = AllocateAndBindImageMemory(image, MemoryPropertyFlags.DeviceLocalBit);
-            ImageView view = CreateImageView(image, vulkanFormat);
-            SilkVulkanTextureResource resource = new SilkVulkanTextureResource(_vk, _device, safeSize, format, image, memory, view, null, VkImageLayout.Undefined, true, keepCpuData, flipVerticallyWhenSampling, renderTarget);
-            AllocateTextureDescriptor(resource);
+            SilkVulkanAllocation memory = null;
+            SilkVulkanTextureResource resource = null;
+            try
+            {
+                memory = AllocateAndBindImageMemory(image, MemoryPropertyFlags.DeviceLocalBit);
+                ImageView view = CreateImageView(image, vulkanFormat);
+                resource = new SilkVulkanTextureResource(_vk, _device, safeSize, format, image, memory, view, null, VkImageLayout.Undefined, true, keepCpuData, flipVerticallyWhenSampling, renderTarget);
+                AllocateTextureDescriptor(resource);
 
-            if (transitionToReadable)
-                TransitionTextureImmediate(resource, VkImageLayout.ShaderReadOnlyOptimal, 0, AccessFlags.ShaderReadBit, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.FragmentShaderBit);
+                if (transitionToReadable)
+                    TransitionTextureImmediate(resource, VkImageLayout.ShaderReadOnlyOptimal, 0, AccessFlags.ShaderReadBit, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.FragmentShaderBit);
+            }
+            catch
+            {
+                // Out of memory, most likely: what was made so far must not stay (the picture is asked for again in the next frame).
+                if (resource != null) DeferDispose(resource); // a draw may have been recorded with it
+                else
+                {
+                    _vk.DestroyImage(_device, image, null);
+                    memory?.Free();
+                }
+                throw;
+            }
 
             return resource;
         }
@@ -2445,7 +2440,13 @@ namespace Shared.Rendering.SilkVulkan
         private SilkVulkanRenderTarget CreateRenderTargetCore(Size size)
         {
             SilkVulkanTextureResource texture = CreateTextureCore(size, RenderTextureFormat.A8R8G8B8, exact: _swapchainFormat, renderTarget: true); // the one render pass draws on both
-            Framebuffer framebuffer = CreateFramebuffer(texture.ImageView, texture.Size);
+            Framebuffer framebuffer;
+            try { framebuffer = CreateFramebuffer(texture.ImageView, texture.Size); }
+            catch
+            {
+                DeferDispose(texture);
+                throw;
+            }
             return new SilkVulkanRenderTarget(_vk, _device, texture.Size, texture.Image, texture.ImageView, framebuffer, texture, false, 0, false)
             {
                 Layout = texture.Layout
@@ -3320,8 +3321,9 @@ namespace Shared.Rendering.SilkVulkan
             }
 
             // A minimized window's surface can be 0×0: no swapchain then; RenderFrame tries again later.
-            _surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, out SurfaceCapabilitiesKHR caps);
-            if (caps.CurrentExtent.Width == 0 || caps.CurrentExtent.Height == 0)
+            Result asked = _surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, out SurfaceCapabilitiesKHR caps);
+            _surfaceLost |= asked == Result.ErrorSurfaceLostKhr; // the next try makes a new one
+            if (asked != Result.Success || caps.CurrentExtent.Width == 0 || caps.CurrentExtent.Height == 0)
             {
                 _swapchainPending = true;
                 return;
@@ -3352,6 +3354,10 @@ namespace Shared.Rendering.SilkVulkan
                 _swapchainApi.DestroySwapchain(_device, _swapchain, null);
                 _swapchain = default;
             }
+
+            foreach (VkSemaphore semaphore in _renderFinished)
+                if (semaphore.Handle != 0) _vk.DestroySemaphore(_device, semaphore, null);
+            _renderFinished = Array.Empty<VkSemaphore>();
         }
 
         private Size GetTargetSize()
@@ -3539,6 +3545,8 @@ namespace Shared.Rendering.SilkVulkan
                     return;
             }
 
+            if (result == Result.ErrorDeviceLost)
+                throw new DeviceLostException($"Failed to {operation}: {result}.");
             throw new InvalidOperationException($"Failed to {operation}: {result}.");
         }
 
@@ -3723,19 +3731,17 @@ namespace Shared.Rendering.SilkVulkan
 
         private sealed class FrameResources
         {
-            public FrameResources(CommandBuffer commandBuffer, SilkVulkanBufferResource vertexBuffer, VkSemaphore imageAvailableSemaphore, VkSemaphore renderFinishedSemaphore, Fence inFlightFence)
+            public FrameResources(CommandBuffer commandBuffer, SilkVulkanBufferResource vertexBuffer, VkSemaphore imageAvailableSemaphore, Fence inFlightFence)
             {
                 CommandBuffer = commandBuffer;
                 VertexBuffer = vertexBuffer;
                 ImageAvailableSemaphore = imageAvailableSemaphore;
-                RenderFinishedSemaphore = renderFinishedSemaphore;
                 InFlightFence = inFlightFence;
             }
 
             public CommandBuffer CommandBuffer { get; }
             public SilkVulkanBufferResource VertexBuffer { get; }
             public VkSemaphore ImageAvailableSemaphore { get; private set; }
-            public VkSemaphore RenderFinishedSemaphore { get; private set; }
             public Fence InFlightFence { get; private set; }
             public ulong VertexOffset { get; set; }
 
@@ -3756,12 +3762,6 @@ namespace Shared.Rendering.SilkVulkan
                 {
                     vk.DestroySemaphore(device, ImageAvailableSemaphore, null);
                     ImageAvailableSemaphore = default;
-                }
-
-                if (RenderFinishedSemaphore.Handle != 0)
-                {
-                    vk.DestroySemaphore(device, RenderFinishedSemaphore, null);
-                    RenderFinishedSemaphore = default;
                 }
 
                 if (InFlightFence.Handle != 0)

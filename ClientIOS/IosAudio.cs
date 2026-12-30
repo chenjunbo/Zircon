@@ -28,7 +28,13 @@ namespace Client.Phone
                 Fill(buffer);
             }
             _queue.Start();
+            // An alarm, or a call taken in its banner, stops the queue while the game stays in front.
+            _interrupted = AVAudioSession.Notifications.ObserveInterruption((o, e) =>
+            {
+                if (e.InterruptionType == AVAudioSessionInterruptionType.Ended) Restart();
+            });
         }
+        private readonly NSObject _interrupted;
 
         private unsafe void Fill(IntPtr pointer)
         {
@@ -46,7 +52,12 @@ namespace Client.Phone
         public override void SetWindowFocused(bool focused)
         {
             base.SetWindowFocused(focused);
-            if (!focused || _closing) return;
+            if (focused) Restart();
+        }
+
+        private void Restart()
+        {
+            if (_closing) return;
             NSError wrong = AVAudioSession.SharedInstance().SetActive(true);
             AudioQueueStatus started = _queue.Start();
             if (wrong != null || started != AudioQueueStatus.Ok) Client.Envir.ClientLog.Write($"Sound could not go on: {wrong?.LocalizedDescription} {started}");
@@ -56,6 +67,7 @@ namespace Client.Phone
         {
             if (_closing) return;
             _closing = true;
+            _interrupted?.Dispose();
             _queue.Stop(true);
             _queue.Dispose();
             base.Dispose();

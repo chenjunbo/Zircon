@@ -12,12 +12,12 @@ using C = Library.Network.ClientPackets;
 namespace Client.Scenes.Views
 {
     /// <summary>What the next tap on an item does (<see cref="PhoneActionsDialog"/>).</summary>
-    public enum PhoneItemTap { Normal, Split, Lock }
+    public enum PhoneItemTap { Normal, Split, Lock, Chat }
 
     /// <summary>
     /// Phase 10: what a computer does with a key, Shift, Alt, Ctrl or the middle button and a phone could not do at all: attack
     /// and pet mode, horse, trade, looking at a player, cutting up a corpse, fishing, taming, going to the partner, and
-    /// splitting or locking an item (then the next item tapped). Also opens every window: the main bar's own icons are 3 mm wide
+    /// splitting, locking or showing an item in the chat (then the next item tapped). Also opens every window: the main bar's own icons are 3 mm wide
     /// on a phone. Opened by the round button beside the chat and the bar's menu button.
     /// </summary>
     public sealed class PhoneActionsDialog : DXWindow
@@ -70,6 +70,7 @@ namespace Client.Scenes.Views
                 (() => Assist.Text("钓鱼\n套马", "Fish\ntame"), () => { if (GameScene.Game.MapControl.PhoneFishOrTame()) Visible = false; }),
                 (() => TapText(PhoneItemTap.Split, Assist.Text("拆分物品", "Split item")), () => Toggle(PhoneItemTap.Split)),
                 (() => TapText(PhoneItemTap.Lock, Assist.Text("锁定\n解锁物品", "Lock item")), () => Toggle(PhoneItemTap.Lock)),
+                (() => TapText(PhoneItemTap.Chat, Assist.Text("把物品\n发到聊天", "Item to\nchat")), () => Toggle(PhoneItemTap.Chat)),
             };
             const int width = 96, height = 54, gap = 7, between = 12; // 54 is 6.5 mm on a 6-inch phone
             int Rows(int count) => (count + Columns - 1) / Columns;

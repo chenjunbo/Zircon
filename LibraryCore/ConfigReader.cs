@@ -261,9 +261,9 @@ namespace Library
             {
                 var record = new List<string>();
                 foreach (KeyValuePair<string, string> text in built) record.Add(text.Key + " " + text.Value);
-                File.WriteAllLines(BuiltPath(path), record);
+                PathUtil.WriteSafely(BuiltPath(path), file => File.WriteAllLines(file, record));
             }
-            File.WriteAllLines(path, lines, Encoding.Unicode);
+            PathUtil.WriteSafely(path, file => File.WriteAllLines(file, lines, Encoding.Unicode));
         }
 
         private static string EscapeSpecialCharacters(string value)

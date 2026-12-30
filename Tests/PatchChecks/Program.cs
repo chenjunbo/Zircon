@@ -284,6 +284,59 @@ async Task LauncherChecks()
     r = await New().RunAsync(true);
     Check(r.Ok && r.Updated.Count == 0, "repair re-checks the files and downloads none that match");
 
+    // P12-15: the list of installed files was cut short: all files are compared, and the list is whole again.
+    string listFile = Path.Combine(game, "Version.bin");
+    byte[] whole = File.ReadAllBytes(listFile);
+    foreach (int length in new[] { 0, 3, whole.Length / 2, whole.Length - 1 })
+    {
+        File.WriteAllBytes(listFile, whole[..length]);
+        r = await New().RunAsync(false);
+        Check(r.Ok && r.Failed.Count == 0 && r.Updated.Count == 0 && File.ReadAllBytes(listFile).Length == whole.Length && !File.Exists(listFile + ".tmp"),
+              $"a list of installed files cut to {length} bytes does not stop the update ({string.Join(",", r.Failed)}, {r.Updated.Count} updated)");
+    }
+
+    // A connection that says nothing any more: the file fails after a while instead of the launcher standing still.
+    File.WriteAllText(Path.Combine(src, "Data", "Small.txt"), "small v4");
+    PatchBuilder.Build(src, site);
+    handler.Silent = "Data-Small.txt.gz";
+    PatchUpdater slow = New(); slow.StallTime = TimeSpan.FromSeconds(1);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    r = await slow.RunAsync(false);
+    Check(clock.Elapsed.TotalSeconds < 20 && r.Failed.Count == 1 && r.Failed[0].Contains("nothing arrived") && File.ReadAllText(Path.Combine(game, "Data", "Small.txt")) == "small v3"
+          && !File.Exists(Path.Combine(game, "Data", "Small.txt.part")), $"a download that stops arriving fails after the wait and leaves the old file ({clock.Elapsed.TotalSeconds:0.0} s, {string.Join(",", r.Failed)})");
+    handler.Silent = "PList.Bin";
+    slow = New(); slow.StallTime = TimeSpan.FromSeconds(1); clock.Restart();
+    r = await slow.RunAsync(false);
+    Check(clock.Elapsed.TotalSeconds < 20 && !r.Ok && r.Error != null, $"so does the list of files itself ({clock.Elapsed.TotalSeconds:0.0} s)");
+    handler.Silent = null;
+    string packList = Path.Combine(game, "Version-hd-ui.bin");
+    string art = Path.Combine(game, "Data", "HD", "Cut.Zl"), art2 = Path.Combine(game, "Data", "HD", "Cut2.Zl");
+    Directory.CreateDirectory(Path.GetDirectoryName(art)); File.WriteAllText(art, "x"); File.WriteAllText(art2, "x");
+    using (var ms = new MemoryStream())
+    {
+        PatchBuilder.WriteList(ms, new[] { new PatchFile { FileName = @"Data\HD\Cut.Zl", CheckSum = new byte[16] }, new PatchFile { FileName = @"Data\HD\Cut2.Zl", CheckSum = new byte[16] } });
+        File.WriteAllBytes(packList, ms.ToArray()[..^5]);
+    }
+    int gone = new PatchUpdater { ClientFolder = game, Host = "http://patch.test/files/", Pack = "hd-ui", Handler = handler }.RemovePack();
+    Check(gone == 1 && !File.Exists(art) && File.Exists(art2) && !File.Exists(packList), $"a pack whose list was cut short can be switched off; what the list still names goes ({gone})");
+    File.Delete(art2);
+    r = await New().RunAsync(false);
+    Check(r.Ok && Same(Path.Combine("Data", "Small.txt")), "and is done by the next update");
+
+    // Writing safely: a write that fails leaves the old file.
+    string safe = Path.Combine(game, "Safe.txt");
+    File.WriteAllText(safe, "old");
+    bool threw = false;
+    try { PathUtil.WriteSafely(safe, f => { File.WriteAllText(f, "ha"); throw new IOException("disk full"); }); } catch (IOException) { threw = true; }
+    bool keptOld = File.ReadAllText(safe) == "old" && !File.Exists(safe + ".tmp");
+    PathUtil.WriteSafely(safe, f => File.WriteAllText(f, "new"));
+    Check(threw && keptOld && File.ReadAllText(safe) == "new", "a file is replaced only once it is written whole");
+    PatchUpdater.SaveUnsignedApps(game, new[] { "Zircon.app" });
+    bool noted = PatchUpdater.UnsignedApps(game).SequenceEqual(new[] { "Zircon.app" });
+    PatchUpdater.SaveUnsignedApps(game, Array.Empty<string>());
+    Check(noted && PatchUpdater.UnsignedApps(game).Count == 0 && !File.Exists(Path.Combine(game, PatchUpdater.UnsignedAppsList)), "macOS: the apps still to be signed are noted in a file of their own");
+    File.Delete(safe);
+
     // A file in use is moved aside (as a running launcher's own files).
     File.WriteAllText(Path.Combine(src, "Zircon.exe"), "game v2");
     PatchBuilder.Build(src, site);
@@ -307,7 +360,7 @@ async Task LauncherChecks()
     r = await New().RunAsync(false);
     Check(r.Ok && r.Updated.Any(n => n.Replace('\\', '/') == "Launcher.app/Contents/MacOS/Launcher") && r.RestartNeeded && Same(Path.Combine("Launcher.app", "Contents", "MacOS", "Launcher")),
           $"a patch with a new launcher installs it and asks the launcher to start again (restart {r.RestartNeeded})");
-    File.WriteAllText(Path.Combine(src, "Data", "Small.txt"), "small v4");
+    File.WriteAllText(Path.Combine(src, "Data", "Small.txt"), "small v5");
     PatchBuilder.Build(src, site);
     r = await New().RunAsync(false);
     Check(r.Ok && r.Updated.SequenceEqual(new[] { "Data\\Small.txt" }) && !r.RestartNeeded, "a patch of game files only does not restart the launcher");
@@ -515,6 +568,7 @@ return failures == 0 ? 0 : 1;
 /// <summary>Serves a patch output folder at http://patch.test/files/ without a network (and can break one file).</summary>
 sealed class FolderHandler(string folder, List<string> served) : HttpMessageHandler
 {
+    public string Silent;
     public string Corrupt { get; set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -525,6 +579,8 @@ sealed class FolderHandler(string folder, List<string> served) : HttpMessageHand
         string file = Path.Combine(folder, Uri.UnescapeDataString(path.Substring("/files/".Length)));
         if (!File.Exists(file)) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
         byte[] bytes = File.ReadAllBytes(file);
+        if (Silent != null && file.EndsWith(Silent))
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(new SilentStream()) });
         if (Corrupt != null && file.EndsWith(Corrupt))
         {
             using var ms = new MemoryStream();
@@ -547,4 +603,19 @@ sealed class ThrowingHandler : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
         throw new HttpRequestException("connection refused");
+}
+/// <summary>A lost connection: nothing comes, and nothing says so.</summary>
+sealed class SilentStream : Stream
+{
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => 0; set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancel = default) { await Task.Delay(Timeout.Infinite, CancellationToken.None); return 0; }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

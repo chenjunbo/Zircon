@@ -218,11 +218,19 @@ namespace Client.Scenes.Views
         {
             var item = itemCell.Item;
 
-            if (item == null || item.Info.ItemType != ItemType.LootBox) return;
+            if (item == null || item.Info.ItemType != ItemType.LootBox)
+            {
+                itemCell.Locked = false;
+                return;
+            }
 
             Info = Globals.LootBoxInfoList.Binding.FirstOrDefault(x => x.Index == item.Info.Shape);
 
-            if (Info == null || Info.Contents.Count == 0) return;
+            if (Info == null || Info.Contents.Count == 0)
+            {
+                itemCell.Locked = false; // nothing opens: the item must not stay grey
+                return;
+            }
 
             var currency = Info.Currency ?? Globals.CurrencyInfoList.Binding.First(x => x.Type == CurrencyType.GameGold);
 

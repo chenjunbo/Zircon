@@ -229,6 +229,8 @@ namespace Client.Scenes.Views
 
         private void ToggleSize()
         {
+            if (!AllowResize) return; // folded: this map has no picture
+
             int right = Location.X + Size.Width;
 
             IsLarge = !IsLarge;
@@ -316,16 +318,17 @@ namespace Client.Scenes.Views
             Image.FixedSize = !natural.IsEmpty;
             Image.Size = natural.IsEmpty ? Size.Empty : CoverSize(natural, Panel.Size);
 
-            if (Image.Index <= 0 && Size.Height >= originalMiniMapHeight)
+            if (Image.Index <= 0)
             {
-                originalMiniMapHeight = Size.Height;
+                if (Size.Height > 32) originalMiniMapHeight = Size.Height;
                 Size = new Size(Size.Width, 32);
                 AllowResize = false;
             }
             else if (originalMiniMapHeight > 0)
             {
-                Size = new Size(Size.Width, originalMiniMapHeight);
                 AllowResize = true;
+                Size = new Size(Size.Width, originalMiniMapHeight);
+                originalMiniMapHeight = 0; // the player may choose another height from now on
             }
 
             ScaleX = Image.Size.Width / (float)GameScene.Game.MapControl.Width;

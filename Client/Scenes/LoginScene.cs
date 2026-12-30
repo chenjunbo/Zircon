@@ -574,6 +574,10 @@ namespace Client.Scenes
             if (LoginBox != null) LoginBox.LoginAttempted = false;
             if (AccountBox != null) AccountBox.CreateAttempted = false;
             if (ChangeBox != null) ChangeBox.ChangeAttempted = false;
+            if (RequestPasswordBox != null) RequestPasswordBox.RequestAttempted = false;
+            if (ResetBox != null) ResetBox.ResetAttempted = false;
+            if (ActivationBox != null) ActivationBox.ActivationAttempted = false;
+            if (RequestActivationBox != null) RequestActivationBox.RequestAttempted = false;
             HumanCheckDialog.Current?.Dispose(); // P9-17: its question went with the connection
         }
 

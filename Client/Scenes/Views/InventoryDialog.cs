@@ -452,12 +452,24 @@ namespace Client.Scenes.Views
 
             if (cell.GridType != GridType.Inventory) return;
 
-            cell.Locked = true;
-
-            C.ItemDelete packet = new C.ItemDelete { Grid = cell.GridType, Slot = cell.Slot };
-
-            CEnvir.Enqueue(packet);
+            ClientUserItem item = cell.Item;
+            string name = item.Count > 1 ? $"{item.Info.ItemName} x{item.Count:#,##0}" : item.Info.ItemName;
+            DXMessageBox box = new DXMessageBox(Assist.Text($"确定要销毁 {name} 吗？\n销毁后找不回来。", $"Destroy {name}?\nIt cannot be brought back."), Assist.Text("销毁物品", "Destroy item"), DXMessageBoxButtons.YesNo);
+            box.YesButton.MouseClick += (o, args) =>
+            {
+                if (cell.Item != item || cell.Locked || (item.Flags & UserItemFlags.Locked) == UserItemFlags.Locked) return; // moved meanwhile
+                cell.Locked = true;
+                CEnvir.Enqueue(new C.ItemDelete { Grid = cell.GridType, Slot = cell.Slot });
+            };
         }
+
+        /// <summary>Whether the open shop takes it. The server refuses the whole sale when one item is not for sale.</summary>
+        private bool CanSell(ClientUserItem item) =>
+            item != null && item.Info.CanSell && (item.Flags & (UserItemFlags.Locked | UserItemFlags.Marriage | UserItemFlags.Worthless)) == 0
+            && (SellableItemTypes.Count == 0 || SellableItemTypes.Contains(item.Info.ItemType));
+
+        private long SellPrice(ClientUserItem item) =>
+            (long)(item.Price(item.Count) / (PrimaryCurrency.ExchangeRate <= 0M ? 1M : PrimaryCurrency.ExchangeRate));
 
         private void Cell_SelectedChanged(object sender, EventArgs e)
         {
@@ -469,7 +481,7 @@ namespace Client.Scenes.Views
                 {
                     if (cell.Item != null && (cell.Item.Flags & UserItemFlags.Locked) != UserItemFlags.Locked)
                     {
-                        if (!SellableItemTypes.Contains(cell.Item.Info.ItemType))
+                        if (!SellableItemTypes.Contains(cell.Item.Info.ItemType) || !CanSell(cell.Item))
                         {
                             GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.UnableToSellHere, cell.Item.Info.ItemName), MessageType.System);
                             cell.Selected = false;
@@ -484,12 +496,11 @@ namespace Client.Scenes.Views
 
                 long sum = 0;
                 int count = 0;
-                decimal exchangeRate = PrimaryCurrency.ExchangeRate <= 0M ? 1M : PrimaryCurrency.ExchangeRate;
-
                 foreach (DXItemCell itemCell in SelectedItems)
                 {
+                    if (itemCell.Item == null) continue;
                     count++;
-                    sum += (long)(itemCell.Item.Price(itemCell.Item.Count) / exchangeRate);
+                    sum += SellPrice(itemCell.Item);
                 }
 
                 SecondaryCurrencyLabel.Text = sum.ToString("#,##0");
@@ -507,35 +518,27 @@ namespace Client.Scenes.Views
 
             if (cell != null && cell.Item != null && (cell.Item.Flags & UserItemFlags.Locked) == UserItemFlags.Locked) return;
 
-            List<CellLinkInfo> links = new();
-
             if (SelectedItems.Count > 0)
             {
-                foreach (DXItemCell itemCell in SelectedItems)
-                {
-                    if ((itemCell.Item.Flags & UserItemFlags.Locked) == UserItemFlags.Locked) continue;
-
-                    links.Add(new CellLinkInfo { Count = itemCell.Item.Count, GridType = GridType.Inventory, Slot = itemCell.Slot });
-                }
+                Sell(SelectedItems.Where(x => CanSell(x.Item)).Select(x => (x, x.Item)).ToList());
+                return;
             }
-            else
+
+            // Nothing chosen: everything the shop takes, but only after asking.
+            List<(DXItemCell Cell, ClientUserItem Item)> all = Grid.Grid.Where(x => CanSell(x.Item)).Select(x => (x, x.Item)).ToList();
+            if (all.Count == 0) return;
+            long total = all.Sum(x => SellPrice(x.Item));
+            DXMessageBox box = new DXMessageBox(Assist.Text($"没有选中物品。要把背包里这里收购的 {all.Count} 件物品全部卖掉吗？\n总价：{total:#,##0}", $"Nothing is selected. Sell all {all.Count} items this shop takes?\nTotal: {total:#,##0}"), Assist.Text("全部出售", "Sell all"), DXMessageBoxButtons.YesNo);
+            box.YesButton.MouseClick += (o, args) =>
             {
-                //Sell all
-                foreach (DXItemCell itemCell in Grid.Grid)
-                {
-                    if (itemCell.Item == null) continue;
-                    if ((itemCell.Item.Flags & UserItemFlags.Locked) == UserItemFlags.Locked) continue;
+                if (InvMode == InventoryMode.Sell) Sell(all.Where(x => x.Cell.Item == x.Item && CanSell(x.Item)).ToList());
+            };
+        }
 
-                    if (SellableItemTypes.Count > 0 && !SellableItemTypes.Contains(itemCell.Item.Info.ItemType)) continue;
-
-                    links.Add(new CellLinkInfo { Count = itemCell.Item.Count, GridType = GridType.Inventory, Slot = itemCell.Slot });
-                }
-            }
-
-            if (links.Count > 0)
-            {
-                CEnvir.Enqueue(new C.NPCSell { Links = links });
-            }
+        private static void Sell(List<(DXItemCell Cell, ClientUserItem Item)> items)
+        {
+            if (items.Count == 0) return;
+            CEnvir.Enqueue(new C.NPCSell { Links = items.Select(x => new CellLinkInfo { Count = x.Item.Count, GridType = GridType.Inventory, Slot = x.Cell.Slot }).ToList() });
         }
 
         private void PrimaryCurrencyLabel_MouseClick(object sender, MouseEventArgs e)

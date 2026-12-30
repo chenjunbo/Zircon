@@ -30,11 +30,13 @@ namespace Server.Models.Magics
             //TODO - change to CanMove check?
             if ((Player.Poison & PoisonType.WraithGrip) == PoisonType.WraithGrip)
             {
+                Player.Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
                 return response;
             }
 
             if (Player.Buffs.Any(x => x.Type == BuffType.Dash))
             {
+                Player.Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
                 return response;
             }
 
@@ -127,6 +129,12 @@ namespace Server.Models.Magics
             {
                 if (Magic.Level < 3)
                 {
+                    if (travelled == 0) // the client stands still until it is answered
+                    {
+                        FinalizeDash(false, Magic.Info.Magic);
+                        Player.Connection.ReceiveChatWithObservers(con => con.Language.DashFailed, MessageType.System);
+                    }
+
                     Player.BuffRemove(BuffType.Dash);
                     return; // cannot push 2 mobs
                 }
@@ -134,6 +142,12 @@ namespace Server.Models.Magics
                 Cell nextNextCell = CurrentMap.GetCell(Functions.Move(CurrentLocation, Direction, 2));
                 if (nextNextCell == null)
                 {
+                    if (travelled == 0) // the client stands still until it is answered
+                    {
+                        FinalizeDash(false, Magic.Info.Magic);
+                        Player.Connection.ReceiveChatWithObservers(con => con.Language.DashFailed, MessageType.System);
+                    }
+
                     Player.BuffRemove(BuffType.Dash);
                     return;
                 }

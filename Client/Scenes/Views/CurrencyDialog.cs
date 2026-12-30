@@ -15,6 +15,14 @@ namespace Client.Scenes.Views
 
         private CurrencyTree BindTree;
 
+        /// <summary>The amounts while the window is open.</summary>
+        public void RefreshAmounts()
+        {
+            if (!IsVisible || BindTree == null) return;
+            foreach (CurrencyItem item in BindTree.Controls.OfType<CurrencyItem>())
+                if (item.Currency != null) item.UpdateAmount();
+        }
+
         public override void OnClientAreaChanged(Rectangle oValue, Rectangle nValue)
         {
             base.OnClientAreaChanged(oValue, nValue);

@@ -594,16 +594,16 @@ namespace Client.Scenes.Views
 
                 if (index >= list.Count)
                 {
-                    LFGRows[index].Info = null;
-                    LFGRows[index].RefreshStatus();
-                    LFGRows[index].Visible = false;
+                    LFGRows[i].Info = null;
+                    LFGRows[i].RefreshStatus();
+                    LFGRows[i].Visible = false;
                     continue;
                 }
 
                 LFGRows[i].Info = list[index];
-                LFGRows[index].RefreshStatus();
-                LFGRows[index].Visible = true;
-                LFGRows[index].Hint = GetRowHint(list[index]);
+                LFGRows[i].RefreshStatus();
+                LFGRows[i].Visible = true;
+                LFGRows[i].Hint = GetRowHint(list[index]);
             }
         }
 
@@ -1128,7 +1128,7 @@ namespace Client.Scenes.Views
                 TypeLabel.Text = Info.GroupType;
                 Enabled = true;
 
-                if (GameScene.Game.GroupBox.Members.Count > 1)
+                if (GameScene.Game?.GroupBox?.Members.Count > 1)
                 {
                     NameLabel.ForeColour = Color.DarkGray;
                     StatusLabel.ForeColour = Color.DarkGray;

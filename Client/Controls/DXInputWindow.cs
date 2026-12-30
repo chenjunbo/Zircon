@@ -126,6 +126,8 @@ namespace Client.Controls
 
             if (disposing)
             {
+                MessageBoxList.Remove(this);
+
                 if (Label != null)
                 {
                     if (!Label.IsDisposed)

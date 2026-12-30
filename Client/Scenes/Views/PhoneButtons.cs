@@ -33,6 +33,7 @@ namespace Client.Scenes.Views
         private Point _stickAt;
         private DateTime _stickUsed;
         private RenderTexture _disc, _ring;
+        private int _renderer;
 
         public PhoneButtons()
         {
@@ -104,9 +105,9 @@ namespace Client.Scenes.Views
             float notch = Client.Platform.PlatformServices.RightEdge?.Invoke() ?? 0F;
             Arrange(ui, bottom, (int)(ui.Width * Math.Clamp(notch, 0F, 0.15F)));
             foreach (Button button in _buttons) button.Refresh(game);
-            // The belt's own window (items are put on the belt there) stands beside the buttons: over them it would take their fingers.
+            // The belt's own window (items are put on the belt there) stands beside the buttons: over them it would take their fingers. Nor on the bar with its icons.
             if (game.BeltBox is { IsVisible: true, IsClassic: false, IsMoving: false } belt)
-                belt.Location = Beside(new Rectangle(belt.Location, belt.Size), _buttons.Where(b => b.Kind != PhoneButtonKind.Stick).Select(b => b.DisplayArea).ToList());
+                belt.Location = Beside(new Rectangle(belt.Location.X, Math.Max(0, Math.Min(belt.Location.Y, game.MainPanel.Location.Y - belt.Size.Height)), belt.Size.Width, belt.Size.Height), _buttons.Where(b => b.Kind != PhoneButtonKind.Stick).Select(b => b.DisplayArea).ToList());
             // The joystick is the right button held down (the game's running), with its own direction: see MapControl.MouseDirection.
             if (Pushed != null) game.MapControl.MapButtons |= MirMouseButtons.Right;
             else if (_stickFinger != null) Stop(game);
@@ -255,7 +256,7 @@ namespace Client.Scenes.Views
                         game.SetMagicKey(chosen, key);
                         break;
                     }
-                    if (game.MagicForKey(key) is ClientUserMagic magic) game.CastMagic(magic, Target(game, magic));
+                    if (game.MagicForKey(key) is ClientUserMagic magic) game.CastByHand(magic, Target(game, magic));
                     break;
             }
             return true;
@@ -317,6 +318,8 @@ namespace Client.Scenes.Views
         private void Circle(RectangleF area, Color fill, Color edge)
         {
             const int size = 256;
+            if (_renderer != RenderingPipelineManager.Generation) _disc = _ring = default; // they went with the renderer they were made in
+            _renderer = RenderingPipelineManager.Generation;
             if (!_disc.IsValid) _disc = Round(size, 0F);
             if (!_ring.IsValid) _ring = Round(size, 0.92F);
             var source = new Rectangle(0, 0, size, size);
@@ -348,8 +351,11 @@ namespace Client.Scenes.Views
         {
             base.Dispose(disposing);
             if (!disposing) return;
-            if (_disc.IsValid) RenderingPipelineManager.ReleaseTexture(_disc);
-            if (_ring.IsValid) RenderingPipelineManager.ReleaseTexture(_ring);
+            if (_renderer == RenderingPipelineManager.Generation)
+            {
+                if (_disc.IsValid) RenderingPipelineManager.ReleaseTexture(_disc);
+                if (_ring.IsValid) RenderingPipelineManager.ReleaseTexture(_ring);
+            }
             _disc = _ring = default;
         }
 

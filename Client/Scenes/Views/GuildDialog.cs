@@ -474,9 +474,27 @@ namespace Client.Scenes.Views
 
             ApplyStorageFilter();
         }
+        /// <summary>11 cells in a row, enough rows for every slot.</summary>
+        public static Size StorageCells(int limit) => new Size(11, Math.Max(20, (limit + 10) / 11));
+
+        /// <summary>More room was bought while the window exists: rows are added, the items stay.</summary>
+        public void StorageLimitChanged()
+        {
+            if (StorageGrid.GridSize.Width != 11) return; // not filled yet
+            if (StorageGrid.GridSize != StorageCells(GuildInfo.StorageLimit))
+            {
+                List<ClientUserItem> items = StorageGrid.Grid.Select(x => x.Item).ToList();
+                StorageGrid.GridSize = StorageCells(GuildInfo.StorageLimit);
+                StorageScrollBar.MaxValue = StorageGrid.GridSize.Height;
+                for (int i = 0; i < items.Count && i < StorageGrid.Grid.Length; i++)
+                    StorageGrid.Grid[i].Item = items[i];
+            }
+            ApplyStorageFilter();
+        }
+
         private void RefreshStorage()
         {
-            StorageGrid.GridSize = new Size(11, Math.Max(20, (int)Math.Ceiling(GuildInfo.StorageLimit / (float)14)));
+            StorageGrid.GridSize = StorageCells(GuildInfo.StorageLimit);
 
             StorageScrollBar.MaxValue = StorageGrid.GridSize.Height;
 

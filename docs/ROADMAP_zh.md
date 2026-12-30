@@ -17,20 +17,20 @@
 | 编号 | 命令（在仓库根目录执行） | 通过标准 |
 |---|---|---|
 | T-BUILD | `dotnet build "Zircon Server.sln" -c Debug` | 0 个错误；警告数不超过基线（55 个） |
-| T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6765） |
+| T-ITEM | `dotnet run --project Tests/ItemPacketChecks/ItemPacketChecks.csproj -p:BuildInParallel=false` | 输出 `Passed N item packet regression checks`，N 不小于基线（6768） |
 | T-LOOT | `dotnet run --project Tests/GroundLootChecks/GroundLootChecks.csproj` | 正常输出 CSV，无异常 |
 | T-DISP | `dotnet run --project Tests/DispatcherChecks/DispatcherChecks.csproj` | 输出 `Passed N dispatcher checks`，N 只增不减（当前 23 项，其中 9 项是 LogBuffer 的检查） |
 | T-WEB | 先构建 ServerCore，再运行 `dotnet run --project Tests/WebAdminChecks/WebAdminChecks.csproj` | 输出 `Passed N web admin checks`，N 只增不减（当前 1064，其中 500 项需要官方数据，见下文 Run C；分三次启动服务器；可以加 `-- --part A`、`B`、`C`、`D` 只跑一段，四段同时跑约 4 分钟；C 和 D 是官方数据那次的后半和前半，登录等 39 项两段都做，所以加起来比 939 多 39）。这个测试会在临时目录里用测试库真实启动 ServerCore，通过 HTTP 访问，最后发 `exit` 正常关服，所以**已经包含 T-SRV 的启动和正常关服检查** |
 | T-MAP | `dotnet run --project Tests/MapCollisionChecks` | 输出 `Passed N map collision checks`（当前 14）。需要官方地图（没有则跳过）：全部地图的碰撞层与原始加载代码逐格一致 |
-| T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 68）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
+| T-PATCH | `dotnet run --project Tests/PatchChecks` | 输出 `Passed N patch checks`（当前 78）。补丁生成器写出的清单用启动器自己的读取代码读，名字、校验和、压缩文件都对；没变化不重新压缩；`ServerCore --build-patch` 结果一样；不发给玩家的文件（`Users.db`、数据库副本和备份、日志、`*.ini`、`PatchIgnore.txt` 里写的）不进补丁；补丁里去掉的文件在玩家那边被删除、玩家自己的文件不动、以前补丁发过的设置和日志不删、补丁去掉一半以上的文件时一个都不删。需要先编译 ServerCore |
 | T-CDATA | `dotnet run --project Tests/ClientDataChecks` | 输出 `Passed N client data checks`（当前 37）。需要官方 System.db（没有则跳过）：精简后的客户端数据包和原库逐行逐字段对比，并检查客户端代码没有用到被去掉的数据 |
 | T-PLUGIN | `dotnet run --project Tests/PluginChecks` | 输出 `Passed N plugin checks`（当前 15）。加载示例插件 `Tests/PluginSample`，再用官方 System.db 的副本驱动 PluginStandalone 命令行 |
 | T-PLAT | `dotnet run --project Tests/ClientPlatformChecks` | 输出 `Passed N client platform checks`（当前 168）。客户端自己的按键/鼠标/文字排版/计时器/显示器类型和 WinForms 的逐值、逐属性一致 |
 | T-FORK | `dotnet run --project Tests/ForkContentChecks` | 输出 `Passed N fork content checks`（当前 49）。分支怪物 AI 和技能的编号、两个分支玩家技能的属性、P2-17 的开关默认值、二手货耐久、封号移出排行榜；有分支库（`D:\code\ZirconTestData\fork-db-2022` 或 `ZIRCON_TEST_DATA`）时再跑转换工具，核对行数、货币、外形改号、原库不动；有分支作者的 2025 库（`fork-server\datas\Database`）时也转换它，核对没有文件的地图音乐变成无音乐、它的每张地图在服务器包里都有 |
 | T-FORKART | `dotnet run --project Tests/ForkArtChecks [官方客户端目录] [分支客户端目录] [补充包目录]` | 输出 `T-FORKART: N passed, 0 failed`（当前 144）。读客户端 `MonsterObject.cs` 里分支怪物那一段：2000+ 的分支外形每个都有绘制代码（没有任何图的火龙除外）、帧表和图库名都存在、分支自己的图库叫 `ForkMon-57/59/60/63`（和官方文件不重名）；新写的龙虾帧表和改用时装的齐天大圣逐帧检查 8 个方向；自己画的月河穿山甲（补充包里的 `ForkMon-31.Zl`）8 个方向每个动画每一帧都有、只含这些帧、不影响其它月河怪物；6 个备用图库（`ForkEquip` 等）里分支独有的图能取到、两边都有的仍用官方的；有两个客户端素材时（默认 `client-latest` 和 `fork-client`）逐个核对每个外形站立帧的图在图库里、而且和分支客户端里的图一致 |
-| T-WIN | `dotnet run --project Tests/WindowChecks` | 输出 `Passed N window checks`（当前 143）。SDL 游戏窗口：窗口句柄、客户区大小、位置、边框、置顶、标题；SDL 报的显示器和 Windows 一致；Silk D3D11 和 Vulkan 两条管线画进 SDL 窗口（D3D11 读回后备缓冲区核对颜色，两条都核对缓冲区尺寸）；事件循环：排队的调用、事件送到客户端、关窗先确认；客户端 `SdlGameWindow` 把 SDL 事件转成游戏输入（按键顺序和字符同 WinForms、键码映射、鼠标按下/点击/双击/抬起、滚轮、失焦松开修饰键、输入法文字进输入框、SDL 剪贴板中文）；可选分辨率一直到显示器原生尺寸（4K 屏上有 3840x2160）；P4-6：Vulkan 从 SDL 窗口拿表面（SDL 报的实例扩展、管线确实走 SDL 表面、5 帧都画出并显示、交换链尺寸、改分辨率后重建），不带 Vulkan 支持的窗口走 Win32 句柄；P8-3：高清图库的贴图画在原图的位置和大小（直接画、按变换画、界面缩放 2 倍）、关掉高清画原图、点中按原图透明区域、高清缓存时间跟原图同步；P7：主栏在默认和 1.45 之间切换（大小、按钮、点穿、实画截屏）、1.45 聊天框（点穿、实画）、窗口换 1.45 边框和关闭按钮（实画取色、切回 Zircon）；P8-5：开高清时地图贴图 2 倍、玩家临时画布 2 倍（两条管线实画取色）、高清图不留内存副本、超过内存上限放最久没画的、D3D11 放掉的贴图和视图引用计数归零、反复建放 3000 张图内存不涨；无边框盖住整个显示器、关掉回到游戏大小 |
+| T-WIN | `dotnet run --project Tests/WindowChecks` | 输出 `Passed N window checks`（当前 152；电脑的系统剪贴板用不了时那一项会不过，与程序无关）。SDL 游戏窗口：窗口句柄、客户区大小、位置、边框、置顶、标题；SDL 报的显示器和 Windows 一致；Silk D3D11 和 Vulkan 两条管线画进 SDL 窗口（D3D11 读回后备缓冲区核对颜色，两条都核对缓冲区尺寸）；事件循环：排队的调用、事件送到客户端、关窗先确认；客户端 `SdlGameWindow` 把 SDL 事件转成游戏输入（按键顺序和字符同 WinForms、键码映射、鼠标按下/点击/双击/抬起、滚轮、失焦松开修饰键、输入法文字进输入框、SDL 剪贴板中文）；可选分辨率一直到显示器原生尺寸（4K 屏上有 3840x2160）；P4-6：Vulkan 从 SDL 窗口拿表面（SDL 报的实例扩展、管线确实走 SDL 表面、5 帧都画出并显示、交换链尺寸、改分辨率后重建），不带 Vulkan 支持的窗口走 Win32 句柄；P8-3：高清图库的贴图画在原图的位置和大小（直接画、按变换画、界面缩放 2 倍）、关掉高清画原图、点中按原图透明区域、高清缓存时间跟原图同步；P7：主栏在默认和 1.45 之间切换（大小、按钮、点穿、实画截屏）、1.45 聊天框（点穿、实画）、窗口换 1.45 边框和关闭按钮（实画取色、切回 Zircon）；P8-5：开高清时地图贴图 2 倍、玩家临时画布 2 倍（两条管线实画取色）、高清图不留内存副本、超过内存上限放最久没画的、D3D11 放掉的贴图和视图引用计数归零、反复建放 3000 张图内存不涨；无边框盖住整个显示器、关掉回到游戏大小 |
 | T-AUDIO | `dotnet run --project Tests/AudioChecks` | 输出 `Passed N audio checks`（当前 49）。让 OpenAL Soft 把混音写进 wav 文件（不需要声卡），分析录到的声音：音高、时长、音量（-6 dB 正好一半）、静音、循环、停止、叠加播放、失去焦点时静音；游戏声音文件夹里的所有格式（16 位单/双声道、22050/44100、32 位浮点、24 位、8 位、带 bext 块的游戏原文件）经 `DXSound` 播放都对；默认的 DirectSound 也测一遍（静音播放，没有声卡时跳过） |
-| T-EDIT | `dotnet run --project Tests/TextEditChecks` | 输出 `Passed N text edit checks`（当前 65）。第一部分测编辑逻辑（输入、长度上限、单行/多行、选区、按词移动、退格/删除、剪贴板、撤销、密码框、只读、中文和代理对）；第二部分在离屏游戏窗口里建自研 `DXTextBox`，测按键、Tab 切换、鼠标点选/拖选/双击、数字框过滤、多行换行和滚动、密码框，并用 GDI 和 Skia 各画一遍检查字迹和选区，输出 `text-edit-gdi.png` / `text-edit-skia.png` |
+| T-EDIT | `dotnet run --project Tests/TextEditChecks` | 输出 `Passed N text edit checks`（当前 67）。第一部分测编辑逻辑（输入、长度上限、单行/多行、选区、按词移动、退格/删除、剪贴板、撤销、密码框、只读、中文和代理对）；第二部分在离屏游戏窗口里建自研 `DXTextBox`，测按键、Tab 切换、鼠标点选/拖选/双击、数字框过滤、多行换行和滚动、密码框，并用 GDI 和 Skia 各画一遍检查字迹和选区，输出 `text-edit-gdi.png` / `text-edit-skia.png` |
 | T-TEXT | `dotnet run --project Tests/TextEngineChecks [输出目录]` | 输出 `Passed N text engine checks`（当前 28）。同样的文字分别用 GDI 和 Skia 测量、绘制，比较尺寸（宽 ±10%、高 ±1 像素）和字迹位置（±2 像素），并输出并排对比图 `text-gdi-vs-skia.png`（左 GDI、右 Skia） |
 | T-MIRDB | `dotnet run --project Tests/MirDbChecks` | 输出 `Passed N MirDB checks`（当前 12）。不需要测试数据：手工写旧字段类型的库，检查字段类型变化后值不丢 |
 | T-ENC | `dotnet run --project Tests/EncryptionChecks` | 输出 `Passed N encryption checks`（当前 30；含 Users.db 单独密钥：客户端拿到的 System.db 密钥打不开 Users.db、旧服务器换密钥后拆开、Users.db 密钥错误被拒）。用种子库验证加密、解密、换密钥、错误密钥被拒、失败时恢复，以及 MirDB 的路径问题 |
@@ -810,6 +810,13 @@
 - [x] **P12-8 改过的文字到不了老玩家**：客户端和服务器每次运行都把全部文字存进 `Translations/*.ini`，以后读的都是旧文字，程序里改过的译文永远不生效（你的客户端里有 23 句、服务器里有 6 句是旧的）。现在没有手工改过的句子跟随新程序，手工改过的保留。
 - [x] **P12-10 打开自动寻路（问题 34）**：程序已做好：原来的算法对门口每个格子各算一遍，跨多张地图时整个服务器会停 2 秒多；改成一个门口只算一次、用数组代替字典，同样的路线步数不变，最慢约 0.15 秒；算得越久，同一玩家下次请求等得越久，防止被人刷卡。2026-12-30 用户的服务器已用新程序重启，263 张地图全部打开。
 - [x] **P12-11 绑定材料做出绑定成品（问题 35）**：只要用掉的材料里有绑定的，成品就绑定；没绑定的先用；开始制造时先提示。
+- [x] **P12-12 全部客户端第三轮检查（内存、错误、功能、逻辑）**：四份独立审查分头看平台与内存、更新器、游戏逻辑、窗口，改完再请人复查两次。
+  - **画面**：显卡被重置（更新驱动、显卡卡死）后画面一直停住 → 自动重建画面，D3D11 和 Vulkan 都测过；切换画面方式时声音不再断；手机丢了画面窗口后重新要一个。
+  - **内存**：手机切到后台 1 秒后释放图片；名字和聊天标签有上限；没有正常关闭的控件回到游戏线程上释放。
+  - **更新器**：下载断流 60 秒算失败（以前一直等），清单本身也一样；`Version.bin` 损坏时重新核对全部文件而不是更新失败；设置、语言、清单先写新文件再替换；Mac 上中断的更新下次补签名。
+  - **游戏逻辑**：扔飞镖、钓鱼、肩撞被服务器拒绝时角色会僵住几秒；福袋／宝箱打不开时物品一直灰着；隐身时按早了的药一直锁住；交易时不能再整理物品；自动寻路途中手动放技能会取消寻路并立刻放，不再等走完；死亡、换图后不再放出旧技能；断线后找回密码、激活窗口能再按；换角色后自动保护的等待重新计。
+  - **窗口**：组队列表滚动报错；行会仓库行数按 11 列算、扩容后不用重开；勾行会资金时修理键按行会资金判断；NPC 窗口关闭后放进去的物品不再占着；邮件被拒时写好的内容保留；商城和送礼按真正的数量和价钱确认；只卖这里收的物品；**没选物品点出售会先问是否全部卖、销毁物品先确认**；整理物品后别的窗口不再指着旧位置；删好友时好友刚好上下线报错；没有小地图的地图之间切换小地图高度不对；货币窗口开着时数字不更新；自动抛竿按取消不停。
+  - **手机**：菜单新增「把物品发到聊天」；状态图标不出屏幕，快捷栏不压底部主栏；苹果来电后声音恢复；安卓挖孔屏留边。
 - [x] **P12-9 商店窗口和大地图放不下**：手机上「购买」键在屏幕外、大地图的标题和关闭键被切掉；电脑窗口很矮或界面放得很大时也一样。
 - [x] **P12-6 中文**：状态图标说明、时间长短（2 秒、1 天 2 小时）、金币／元宝、服务器的十几句提示原来是英文。游戏里「游戏币／狩猎币」统一成服务器用的「元宝／赏金」。
 
@@ -861,6 +868,7 @@
 
 | 日期 | 任务 | 做了什么 | 测试结果 |
 |---|---|---|---|
+| 2026-12-30 | P12-12 全部客户端第三轮检查 | 见阶段 12 | T-ITEM 6768、T-PATCH 78、T-EDIT 67、T-WIN 152 项里 151 过（没过的是剪贴板：这台电脑的系统剪贴板当时用系统命令也用不了）、T-PLAT 168、T-CDATA 37；声音 42 项（电脑当时没有声音设备，DirectSound 的 7 项跳过）；网页后台 420＋6＋270＋321；iOS 编译 0 错误。安卓模拟器上看过：进游戏、状态图标和快捷栏位置、菜单、物品发到聊天、切后台（释放 39 MB）再回来、自动寻路在怪堆里被打也继续走、走路途中按技能立刻放。**没试**：真的拔掉显卡／更新驱动；iOS 和 Mac 上运行这一版；行会仓库扩容、钓鱼、宝箱、多人交易的窗口操作 |
 | 2026-12-30 | P10-13 在平板和长条手机的形状上看 | 把安卓模拟器临时改成 1440×1080（4:3，同 iPad）和 2340×1080（19.5:9），看完改回 | 摇杆、圆键、菜单、快捷栏都放得下、不重叠，圆键没有压住底部主栏。T-PLAT 168；T-WIN 143/144（系统剪贴板仍读写不了）。没试：iPad 上用手点、iPhone 的刘海 |
 | 2026-12-30 | iOS 跑 P10-13（手机操作区域）这一版 | 在 Mac 上从头编译 | iOS 编译 0 错误（8 分钟）；iPad Pro 13 寸模拟器（iOS 26.3）正常启动，连上服务器，版本 2026.12.30.1 通过，游戏数据载入，登录画面正常，日志无错误。**没试**：进游戏后的圆键、点偏、菜单在 iPad（4:3）上的样子，需要手点 |
 | 2026-12-30 | P10-13 手机操作区域；P12-10 你的服务器已重启并打开全部地图的自动寻路 | 见阶段 10、12 | T-PLAT 168；T-WIN 144 项里 143 过，没过的是剪贴板那一项（这台电脑的系统剪贴板当时用系统命令也读写不了，和改动无关，恢复后重跑）；iOS 编译 0 错误。在模拟器（16:9）上看到：菜单、点偏的关闭键和底部图标、跑步、放技能、拖动窗口、快捷栏避开都正常，日志无异常。没试：真手机、iOS、平板形状 |

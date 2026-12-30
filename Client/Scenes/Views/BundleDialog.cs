@@ -133,11 +133,19 @@ namespace Client.Scenes.Views
         {
             var item = itemCell.Item;
 
-            if (item == null || item.Info.ItemType != ItemType.Bundle) return;
+            if (item == null || item.Info.ItemType != ItemType.Bundle)
+            {
+                itemCell.Locked = false;
+                return;
+            }
 
             Info = Globals.BundleInfoList.Binding.FirstOrDefault(x => x.Index == item.Info.Shape);
 
-            if (Info == null || Info.Contents.Count == 0) return;
+            if (Info == null || Info.Contents.Count == 0)
+            {
+                itemCell.Locked = false; // nothing opens: the item must not stay grey
+                return;
+            }
 
             SelectedBundle = itemCell;
 

@@ -35,11 +35,19 @@ namespace Client.Phone
             Window?.AddFlags(WindowManagerFlags.KeepScreenOn | WindowManagerFlags.Fullscreen);
         }
 
+        /// <summary>How much of the picture's width a camera hole takes on the right (none where the system keeps the game beside it).</summary>
+        private float CutoutRight()
+        {
+            if (!OperatingSystem.IsAndroidVersionAtLeast(28) || Window?.DecorView is not { Width: > 0 } view) return 0F;
+            return (view.RootWindowInsets?.DisplayCutout?.SafeInsetRight ?? 0) / (float)view.Width;
+        }
+
         /// <summary>SDL calls this on its own thread once the surface is there.</summary>
         protected override void OnRun()
         {
             Client.Platform.PlatformServices.ProgramFile = PackageCodePath;
             Client.Platform.AudioSettings.PhoneDevice = () => new AndroidAudio();
+            Client.Platform.PlatformServices.RightEdge = CutoutRight;
             try { Program.Main(Array.Empty<string>()); }
             catch (Exception ex)
             {

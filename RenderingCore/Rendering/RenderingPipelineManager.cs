@@ -27,7 +27,8 @@ namespace Shared.Rendering
 #endif
         private static readonly List<ITextureCacheItem> FallbackControlCache = new();
         private static readonly List<ITextureCacheItem> FallbackTextureCache = new();
-        private static readonly List<ISoundCacheItem> FallbackSoundCache = new();
+        // The sounds are not a renderer's: they go on when it is changed.
+        private static readonly List<ISoundCacheItem> SoundCache = new();
         private static float _fallbackOpacity = 1F;
         private static bool _fallbackBlending;
         private static float _fallbackBlendRate = 1F;
@@ -456,6 +457,7 @@ namespace Shared.Rendering
             {
                 SetActiveSession(session);
                 pipeline.Initialize(context);
+                Generation++;
                 return session;
             }
             catch
@@ -534,8 +536,61 @@ namespace Shared.Rendering
                 : normalizedPipelineId;
         }
 
+        /// <summary>Counts the renderers made: a texture kept outside the caches is only good in the one it was made in.</summary>
+        public static int Generation { get; private set; }
+
+        private static bool _deviceLost;
+        private static DateTime _nextRestart;
+        private static string _lostPipelineId;
+        private static RenderingPipelineContext _lostContext;
+
+        /// <summary>The graphics card was reset: the game loop makes the renderer again. Without that the picture stood still until the
+        /// game was started again, with the character still in the world.</summary>
+        public static void DeviceLost() => _deviceLost = true;
+
+        /// <summary>True while there is no renderer to draw with.</summary>
+        private static bool RestartLostDevice()
+        {
+            DateTime now = DateTime.UtcNow;
+            if (now < _nextRestart)
+            {
+                if (_activePipeline != null) return false;
+                System.Threading.Thread.Sleep(50); // the driver is still being replaced
+                return true;
+            }
+
+            if (_activePipeline != null)
+            {
+                _lostPipelineId = ActivePipelineId;
+                _lostContext = _context;
+                PipelineSession lost = _activeSession;
+                // Each by itself: the device is dead, and whatever fails on it, nothing of it may be used with the next one.
+                foreach (Action part in new Action[] { InvalidateAllControlTextures, () => _lostContext.Settings.InvalidateRenderCaches?.Invoke(), Shutdown })
+                    try { part(); }
+                    catch (Exception ex) { _lostContext.Settings.ReportException(ex); }
+                if (ReferenceEquals(_activeSession, lost)) SetActiveSession(null);
+            }
+
+            try
+            {
+                _lostContext.Settings.RecreateRenderTarget?.Invoke();
+                InitializeWithFallback(_lostPipelineId, _lostContext); // the player's setting stays, also when another one had to do
+                _deviceLost = false;
+                _nextRestart = DateTime.UtcNow.AddSeconds(10); // a card that keeps failing: not in every frame
+            }
+            catch (Exception ex)
+            {
+                _lostContext.Settings.ReportException(ex);
+                _nextRestart = DateTime.UtcNow.AddSeconds(2);
+            }
+            return true;
+        }
+
         public static bool ApplyPendingPipelineSwitch()
         {
+            if (_deviceLost && (_activePipeline != null || _lostContext != null) && RestartLostDevice())
+                return true;
+
             if (string.IsNullOrWhiteSpace(_pendingPipelineId))
                 return false;
 
@@ -1433,48 +1488,37 @@ namespace Shared.Rendering
             if (sound == null)
                 throw new ArgumentNullException(nameof(sound));
 
-            if (_activePipeline != null)
-            {
-                _activePipeline.RegisterSoundCache(sound);
-                return;
-            }
-
-            if (!FallbackSoundCache.Contains(sound))
-                FallbackSoundCache.Add(sound);
+            if (!SoundCache.Contains(sound))
+                SoundCache.Add(sound);
         }
 
         public static void UnregisterSoundCache(ISoundCacheItem sound)
         {
-            if (sound == null)
-                return;
-
-            if (_activePipeline != null)
-            {
-                _activePipeline.UnregisterSoundCache(sound);
-                return;
-            }
-
-            FallbackSoundCache.Remove(sound);
+            SoundCache.Remove(sound);
         }
 
         public static IReadOnlyList<ISoundCacheItem> GetRegisteredSoundCaches()
         {
-            if (_activePipeline != null)
-                return _activePipeline.GetRegisteredSoundCaches();
-
-            return FallbackSoundCache;
+            return SoundCache;
         }
+
+        /// <summary>See <see cref="IRenderingPipeline.FreeReleased"/>.</summary>
+        public static void FreeReleased() => _activePipeline?.FreeReleased();
 
         public static void MemoryClear()
         {
             TrimUICachePool();
+            DateTime now = Settings.CurrentTime;
+
+            for (int i = SoundCache.Count - 1; i >= 0; i--)
+                if (now >= SoundCache[i].ExpireTime)
+                    SoundCache[i].DisposeSoundBuffer();
+
             if (_activePipeline != null)
             {
                 _activePipeline.MemoryClear();
                 return;
             }
-
-            DateTime now = Settings.CurrentTime;
 
             for (int i = FallbackControlCache.Count - 1; i >= 0; i--)
             {
@@ -1492,15 +1536,6 @@ namespace Shared.Rendering
                     continue;
 
                 texture.DisposeTexture();
-            }
-
-            for (int i = FallbackSoundCache.Count - 1; i >= 0; i--)
-            {
-                ISoundCacheItem sound = FallbackSoundCache[i];
-                if (now < sound.ExpireTime)
-                    continue;
-
-                sound.DisposeSoundBuffer();
             }
         }
 

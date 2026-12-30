@@ -3308,6 +3308,7 @@ namespace Client.Models
                         foreach (uint target in targets)
                         {
                             MapObject attackTarget = GameScene.Game.MapControl.Objects.FirstOrDefault(x => x.ObjectID == target);
+                            if (attackTarget == null) continue; // it left the screen meanwhile
 
                             Effects.Add(spell = new MirProjectile(1270, 3, TimeSpan.FromMilliseconds(100), LibraryFile.MagicEx, 1, 5, Globals.NoneColour, CurrentLocation)
                             {
@@ -5181,8 +5182,10 @@ namespace Client.Models
                     break;
             }
 
-            SetAction(ActionQueue[0]);
-            ActionQueue.RemoveAt(0);
+            // Taken off even when it fails: left in the queue it would fail again with every frame.
+            ObjectAction next = ActionQueue[0];
+            try { SetAction(next); }
+            finally { ActionQueue.Remove(next); }
         }
 
         public virtual void DrawFrameChanged()
@@ -5416,15 +5419,34 @@ namespace Client.Models
             };
             ChatLabel.Size = DXLabel.GetHeight(ChatLabel, chatWidth);
             ChatLabel.Disposing += (o, e) => ChatLabels.Remove((DXLabel)o);
+            // Only so that the same words share a label; whoever still shows a dropped one keeps it.
+            if (ChatLabels.Count >= 200) ChatLabels.RemoveRange(0, 100);
             ChatLabels.Add(ChatLabel);
+        }
 
+        /// <summary>Names are kept to share their labels; after days in a busy town that is everybody who ever passed by.</summary>
+        protected static void TrimNameLabels()
+        {
+            if (NameLabels.Count >= 1000) NameLabels.Clear();
+        }
+
+        /// <summary>The labels that are this object's alone.</summary>
+        internal void ReleaseOwnLabels()
+        {
+            AssistHealthLabel?.Dispose();
+            AssistHealthLabel = null;
+            CaptionLabel?.Dispose();
+            CaptionLabel = null;
         }
 
         public virtual void NameChanged()
         {
             // NameColour/Title changes can replace the shared label without changing Name.
             highlightName = null;
-            if (Race is ObjectType.Player && Caption is not null)
+            TrimNameLabels();
+            CaptionLabel?.Dispose();
+            CaptionLabel = null;
+            if (Race is ObjectType.Player && !string.IsNullOrEmpty(Caption))
             {
                 CaptionLabel = new DXLabel
                 {
@@ -6173,8 +6195,7 @@ namespace Client.Models
         {
             GameScene.Game.MapControl.RemoveObject(this);
 
-            AssistHealthLabel?.Dispose();
-            AssistHealthLabel = null;
+            ReleaseOwnLabels();
 
             var keys = new List<MagicEffect>(MagicEffects.Keys);
 

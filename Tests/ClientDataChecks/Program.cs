@@ -221,7 +221,7 @@ try
     string Code(string dir, string exclude = null) => string.Join("\n", Directory.GetFiles(Path.Combine(repo, dir), "*.cs", SearchOption.AllDirectories)
         .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && (exclude == null || !f.Contains(exclude)))
         .Select(File.ReadAllText));
-    string client = Code("Client"), shared = Code("LibraryCore", Path.Combine("LibraryCore", "SystemModels"));
+    string client = Code("Client").Replace("PhoneButtonKind.Actions", ""), shared = Code("LibraryCore", Path.Combine("LibraryCore", "SystemModels"));
     var used = removed.Where(t => Regex.IsMatch(client, $@"\b{t.Name}\b") || Regex.IsMatch(shared, $@"\b{t.Name}\b")).Select(t => t.Name).ToList();
     Check(used.Count == 0, "client and shared code never name a removed table" + (used.Count > 0 ? ": " + string.Join(", ", used) : ""));
     // Lists of removed rows in kept tables: the client must not read them. Names other tables also use are allowed

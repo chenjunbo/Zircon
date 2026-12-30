@@ -50,9 +50,6 @@ namespace Client.Scenes
             AutoPathRoute = route;
             AutoPathRouteProgressMapIndex = -1;
             AutoPathRouteProgressIndex = -1;
-            if (route == null)
-                _AutoPathMove = null;
-
             UpdateAutoPathProgress(false);
             BigMapBox?.RefreshAutoPathRoute();
             MiniMapBox?.RefreshAutoPathRoute();
@@ -124,6 +121,20 @@ namespace Client.Scenes
             _AutoPathMove = new AutoPathMovement { Direction = direction, Location = location, Distance = distance, Slow = slow };
             return true;
         }
+
+        /// <summary>
+        /// The character is put where the server has it (struck, dead): a step still waiting is not made. The server has made it
+        /// already and waits to hear that it began here; without an answer it would never walk on.
+        /// </summary>
+        public void DropAutoPathMove()
+        {
+            if (_AutoPathMove == null) return;
+            _AutoPathMove = null;
+            CEnvir.Enqueue(new C.AutoPathMoveStarted());
+        }
+
+        /// <summary>A step the server has made and this client not yet: also after the walk was cancelled it is still made.</summary>
+        public bool AutoPathMovePending => _AutoPathMove != null;
 
         private void ProcessAutoPathMove()
         {

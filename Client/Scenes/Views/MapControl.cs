@@ -846,7 +846,7 @@ namespace Client.Scenes.Views
                     return;
                 }
 
-                if ((cell.Item.Flags & UserItemFlags.Locked) == UserItemFlags.Locked || (cell.GridType != GridType.Inventory && cell.GridType != GridType.CompanionInventory))
+                if (cell.Item == null || (cell.Item.Flags & UserItemFlags.Locked) == UserItemFlags.Locked || (cell.GridType != GridType.Inventory && cell.GridType != GridType.CompanionInventory))
                 {
                     DXItemCell.SelectedCell = null;
                     return;
@@ -1169,12 +1169,16 @@ namespace Client.Scenes.Views
         {
             if (GameScene.Game.Observer) return;
 
+            if (User.Dead) User.MagicAction = null; // not cast after the revival
             if (User.Dead || (User.Poison & PoisonType.Paralysis) == PoisonType.Paralysis || (User.Poison & PoisonType.Containment) == PoisonType.Containment || User.Buffs.Any(x => x.Type == BuffType.DragonRepulse)) return; //Para or Frozen??
 
             if (User.MagicAction != null)
             {
                 if (CEnvir.Now < MapObject.User.NextActionTime || MapObject.User.ActionQueue.Count != 0) return;
+                if (GameScene.Game.AutoPathMovePending) return; // the last step of the walk first
+                if (CEnvir.Now < MapObject.User.ServerTime) return; // still waiting for an answer: AttemptAction would lose the spell
 
+                User.MagicAction.Location = User.CurrentLocation; // it may have waited for a step
                 MapObject.User.AttemptAction(User.MagicAction);
                 User.MagicAction = null;
                 Mining = false;
@@ -1223,6 +1227,7 @@ namespace Client.Scenes.Views
             if (stick != null)
             {
                 Mining = false;
+                AutoCast = false;
                 if (FishingState != FishingState.None) FishingState = FishingState.Cancel;
                 else if (TamingState != TamingState.None) TamingState = TamingState.Cancel;
                 else
@@ -1424,7 +1429,7 @@ namespace Client.Scenes.Views
                     {
                         if (AutoCast)
                         {
-                            FishingState = FishingState.Cast;
+                            if (FishingState != FishingState.Cancel) FishingState = FishingState.Cast; // the player has stopped it
                             AutoCast = false;
                         }
 
@@ -1768,7 +1773,10 @@ namespace Client.Scenes.Views
             {
                 DisposeLoot();
                 foreach (MapObject ob in Objects)
+                {
                     if (ob is ItemObject item) item.ReleaseLabels();
+                    ob.ReleaseOwnLabels();
+                }
                 _MapInfo = null;
                 MapInfoChanged = null;
 

@@ -252,6 +252,63 @@ using (var window = new SdlRenderWindow("T-WIN", new Size(640, 480), hidden: tru
     Check(asked == 2 && frames == 4, $"closing asks first; refused it keeps running, allowed it ends the loop ({asked} asks, {frames} frames)");
 }
 
+// ---------------- P12-15: the graphics card is reset (a driver update, a hung card): the renderer is made again ----------------
+foreach (string pipeline in new[] { RenderingPipelineIds.SilkDXD3D11, RenderingPipelineIds.SilkVulkan })
+{
+    using var lostWindow = new SdlRenderWindow("T-WIN lost", new Size(1024, 768), hidden: true, vulkan: pipeline == RenderingPipelineIds.SilkVulkan);
+    int targets = 0;
+    var errors = new List<string>();
+    try
+    {
+        R.CreateSession(pipeline, new RenderingPipelineContext(lostWindow, new RenderingHostSettings
+        {
+            GameSize = new Size(1024, 768), GetActiveSceneSize = () => new Size(1024, 768), GetMonitorScale = _ => 1F, VSync = false,
+            RenderingPipeline = pipeline, RecreateRenderTarget = () => targets++, SaveException = ex => errors.Add(ex.GetBaseException().Message),
+        }));
+    }
+    catch (Exception ex) when (pipeline == RenderingPipelineIds.SilkVulkan)
+    {
+        Console.WriteLine($"  skip a lost {pipeline} device: not available here ({ex.GetBaseException().Message})");
+        continue;
+    }
+    typeof(R).GetField("_nextRestart", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.SetValue(null, DateTime.MinValue);
+    var sound = new QuietSound();
+    R.RegisterSoundCache(sound);
+    bool Frame()
+    {
+        lostWindow.PumpEvents();
+        RenderTexture texture = R.CreateTexture(new Size(64, 64), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed);
+        using (R.LockTexture(texture, TextureLockMode.Discard)) { }
+        bool ok = false;
+        for (int i = 0; i < 3; i++) ok |= R.RenderFrame(() => R.DrawTexture(texture, new Rectangle(0, 0, 64, 64), new RectangleF(0, 0, 64, 64), Color.White));
+        R.ReleaseTexture(texture);
+        return ok;
+    }
+    bool before = Frame(), idle = R.ApplyPendingPipelineSwitch();
+    int generation = R.Generation;
+    // Lost in the middle of a frame, with lines and pictures still to be drawn.
+    RenderTexture half = R.CreateTexture(new Size(64, 64), RenderTextureFormat.A8R8G8B8, RenderTextureUsage.None, RenderTexturePool.Managed);
+    R.RenderFrame(() =>
+    {
+        R.DrawTexture(half, new Rectangle(0, 0, 64, 64), new RectangleF(0, 0, 64, 64), Color.White);
+        R.DrawLine(new[] { new LinePoint(1, 1), new LinePoint(30, 30) }, Color.White);
+        throw new DeviceLostException("test");
+    });
+    R.ReleaseTexture(half);
+    Check(errors.Count == 1, $"{pipeline}: a frame that loses the device says so once ({errors.Count})");
+    errors.Clear();
+    bool restarted = R.ApplyPendingPipelineSwitch(), again = R.ApplyPendingPipelineSwitch(), after = Frame();
+    Check(before && !idle && restarted && !again && after && R.Generation == generation + 1 && targets == 1 && R.ActivePipelineId == pipeline && errors.Count == 0,
+        $"{pipeline}: after the device is lost the renderer is made again once and draws ({before} {idle} {restarted} {again} {after}, generation +{R.Generation - generation}, {R.ActivePipelineId}, {string.Join(" | ", errors)})");
+    bool kept = R.GetRegisteredSoundCaches().Contains(sound) && sound.Freed == 0;
+    R.DeviceLost();
+    bool soon = R.ApplyPendingPipelineSwitch();
+    Check(kept && !soon && R.Generation == generation + 1, $"{pipeline}: the sounds playing are kept, and a card that fails again at once is not restarted in every frame (kept {kept}, {soon})");
+    typeof(R).GetField("_deviceLost", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.SetValue(null, false);
+    R.UnregisterSoundCache(sound);
+    R.Shutdown();
+}
+
 // ---------------- P4-6: Vulkan with a surface the SDL window makes (the path macOS/Linux take) ----------------
 using (var vkWindow = new SdlRenderWindow("T-WIN Vulkan", new Size(1024, 768), hidden: true, vulkan: true))
 {
@@ -1358,6 +1415,19 @@ using (var sdl = new SdlRenderWindow("T-WIN input", new Size(1024, 768), hidden:
         {
             foreach (string subject in new[] { "你好", new string('长', 60) })
             {
+                // The whole window needs a game scene: only the parts the list uses.
+                var group = (Client.Scenes.Views.GroupDialog)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Client.Scenes.Views.GroupDialog));
+                group.LFGList = new List<Library.ClientLookingForGroup>();
+                group.LFGRows = Enumerable.Range(0, 5).Select(_ => new Client.Scenes.Views.GroupLFGRow()).ToArray();
+                group.LFGScrollBar = new Client.Controls.DXVScrollBar { VisibleSize = 5 };
+                group.UpdateList(Enumerable.Range(1, 8).Select(i => new Library.ClientLookingForGroup { GroupName = "G" + i, LeaderName = "L" + i, Enabled = true, MemberInfo = new List<string>() }).ToList());
+                group.LFGScrollBar.Value = 3; group.UpdateList();
+                string scrolled = string.Join(" ", group.LFGRows.Where(x => x.Visible).Select(x => x.Info?.GroupName));
+                group.UpdateList(new List<Library.ClientLookingForGroup> { new() { GroupName = "G1", LeaderName = "L1", Enabled = true, MemberInfo = new List<string>() } });
+                group.LFGScrollBar.Value = 0; group.UpdateList();
+                string one = string.Join(" ", group.LFGRows.Where(x => x.Visible).Select(x => x.Info?.GroupName));
+                Check(scrolled == "G4 G5 G6 G7 G8" && one == "G1", $"P12-15: the list of groups looking for members can be scrolled ({scrolled} | {one})");
+                GC.SuppressFinalize(group);
                 var mail = new Client.Scenes.Views.CommunicationDialog();
                 mail.ReadMail = new Library.ClientMailInfo { Index = 1, Sender = "测试者", Subject = subject, Message = "内容", Date = DateTime.Now, Items = new List<Library.ClientUserItem>() };
                 mail.ReadReplyButton.InvokeMouseClick();
@@ -2033,4 +2103,14 @@ static unsafe class ComRefs
         return string.Join(" ", left);
     }
     public static long Private() { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); var p = System.Diagnostics.Process.GetCurrentProcess(); p.Refresh(); return p.PrivateMemorySize64; }
+}
+
+/// <summary>A sound that only counts how often it was freed.</summary>
+sealed class QuietSound : ISoundCacheItem
+{
+    public int Freed;
+    public DateTime ExpireTime => DateTime.MaxValue;
+    public void DisposeSoundBuffer() => Freed++;
+    public void Stop() { }
+    public void UpdateFlags() { }
 }

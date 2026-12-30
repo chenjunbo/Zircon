@@ -91,7 +91,7 @@ namespace Library
                 else if (sectionAt >= 0) lines.Insert(sectionAt + 1, entry);
                 else { lines.Add($"[{Section}]"); lines.Add(entry); }
 
-                File.WriteAllText(path, string.Join(Environment.NewLine, lines) + Environment.NewLine, encoding);
+                PathUtil.WriteSafely(path, file => File.WriteAllText(file, string.Join(Environment.NewLine, lines) + Environment.NewLine, encoding));
                 return true;
             }
             catch (IOException) { return false; }

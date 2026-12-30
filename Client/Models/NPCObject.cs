@@ -116,6 +116,7 @@ namespace Client.Models
 
         public override void NameChanged()
         {
+            TrimNameLabels();
             if (string.IsNullOrEmpty(Name))
             {
                 NameLabel = null;

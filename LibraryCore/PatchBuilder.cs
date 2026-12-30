@@ -126,6 +126,29 @@ namespace Library
             }
         }
 
+        /// <summary>The whole entries of a list that may have been cut short; empty when there is no list.</summary>
+        public static List<PatchFile> ReadListStart(string path)
+        {
+            var list = new List<PatchFile>();
+            if (!File.Exists(path)) return list;
+            using var stream = File.OpenRead(path);
+            using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8);
+            try
+            {
+                while (stream.Position < stream.Length)
+                {
+                    string name = reader.ReadString();
+                    long length = reader.ReadInt64();
+                    if (reader.ReadInt32() != 16) break; // not an MD5: the rest is no list
+                    byte[] sum = reader.ReadBytes(16);
+                    if (sum.Length != 16) break;
+                    list.Add(new PatchFile { FileName = name, CompressedLength = length, CheckSum = sum });
+                }
+            }
+            catch (Exception ex) when (ex is IOException or FormatException or ArgumentException) { }
+            return list;
+        }
+
         public static List<PatchFile> ReadList(string path)
         {
             if (!File.Exists(path)) return null;

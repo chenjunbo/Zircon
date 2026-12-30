@@ -373,6 +373,9 @@ namespace Client.Platform
                         GameInput.MouseWheel(new MouseEventArgs(MirMouseButtons.None, 0, _mouse.X, _mouse.Y, notches * PlatformServices.WheelDelta), ClientSize, WindowScale);
                     break;
                 }
+                case EventType.AppLowmemory:
+                    CEnvir.LowMemory();
+                    break;
                 case EventType.Windowevent:
                     switch ((WindowEventID)e.Window.Event)
                     {

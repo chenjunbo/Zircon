@@ -69,7 +69,6 @@ namespace Shared.Rendering.SilkD3D11
 
         private readonly List<WeakReference<ITextureCacheItem>> _controlCache = new();
         private readonly List<ITextureCacheItem> _textureCache = new();
-        private readonly List<ISoundCacheItem> _soundCache = new();
         private readonly List<SilkD3D11TextureResource> _textures = new();
         private readonly List<SilkD3D11RenderTarget> _renderTargets = new();
         private readonly List<SpriteBatchItem> _spriteBatch = new(MaxSprites);
@@ -202,7 +201,11 @@ namespace Shared.Rendering.SilkD3D11
             }
             catch (Exception ex)
             {
+                // What was still to be drawn goes with the frame: freeing a texture draws it first, which on a lost device throws again.
+                lock (_spriteBatchLock) _spriteBatch.Clear();
+                _lineBatch.Clear();
                 RenderingPipelineManager.HostSettings.ReportException(ex);
+                if (ex is DeviceLostException) RenderingPipelineManager.DeviceLost();
                 return false;
             }
         }
@@ -371,7 +374,9 @@ namespace Shared.Rendering.SilkD3D11
             EndSpriteBatch();
             SetD3DRenderTarget(_currentTarget);
 
-            foreach (LineBatchItem item in _lineBatch)
+            LineBatchItem[] lines = _lineBatch.ToArray();
+            _lineBatch.Clear(); // first: a line that cannot be drawn must not be tried again by every later call
+            foreach (LineBatchItem item in lines)
             {
                 for (int i = 0; i < item.Points.Count - 1; i++)
                 {
@@ -382,7 +387,6 @@ namespace Shared.Rendering.SilkD3D11
             }
 
             RenderDiagnostics.Count(RenderDiagnostics.Counter.LineBatches);
-            _lineBatch.Clear();
         }
 
         private void DrawLineSegment(LinePoint a, LinePoint b, GdiColor colour, float width, float opacity)
@@ -675,18 +679,6 @@ namespace Shared.Rendering.SilkD3D11
                 _textureCache.Remove(texture);
         }
 
-        public void RegisterSoundCache(ISoundCacheItem sound)
-        {
-            if (sound != null && !_soundCache.Contains(sound))
-                _soundCache.Add(sound);
-        }
-
-        public void UnregisterSoundCache(ISoundCacheItem sound)
-        {
-            if (sound != null)
-                _soundCache.Remove(sound);
-        }
-
         public void MemoryClear()
         {
             DateTime now = RenderingPipelineManager.HostSettings.CurrentTime;
@@ -705,10 +697,6 @@ namespace Shared.Rendering.SilkD3D11
             for (int i = _textureCache.Count - 1; i >= 0; i--)
                 if (now >= _textureCache[i].ExpireTime)
                     _textureCache[i].DisposeTexture();
-
-            for (int i = _soundCache.Count - 1; i >= 0; i--)
-                if (now >= _soundCache[i].ExpireTime)
-                    _soundCache[i].DisposeSoundBuffer();
         }
 
         public void InvalidateTextureCaches()
@@ -727,7 +715,6 @@ namespace Shared.Rendering.SilkD3D11
             _controlCache.RemoveAll(x => !x.TryGetTarget(out _));
         }
 
-        public IReadOnlyList<ISoundCacheItem> GetRegisteredSoundCaches() => _soundCache;
         public RenderTexture GetColourPaletteTexture() => RenderTexture.From(_colourPalette);
         public byte[] GetColourPaletteData() => _paletteData;
         public RenderTexture GetLightTexture() => RenderTexture.From(_lightTexture);
@@ -1148,8 +1135,8 @@ namespace Shared.Rendering.SilkD3D11
             if (!_resetRequested)
                 return;
 
-            _resetRequested = false;
             RecreateSwapChain();
+            _resetRequested = false; // only now: one that failed is tried again
         }
 
         private void RecreateSwapChain()
@@ -1921,6 +1908,8 @@ namespace Shared.Rendering.SilkD3D11
 
         private static void Check(int result, string operation)
         {
+            if ((uint)result is 0x887A0005 or 0x887A0006 or 0x887A0007 or 0x887A0020) // removed, hung, reset, driver error
+                throw new DeviceLostException($"{operation} failed with HRESULT 0x{result:X8}.");
             if (result < 0)
                 throw new InvalidOperationException($"{operation} failed with HRESULT 0x{result:X8}.");
         }

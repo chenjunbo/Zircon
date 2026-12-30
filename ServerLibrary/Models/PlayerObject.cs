@@ -567,14 +567,17 @@ namespace Server.Models
 
         public void ProcessAutoPotion()
         {
-            if (SEnvir.Now < UseItemTime || Buffs.Any(x => x.Type == BuffType.Cloak || x.Type == BuffType.Transparency || x.Type == BuffType.DragonRepulse)) return; //Can't auto Pot
+            if (SEnvir.Now < UseItemTime) return;
 
+            // Used by hand a moment too early: also done while hidden, as any item used by hand is. It stayed locked before.
             if (DelayItemUse != null)
             {
                 ItemUse(DelayItemUse);
                 DelayItemUse = null;
                 return;
             }
+
+            if (Buffs.Any(x => x.Type == BuffType.Cloak || x.Type == BuffType.Transparency || x.Type == BuffType.DragonRepulse)) return; //Can't auto Pot
 
             if (Dead) return;
 
@@ -8205,6 +8208,12 @@ namespace Server.Models
         {
             if (Dead) return;
 
+            if (TradePartner != null) // the trade names bag slots
+            {
+                Connection.ReceiveChat(Say("交易时不能整理物品。", "You cannot sort items while trading."), MessageType.System);
+                return;
+            }
+
             UserItem[] array;
 
             switch (p.Grid)
@@ -14661,6 +14670,7 @@ namespace Server.Models
 
             if (Equipment[(int)EquipmentSlot.Weapon]?.Info.ItemEffect != ItemEffect.FishingRod || Equipment[(int)EquipmentSlot.Armour]?.Info.ItemEffect != ItemEffect.FishingRobe)
             {
+                Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
                 return;
             }
 
@@ -15572,13 +15582,21 @@ namespace Server.Models
             UserItem weapon = Equipment[(int)EquipmentSlot.Weapon];
 
             // shukiran
+            // Always answered: the client stands still until it hears back.
             if (weapon is null || weapon.Info.Shape != Globals.ShurikenLibraryWeaponShape)
+            {
+                Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
                 return;
+            }
 
 
             MapObject ob = VisibleObjects.FirstOrDefault(x => x.ObjectID == target);
 
-            if (ob is null) return;
+            if (ob is null)
+            {
+                Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
+                return;
+            }
 
 
             if (SEnvir.Now < ActionTime || SEnvir.Now < AttackTime)
@@ -17890,7 +17908,11 @@ namespace Server.Models
 
             UserItem item = Inventory[p.Slot];
 
-            if (item == null || item.Info.ItemType != ItemType.LootBox) return;
+            if (item == null || item.Info.ItemType != ItemType.LootBox)
+            {
+                UnlockBagItem(p.Slot);
+                return;
+            }
 
             LootBoxUpdate(item, p.Slot);
         }
@@ -18007,7 +18029,11 @@ namespace Server.Models
         private void LootBoxUpdate(UserItem item, int slot)
         {
             var lootBoxInfo = SEnvir.LootBoxInfoList.Binding.FirstOrDefault(x => x.Index == item.Info.Shape);
-            if (lootBoxInfo == null) return;
+            if (lootBoxInfo == null)
+            {
+                UnlockBagItem(slot);
+                return;
+            }
 
             var lootBoxContents = lootBoxInfo.Contents.ToList();
 
@@ -18199,15 +18225,27 @@ namespace Server.Models
 
             UserItem item = Inventory[p.Slot];
 
-            if (item == null || item.Info.ItemType != ItemType.Bundle) return;
+            if (item == null || item.Info.ItemType != ItemType.Bundle)
+            {
+                UnlockBagItem(p.Slot);
+                return;
+            }
 
             BundleUpdate(item, p.Slot);
         }
 
+        /// <summary>The client locks an item it wants to open; without an answer it stays grey until the next login.</summary>
+        private void UnlockBagItem(int slot) =>
+            Enqueue(new S.ItemChanged { Link = new CellLinkInfo { GridType = GridType.Inventory, Slot = slot } });
+
         private void BundleUpdate(UserItem item, int slot)
         {
             var bundleInfo = SEnvir.BundleInfoList.Binding.FirstOrDefault(x => x.Index == item.Info.Shape);
-            if (bundleInfo == null) return;
+            if (bundleInfo == null)
+            {
+                UnlockBagItem(slot);
+                return;
+            }
 
             var bundleContents = bundleInfo.Contents.ToList();
 

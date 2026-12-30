@@ -597,10 +597,11 @@ namespace Client.Scenes.Views
                 if (FriendListBox.SelectedItem == null) return;
 
                 DXMessageBox box = new DXMessageBox(string.Format(CEnvir.Language.CommunicationDialogFriendTabFriendRemoveButtonConfirmMessage, FriendListBox.SelectedItem.Label.Text), CEnvir.Language.CommunicationDialogFriendTabFriendRemoveButtonConfirmCaption, DXMessageBoxButtons.YesNo);
+                int index = (int)FriendListBox.SelectedItem.Item; // the list is made anew when a friend comes or goes
 
                 box.YesButton.MouseClick += (o1, e1) =>
                 {
-                    CEnvir.Enqueue(new C.FriendRemove { Index = (int)FriendListBox.SelectedItem.Item });
+                    CEnvir.Enqueue(new C.FriendRemove { Index = index });
                 };
             };
 
@@ -1267,7 +1268,11 @@ namespace Client.Scenes.Views
             }
 
             CEnvir.Enqueue(new C.MailSend { Links = links, Recipient = SendRecipientBox.TextBox.Text, Subject = SendSubjectBox.TextBox.Text, Message = SendMessageBox.TextBox.Text, Gold = SendGoldBox.Value });
+        }
 
+        /// <summary>The mail went out. A refused one keeps its text (P12-15).</summary>
+        public void ClearLetter()
+        {
             SendRecipientBox.TextBox.Text = string.Empty;
             SendMessageBox.TextBox.Text = string.Empty;
             SendSubjectBox.TextBox.Text = string.Empty;

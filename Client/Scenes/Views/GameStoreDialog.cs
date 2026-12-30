@@ -973,24 +973,32 @@ namespace Client.Scenes.Views
         {
             if (StoreInfo?.Item == null || !StoreInfo.Available) return;
 
-            int count = (int?)QuantityBox.SelectedItem ?? 1;
-            int price = GetPrice();
-            string currency = UseHuntGold
-                ? CEnvir.Language.GameStoreDialogHuntGoldLabel
-                : CEnvir.Language.GameStoreDialogGameGoldLabel;
-            long total = (long)price * count;
-            string message = string.Format(CEnvir.Language.GameStoreDialogPurchaseConfirmMessage, StoreInfo.Item.ItemName, count, price, currency, total);
+            string message = PurchaseText(out int count);
+            StoreInfo info = StoreInfo; // the window may show another one when the answer comes
+            bool huntGold = UseHuntGold;
 
             DXMessageBox box = new DXMessageBox(message, CEnvir.Language.GameStoreDialogPurchaseConfirmCaption, DXMessageBoxButtons.YesNo);
             box.YesButton.MouseClick += (o, args) =>
             {
                 CEnvir.Enqueue(new C.MarketPlaceStoreBuy
                 {
-                    Index = StoreInfo.Index,
+                    Index = info.Index,
                     Count = count,
-                    UseHuntGold = UseHuntGold,
+                    UseHuntGold = huntGold,
                 });
             };
+        }
+
+        /// <summary>What is bought and what it costs. The server sells one stack at most.</summary>
+        private string PurchaseText(out int count)
+        {
+            count = Math.Min((int?)QuantityBox.SelectedItem ?? 1, Math.Max(1, StoreInfo.Item.StackSize));
+            int price = GetPrice();
+            string currency = UseHuntGold
+                ? CEnvir.Language.GameStoreDialogHuntGoldLabel
+                : CEnvir.Language.GameStoreDialogGameGoldLabel;
+            long total = (long)price * count;
+            return string.Format(CEnvir.Language.GameStoreDialogPurchaseConfirmMessage, StoreInfo.Item.ItemName, count, price, currency, total);
         }
 
         private void GiftButton_MouseClick(object sender, MouseEventArgs e)
@@ -1006,14 +1014,19 @@ namespace Client.Scenes.Views
             {
                 window.ConfirmButton.Enabled = Globals.CharacterReg.IsMatch(window.ValueTextBox.TextBox.Text);
             };
+            string text = PurchaseText(out int count);
+            StoreInfo info = StoreInfo;
+            bool huntGold = UseHuntGold;
             window.ConfirmButton.MouseClick += (o, args) =>
             {
-                CEnvir.Enqueue(new C.GameStoreGift
+                string recipient = window.Value;
+                DXMessageBox box = new DXMessageBox(Assist.Text("送给：", "Gift for: ") + recipient + "\n\n" + text, CEnvir.Language.GameStoreDialogGiftCaption, DXMessageBoxButtons.YesNo);
+                box.YesButton.MouseClick += (o1, args1) => CEnvir.Enqueue(new C.GameStoreGift
                 {
-                    Index = StoreInfo.Index,
-                    Count = (int?)QuantityBox.SelectedItem ?? 1,
-                    UseHuntGold = UseHuntGold,
-                    Recipient = window.Value,
+                    Index = info.Index,
+                    Count = count,
+                    UseHuntGold = huntGold,
+                    Recipient = recipient,
                 });
             };
         }

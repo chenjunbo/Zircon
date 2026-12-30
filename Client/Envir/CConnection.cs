@@ -833,6 +833,7 @@ namespace Client.Envir
 
             GameScene.Game.MapControl.InstanceInfo = Globals.InstanceInfoList.Binding.FirstOrDefault(x => x.Index == p.InstanceIndex);
 
+            MapObject.User.MagicAction = null; // aimed at the map before
             MapObject.User.NameChanged();
             Assist.MapChanged();
         }
@@ -1066,6 +1067,7 @@ namespace Client.Envir
             {
                 if (ob.ObjectID != p.ObjectID) continue;
 
+                if (ob == MapObject.User) GameScene.Game.DropAutoPathMove(); // pushed on from there
                 ob.ActionQueue.Add(new ObjectAction(MirAction.Pushed, p.Direction, p.Location));
                 return;
             }
@@ -1264,6 +1266,7 @@ namespace Client.Envir
 
                 if (p.Distance > 0)
                 {
+                    if (ob == MapObject.User) GameScene.Game.DropAutoPathMove();
                     ob.StanceTime = CEnvir.Now.AddSeconds(3);
 
                     if (p.Continuous)
@@ -1513,7 +1516,10 @@ namespace Client.Envir
                 ob.ActionQueue.Add(new ObjectAction(MirAction.Die, p.Direction, p.Location));
 
                 if (ob == MapObject.User)
+                {
+                    GameScene.Game.DropAutoPathMove();
                     GameScene.Game.ReceiveChat(MessageAction.Revive);
+                }
 
                 return;
             }
@@ -2391,8 +2397,13 @@ namespace Client.Envir
             if (p.Link.GridType is GridType.Inventory or GridType.Storage)
                 RefreshCrafting();
         }
+        private bool _mailAnswerNext; // the server says whether the mail went out with the S.ItemsChanged right after S.MailSend
+
         public void Process(S.ItemsChanged p)
         {
+            if (_mailAnswerNext && p.Success) GameScene.Game.CommunicationBox.ClearLetter();
+            _mailAnswerNext = false;
+
             foreach (CellLinkInfo cellLinkInfo in p.Links)
             {
                 DXItemCell[] grid;
@@ -2735,6 +2746,7 @@ namespace Client.Envir
 
             for (int i = 0; i < grid.Length; i++)
             {
+                grid[i].Link = null; // a window showed the item that lay here before
                 grid[i].Locked = false;
                 grid[i].Selected = false;
                 grid[i].Item = null;
@@ -3534,7 +3546,7 @@ namespace Client.Envir
             foreach (uint objectID in checks)
             {
                 ClientObjectData data;
-                if (!GameScene.Game.DataDictionary.TryGetValue(objectID, out data)) return;
+                if (!GameScene.Game.DataDictionary.TryGetValue(objectID, out data)) continue;
 
                 GameScene.Game.BigMapBox.Update(data);
                 GameScene.Game.MiniMapBox.Update(data);
@@ -3880,6 +3892,7 @@ namespace Client.Envir
         public void Process(S.MailSend p)
         {
             GameScene.Game.CommunicationBox.SendAttempted = false;
+            _mailAnswerNext = true;
         }
 
         public void Process(S.ChangeAttackMode p)
@@ -4027,7 +4040,7 @@ namespace Client.Envir
             foreach (uint objectID in checks)
             {
                 ClientObjectData data;
-                if (!GameScene.Game.DataDictionary.TryGetValue(objectID, out data)) return;
+                if (!GameScene.Game.DataDictionary.TryGetValue(objectID, out data)) continue;
 
                 GameScene.Game.BigMapBox.Update(data);
                 GameScene.Game.MiniMapBox.Update(data);
@@ -4081,7 +4094,8 @@ namespace Client.Envir
 
         public void Process(S.GuildNewItem p)
         {
-            GameScene.Game.GuildBox.StorageGrid.Grid[p.Slot].Item = p.Item;
+            DXItemCell[] cells = GameScene.Game.GuildBox.StorageGrid.Grid;
+            if (p.Slot >= 0 && p.Slot < cells.Length) cells[p.Slot].Item = p.Item;
         }
 
         public void Process(S.GuildUpdate p)
@@ -4095,6 +4109,7 @@ namespace Client.Envir
 
             GameScene.Game.GuildBox.GuildInfo.MemberLimit = p.MemberLimit;
             GameScene.Game.GuildBox.GuildInfo.StorageLimit = p.StorageLimit;
+            GameScene.Game.GuildBox.StorageLimitChanged();
 
             GameScene.Game.GuildBox.GuildInfo.Tax = p.Tax;
 

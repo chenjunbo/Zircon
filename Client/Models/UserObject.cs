@@ -437,7 +437,7 @@ namespace Client.Models
 
         public bool TryStartAutoPathMove(MirDirection direction, Point location, int distance, TimeSpan slow)
         {
-            if (!GameScene.Game.MoveFrame || CEnvir.Now < NextActionTime || CEnvir.Now < MoveTime || ActionQueue.Count > 0) return false;
+            if (Dead || !GameScene.Game.MoveFrame || CEnvir.Now < NextActionTime || CEnvir.Now < MoveTime || ActionQueue.Count > 0) return false;
 
             ServerTime = DateTime.MinValue;
             SetAction(new ObjectAction(MirAction.Moving, direction, location, distance, MagicType.None));

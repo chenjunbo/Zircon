@@ -137,6 +137,36 @@ void Check(bool success, string name)
     Check(p.Inventory[slot] == null, "a binned item is gone");
 }
 
+// P12-15: the client locks an item or stands still until it is answered: every refusal answers.
+{
+    var p = Player();
+    p.VisibleObjects = new();
+    bool Unlocks(int slot) => p.Connection.SendList.Any(x => x is Library.Network.ServerPackets.ItemChanged { Success: false } c && c.Link.GridType == GridType.Inventory && c.Link.Slot == slot);
+    Put(p, 3, ring);
+    p.BundleOpen(new C.BundleOpen { Slot = 3 });
+    bool notBundle = Unlocks(3);
+    p.Connection.SendList.Clear();
+    p.LootBoxOpen(new C.LootBoxOpen { Slot = 4 });
+    bool empty = Unlocks(4);
+    p.Connection.SendList.Clear();
+    var bundleItem = Definition(ItemType.Bundle, 1); bundleItem.Shape = 987654; Put(p, 5, bundleItem);
+    var box = Definition(ItemType.LootBox, 1); box.Shape = 987654; Put(p, 6, box);
+    p.BundleOpen(new C.BundleOpen { Slot = 5 }); p.LootBoxOpen(new C.LootBoxOpen { Slot = 6 });
+    Check(notBundle && empty && Unlocks(5) && Unlocks(6), "a bundle or loot box that cannot be opened is unlocked again");
+    p.Connection.SendList.Clear();
+    p.RangeAttack(MirDirection.Up, 12345);
+    bool noWeapon = p.Connection.SendList.Any(x => x is Library.Network.ServerPackets.UserLocation);
+    p.Connection.SendList.Clear();
+    var star = Definition(ItemType.Weapon, 1); star.Shape = Globals.ShurikenLibraryWeaponShape;
+    p.Equipment[(int)EquipmentSlot.Weapon] = Put(p, 7, star); p.Inventory[7] = null;
+    p.RangeAttack(MirDirection.Up, 12345);
+    Check(noWeapon && p.Connection.SendList.Any(x => x is Library.Network.ServerPackets.UserLocation), "a throw at a target that is gone is answered with the place");
+    p.Connection.SendList.Clear();
+    p.TradePartner = Player();
+    p.ItemSort(new C.ItemSort { Grid = GridType.Inventory });
+    Check(p.Inventory[3] != null && !p.Connection.SendList.Any(x => x is Library.Network.ServerPackets.ItemSort), "the bag is not sorted during a trade, which names its slots");
+}
+
 // Costume restrictions apply to direct requests and re-casts, independent of shape.
 var fisher = Player();
 var costume = Put(fisher, 0, Definition(ItemType.Costume, 1));

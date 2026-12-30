@@ -73,9 +73,16 @@ namespace Library
         /// <summary>A pack's patch site under the game's (packs are the same on every system).</summary>
         public static string PackHost(string host, string pack) => (host.EndsWith("/") ? host : host + "/") + PatchBuilder.PacksFolder + "/" + pack + "/";
 
+        /// <summary>A list of installed files; null when there is none or it was cut short (the disk was full, the program was ended).</summary>
+        private List<PatchFile> ReadInstalled(string name)
+        {
+            try { return PatchBuilder.ReadList(Path.Combine(ClientFolder, name)); }
+            catch (Exception ex) when (ex is IOException or FormatException or ArgumentException or OutOfMemoryException or OverflowException) { return null; }
+        }
+
         /// <summary>The names the game's own patch installed (Version.bin): a pack never writes or deletes those.</summary>
         private HashSet<string> GameFiles() =>
-            new HashSet<string>((PatchBuilder.ReadList(Path.Combine(ClientFolder, VersionFileName)) ?? new List<PatchFile>()).Select(f => f.FileName),
+            new HashSet<string>((ReadInstalled(VersionFileName) ?? new List<PatchFile>()).Select(f => f.FileName),
                 StringComparer.OrdinalIgnoreCase);
 
         public static bool PackInstalled(string clientFolder, string pack) => File.Exists(Path.Combine(clientFolder, $"Version-{pack}.bin"));
@@ -85,7 +92,7 @@ namespace Library
         {
             if (Pack == null) throw new InvalidOperationException("Not a pack.");
             string list = Path.Combine(ClientFolder, InstalledListName);
-            List<PatchFile> installed = PatchBuilder.ReadList(list);
+            List<PatchFile> installed = PatchBuilder.ReadListStart(list); // of a list cut short, what it still names
             HashSet<string> game = GameFiles();
             int removed = 0;
             var left = new List<PatchFile>();
@@ -98,7 +105,7 @@ namespace Library
                 try { File.Delete(local); removed++; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { left.Add(file); } // in use (the game is running): next time
             }
-            if (left.Count > 0) { using var fs = File.Create(list); PatchBuilder.WriteList(fs, left); }
+            if (left.Count > 0) PathUtil.WriteSafely(list, name => { using var fs = File.Create(name); PatchBuilder.WriteList(fs, left); });
             else if (File.Exists(list)) File.Delete(list);
             return removed;
         }
@@ -119,6 +126,26 @@ namespace Library
 
         /// <summary>The list of files renamed to .old because they were in use (removed by <see cref="CleanUp"/>).</summary>
         public const string OldFilesList = "Version.bin.old";
+
+        /// <summary>macOS: the apps whose files were being changed and which are not signed again yet, one a line.</summary>
+        public const string UnsignedAppsList = "Version.bin.sign";
+
+        /// <summary>How long a download may bring nothing before it counts as failed (a lost connection says nothing by itself).</summary>
+        public TimeSpan StallTime { get; set; } = TimeSpan.FromSeconds(60);
+
+        /// <summary>The apps an interrupted update left unsigned.</summary>
+        public static List<string> UnsignedApps(string clientFolder)
+        {
+            string list = Path.Combine(clientFolder, UnsignedAppsList);
+            return File.Exists(list) ? File.ReadAllLines(list).Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
+        }
+
+        /// <summary>Writes that list; none: no file.</summary>
+        public static void SaveUnsignedApps(string clientFolder, IReadOnlyCollection<string> apps)
+        {
+            string list = Path.Combine(clientFolder, UnsignedAppsList);
+            if (apps.Count == 0) File.Delete(list); else PathUtil.WriteSafely(list, file => File.WriteAllLines(file, apps));
+        }
 
         /// <summary>Removes the .old copies an earlier update left (call when the launcher starts). Returns how many went.</summary>
         public static int CleanUp(string clientFolder)
@@ -171,20 +198,34 @@ namespace Library
             List<PatchFile> live;
             try
             {
-                using var response = await client.GetAsync(Join(Host, PatchBuilder.ListFileName) + "?nocache=" + Guid.NewGuid().ToString("N"), cancel);
+                using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                stall.CancelAfter(StallTime);
+                using var response = await client.GetAsync(Join(Host, PatchBuilder.ListFileName) + "?nocache=" + Guid.NewGuid().ToString("N"), HttpCompletionOption.ResponseHeadersRead, stall.Token);
                 if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
                     return new PatchUpdateResult { Ok = false, NotOffered = true, Error = "The patch list could not be downloaded: the site has none (404): " + Host };
                 response.EnsureSuccessStatusCode();
-                using var stream = new MemoryStream(await response.Content.ReadAsByteArrayAsync(cancel));
+                using var stream = new MemoryStream();
+                using (var from = await response.Content.ReadAsStreamAsync(stall.Token))
+                {
+                    var part = new byte[64 * 1024];
+                    int read;
+                    while ((read = await from.ReadAsync(part, stall.Token).AsTask().WaitAsync(stall.Token)) > 0)
+                    {
+                        stream.Write(part, 0, read);
+                        stall.CancelAfter(StallTime);
+                    }
+                }
+                stream.Position = 0;
                 live = PatchBuilder.ReadList(stream);
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or EndOfStreamException or TaskCanceledException or UriFormatException or InvalidOperationException)
+            catch (Exception ex) when (ex is HttpRequestException or IOException or EndOfStreamException or OperationCanceledException or UriFormatException or InvalidOperationException)
             {
                 return new PatchUpdateResult { Ok = false, Error = "The patch list could not be downloaded: " + ex.Message };
             }
 
             // What earlier updates installed (also when repairing: it says which files are the patch's to remove).
-            List<PatchFile> installed = PatchBuilder.ReadList(Path.Combine(ClientFolder, InstalledListName));
+            // A list cut short counts as none: every file is compared then.
+            List<PatchFile> installed = ReadInstalled(InstalledListName);
             List<PatchFile> current = repair ? null : installed;
             var refusedNames = new List<string>();
             if (Pack != null)
@@ -224,6 +265,8 @@ namespace Library
 
             string patchFolder = Path.Combine(ClientFolder, PatchFolderName);
             var oldFiles = new List<string>();
+            // Written before the first file of an app changes: an update that is broken off is signed by the next one.
+            var unsigned = OperatingSystem.IsMacOS() ? UnsignedApps(ClientFolder) : new List<string>();
             foreach (PatchFile file in todo)
             {
                 cancel.ThrowIfCancellationRequested();
@@ -234,15 +277,18 @@ namespace Library
                 try
                 {
                     Directory.CreateDirectory(patchFolder);
-                    using (var response = await client.GetAsync(Join(Host, web), HttpCompletionOption.ResponseHeadersRead, cancel))
+                    using (var stall = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                     {
+                        stall.CancelAfter(StallTime);
+                        using var response = await client.GetAsync(Join(Host, web), HttpCompletionOption.ResponseHeadersRead, stall.Token);
                         response.EnsureSuccessStatusCode();
-                        using var from = await response.Content.ReadAsStreamAsync(cancel);
+                        using var from = await response.Content.ReadAsStreamAsync(stall.Token);
                         using var to = new FileStream(gz, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
                         byte[] buffer = new byte[81920];
                         int read;
-                        while ((read = await from.ReadAsync(buffer, cancel)) > 0)
+                        while ((read = await from.ReadAsync(buffer, stall.Token).AsTask().WaitAsync(stall.Token)) > 0)
                         {
+                            stall.CancelAfter(StallTime);
                             await to.WriteAsync(buffer.AsMemory(0, read), cancel);
                             Interlocked.Add(ref _done, read);
                             Report($"Downloading {file.FileName}");
@@ -260,6 +306,11 @@ namespace Library
                     using (var md5 = MD5.Create())
                     using (var s = File.OpenRead(temp))
                         sum = await md5.ComputeHashAsync(s, cancel);
+                    if (OperatingSystem.IsMacOS() && AppsToSign(new[] { file.FileName }) is { Count: > 0 } app && !unsigned.Contains(app[0], StringComparer.OrdinalIgnoreCase))
+                    {
+                        unsigned.Add(app[0]);
+                        SaveUnsignedApps(ClientFolder, unsigned);
+                    }
                     if (!Same(sum, file.CheckSum)) { File.Delete(temp); throw new InvalidDataException("the unpacked file does not match its checksum"); }
 
                     // Keep the permissions of the file being replaced (the executable bit on Linux / macOS); the patch list
@@ -292,7 +343,9 @@ namespace Library
                 {
                     // As the upstream Launcher: a failed file is not written to Version.bin as up to date.
                     file.CheckSum = new byte[8];
-                    result.Failed.Add(file.FileName + ": " + ex.Message);
+                    result.Failed.Add(file.FileName + ": " + (ex is OperationCanceledException ? $"nothing arrived for {StallTime.TotalSeconds:0} seconds" : ex.Message));
+                    // A full disk: the half unpacked file must not take the room.
+                    try { File.Delete(local + ".part"); } catch (Exception ex2) when (ex2 is IOException or UnauthorizedAccessException) { }
                 }
             }
 
@@ -334,21 +387,26 @@ namespace Library
 
             try
             {
-                using (var fs = File.Create(Path.Combine(ClientFolder, InstalledListName)))
+                PathUtil.WriteSafely(Path.Combine(ClientFolder, InstalledListName), name =>
+                {
+                    using var fs = File.Create(name);
                     PatchBuilder.WriteList(fs, live);
+                });
                 if (Directory.Exists(patchFolder)) Directory.Delete(patchFolder, true);
             }
-            catch (IOException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
             if (oldFiles.Count > 0)
                 try { File.AppendAllLines(Path.Combine(ClientFolder, OldFilesList), oldFiles); } catch (IOException) { }
 
             if (OperatingSystem.IsMacOS())
-                foreach (string app in AppsToSign(result.Updated))
+                foreach (string app in unsigned.Union(AppsToSign(result.Updated), StringComparer.OrdinalIgnoreCase).ToList())
                 {
                     Report("Signing " + app);
-                    string error = SignMacApp(Path.Combine(ClientFolder, app));
-                    if (error != null) result.Failed.Add(app + ": " + error);
+                    string error = Directory.Exists(Path.Combine(ClientFolder, app)) ? SignMacApp(Path.Combine(ClientFolder, app)) : null;
+                    if (error != null) { result.Failed.Add(app + ": " + error); continue; }
+                    unsigned.RemoveAll(a => a.Equals(app, StringComparison.OrdinalIgnoreCase));
+                    try { SaveUnsignedApps(ClientFolder, unsigned); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 }
 
             Report(result.Failed.Count == 0 ? "Complete" : $"Complete, {result.Failed.Count} file(s) failed");

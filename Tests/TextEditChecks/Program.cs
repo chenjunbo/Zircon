@@ -172,6 +172,15 @@ one.OnMouseDown(Mouse(one.DisplayArea.Left + 2, one.DisplayArea.Top + 8));
 one.OnMouseMove(Mouse(one.DisplayArea.Right - 2, one.DisplayArea.Top + 8));
 one.OnMouseUp(Mouse(one.DisplayArea.Right - 2, one.DisplayArea.Top + 8));
 Check(one.TextBox.SelectionStart == 0 && one.TextBox.SelectionLength == one.TextBox.TextLength, "a drag across selects the text");
+CEnvir.Now = DateTime.Now.AddSeconds(12);
+one.OnMouseDown(Mouse(one.DisplayArea.Left + 2, one.DisplayArea.Top + 8));
+one.OnMouseMove(new MouseEventArgs(MirMouseButtons.None, 0, one.DisplayArea.Left + 2, one.DisplayArea.Top + 8, 0)); // the scene's own report in every frame
+one.OnMouseMove(Mouse(one.DisplayArea.Right - 2, one.DisplayArea.Top + 8));
+int dragged = one.TextBox.SelectionLength;
+one.OnLostFocus();
+one.OnMouseMove(Mouse(one.DisplayArea.Left + 2, one.DisplayArea.Top + 8));
+Check(dragged == one.TextBox.TextLength && one.TextBox.SelectionLength == dragged, $"P12-15: a drag goes on after a mouse report without buttons and ends when the box is left ({dragged}, {one.TextBox.SelectionLength})");
+one.OnMouseUp(Mouse(one.DisplayArea.Left + 2, one.DisplayArea.Top + 8)); one.SetFocus();
 CEnvir.Now = DateTime.Now.AddSeconds(15);
 one.OnMouseDown(Mouse(one.DisplayArea.Left + 30, one.DisplayArea.Top + 8)); one.OnMouseUp(Mouse(one.DisplayArea.Left + 30, one.DisplayArea.Top + 8));
 int mid = one.TextBox.SelectionStart;

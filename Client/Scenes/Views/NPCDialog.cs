@@ -417,6 +417,7 @@ namespace Client.Scenes.Views
             GameScene.Game.NPCSkillUpgradeBox.Visible = false;
             GameScene.Game.NPCAccessoryUpgradeBox.Visible = false;
             GameScene.Game.NPCAccessoryLevelBox.Visible = false;
+            GameScene.Game.NPCAccessoryRefineBox.Visible = false;
             GameScene.Game.NPCMasterRefineBox.Visible = false;
             GameScene.Game.NPCAccessoryResetBox.Visible = false;
             GameScene.Game.NPCWeaponCraftBox.Visible = false;
@@ -941,6 +942,7 @@ namespace Client.Scenes.Views
         {
             Currency = currency ?? Globals.CurrencyInfoList.Binding.First(x => x.Type == CurrencyType.Gold);
 
+            SelectedCell = null; // else "buy" would still buy from the shop before
             foreach (NPCGoodsCell cell in Cells)
                 cell.Dispose();
 
@@ -1032,7 +1034,7 @@ namespace Client.Scenes.Views
                     }
                 }
 
-                if (maxCount < 0)
+                if (maxCount <= 0)
                 {
                     GameScene.Game.ReceiveChat(string.Format(CEnvir.Language.BuySellOverweight, SelectedCell.Good.Item.ItemName), MessageType.System);
                     return;
@@ -1754,18 +1756,12 @@ namespace Client.Scenes.Views
                 count++;
             }
 
-            if (GuildCheckBox.Checked)
-            {
-                GoldLabel.ForeColour = sum > GameScene.Game.GuildBox.GuildInfo.GuildFunds ? Color.Red : Color.White;
-            }
-            else
-            {
-                GoldLabel.ForeColour = sum > MapObject.User.Gold.Amount ? Color.Red : Color.White;
-            }
+            long funds = GuildCheckBox.Checked ? GameScene.Game.GuildBox.GuildInfo?.GuildFunds ?? 0 : MapObject.User.Gold.Amount;
+            GoldLabel.ForeColour = sum > funds ? Color.Red : Color.White;
 
             GoldLabel.Text = sum.ToString("#,##0");
 
-            RepairButton.Enabled = sum <= MapObject.User.Gold.Amount && count > 0;
+            RepairButton.Enabled = sum <= funds && count > 0;
         }
         #endregion
 
@@ -2477,6 +2473,7 @@ namespace Client.Scenes.Views
         #region Methods
         public void RefreshList()
         {
+            SelectedCell = null;
             foreach (NPCRefineCell cell in Cells)
                 cell.Dispose();
 
@@ -5056,6 +5053,15 @@ namespace Client.Scenes.Views
 
         #endregion
 
+        public override void OnIsVisibleChanged(bool oValue, bool nValue)
+        {
+            base.OnIsVisibleChanged(oValue, nValue);
+
+            if (IsVisible) return;
+
+            RingGrid?.ClearLinks();
+        }
+
         public NPCWeddingRingDialog()
         {
             HasTitle = false;
@@ -7149,6 +7155,15 @@ namespace Client.Scenes.Views
 
         #endregion
 
+        public override void OnIsVisibleChanged(bool oValue, bool nValue)
+        {
+            base.OnIsVisibleChanged(oValue, nValue);
+
+            if (IsVisible) return;
+
+            AccessoryGrid?.ClearLinks();
+        }
+
         public NPCAccessoryResetDialog()
         {
             HasTitle = false;
@@ -7294,6 +7309,20 @@ namespace Client.Scenes.Views
 
         private DXButton AttemptButton;
 
+        public override void OnIsVisibleChanged(bool oValue, bool nValue)
+        {
+            base.OnIsVisibleChanged(oValue, nValue);
+
+            if (IsVisible) return;
+
+            TemplateCell?.ClearLinks();
+            YellowCell?.ClearLinks();
+            BlueCell?.ClearLinks();
+            RedCell?.ClearLinks();
+            PurpleCell?.ClearLinks();
+            GreenCell?.ClearLinks();
+            GreyCell?.ClearLinks();
+        }
 
         #region RequiredClass
 

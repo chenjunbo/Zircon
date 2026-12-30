@@ -489,8 +489,8 @@ namespace Client.Controls
         private void OwnMouseMove(MouseEventArgs e)
         {
             InputMouseMove?.Invoke(this, e);
-            if (!_ownDragging) return;
-            if ((e.Button & MirMouseButtons.Left) == 0) { _ownDragging = false; return; }
+            // Every frame the scene is told where the mouse is, without its buttons: that does not end a drag.
+            if (!_ownDragging || (e.Button & MirMouseButtons.Left) == 0) return;
 
             int anchor = _own.Anchor, index = OwnIndexAtMouse(e);
             if (_own.Multiline)
@@ -502,6 +502,12 @@ namespace Client.Controls
             }
             // The anchor stays where the drag began; the caret follows the mouse.
             _own.SelectRange(anchor, index);
+        }
+
+        public override void OnLostFocus()
+        {
+            base.OnLostFocus();
+            _ownDragging = false;
         }
 
         private void OwnMouseUp(MouseEventArgs e)

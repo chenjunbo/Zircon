@@ -2391,7 +2391,15 @@ BorderInformation = new[]
         }
         ~DXControl()
         {
-            Dispose(false);
+            Orphans.Enqueue(this); // the collector's own thread: textures are let go on the game's
+        }
+
+        private static readonly System.Collections.Concurrent.ConcurrentQueue<DXControl> Orphans = new();
+
+        /// <summary>Lets go of the textures of controls nobody disposed. Called by the game loop, between frames.</summary>
+        public static void DisposeOrphans()
+        {
+            while (Orphans.TryDequeue(out DXControl control)) control.Dispose(false);
         }
         protected virtual void Dispose(bool disposing)
         {
