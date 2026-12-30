@@ -30,11 +30,11 @@ static class ItemsPart
         foreach (var cls in new[] { MirClass.Warrior, MirClass.Wizard, MirClass.Taoist, MirClass.Assassin }) made.Add(await Hero.EnterAsync(cls, level));
         return made;
     }
-    static Task<Map> Field() => World.Get(() => SEnvir.MapInfoList.Binding.Select(m => SEnvir.GetMap(m)).First(m => m != null && m.Info.AllowRT && m.Info.AllowTT && m.Info.Fight == FightSetting.None && m.WalkableCount() > 40000 && m.Info.MinimumLevel <= 40));
+    public static Task<Map> Field() => World.Get(() => SEnvir.MapInfoList.Binding.Select(m => SEnvir.GetMap(m)).First(m => m != null && m.Info.AllowRT && m.Info.AllowTT && m.Info.Fight == FightSetting.None && m.WalkableCount() > 40000 && m.Info.MinimumLevel <= 40));
     static Task Town(Hero h) => World.Do(() => h.P.Teleport(SEnvir.GetMap(h.P.Character.BindPoint.BindRegion.Map), h.P.Character.BindPoint.ValidBindPoints[0], false, false));
 
     /// <summary>The player stands before an NPC with this window open (that every page can be reached is what the npcs part looks at).</summary>
-    static Task<bool> At(Hero h, NPCDialogType type) => World.Get(() =>
+    public static Task<bool> At(Hero h, NPCDialogType type) => World.Get(() =>
     {
         var page = SEnvir.Session.GetCollection<NPCPage>().Binding.FirstOrDefault(p => p.DialogType == type);
         var npc = h.P.CurrentMap.NPCs.Concat(SEnvir.GetMap(h.P.Character.BindPoint.BindRegion.Map).NPCs).FirstOrDefault(n => n.Visible);

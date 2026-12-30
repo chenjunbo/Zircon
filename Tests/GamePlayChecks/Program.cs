@@ -35,5 +35,6 @@ static class Parts
         ["use"] = ItemsPart.UseAsync,
         ["bag"] = ItemsPart.BagAsync,
         ["work"] = ItemsPart.WorkAsync,
+        ["craft"] = CraftPart.RunAsync,
     };
 }
